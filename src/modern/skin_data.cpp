@@ -1,6 +1,7 @@
 #include "modern/skin_data.h"
 
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 
 namespace wsz::modern {
@@ -48,9 +49,24 @@ void apply_gamma(Bitmap& b, const GammaGroup& g) {
 
 } // namespace
 
-std::unique_ptr<SkinData> SkinData::load(const std::wstring& path) {
+std::unique_ptr<SkinData> SkinData::load(const std::wstring& path, const std::wstring& default_path) {
     std::unique_ptr<SkinData> s(new SkinData());
     s->m_archive = Archive::load(path);
+    if (!default_path.empty() && _wcsicmp(default_path.c_str(), path.c_str()) != 0) {
+        try {
+            s->m_default = Archive::load(default_path);
+            if (const auto* dx = s->m_default->find("skin.xml")) {
+                s->m_default_doc = parse_xml(*dx, "@default/");
+                s->expand(*s->m_default_doc, 0);
+                s->m_base = true;
+                s->collect(*s->m_default_doc, true);
+                s->m_base = false;
+            }
+        } catch (const std::exception& e) {
+            s->warn(std::string("default skin: ") + e.what());
+            s->m_default.reset();
+        }
+    }
     {
         std::wstring n = path;
         while (!n.empty() && (n.back() == L'\\' || n.back() == L'/')) n.pop_back();
@@ -82,13 +98,34 @@ std::string SkinData::substitute(const std::string& s) const {
     auto rep = [&](const char* from, const char* to) {
         for (size_t p; (p = out.find(from)) != std::string::npos;) out.replace(p, strlen(from), to);
     };
-    rep("@SKINPATH@", "/");
+    rep("@DEFAULTSKINPATH@", "@default/");
     return out;
 }
 
+const std::vector<uint8_t>* SkinData::raw(const std::string& path) const {
+    if (path.compare(0, 9, "@default/") == 0) return m_default ? m_default->find(path.substr(9)) : nullptr;
+    return m_archive->find(path);
+}
+
 std::string SkinData::resolve(const std::string& file, const std::string& dir) const {
-    const std::string f = substitute(file);
+    const bool in_default = dir.compare(0, 9, "@default/") == 0;
+    std::string f = substitute(file);
+    {
+        // @SKINPATH@ is the skin the XML belongs to.
+        const std::string root = in_default ? "@default/" : "/";
+        for (size_t p; (p = f.find("@SKINPATH@")) != std::string::npos;) f.replace(p, 10, root);
+    }
+    // Older skins reach the default skin as "../default/..." (Winamp's skins folder layout).
+    const std::string lf = to_lower(f);
+    for (const char* pre : {"../default/", "..\\default\\", "..default/"})
+        if (lf.compare(0, strlen(pre), pre) == 0) f = "@default/" + f.substr(strlen(pre));
+    if (f.compare(0, 9, "@default/") == 0) return "@default/" + normalize_path(f.substr(9));
     if (!dir.empty()) {
+        if (in_default) {
+            const std::string p = "@default/" + join_path(dir.substr(9), f);
+            if (raw(p)) return p;
+            return "@default/" + normalize_path(f);
+        }
         const std::string p = join_path(dir, f);
         if (m_archive->exists(p)) return p;
     }
@@ -96,7 +133,7 @@ std::string SkinData::resolve(const std::string& file, const std::string& dir) c
 }
 
 const std::vector<uint8_t>* SkinData::file(const std::string& path, const std::string& dir) const {
-    return m_archive->find(resolve(path, dir));
+    return raw(resolve(path, dir));
 }
 
 void SkinData::expand(XmlNode& node, int depth) {
@@ -108,13 +145,13 @@ void SkinData::expand(XmlNode& node, int depth) {
         }
         const std::string f = c.get("file");
         std::vector<std::unique_ptr<XmlNode>> repl;
-        if (f.find('@') != std::string::npos && f.find("@SKINPATH@") == std::string::npos) {
-            // Winamp's own files (@DEFAULTSKINPATH@, @WINAMPPATH@, color themes): not available.
+        const std::string path = resolve(f, c.dir);
+        if (path.find('@') != std::string::npos && (path.compare(0, 9, "@default/") != 0 || !m_default)) {
+            // Winamp's own files (@WINAMPPATH@, color themes, no default skin set): not available.
         } else if (depth >= max_include_depth) {
             warn("include nesting too deep: " + f);
         } else {
-            const std::string path = resolve(f, c.dir);
-            if (const auto* data = m_archive->find(path)) {
+            if (const auto* data = raw(path)) {
                 auto doc = parse_xml(*data, dir_of(path));
                 expand(*doc, depth + 1);
                 repl = std::move(doc->children);
@@ -145,6 +182,7 @@ void SkinData::read_elements(const XmlNode& elements) {
             d.h = c.get_int("h", -1);
             d.gammagroup = to_lower(c.get("gammagroup"));
             m_bitmaps[id] = std::move(d);
+            if (!m_base) m_aliases.erase(id); // the skin's own bitmap beats a default-skin alias
         } else if (c.tag == "bitmapfont") {
             if (id.empty()) continue;
             FontDef d;
@@ -166,6 +204,7 @@ void SkinData::read_elements(const XmlNode& elements) {
             if (!parse_rgb(c.get("value"), d.color)) continue;
             d.gammagroup = to_lower(c.get("gammagroup"));
             m_colors[id] = std::move(d);
+            if (!m_base) m_aliases.erase(id);
         } else if (c.tag == "elementalias") {
             if (!id.empty()) m_aliases[id] = to_lower(c.get("target"));
         }
@@ -175,7 +214,9 @@ void SkinData::read_elements(const XmlNode& elements) {
 void SkinData::collect(const XmlNode& node, bool top) {
     for (const auto& cp : node.children) {
         const XmlNode& c = *cp;
-        if (c.tag == "skininfo") {
+        if (m_base && (c.tag == "skininfo" || c.tag == "script" || c.tag == "gammaset")) {
+            continue; // the default skin contributes definitions only
+        } else if (c.tag == "skininfo") {
             for (const auto& f : c.children) {
                 const std::string v = trim(f->text);
                 if (f->tag == "name") m_info.name = v;
@@ -197,7 +238,7 @@ void SkinData::collect(const XmlNode& node, bool top) {
             for (const auto& g : c.children)
                 if (g->tag == "elements") read_elements(*g);
         } else if (c.tag == "container") {
-            m_containers.push_back(&c);
+            if (!m_base) m_containers.push_back(&c);
             collect(c, false); // nested groupdefs / elements
         } else if (c.tag == "script") {
             if (top) m_scripts.push_back(&c);
@@ -247,7 +288,7 @@ const Bitmap* SkinData::image(const std::string& path, const std::string& gammag
     auto it = m_images.find(key);
     if (it != m_images.end()) return it->second.get();
     std::shared_ptr<Bitmap> img;
-    if (const auto* data = m_archive->find(path)) {
+    if (const auto* data = raw(path)) {
         Bitmap b = decode_bitmap(data->data(), data->size());
         if (!b.empty()) {
             if (path.size() > 4 && path.compare(path.size() - 4, 4, ".bmp") == 0) key_magenta(b);
@@ -290,7 +331,7 @@ BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir
         h = d->h;
     } else {
         path = resolve(id_or_file, dir);
-        if (!m_archive->exists(path)) return ref;
+        if (!raw(path)) return ref;
     }
     const Bitmap* img = image(path, gamma);
     if (!img) return ref;
@@ -313,8 +354,19 @@ const FontDef* SkinData::font(const std::string& id) const {
 
 bool SkinData::color(const std::string& id_or_rgb, COLORREF& out) const {
     if (parse_rgb(id_or_rgb, out)) return true;
+    static const std::pair<const char*, COLORREF> named[] = {{"black", RGB(0, 0, 0)}, {"white", RGB(255, 255, 255)},
+                                                            {"red", RGB(255, 0, 0)},   {"green", RGB(0, 255, 0)},
+                                                            {"blue", RGB(0, 0, 255)},  {"gray", RGB(128, 128, 128)},
+                                                            {"grey", RGB(128, 128, 128)}};
     auto it = m_colors.find(to_lower(id_or_rgb));
-    if (it == m_colors.end()) return false;
+    if (it == m_colors.end()) {
+        for (const auto& [n, c] : named)
+            if (iequals(id_or_rgb, n)) {
+                out = c;
+                return true;
+            }
+        return false;
+    }
     out = it->second.color;
     return true;
 }

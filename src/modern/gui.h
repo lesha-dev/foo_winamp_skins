@@ -290,6 +290,7 @@ public:
     std::string align = "left", valign = "center";
     bool bold = false, italic = false, antialias = true;
     bool ticker = false;
+    bool wrap = false;
     int ticker_offset = 0;
     double ticker_next = 0;
     int offset_x = 0, offset_y = 0;
@@ -374,6 +375,26 @@ public:
     void on_mouse_up(POINT p, MouseButton b) override;
     bool wants_capture() const override { return true; }
     int auto_height() const override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+// Native stand-ins for Wasabi:TitleBox (titled frame around a content group) and Wasabi:TabSheet
+// (one page group per tab, from children="a;b;c").
+class WasabiContainer : public Group {
+public:
+    WasabiContainer(Engine* e, ClassId c, Group* parent, std::string kind) : Group(e, c, parent), kind(std::move(kind)) {}
+    std::string kind;
+    std::wstring title;
+    std::vector<std::wstring> tab_names;
+    int current_tab = 0;
+    static constexpr int tab_h = 18, title_h = 14;
+    void build(); // creates the content / page groups from the params
+    void select_tab(int i);
+    void paint(Surface& s, int alpha) override;
+    GuiObject* hit_child(POINT p) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;

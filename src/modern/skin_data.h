@@ -48,7 +48,9 @@ struct SkinInfo {
 class SkinData {
 public:
     // Loads and parses the skin. Throws std::runtime_error when skin.xml is missing or unreadable.
-    static std::unique_ptr<SkinData> load(const std::wstring& path);
+    // `default_path`: optional default skin (Winamp's role of Winamp Modern / Big Bento). Its element and
+    // group definitions back the skin's own, and @DEFAULTSKINPATH@ refers to it. Its windows aren't used.
+    static std::unique_ptr<SkinData> load(const std::wstring& path, const std::wstring& default_path = {});
 
     const SkinInfo& info() const { return m_info; }
     // Skin file/folder name without extension (Winamp's getSkinName()).
@@ -82,12 +84,17 @@ private:
     SkinData() = default;
     void expand(XmlNode& node, int depth);
     void collect(const XmlNode& node, bool top);
+    // Files of the default skin are addressed as "@default/<path>".
+    const std::vector<uint8_t>* raw(const std::string& path) const;
     void read_elements(const XmlNode& node);
     std::string substitute(const std::string& s) const;
     std::string resolve(const std::string& file, const std::string& dir) const;
     const Bitmap* image(const std::string& path, const std::string& gammagroup) const;
 
     std::unique_ptr<Archive> m_archive;
+    std::unique_ptr<Archive> m_default;
+    std::unique_ptr<XmlNode> m_default_doc;
+    bool m_base = false; // collecting the default skin's definitions
     std::wstring m_file_name;
     std::unique_ptr<XmlNode> m_doc;
     SkinInfo m_info;

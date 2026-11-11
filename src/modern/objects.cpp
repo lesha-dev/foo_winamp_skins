@@ -193,4 +193,119 @@ void WasabiObject::on_mouse_up(POINT p, MouseButton b) {
     }
 }
 
+// --- Wasabi:TitleBox / Wasabi:TabSheet -----------------------------------------------------------
+
+bool WasabiContainer::apply_param(const std::string& n, const std::string& v) {
+    if (n == "title") {
+        title = widen(v);
+        invalidate();
+        return true;
+    }
+    if (n == "content" || n == "children") return true; // used by build()
+    return Group::apply_param(n, v);
+}
+
+void WasabiContainer::build() {
+    if (!m_engine) return;
+    auto add_page = [&](const std::string& gid, int top) -> Group* {
+        const XmlNode* def = m_engine->skin().groupdef(trim(gid));
+        if (!def) return nullptr;
+        Ref<Group> g(new Group(m_engine, cls::Group, this));
+        g->groupdef_id = to_lower(trim(gid));
+        g->tag = "group";
+        for (const auto& [k, v] : def->attrs)
+            if (k != "id" && k != "xuitag") g->set_param(k, v);
+        m_engine->fill_group(*g, *def);
+        g->set_param("x", "2");
+        g->set_param("y", std::to_string(top));
+        g->set_param("w", "-4");
+        g->set_param("h", std::to_string(-top - 2));
+        g->set_param("relatw", "1");
+        g->set_param("relath", "1");
+        g->on_init();
+        children.push_back(g);
+        return g.get();
+    };
+    if (kind == "titlebox") {
+        add_page(get_param("content"), title_h + 2);
+    } else {
+        for (const auto& gid : split(get_param("children"), ';')) {
+            if (trim(gid).empty()) continue;
+            const XmlNode* def = m_engine->skin().groupdef(trim(gid));
+            if (Group* g = add_page(gid, tab_h + 2)) {
+                tab_names.push_back(widen(def->get("name", trim(gid))));
+                g->visible = tab_names.size() == 1;
+            }
+        }
+    }
+}
+
+void WasabiContainer::select_tab(int i) {
+    if (i < 0 || i >= int(children.size()) || i == current_tab) return;
+    current_tab = i;
+    for (int k = 0; k < int(children.size()); ++k) children[k]->visible = k == i;
+    invalidate();
+}
+
+void WasabiContainer::paint(Surface& s, int a) {
+    const uint8_t al = uint8_t(a);
+    const RECT r = m_rect;
+    auto frame = [&](RECT f) {
+        s.fill(RECT{f.left, f.top, f.right, f.top + 1}, premul(al, 90, 90, 90));
+        s.fill(RECT{f.left, f.bottom - 1, f.right, f.bottom}, premul(al, 90, 90, 90));
+        s.fill(RECT{f.left, f.top, f.left + 1, f.bottom}, premul(al, 90, 90, 90));
+        s.fill(RECT{f.right - 1, f.top, f.right, f.bottom}, premul(al, 90, 90, 90));
+    };
+    Text style(m_engine, cls::Text, nullptr);
+    style.font = "Arial";
+    style.font_size = 13;
+    style.color = RGB(0, 0, 0);
+    style.valign = "center";
+    if (kind == "titlebox") {
+        frame(RECT{r.left, r.top + title_h / 2, r.right, r.bottom});
+        if (!title.empty() && m_engine) {
+            const int tw = m_engine->measure_text(title, style);
+            s.fill(RECT{r.left + 6, r.top, r.left + 10 + tw, r.top + title_h}, premul(al, 200, 200, 210));
+            m_engine->draw_text(s, RECT{r.left + 8, r.top, r.left + 10 + tw, r.top + title_h}, title, style, a, 0);
+        }
+    } else {
+        int x = r.left;
+        for (int i = 0; i < int(tab_names.size()) && m_engine; ++i) {
+            const int tw = m_engine->measure_text(tab_names[i], style) + 16;
+            const RECT t{x, r.top, x + tw, r.top + tab_h};
+            s.fill(t, i == current_tab ? premul(al, 220, 220, 230) : premul(al, 170, 170, 185));
+            frame(t);
+            style.align = "center";
+            m_engine->draw_text(s, t, tab_names[i], style, a, 0);
+            x += tw + 1;
+        }
+        frame(RECT{r.left, r.top + tab_h, r.right, r.bottom});
+    }
+    paint_children(s, a);
+}
+
+GuiObject* WasabiContainer::hit_child(POINT p) {
+    if (kind == "tabsheet" && p.y >= m_rect.top && p.y < m_rect.top + tab_h && p.x >= m_rect.left && p.x < m_rect.right)
+        return this;
+    return Group::hit_child(p);
+}
+
+bool WasabiContainer::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    if (kind != "tabsheet" || b != MouseButton::left || !m_engine) return false;
+    Text style(m_engine, cls::Text, nullptr);
+    style.font = "Arial";
+    style.font_size = 13;
+    int x = m_rect.left;
+    for (int i = 0; i < int(tab_names.size()); ++i) {
+        const int tw = m_engine->measure_text(tab_names[i], style) + 16;
+        if (p.x >= x && p.x < x + tw) {
+            select_tab(i);
+            return true;
+        }
+        x += tw + 1;
+    }
+    return true;
+}
+
 } // namespace wsz::modern

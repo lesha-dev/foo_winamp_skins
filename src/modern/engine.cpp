@@ -87,7 +87,9 @@ void Engine::start() {
         c->default_x = cn->get_int("default_x", -1);
         c->default_y = cn->get_int("default_y", -1);
         // The player window ("main") is always shown, like Winamp.
-        c->default_visible = iequals(c->id, "main") || parse_bool(cn->get("default_visible", "1"), true);
+        // Dynamic containers are templates opened on demand.
+        c->dynamic = parse_bool(cn->get("dynamic", "0"));
+        c->default_visible = iequals(c->id, "main") || (!c->dynamic && parse_bool(cn->get("default_visible", "1"), true));
         for (const auto& ln : cn->children) {
             if (ln->tag != "layout") continue;
             Ref<Layout> l(new Layout(this, c.get()));
@@ -101,6 +103,13 @@ void Engine::start() {
             l->on_init();
             if (!l->w_set) l->w = l->default_w;
             if (!l->h_set) l->h = l->default_h;
+            // minimum/maximum bound the initial size too
+            if (l->min_w > 0 && l->w < l->min_w) l->w = l->min_w;
+            if (l->min_h > 0 && l->h < l->min_h) l->h = l->min_h;
+            if (l->max_w > 0 && l->w > l->max_w) l->w = l->max_w;
+            if (l->max_h > 0 && l->h > l->max_h) l->h = l->max_h;
+            l->w_set = l->w > 0;
+            l->h_set = l->h > 0;
             c->layouts.push_back(l);
         }
         if (!c->layouts.empty()) c->current = c->layouts.front().get();
@@ -326,6 +335,25 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     Ref<GuiObject> o;
     const XmlNode* content = nullptr; // children source for groups
     std::string xui_group = m_skin->xui_group(tag);
+    // Winamp's built-in standard frames: the skin provides the groups, Winamp the tag mapping.
+    const char* frame_margins = nullptr;
+    if (xui_group.empty() && tag.compare(0, 21, "wasabi:standardframe:") == 0) {
+        static const struct {
+            const char* kind;
+            const char* group;
+            const char* margins; // content x,y,w,h (relat 0,0,1,1)
+        } frames[] = {
+            {"status", "wasabi.standardframe.statusbar", "5,15,-10,-34"},
+            {"nostatus", "wasabi.standardframe.nostatusbar", "5,15,-10,-20"},
+            {"modal", "wasabi.standardframe.modal", "5,15,-10,-20"},
+            {"static", "wasabi.standardframe.static", "5,15,-10,-20"},
+        };
+        for (const auto& f : frames)
+            if (tag.compare(21, std::string::npos, f.kind) == 0 && m_skin->groupdef(f.group)) {
+                xui_group = f.group;
+                frame_margins = f.margins;
+            }
+    }
 
     if (tag == "group") {
         Ref<Group> g(new Group(this, cls::Group, parent));
@@ -387,6 +415,14 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new Placeholder(this, cls::GuiList, parent);
     } else if (tag == "mouseredir") {
         o = new Placeholder(this, cls::MouseRedir, parent);
+    } else if (tag == "wasabi:text") {
+        auto* t = new Text(this, cls::Text, parent);
+        t->font_size = 13;
+        t->color = RGB(0, 0, 0);
+        t->valign = "top";
+        o = t;
+    } else if (tag == "wasabi:titlebox" || tag == "wasabi:tabsheet") {
+        o = new WasabiContainer(this, tag == "wasabi:tabsheet" ? cls::TabSheet : cls::GuiObject, parent, tag.substr(7));
     } else if (tag.compare(0, 7, "wasabi:") == 0) {
         std::string kind = tag.substr(7);
         ClassId c = cls::GuiObject;
@@ -408,12 +444,73 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         if (!g->w_set) g->w = g->default_w;
         if (!g->h_set) g->h = g->default_h;
     }
+    if (auto* wc = dynamic_cast<WasabiContainer*>(o.get())) wc->build();
     o->on_init();
     if (parent) parent->children.push_back(o);
+    if (frame_margins) {
+        if (auto* g = dynamic_cast<Group*>(o.get())) setup_standard_frame(*g, frame_margins);
+    }
     return o.get();
 }
 
-void Engine::fill_group(Group& g, const XmlNode& def) {
+void Engine::setup_standard_frame(Group& frame, const char* margins) {
+    auto param = [&](const char* k) {
+        auto it = frame.xui_params.find(k);
+        return it == frame.xui_params.end() ? std::string() : it->second;
+    };
+    // Native fill: Winamp's built-in frame painted its own background; the skin's frame parts can be
+    // transparent inside (e.g. the status bar area). Tile the skin's frame texture behind everything.
+    for (const char* tex : {"wasabi.frame.basetexture", "component.basetexture"}) {
+        if (!m_skin->bitmap(tex)) continue;
+        Ref<Layer> fill(new Layer(this, cls::Layer, &frame));
+        fill->tag = "layer";
+        fill->id = "native.frame.fill";
+        fill->tile = true;
+        fill->ghost = true;
+        fill->set_image(tex);
+        fill->set_param("x", "2");
+        fill->set_param("y", "2");
+        fill->set_param("w", "-4");
+        fill->set_param("h", "-4");
+        fill->set_param("relatw", "1");
+        fill->set_param("relath", "1");
+        frame.children.insert(frame.children.begin(), fill);
+        break;
+    }
+    const std::string content = param("content");
+    if (!content.empty()) {
+        if (const XmlNode* def = m_skin->groupdef(content)) {
+            Ref<Group> g(new Group(this, cls::Group, &frame));
+            g->groupdef_id = to_lower(content);
+            g->tag = "group";
+            for (const auto& [k, v] : def->attrs)
+                if (k != "id" && k != "xuitag") g->set_param(k, v);
+            fill_group(*g, *def);
+            const auto m = split(margins, ',');
+            g->set_param("x", m[0]);
+            g->set_param("y", m[1]);
+            g->set_param("w", m[2]);
+            g->set_param("h", m[3]);
+            g->set_param("relatw", "1");
+            g->set_param("relath", "1");
+            g->on_init();
+            frame.children.push_back(g);
+        } else {
+            m_skin->warn("standard frame content group not found: " + content);
+        }
+    }
+    const std::string shade = param("shade");
+    if (!shade.empty()) {
+        if (GuiObject* trap = frame.find_object("mousetrap")) trap->set_param("dblclickaction", "switch;" + shade);
+    }
+}
+
+void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
+    // inherit_group: the named group's content comes first.
+    const std::string base = def.get("inherit_group");
+    if (!base.empty() && depth < 8) {
+        if (const XmlNode* b = m_skin->groupdef(base); b && b != &def) fill_group(g, *b, depth + 1);
+    }
     for (const auto& cp : def.children) {
         const XmlNode& c = *cp;
         if (c.tag == "script") {

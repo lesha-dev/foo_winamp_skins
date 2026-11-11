@@ -127,7 +127,8 @@ std::wstring face_for(Engine& e, Engine::FontCache& fc, const std::string& font,
                 fc.resources.push_back(h);
         }
     }
-    if (face.empty()) face = widen(font.empty() ? std::string("Arial") : font);
+    // Unknown ids (e.g. Winamp's own "wasabi.font.*") fall back to Arial.
+    if (face.empty()) face = widen(font.empty() || font.find('.') != std::string::npos ? std::string("Arial") : font);
     fc.faces[to_lower(font)] = face;
     return face;
 }
@@ -205,7 +206,7 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     TEXTMETRICW tm{};
     GetTextMetricsW(fc.dc, &tm);
     const int th = tm.tmHeight;
-    const int bw = std::min(tw + 4, 8192), bh = std::max(th, 1);
+    const int bw = st.wrap ? std::max(1, rw) : std::min(tw + 4, 8192), bh = st.wrap ? std::max(1, rh) : std::max(th, 1);
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
     bi.bmiHeader.biWidth = bw;
@@ -222,7 +223,13 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     std::memset(bits, 0, size_t(bw) * bh * 4);
     SetBkMode(fc.dc, TRANSPARENT);
     SetTextColor(fc.dc, RGB(255, 255, 255));
-    TextOutW(fc.dc, 0, 0, text.c_str(), int(text.size()));
+    if (st.wrap) {
+        RECT tr{0, 0, bw, bh};
+        const UINT fmt = DT_WORDBREAK | DT_NOPREFIX | (st.align == "center" ? DT_CENTER : st.align == "right" ? DT_RIGHT : DT_LEFT);
+        DrawTextW(fc.dc, text.c_str(), int(text.size()), &tr, fmt);
+    } else {
+        TextOutW(fc.dc, 0, 0, text.c_str(), int(text.size()));
+    }
     GdiFlush();
     std::vector<uint8_t> cov(size_t(bw) * bh);
     const auto* px = static_cast<const uint32_t*>(bits);
@@ -235,7 +242,8 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     DeleteObject(dib);
 
     int y = r.top + st.offset_y;
-    if (st.valign == "center" || st.valign.empty()) y += (rh - th) / 2;
+    if (st.wrap) x = r.left + st.offset_x;
+    else if (st.valign == "center" || st.valign.empty()) y += (rh - th) / 2;
     else if (st.valign == "bottom") y = r.bottom - th;
     auto blit = [&](int x0) {
         if (st.shadow) s.blend_mask(cov, bw, bh, x0 + st.shadow_x, y + st.shadow_y, st.shadow_color, alpha);
@@ -265,12 +273,13 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "italic") italic = parse_bool(v);
     else if (n == "antialias") antialias = parse_bool(v, true);
     else if (n == "ticker") ticker = parse_bool(v);
+    else if (n == "wrap") wrap = parse_bool(v);
     else if (n == "offsetx") offset_x = parse_int(v);
     else if (n == "offsety") offset_y = parse_int(v);
     else if (n == "showlen") show_len = parse_bool(v);
     else if (n == "timeroffstyle") timer_off_style = v;
     else if (n == "forceupcase" || n == "forceuppercase" || n == "forcelocase" || n == "forcelowercase" || n == "nograb" ||
-             n == "wrap" || n == "forcefixed" || n == "timecolonwidth" || n == "tickerstep" || n == "cbsource" ||
+             n == "forcefixed" || n == "timecolonwidth" || n == "tickerstep" || n == "cbsource" ||
              n == "altshadowcolor" || n == "altshadowx" || n == "altshadowy" || n == "altvalign" || n == "timerhours" ||
              n == "timerhoursrollover" || n == "underline")
         return true;

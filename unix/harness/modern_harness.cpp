@@ -21,6 +21,13 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
+// DEFAULT=<path>: default skin for @DEFAULTSKINPATH@ and missing definitions.
+std::wstring default_skin() {
+    wchar_t buf[1024];
+    const DWORD n = GetEnvironmentVariableW(L"DEFAULT", buf, 1024);
+    return n && n < 1024 ? std::wstring(buf, n) : std::wstring();
+}
+
 class FakeHost : public Host {
 public:
     std::vector<std::string> log_lines;
@@ -93,7 +100,7 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
     FakeHost host;
     std::unique_ptr<Engine> e;
     try {
-        e = std::make_unique<Engine>(host, SkinData::load(skin));
+        e = std::make_unique<Engine>(host, SkinData::load(skin, default_skin()));
     } catch (const std::exception& ex) {
         printf("load failed: %s\n", ex.what());
         return 1;
@@ -108,6 +115,14 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
             printf("container %s (%s) layout %s: %dx%d%s\n", c->id.c_str(), c->visible ? "visible" : "hidden", l->id.c_str(),
                    l->width(), l->height(), l->shown ? " shown" : "");
             if (!l->shown) continue;
+            if (const char* hp = getenv("HIT")) {
+                POINT pt{atoi(hp), atoi(strchr(hp, ',') ? strchr(hp, ',') + 1 : hp)};
+                for (GuiObject* o = l->hit_child(pt); o; o = o->parent()) {
+                    printf("  hit: %s id=%s tag=%s vis=%d\n", o->class_name(), o->id.c_str(), o->tag.c_str(), o->visible);
+                    if (o == l.get()) break;
+                }
+                if (GuiObject* o = l->hit_child(pt)) printf("  down handled=%d\n", o->on_mouse_down(pt, MouseButton::left));
+            }
             Surface s;
             e->render(*l, s);
             write_png(s, out + L"\\" + sanitize(c->id + "_" + l->id) + L".png");
@@ -132,7 +147,7 @@ int batch(const std::wstring& dir, const std::wstring& report) {
         FakeHost host;
         ++n;
         try {
-            Engine e(host, SkinData::load(path));
+            Engine e(host, SkinData::load(path, default_skin()));
             e.start();
             run_for(e, 0.3);
             int shown = 0;
@@ -183,7 +198,7 @@ int sheet(const std::wstring& dir, const std::wstring& out, int start, int count
         FakeHost host;
         const int cx = (i % cols) * cw, cy = (i / cols) * ch;
         try {
-            Engine e(host, SkinData::load(dir + L"\\" + files[start + i]));
+            Engine e(host, SkinData::load(dir + L"\\" + files[start + i], default_skin()));
             e.start();
             run_for(e, 0.4);
             Layout* main = nullptr;

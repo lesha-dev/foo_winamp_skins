@@ -68,7 +68,9 @@ public:
     // Builds an object (and its subtree) from XML into `parent`. Null for unknown tags.
     GuiObject* create_object(const XmlNode& node, Group* parent);
     // Fills a group from a groupdef (children + scripts). Scripts are loaded but not started.
-    void fill_group(Group& g, const XmlNode& def);
+    void fill_group(Group& g, const XmlNode& def, int depth = 0);
+    // Wasabi:StandardFrame:* behaviour: content group inside the frame, shade on titlebar double-click.
+    void setup_standard_frame(Group& frame, const char* margins);
     // Loads and starts scripts of a freshly created subtree (onScriptLoaded).
     void start_scripts(Group& g);
     void stop_scripts(Group& g);

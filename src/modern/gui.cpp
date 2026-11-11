@@ -192,7 +192,14 @@ void GuiObject::on_mouse_leave() {
 }
 void GuiObject::on_dblclick(POINT p) {
     fire("onleftbuttondblclk", {Value::of_int(p.x), Value::of_int(p.y)});
-    if (!dblclick_action.empty() && m_engine) m_engine->host().action(dblclick_action, dblclick_param, layout());
+    if (!dblclick_action.empty() && m_engine) {
+        // "switch;shade" carries its parameter after ';'
+        const size_t semi = dblclick_action.find(';');
+        if (semi != std::string::npos)
+            m_engine->host().action(dblclick_action.substr(0, semi), dblclick_action.substr(semi + 1), layout());
+        else
+            m_engine->host().action(dblclick_action, dblclick_param, layout());
+    }
 }
 
 void GuiObject::goto_target() {
@@ -834,6 +841,16 @@ void Grid::paint(Surface& s, int a) {
         }
 }
 
-void Placeholder::paint(Surface&, int) {}
+void Placeholder::paint(Surface& s, int a) {
+    if (class_id() != cls::LayoutStatus || !m_engine) return;
+    // Winamp drew its status bar from its own files: use the skin's frame texture instead.
+    for (const char* id : {"wasabi.frame.basetexture", "component.basetexture", "wasabi.list.background"}) {
+        if (BitmapRef b = m_engine->skin().bitmap(id)) {
+            s.tile(b, m_rect, a);
+            return;
+        }
+    }
+    s.fill(m_rect, premul(uint8_t(a), 64, 64, 64));
+}
 
 } // namespace wsz::modern
