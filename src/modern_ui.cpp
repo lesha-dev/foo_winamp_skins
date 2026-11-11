@@ -326,8 +326,24 @@ private:
         w->dirty = true;
         present(*w);
         ShowWindow(w->wnd, SW_SHOWNOACTIVATE);
+        update_owners();
         sync_embedded(*w);
         sync_toggle_buttons();
+    }
+
+    // Skin windows other than the main one are owned by the shown main window, so they minimize,
+    // restore and come to front with it (Windows does that for owned windows), like Winamp's.
+    void update_owners() {
+        HWND main = nullptr;
+        for (const auto& [l, w] : m_windows)
+            if (l->shown && l->container && iequals(l->container->id, "main") && w->wnd) main = w->wnd;
+        for (const auto& [l, w] : m_windows) {
+            if (!w->wnd || w->wnd == main) continue;
+            const bool is_main_container = l->container && iequals(l->container->id, "main");
+            HWND owner = is_main_container ? nullptr : (main ? main : m_app);
+            if (reinterpret_cast<HWND>(GetWindowLongPtrW(w->wnd, GWLP_HWNDPARENT)) != owner)
+                SetWindowLongPtrW(w->wnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
+        }
     }
 
     void hide_layout(Layout* l) override {
@@ -335,6 +351,7 @@ private:
         if (it == m_windows.end()) return;
         save_pos(*it->second);
         ShowWindow(it->second->wnd, SW_HIDE);
+        update_owners();
         sync_embedded(*it->second);
         sync_toggle_buttons();
     }
@@ -422,6 +439,12 @@ private:
 
     void present(LayoutWindow& w) {
         if (!m_engine || !w.wnd) return;
+        // Redrawing moves the window (UpdateLayeredWindow takes the position): a minimized one would pop
+        // back on screen. It's redrawn on restore.
+        if (IsIconic(w.wnd)) {
+            w.dirty = true;
+            return;
+        }
         Layout* l = w.layout;
         m_engine->render(*l, w.surface);
         w.dirty = false;
@@ -979,6 +1002,13 @@ private:
             if (GuiObject* o = hit(w, p)) o->on_dblclick(p);
             return 0;
         }
+        case WM_SIZE:
+            if (wp == SIZE_RESTORED) {
+                w.dirty = true;
+                present(w);
+                m_sync_pending = true;
+            }
+            break;
         case WM_MOUSEWHEEL: {
             const int d = GET_WHEEL_DELTA_WPARAM(wp);
             set_volume(volume() + (d > 0 ? 8 : -8));
