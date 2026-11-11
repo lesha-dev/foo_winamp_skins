@@ -69,24 +69,5 @@ bool element_name(const GUID& guid, pfc::string8& out);
 GUID find_element(const char* name);
 inline GUID playlist_view_guid() { return find_element("Playlist View"); }
 
-// A hosted element's scrollable list: the first child window of `parent` with a vertical scrollbar.
-HWND find_vscroll_window(HWND parent);
-// Its vertical scroll state; false without a window or a valid range.
-bool get_vscroll(HWND list, SCROLLINFO& si);
-// Scrolls it to a position (as if its thumb were dragged there).
-void set_vscroll_pos(HWND list, int pos);
-
-// Elements offered in the Elements menu: user-addable, not containers (they need Default UI's edit mode).
-struct ElementInfo {
-    GUID guid;
-    pfc::string8 name;
-    pfc::string8 group;
-    bool cui = false;      // a Columns UI panel
-    bool playlist = false; // a playlist view: shown in the playlist editor
-};
-std::vector<ElementInfo> list_elements();
-// Columns UI panels offered in their own menu (none without Columns UI). Panels named like one of
-// `elements` (a component registering both kinds) are left out; playlist views are always offered.
-std::vector<ElementInfo> list_cui_panels(const std::vector<ElementInfo>& elements);
 
 } // namespace wsz

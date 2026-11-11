@@ -3,7 +3,6 @@
 #include "common/balance_dsp.h"
 #include "common/config.h"
 #include "common/docking.h"
-#include "common/dpi.h"
 #include "common/eq.h"
 #include "common/guids.h"
 #include "classic/eq_window.h"

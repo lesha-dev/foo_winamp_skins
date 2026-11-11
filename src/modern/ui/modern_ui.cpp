@@ -1,14 +1,15 @@
 // "Winamp Modern Skins" user interface: runs the modern skin engine (src/modern) on foobar2000.
 // One layered window per shown layout, all owned by a hidden application window.
-#include "stdafx.h"
-#include "balance_dsp.h"
-#include "config.h"
-#include "eq.h"
-#include "guids.h"
-#include "player.h"
-#include "skins_folder.h"
-#include "hosted_element.h"
-#include "version.h"
+#include "common/stdafx.h"
+#include "common/balance_dsp.h"
+#include "common/config.h"
+#include "common/docking.h"
+#include "common/eq.h"
+#include "common/guids.h"
+#include "common/player.h"
+#include "common/skins_folder.h"
+#include "common/hosted_element.h"
+#include "common/version.h"
 
 #include "modern/engine.h"
 
@@ -187,6 +188,10 @@ public:
         g_ui = this;
         m_hook = hook;
         m_callbacks = std::make_unique<Callbacks>(*this); // registering needs fb2k services: not before init
+        eq::set_listener([this] {
+            if (m_engine) m_engine->on_eq_changed();
+            sync_toggle_buttons();
+        });
         m_store.load();
         register_classes();
         m_app = CreateWindowExW(0, app_class, L"foobar2000", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr,
@@ -204,6 +209,7 @@ public:
         m_app = nullptr;
         m_vis.release();
         m_callbacks.reset();
+        eq::set_listener(nullptr);
         g_ui = nullptr;
     }
 
@@ -322,6 +328,7 @@ private:
                                      // WM_CLOSE from tools); the others stay owned by the hidden app window.
                                      is_main ? nullptr : m_app, nullptr,
                                      core_api::get_my_instance(), w.get());
+            docking::add(w->wnd);
         }
         w->dirty = true;
         present(*w);
@@ -929,6 +936,9 @@ private:
                     w.resize_mode = o->resize_mode;
                 } else {
                     w.drag = LayoutWindow::Drag::move;
+                    // Snapping and docking as in the classic UI: windows docked to the main window move with it.
+                    const bool is_main = l->container && iequals(l->container->id, "main");
+                    docking::begin_move(w.wnd, is_main || config::lock_ui.get());
                 }
                 GetCursorPos(&w.drag_start);
                 w.drag_rect = {l->screen_x, l->screen_y, l->screen_x + l->width(), l->screen_y + l->height()};
@@ -951,10 +961,7 @@ private:
                         w.captured->pressed = false;
                         w.captured->invalidate();
                     }
-                    l->screen_x = w.drag_rect.left + dx;
-                    l->screen_y = w.drag_rect.top + dy;
-                    SetWindowPos(w.wnd, nullptr, l->screen_x, l->screen_y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                    sync_embedded(w);
+                    docking::move_to_cursor(w.wnd); // position lands in WM_WINDOWPOSCHANGED
                 } else {
                     int nw = w.drag_rect.right - w.drag_rect.left, nh = w.drag_rect.bottom - w.drag_rect.top;
                     if (w.resize_mode.find("right") != std::string::npos || w.resize_mode == "bottomright") nw += dx;
@@ -983,8 +990,15 @@ private:
             w.drag = LayoutWindow::Drag::none;
             Ref<GuiObject> c(w.captured);
             w.captured = nullptr;
+            const std::vector<HWND> followers = docking::moving(w.wnd) ? docking::docked_to(w.wnd) : std::vector<HWND>{};
+            docking::end_move(w.wnd);
             ReleaseCapture();
-            if (was_drag) save_pos(w);
+            if (was_drag) {
+                save_pos(w);
+                for (HWND f : followers)
+                    for (auto& [fl, fw] : m_windows)
+                        if (fw->wnd == f) save_pos(*fw);
+            }
             bool script_handled = false;
             if (c && c->alive()) {
                 c->on_mouse_up(p, b);
@@ -1021,7 +1035,26 @@ private:
         case WM_CLOSE:
             action("close", "", l);
             return 0;
+        case WM_WINDOWPOSCHANGING:
+            // Only user drags snap: other moves come from the skin (UpdateLayeredWindow, scripts).
+            if (docking::moving(wnd)) docking::snap(wnd, reinterpret_cast<WINDOWPOS*>(lp));
+            break;
+        case WM_WINDOWPOSCHANGED: {
+            // Keep the layout's position in step with the window (snapping, docked windows following).
+            const auto* pos = reinterpret_cast<const WINDOWPOS*>(lp);
+            if (!(pos->flags & SWP_NOMOVE) && !IsIconic(wnd)) {
+                RECT r;
+                GetWindowRect(wnd, &r);
+                if (r.left != l->screen_x || r.top != l->screen_y) {
+                    l->screen_x = r.left;
+                    l->screen_y = r.top;
+                    sync_embedded(w);
+                }
+            }
+            break;
+        }
         case WM_DESTROY:
+            docking::remove(wnd);
             w.wnd = nullptr;
             return 0;
         }

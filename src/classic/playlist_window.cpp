@@ -1,11 +1,8 @@
 #include "common/stdafx.h"
 #include "classic/playlist_window.h"
 #include "common/config.h"
-#include "common/docking.h"
-#include "common/dpi.h"
 #include "classic/main_window.h"
 #include "common/player.h"
-#include "common/playlist_actions.h"
 #include "classic/text_font.h"
 
 #include <shellapi.h>

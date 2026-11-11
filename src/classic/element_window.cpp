@@ -1,7 +1,6 @@
 #include "common/stdafx.h"
 #include "classic/element_window.h"
 #include "common/config.h"
-#include "common/docking.h"
 #include "classic/main_window.h"
 #include "common/resource.h"
 

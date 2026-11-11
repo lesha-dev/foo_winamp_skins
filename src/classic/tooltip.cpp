@@ -1,5 +1,5 @@
 #include "common/stdafx.h"
-#include "common/tooltip.h"
+#include "classic/tooltip.h"
 #include "common/config.h"
 
 #include <commctrl.h>

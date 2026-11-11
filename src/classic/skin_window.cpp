@@ -2,7 +2,6 @@
 #include "classic/skin_window.h"
 #include "common/config.h"
 #include "common/docking.h"
-#include "common/dpi.h"
 #include "classic/main_window.h"
 
 namespace wsz {
