@@ -1,0 +1,467 @@
+// Text objects, fonts (skin TrueType files, system fonts, bitmap fonts) and the visualizer.
+#include "modern/engine.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <map>
+
+namespace wsz::modern {
+
+namespace {
+
+// Family name from a TrueType/OpenType 'name' table (nameID 1).
+std::wstring ttf_family(const std::vector<uint8_t>& d) {
+    auto u16 = [&](size_t o) -> unsigned { return o + 2 <= d.size() ? (d[o] << 8) | d[o + 1] : 0; };
+    auto u32 = [&](size_t o) -> uint32_t { return o + 4 <= d.size() ? (uint32_t(u16(o)) << 16) | u16(o + 2) : 0; };
+    if (d.size() < 12) return {};
+    const unsigned ntables = u16(4);
+    for (unsigned i = 0; i < ntables; ++i) {
+        const size_t rec = 12 + size_t(i) * 16;
+        if (rec + 16 > d.size()) break;
+        if (std::memcmp(&d[rec], "name", 4) != 0) continue;
+        const size_t tab = u32(rec + 8);
+        const unsigned count = u16(tab + 2);
+        const size_t strings = tab + u16(tab + 4);
+        std::wstring mac;
+        for (unsigned k = 0; k < count; ++k) {
+            const size_t r = tab + 6 + size_t(k) * 12;
+            const unsigned platform = u16(r), name_id = u16(r + 6), len = u16(r + 8), off = u16(r + 10);
+            if (name_id != 1) continue;
+            const size_t s = strings + off;
+            if (s + len > d.size()) continue;
+            if (platform == 3 || platform == 0) {
+                std::wstring w;
+                for (unsigned j = 0; j + 1 < len; j += 2) w += wchar_t((d[s + j] << 8) | d[s + j + 1]);
+                if (!w.empty()) return w;
+            } else if (platform == 1 && mac.empty()) {
+                for (unsigned j = 0; j < len; ++j) mac += wchar_t(d[s + j]);
+            }
+        }
+        return mac;
+    }
+    return {};
+}
+
+// Glyph cell in a bitmap font (Winamp text.bmp layout): column, row.
+bool bitmap_glyph(wchar_t ch, int& col, int& row) {
+    switch (ch) {
+    case L'Ä': case L'ä': col = 2; row = 2; return true; // A umlaut
+    case L'Ö': case L'ö': col = 1; row = 2; return true;
+    case L'Å': case L'å': col = 0; row = 2; return true;
+    default: break;
+    }
+    if (ch >= L'A' && ch <= L'Z') { col = ch - L'A'; row = 0; return true; }
+    if (ch >= L'a' && ch <= L'z') { col = ch - L'a'; row = 0; return true; }
+    if (ch == L' ') { col = 30; row = 0; return true; }
+    if (ch == L'"') { col = 26; row = 0; return true; }
+    if (ch == L'@') { col = 27; row = 0; return true; }
+    if (ch >= L'0' && ch <= L'9') { col = ch - L'0'; row = 1; return true; }
+    row = 1;
+    switch (ch) {
+    case L'.': col = 11; return true;
+    case L':': col = 12; return true;
+    case L'(': col = 13; return true;
+    case L')': col = 14; return true;
+    case L'-': col = 15; return true;
+    case L'\'': case L'`': col = 16; return true;
+    case L'!': col = 17; return true;
+    case L'_': col = 18; return true;
+    case L'+': col = 19; return true;
+    case L'\\': col = 20; return true;
+    case L'/': col = 21; return true;
+    case L'[': case L'{': case L'<': col = 22; return true;
+    case L']': case L'}': case L'>': col = 23; return true;
+    case L'~': case L'^': col = 24; return true;
+    case L'&': col = 25; return true;
+    case L'%': col = 26; return true;
+    case L',': col = 27; return true;
+    case L'=': col = 28; return true;
+    case L'$': col = 29; return true;
+    case L'#': col = 30; return true;
+    case L'?': col = 3; row = 2; return true;
+    case L'*': col = 4; row = 2; return true;
+    default: col = 30; row = 0; return true;
+    }
+}
+
+std::wstring format_time(int ms, bool hours) {
+    if (ms < 0) ms = 0;
+    int s = ms / 1000;
+    wchar_t buf[32];
+    if (hours && s >= 3600) swprintf(buf, 32, L"%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+    else swprintf(buf, 32, L"%d:%02d", s / 60, s % 60);
+    return buf;
+}
+
+} // namespace
+
+struct Engine::FontCache {
+    std::map<std::string, std::wstring> faces; // font id -> installed family
+    std::vector<HANDLE> resources;
+    std::map<std::wstring, HFONT> fonts;
+    HDC dc = nullptr;
+    ~FontCache() {
+        for (auto& [k, f] : fonts) DeleteObject(f);
+        for (HANDLE h : resources) RemoveFontMemResourceEx(h);
+        if (dc) DeleteDC(dc);
+    }
+};
+
+void Engine::FontCacheDeleter::operator()(FontCache* f) const { delete f; }
+
+namespace {
+
+std::wstring face_for(Engine& e, Engine::FontCache& fc, const std::string& font, bool& bitmap, const FontDef*& def) {
+    def = e.skin().font(font);
+    bitmap = def && def->bitmap;
+    if (bitmap) return {};
+    auto it = fc.faces.find(to_lower(font));
+    if (it != fc.faces.end()) return it->second;
+    std::wstring face;
+    if (def) {
+        if (const auto* data = e.skin().file(def->file)) {
+            face = ttf_family(*data);
+            DWORD n = 0;
+            if (HANDLE h = AddFontMemResourceEx(const_cast<uint8_t*>(data->data()), DWORD(data->size()), nullptr, &n))
+                fc.resources.push_back(h);
+        }
+    }
+    if (face.empty()) face = widen(font.empty() ? std::string("Arial") : font);
+    fc.faces[to_lower(font)] = face;
+    return face;
+}
+
+HFONT get_font(Engine::FontCache& fc, const std::wstring& face, int size, bool bold, bool italic, bool aa) {
+    const std::wstring key = face + L"|" + std::to_wstring(size) + (bold ? L"b" : L"") + (italic ? L"i" : L"") + (aa ? L"a" : L"");
+    auto it = fc.fonts.find(key);
+    if (it != fc.fonts.end()) return it->second;
+    const int height = std::max(1, MulDiv(size, 72, 96));
+    HFONT f = CreateFontW(-height, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, italic, FALSE, FALSE, DEFAULT_CHARSET,
+                          OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, aa ? ANTIALIASED_QUALITY : NONANTIALIASED_QUALITY,
+                          DEFAULT_PITCH | FF_DONTCARE, face.c_str());
+    fc.fonts[key] = f;
+    return f;
+}
+
+} // namespace
+
+int Engine::measure_text(const std::wstring& text, const Text& st) {
+    if (!m_fonts) m_fonts.reset(new FontCache());
+    bool bitmap = false;
+    const FontDef* def = nullptr;
+    const std::wstring face = face_for(*this, *m_fonts, st.font, bitmap, def);
+    if (bitmap) return int(text.size()) * (def->charwidth + def->hspacing);
+    if (!m_fonts->dc) m_fonts->dc = CreateCompatibleDC(nullptr);
+    HGDIOBJ old = SelectObject(m_fonts->dc, get_font(*m_fonts, face, st.font_size, st.bold, st.italic, st.antialias));
+    SIZE sz{};
+    GetTextExtentPoint32W(m_fonts->dc, text.c_str(), int(text.size()), &sz);
+    SelectObject(m_fonts->dc, old);
+    return sz.cx;
+}
+
+void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& st, int alpha, int scroll) {
+    if (text.empty() || r.right <= r.left || r.bottom <= r.top) return;
+    if (!m_fonts) m_fonts.reset(new FontCache());
+    bool bitmap = false;
+    const FontDef* def = nullptr;
+    const std::wstring face = face_for(*this, *m_fonts, st.font, bitmap, def);
+    const int tw = measure_text(text, st);
+    const int rw = r.right - r.left, rh = r.bottom - r.top;
+    int x;
+    if (st.ticker && tw > rw) x = r.left - scroll;
+    else if (st.align == "center") x = r.left + (rw - tw) / 2;
+    else if (st.align == "right") x = r.right - tw;
+    else x = r.left;
+    x += st.offset_x;
+
+    if (bitmap) {
+        BitmapRef img = m_skin->bitmap(def->file);
+        const int cw = def->charwidth, ch = def->charheight;
+        if (!img || cw <= 0 || ch <= 0) return;
+        int y = r.top + st.offset_y;
+        if (st.valign == "center") y += (rh - ch) / 2;
+        else if (st.valign == "bottom") y = r.bottom - ch;
+        auto draw_run = [&](int x0) {
+            int cx = x0;
+            for (wchar_t c : text) {
+                int col, row;
+                bitmap_glyph(c, col, row);
+                const RECT src{col * cw, row * ch, col * cw + cw, row * ch + ch};
+                s.draw(img, src, RECT{cx, y, cx + cw, y + ch}, alpha);
+                cx += cw + def->hspacing;
+            }
+        };
+        draw_run(x);
+        if (st.ticker && tw > rw) draw_run(x + tw + 3 * (cw + def->hspacing));
+        return;
+    }
+
+    // TrueType: render white-on-black coverage, then tint.
+    FontCache& fc = *m_fonts;
+    if (!fc.dc) fc.dc = CreateCompatibleDC(nullptr);
+    HFONT font = get_font(fc, face, st.font_size, st.bold, st.italic, st.antialias);
+    HGDIOBJ oldf = SelectObject(fc.dc, font);
+    TEXTMETRICW tm{};
+    GetTextMetricsW(fc.dc, &tm);
+    const int th = tm.tmHeight;
+    const int bw = std::min(tw + 4, 8192), bh = std::max(th, 1);
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = bw;
+    bi.bmiHeader.biHeight = -bh;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(fc.dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!dib) {
+        SelectObject(fc.dc, oldf);
+        return;
+    }
+    HGDIOBJ oldb = SelectObject(fc.dc, dib);
+    std::memset(bits, 0, size_t(bw) * bh * 4);
+    SetBkMode(fc.dc, TRANSPARENT);
+    SetTextColor(fc.dc, RGB(255, 255, 255));
+    TextOutW(fc.dc, 0, 0, text.c_str(), int(text.size()));
+    GdiFlush();
+    std::vector<uint8_t> cov(size_t(bw) * bh);
+    const auto* px = static_cast<const uint32_t*>(bits);
+    for (size_t i = 0; i < cov.size(); ++i) {
+        const uint32_t p = px[i];
+        cov[i] = uint8_t(std::max({(p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF}));
+    }
+    SelectObject(fc.dc, oldb);
+    SelectObject(fc.dc, oldf);
+    DeleteObject(dib);
+
+    int y = r.top + st.offset_y;
+    if (st.valign == "center" || st.valign.empty()) y += (rh - th) / 2;
+    else if (st.valign == "bottom") y = r.bottom - th;
+    auto blit = [&](int x0) {
+        if (st.shadow) s.blend_mask(cov, bw, bh, x0 + st.shadow_x, y + st.shadow_y, st.shadow_color, alpha);
+        s.blend_mask(cov, bw, bh, x0, y, st.color, alpha);
+    };
+    blit(x);
+    if (st.ticker && tw > rw) blit(x + tw + 30);
+}
+
+// --- Text --------------------------------------------------------------------------------------
+
+bool Text::apply_param(const std::string& n, const std::string& v) {
+    if (n == "text") text = widen(v);
+    else if (n == "default") default_text = widen(v);
+    else if (n == "display") {
+        display = to_lower(v);
+        if (display == "timeremaining") time_remaining = true;
+    } else if (n == "font") font = v;
+    else if (n == "fontsize") font_size = std::max(1, parse_int(v, 14));
+    else if (n == "color") m_engine->skin().color(v, color);
+    else if (n == "shadowcolor") { m_engine->skin().color(v, shadow_color); shadow = true; }
+    else if (n == "shadowx") { shadow_x = parse_int(v); shadow = true; }
+    else if (n == "shadowy") { shadow_y = parse_int(v); shadow = true; }
+    else if (n == "align") align = to_lower(v);
+    else if (n == "valign") valign = to_lower(v);
+    else if (n == "bold") bold = parse_bool(v);
+    else if (n == "italic") italic = parse_bool(v);
+    else if (n == "antialias") antialias = parse_bool(v, true);
+    else if (n == "ticker") ticker = parse_bool(v);
+    else if (n == "offsetx") offset_x = parse_int(v);
+    else if (n == "offsety") offset_y = parse_int(v);
+    else if (n == "showlen") show_len = parse_bool(v);
+    else if (n == "timeroffstyle") timer_off_style = v;
+    else if (n == "forceupcase" || n == "forceuppercase" || n == "forcelocase" || n == "forcelowercase" || n == "nograb" ||
+             n == "wrap" || n == "forcefixed" || n == "timecolonwidth" || n == "tickerstep" || n == "cbsource" ||
+             n == "altshadowcolor" || n == "altshadowx" || n == "altshadowy" || n == "altvalign" || n == "timerhours" ||
+             n == "timerhoursrollover" || n == "underline")
+        return true;
+    else return GuiObject::apply_param(n, v);
+    invalidate();
+    return true;
+}
+
+std::wstring Text::shown_text() const {
+    if (!alternate.empty()) return alternate;
+    if (!display.empty() && m_engine) {
+        Host& h = m_engine->host();
+        const int st = h.play_status();
+        if (display == "songname" || display == "songtitle") {
+            if (st == 0 && h.title().empty()) return default_text;
+            std::wstring t = h.title();
+            if (show_len && h.length_ms() > 0) t += L" (" + format_time(h.length_ms(), false) + L")";
+            return t;
+        }
+        if (display == "songartist") return h.metadata(L"artist");
+        if (display == "songalbum") return h.metadata(L"album");
+        if (display == "songlength") return h.length_ms() > 0 ? format_time(h.length_ms(), true) : std::wstring();
+        if (display == "songinfo" || display == "songinfo_localise") return st == 0 ? std::wstring() : h.song_info();
+        if (display == "songbitrate") return st == 0 ? std::wstring() : std::to_wstring(h.bitrate());
+        if (display == "songsamplerate") return st == 0 ? std::wstring() : std::to_wstring((h.samplerate() + 500) / 1000);
+        if (display == "time" || display == "timeelapsed" || display == "timeremaining") {
+            if (st == 0) {
+                const int style = parse_int(timer_off_style, 0);
+                return style == 1 ? L"00:00" : style == 2 ? L"" : style == 3 ? L"0:00:00" : L"  :  ";
+            }
+            const int len = h.length_ms(), pos = h.position_ms();
+            if (time_remaining && len > 0) return L"-" + format_time(len - pos, false);
+            return format_time(pos, false);
+        }
+    }
+    return text.empty() ? default_text : text;
+}
+
+int Text::text_width() const { return m_engine ? m_engine->measure_text(shown_text(), *this) : 0; }
+int Text::auto_width() const { return text_width(); }
+
+void Text::paint(Surface& s, int a) {
+    if (!m_engine) return;
+    std::wstring t = shown_text();
+    m_engine->draw_text(s, m_rect, t, *this, a, ticker_offset);
+}
+
+bool Text::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    if (b == MouseButton::left && (display == "time" || display == "timeelapsed" || display == "timeremaining")) {
+        time_remaining = !time_remaining;
+        invalidate();
+        return true;
+    }
+    return false;
+}
+
+bool Text::tick(double now) {
+    if (!is_visible()) return false;
+    bool dirty = false;
+    if (!display.empty()) {
+        std::wstring t = shown_text();
+        if (t != last_shown) {
+            last_shown = std::move(t);
+            dirty = true;
+        }
+    }
+    if (ticker && now >= ticker_next) {
+        ticker_next = now + 0.05;
+        const int tw = text_width();
+        if (tw > width()) {
+            ticker_offset = (ticker_offset + 1) % (tw + 30);
+            dirty = true;
+        } else if (ticker_offset) {
+            ticker_offset = 0;
+            dirty = true;
+        }
+    }
+    return dirty;
+}
+
+// --- Vis ---------------------------------------------------------------------------------------
+
+bool Vis::apply_param(const std::string& n, const std::string& v) {
+    if (n.compare(0, 9, "colorband") == 0 && n.size() > 9 && n != "colorbandpeak") {
+        const int i = parse_int(n.substr(9)) - 1;
+        if (i >= 0 && i < 16) m_engine->skin().color(v, bands[i]);
+    } else if (n == "colorallbands") {
+        COLORREF c;
+        if (m_engine->skin().color(v, c))
+            for (auto& b : bands) b = c;
+    } else if (n == "colorbandpeak") m_engine->skin().color(v, peak);
+    else if (n.compare(0, 8, "colorosc") == 0 && n != "colorallosc") {
+        const int i = parse_int(n.substr(8)) - 1;
+        if (i >= 0 && i < 5) m_engine->skin().color(v, osc[i]);
+    } else if (n == "colorallosc") {
+        COLORREF c;
+        if (m_engine->skin().color(v, c))
+            for (auto& o : osc) o = c;
+    } else if (n == "mode") mode = parse_int(v, 1);
+    else if (n == "peaks") peaks = parse_bool(v, true);
+    else if (n == "falloff") falloff = parse_int(v, 2);
+    else if (n == "peakfalloff") peak_falloff = parse_int(v, 2);
+    else if (n == "oscstyle") osc_style = to_lower(v);
+    else if (n == "bandwidth") bandwidth = to_lower(v);
+    else if (n == "gammagroup" || n == "fps" || n == "coloring" || n == "channel" || n == "fliph" || n == "flipv") return true;
+    else return GuiObject::apply_param(n, v);
+    return true;
+}
+
+void Vis::on_init() {
+    // Winamp's default analyser colors when the skin gives none.
+    static const COLORREF defaults[16] = {RGB(24, 132, 8), RGB(41, 148, 0), RGB(50, 156, 16), RGB(57, 165, 33),
+                                          RGB(41, 181, 41), RGB(49, 189, 49), RGB(57, 197, 57), RGB(66, 206, 66),
+                                          RGB(66, 222, 66), RGB(74, 230, 74), RGB(148, 222, 33), RGB(189, 222, 41),
+                                          RGB(214, 181, 33), RGB(214, 165, 24), RGB(222, 115, 16), RGB(239, 49, 16)};
+    bool any = false;
+    for (auto b : bands) any |= b != 0;
+    if (!any)
+        for (int i = 0; i < 16; ++i) bands[i] = defaults[i];
+    bool anyo = false;
+    for (auto o : osc) anyo |= o != 0;
+    if (!anyo)
+        for (auto& o : osc) o = RGB(255, 255, 255);
+}
+
+bool Vis::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    if (b == MouseButton::left) {
+        mode = (mode + 1) % 3;
+        invalidate();
+    }
+    return true;
+}
+
+void Vis::paint(Surface& s, int a) {
+    if (mode == 0 || !m_engine) return;
+    float spec[75] = {}, wave[576] = {};
+    const bool have = m_engine->host().vis_data(spec, wave);
+    const int W = width(), H = height();
+    if (W <= 0 || H <= 0) return;
+    auto col = [&](COLORREF c) { return premul(255, GetRValue(c), GetGValue(c), GetBValue(c)); };
+    if (mode == 1) {
+        const bool thin = bandwidth == "thin";
+        const int nbars = thin ? std::max(1, W) : std::max(1, W / 4);
+        levels.resize(nbars);
+        peak_levels.resize(nbars);
+        peak_speed.resize(nbars);
+        const float fall = 0.6f + falloff * 0.6f;
+        for (int i = 0; i < nbars; ++i) {
+            float v = 0;
+            if (have) {
+                const int b0 = i * 75 / nbars, b1 = std::max(b0 + 1, (i + 1) * 75 / nbars);
+                for (int k = b0; k < b1 && k < 75; ++k) v = std::max(v, spec[k]);
+            }
+            float hgt = v * H;
+            levels[i] = std::max(hgt, levels[i] - fall);
+            if (levels[i] >= peak_levels[i]) {
+                peak_levels[i] = levels[i];
+                peak_speed[i] = 0;
+            } else {
+                peak_speed[i] += 0.05f * (peak_falloff + 1);
+                peak_levels[i] = std::max(0.f, peak_levels[i] - peak_speed[i]);
+            }
+        }
+        const int bw = thin ? 1 : 3;
+        for (int i = 0; i < nbars; ++i) {
+            const int bx = m_rect.left + (thin ? i : i * 4);
+            const int lv = int(levels[i]);
+            for (int yy = 0; yy < lv && yy < H; ++yy) {
+                const int band = std::clamp(yy * 16 / H, 0, 15);
+                s.fill(RECT{bx, m_rect.bottom - 1 - yy, bx + bw, m_rect.bottom - yy}, col(bands[band]));
+            }
+            if (peaks && peak_levels[i] >= 1) {
+                const int py = m_rect.bottom - 1 - std::min(H - 1, int(peak_levels[i]));
+                s.fill(RECT{bx, py, bx + bw, py + 1}, col(peak));
+            }
+        }
+        (void)a;
+    } else if (mode == 2 && have) {
+        int prev = -1;
+        for (int x0 = 0; x0 < W; ++x0) {
+            const float v = wave[x0 * 576 / W];
+            const int yy = std::clamp(int((1.0f - (v + 1.0f) / 2.0f) * (H - 1)), 0, H - 1);
+            const int ci = std::clamp(std::abs(yy - H / 2) * 5 / std::max(1, H / 2 + 1), 0, 4);
+            const int y0 = prev < 0 ? yy : std::min(prev, yy), y1 = prev < 0 ? yy : std::max(prev, yy);
+            if (osc_style == "dots") s.fill(RECT{m_rect.left + x0, m_rect.top + yy, m_rect.left + x0 + 1, m_rect.top + yy + 1}, col(osc[ci]));
+            else s.fill(RECT{m_rect.left + x0, m_rect.top + y0, m_rect.left + x0 + 1, m_rect.top + y1 + 1}, col(osc[ci]));
+            prev = yy;
+        }
+    }
+}
+
+} // namespace wsz::modern

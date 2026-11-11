@@ -1,0 +1,110 @@
+#pragma once
+// Non-visual script classes.
+
+#include "modern/surface.h"
+#include "modern/maki_classes.h"
+
+#include <map>
+#include <string>
+#include <vector>
+
+namespace wsz::modern {
+
+class Script;
+
+// One per script: System.* functions and events.
+class SystemObject : public ScriptObject {
+public:
+    SystemObject(Engine* e, Script* s) : ScriptObject(e, cls::System), script(s) {}
+    Script* script;
+};
+
+class Timer : public ScriptObject {
+public:
+    explicit Timer(Engine* e);
+    ~Timer() override;
+    void kill() override;
+    int delay = 0; // ms
+    bool running = false;
+    double next = 0;
+    void start();
+    void stop();
+};
+
+// <bitmap> used as a lookup table (getValue / inRegion).
+class MapObject : public ScriptObject {
+public:
+    explicit MapObject(Engine* e) : ScriptObject(e, cls::Map) {}
+    BitmapRef bmp;
+    int value(int x, int y) const; // red-channel value 0..255, -1 outside
+    bool in_region(int x, int y) const;
+};
+
+class RegionObject : public ScriptObject {
+public:
+    explicit RegionObject(Engine* e) : ScriptObject(e, cls::Region) {}
+    int w = 0, h = 0, ox = 0, oy = 0;
+    std::vector<uint8_t> mask; // w*h, 1 = inside
+    bool contains(int x, int y) const;
+};
+
+class ListObject : public ScriptObject {
+public:
+    explicit ListObject(Engine* e) : ScriptObject(e, cls::List) {}
+    std::vector<Value> items;
+};
+
+class BitListObject : public ScriptObject {
+public:
+    explicit BitListObject(Engine* e) : ScriptObject(e, cls::BitList) {}
+    std::vector<bool> bits;
+};
+
+class PopupMenuObject : public ScriptObject {
+public:
+    explicit PopupMenuObject(Engine* e) : ScriptObject(e, cls::PopupMenu) {}
+    struct Item {
+        int kind = 0; // 0 command, 1 separator, 2 submenu
+        std::wstring text;
+        int id = 0;
+        bool checked = false, disabled = false;
+        Ref<ScriptObject> sub;
+    };
+    std::vector<Item> items;
+    int popup(int x, int y); // returns the chosen command id or -1
+};
+
+// Config / ConfigItem / ConfigAttribute: skin-defined settings persisted via the host.
+class ConfigItemObject;
+class ConfigAttributeObject : public ScriptObject {
+public:
+    ConfigAttributeObject(Engine* e, ConfigItemObject* item, std::wstring name);
+    ConfigItemObject* item;
+    std::wstring name;
+    std::wstring data;
+    void set(const std::wstring& v, bool notify);
+};
+
+class ConfigItemObject : public ScriptObject {
+public:
+    ConfigItemObject(Engine* e, std::wstring name) : ScriptObject(e, cls::ConfigItem), name(std::move(name)) {}
+    std::wstring name;
+    std::vector<Ref<ConfigAttributeObject>> attrs;
+    ConfigAttributeObject* find(const std::wstring& n) const;
+};
+
+class ConfigObject : public ScriptObject {
+public:
+    explicit ConfigObject(Engine* e) : ScriptObject(e, cls::Config) {}
+};
+
+// Instances of classes we don't implement (methods are stubs).
+class GenericObject : public ScriptObject {
+public:
+    GenericObject(Engine* e, ClassId c) : ScriptObject(e, c) {}
+};
+
+// Registry of ConfigItems shared by all scripts of the skin.
+ConfigItemObject* config_item(Engine& e, const std::wstring& name, bool create);
+
+} // namespace wsz::modern

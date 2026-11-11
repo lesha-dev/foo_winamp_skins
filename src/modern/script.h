@@ -1,0 +1,84 @@
+#pragma once
+// A loaded .maki script and the interpreter that runs it.
+
+#include "modern/maki_classes.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace wsz::modern {
+
+class Group;
+
+class Script {
+public:
+    // Parses compiled MAKI (format 0x16/0x17). Throws std::runtime_error.
+    Script(Engine& e, const std::vector<uint8_t>& data, std::string name);
+    ~Script();
+
+    const std::string& name() const { return m_name; }
+
+    // <script param="...">, the group it belongs to (null for skin-level scripts) and its System object.
+    std::wstring param;
+    Group* group = nullptr;
+    ScriptObject* system() const { return m_system.get(); }
+    void set_system(ScriptObject* s);
+
+    // Stops running events (fatal error or unload).
+    bool disabled = false;
+
+    // Fires a named event (lowercase) at an object: runs every handler bound to a variable that holds it.
+    // `handled` is set when at least one handler ran. Returns the last handler's return value.
+    Value fire(ScriptObject* obj, std::string_view lname, const Value* args, int nargs, bool* handled = nullptr);
+
+    // Whether any handler for the event exists at all (cheap check before building arguments).
+    bool listens(std::string_view lname) const;
+
+    // Values of variables currently referencing objects (for liveness bookkeeping).
+    void drop_references(ScriptObject* obj);
+
+private:
+    struct Var {
+        Value v;
+        VType decl = VType::Int; // basic type of the variable
+        ClassId cls = -1;        // object variables: declared class
+        int class_var = -1;      // variables of a script-defined class: the class variable's index
+        bool is_class = false;   // a script-defined class (events attach to it)
+    };
+    struct Dlf {
+        std::string name; // lowercase
+        ClassId cls = -1;
+        const MethodSig* sig = nullptr;
+    };
+    struct Event {
+        int var;
+        int dlf;
+        int offset;
+    };
+    struct Slot {
+        Value v;
+        int var = -1; // variable it was pushed from, for assignments
+    };
+
+    friend class Vm;
+    Value run(int offset, const Value* args, int nargs);
+    void assign(int var, const Value& v);
+    void call_method(int dlf, int nparams);
+    void instantiate(int type);
+    bool holds(const Var& var, ScriptObject* obj) const;
+
+    Engine& m_engine;
+    std::string m_name;
+    std::vector<ClassId> m_types;
+    std::vector<Dlf> m_dlfs;
+    std::vector<Var> m_vars;
+    std::vector<Event> m_events;
+    std::vector<uint8_t> m_code;
+    Ref<ScriptObject> m_system;
+    std::vector<Slot> m_stack;
+    bool m_complete = false;
+    int m_depth = 0;
+};
+
+} // namespace wsz::modern

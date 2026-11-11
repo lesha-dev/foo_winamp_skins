@@ -94,6 +94,27 @@ std::vector<Entry> list(const std::wstring& dir) {
     return out;
 }
 
+std::vector<Entry> list_modern() {
+    std::vector<Entry> out;
+    const std::wstring dir = path();
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return out;
+    do {
+        const std::wstring name = fd.cFileName;
+        if (name == L"." || name == L"..") continue;
+        const std::wstring full = dir + L"\\" + name;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (GetFileAttributesW((full + L"\\skin.xml").c_str()) != INVALID_FILE_ATTRIBUTES) out.push_back({ name, full });
+        } else if (has_ext(name, L".wal")) {
+            out.push_back({ name.substr(0, name.size() - 4), full });
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return StrCmpLogicalW(a.name.c_str(), b.name.c_str()) < 0; });
+    return out;
+}
+
 void open_in_explorer() { open_in_explorer(path()); }
 
 void open_in_explorer(const std::wstring& dir) {

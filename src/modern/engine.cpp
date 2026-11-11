@@ -1,0 +1,513 @@
+#include "modern/engine.h"
+#include "modern/objects.h"
+
+#include <algorithm>
+
+namespace wsz::modern {
+
+namespace {
+
+Value default_value(const MethodSig* sig) {
+    if (!sig) return Value::of_int(0);
+    switch (sig->ret) {
+    case VType::String: return Value::of_string({});
+    case VType::Object: return Value::null_object();
+    case VType::Float: return Value::of_float(0);
+    case VType::Double: return Value::of_double(0);
+    case VType::Bool: return Value::of_bool(false);
+    default: return Value::of_int(0);
+    }
+}
+
+struct TagClass {
+    const char* tag;
+    ClassId cls;
+};
+
+} // namespace
+
+Engine::Engine(Host& host, std::unique_ptr<SkinData> skin) : m_host(host), m_skin(std::move(skin)) {
+    register_all_methods();
+    QueryPerformanceFrequency(&m_freq);
+    QueryPerformanceCounter(&m_t0);
+}
+
+Engine::~Engine() { stop(); }
+
+double Engine::now() const {
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return double(t.QuadPart - m_t0.QuadPart) / double(m_freq.QuadPart);
+}
+
+void Engine::log(const std::string& msg) { m_host.log(msg); }
+
+Container* Engine::find_container(const std::string& id) const {
+    for (const auto& c : m_containers)
+        if (iequals(c->id, id)) return c.get();
+    return nullptr;
+}
+
+Container* Engine::new_container(const std::string& id) {
+    Ref<Container> c(new Container(this));
+    c->id = id;
+    c->dynamic = true;
+    m_containers.push_back(c);
+    return c.get();
+}
+
+std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
+    const std::string file = node.get("file");
+    const auto* data = m_skin->file(file, node.dir);
+    if (!data) {
+        m_skin->warn("missing script: " + file);
+        return nullptr;
+    }
+    try {
+        auto s = std::make_unique<Script>(*this, *data, file);
+        s->param = widen(node.get("param"));
+        s->group = group;
+        Ref<ScriptObject> sys(new SystemObject(this, s.get()));
+        s->set_system(sys.get());
+        return s;
+    } catch (const std::exception& e) {
+        m_skin->warn("script " + file + ": " + e.what());
+        return nullptr;
+    }
+}
+
+void Engine::start() {
+    if (m_started) return;
+    m_started = true;
+    // Containers and layouts.
+    for (const XmlNode* cn : m_skin->containers()) {
+        Ref<Container> c(new Container(this));
+        c->id = cn->get("id");
+        c->name = widen(cn->get("name", c->id));
+        c->default_x = cn->get_int("default_x", -1);
+        c->default_y = cn->get_int("default_y", -1);
+        // The player window ("main") is always shown, like Winamp.
+        c->default_visible = iequals(c->id, "main") || parse_bool(cn->get("default_visible", "1"), true);
+        for (const auto& ln : cn->children) {
+            if (ln->tag != "layout") continue;
+            Ref<Layout> l(new Layout(this, c.get()));
+            l->tag = "layout";
+            for (const auto& [k, v] : ln->attrs) l->set_param(k, v);
+            // A layout may name a groupdef as its content.
+            if (const XmlNode* def = m_skin->groupdef(ln->get("id"))) {
+                (void)def;
+            }
+            fill_group(*l, *ln);
+            l->on_init();
+            if (!l->w_set) l->w = l->default_w;
+            if (!l->h_set) l->h = l->default_h;
+            c->layouts.push_back(l);
+        }
+        if (!c->layouts.empty()) c->current = c->layouts.front().get();
+        m_containers.push_back(c);
+    }
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts) l->layout_now();
+
+    // Scripts: group scripts (inner groups first), then skin-level ones. Scripts may add containers.
+    const std::vector<Ref<Container>> initial = m_containers;
+    for (const auto& c : initial) {
+        const std::vector<Ref<Layout>> layouts = c->layouts;
+        for (const auto& l : layouts) start_scripts(*l);
+    }
+    for (const XmlNode* sn : m_skin->scripts()) {
+        if (auto s = load_script(*sn, nullptr)) {
+            Script* raw = s.get();
+            m_skin_scripts.push_back(std::move(s));
+            start_script(*raw);
+        }
+    }
+    for (const auto& c : initial)
+        if (c->default_visible && !c->visible) c->show();
+}
+
+void Engine::stop() {
+    if (!m_started) return;
+    fire_system("onscriptunloading");
+    const std::vector<Ref<Container>> all = m_containers;
+    for (const auto& c : all)
+        for (const auto& l : c->layouts)
+            if (l->shown) hide(l.get());
+    for (const auto& c : all) {
+        for (const auto& l : c->layouts) l->kill();
+        c->kill();
+    }
+    m_containers.clear();
+    m_skin_scripts.clear();
+    m_live_scripts.clear();
+    m_timers.clear();
+    m_instances.clear();
+    config_items.clear();
+    m_started = false;
+}
+
+void Engine::start_script(Script& s) {
+    m_live_scripts.insert(&s);
+    Value none;
+    Script* prev = m_current;
+    m_current = &s;
+    s.fire(s.system(), "onscriptloaded", nullptr, 0);
+    m_current = prev;
+    // XUI parameters passed to a custom object reach its scripts after load.
+    if (s.group && !s.group->xui_params.empty()) {
+        for (const auto& [k, v] : s.group->xui_params) {
+            Value args[2] = {Value::of_string(widen(k)), Value::of_string(widen(v))};
+            s.fire(s.system(), "onsetxuiparam", args, 2);
+        }
+    }
+}
+
+void Engine::collect_scripts(Group& g, std::vector<Script*>& out) {
+    for (const auto& c : g.children)
+        if (auto* sub = dynamic_cast<Group*>(c.get())) collect_scripts(*sub, out);
+    for (const auto& s : g.scripts) out.push_back(s.get());
+}
+
+void Engine::start_scripts(Group& g) {
+    std::vector<Script*> list;
+    collect_scripts(g, list);
+    for (Script* s : list)
+        if (!m_live_scripts.count(s)) start_script(*s);
+}
+
+void Engine::stop_scripts(Group& g) {
+    std::vector<Script*> list;
+    collect_scripts(g, list);
+    for (Script* s : list) {
+        if (!m_live_scripts.count(s)) continue;
+        s->fire(s->system(), "onscriptunloading", nullptr, 0);
+        m_live_scripts.erase(s);
+    }
+}
+
+Value Engine::fire(ScriptObject* obj, std::string_view lname, const Value* args, int nargs) {
+    Value ret = Value::of_int(0);
+    last_fire_handled = false;
+    if (!obj) return ret;
+    Ref<ScriptObject> keep(obj);
+    bool any = false;
+    // Snapshot: handlers may load or unload scripts.
+    std::vector<Script*> scripts;
+    scripts.reserve(m_live_scripts.size());
+    for (Script* s : m_live_scripts) scripts.push_back(s);
+    for (Script* s : scripts) {
+        if (!m_live_scripts.count(s) || s->disabled) continue;
+        Script* prev = m_current;
+        m_current = s;
+        bool handled = false;
+        Value r = s->fire(obj, lname, args, nargs, &handled);
+        m_current = prev;
+        if (handled) {
+            ret = std::move(r);
+            any = true;
+        }
+    }
+    last_fire_handled = any;
+    return ret;
+}
+
+void Engine::fire_system(std::string_view lname, std::initializer_list<Value> args) {
+    std::vector<Script*> scripts(m_live_scripts.begin(), m_live_scripts.end());
+    for (Script* s : scripts) {
+        if (!m_live_scripts.count(s) || s->disabled) continue;
+        Script* prev = m_current;
+        m_current = s;
+        s->fire(s->system(), lname, args.begin(), int(args.size()));
+        m_current = prev;
+    }
+}
+
+Value Engine::call(Script* s, ScriptObject* self, ClassId declared, const std::string& lname, const MethodSig* sig,
+                   const Value* args, int nargs) {
+    if (!self || !self->alive()) {
+        if (m_unknown_logged.insert("null:" + lname).second && m_unknown_logged.size() < 200)
+            log("script " + (s ? s->name() : std::string()) + ": " + lname + "() called on a null object");
+        return default_value(sig);
+    }
+    NativeFn fn = find_method(self->class_id(), lname);
+    if (!fn && declared >= 0) fn = find_method(declared, lname);
+    if (!fn && lname.size() > 2 && lname[0] == 'o' && lname[1] == 'n') {
+        // Calling an event like a method triggers the script handlers.
+        return fire(self, lname, args, nargs);
+    }
+    if (!fn) {
+        const std::string key = std::string(self->class_name()) + "." + lname;
+        if (m_unknown_logged.insert(key).second && m_unknown_logged.size() < 200) log("not implemented: " + key);
+        return default_value(sig ? sig : find_signature(self->class_id(), lname));
+    }
+    Ref<ScriptObject> keep(self);
+    Script* prev = m_current;
+    if (s) m_current = s;
+    Value r = fn(*this, *self, args, nargs);
+    m_current = prev;
+    return r;
+}
+
+ScriptObject* Engine::instantiate(ClassId c, Script*) {
+    // GUI objects come from XML only.
+    if (c < 0 || class_derives(c, cls::GuiObject) || c == cls::Container) return nullptr;
+    ScriptObject* o = nullptr;
+    switch (c) {
+    case cls::Timer: o = new Timer(this); break;
+    case cls::Map: o = new MapObject(this); break;
+    case cls::Region: o = new RegionObject(this); break;
+    case cls::List: o = new ListObject(this); break;
+    case cls::BitList: o = new BitListObject(this); break;
+    case cls::PopupMenu: o = new PopupMenuObject(this); break;
+    default: o = new GenericObject(this, c); break;
+    }
+    m_instances.emplace_back(o);
+    return o;
+}
+
+void Engine::destroy_instance(ScriptObject* o) {
+    if (!o) return;
+    auto it = std::find_if(m_instances.begin(), m_instances.end(), [&](const Ref<ScriptObject>& r) { return r.get() == o; });
+    if (it == m_instances.end()) return; // only NEW'd objects can be deleted
+    Ref<ScriptObject> keep = *it;
+    m_instances.erase(it);
+    o->kill();
+}
+
+void Engine::register_timer(Timer* t) {
+    if (std::find(m_timers.begin(), m_timers.end(), t) == m_timers.end()) m_timers.push_back(t);
+}
+
+void Engine::unregister_timer(Timer* t) { m_timers.erase(std::remove(m_timers.begin(), m_timers.end(), t), m_timers.end()); }
+
+void Engine::invalidate(GuiObject* o) {
+    if (!o) return;
+    if (Layout* l = o->layout(); l && l->shown) m_host.invalidate(l);
+}
+
+void Engine::layout_changed(Layout* l) {
+    if (l && l->shown) m_host.layout_geometry_changed(l);
+}
+
+void Engine::show(Layout* l) {
+    if (!l || l->shown) return;
+    l->shown = true;
+    l->layout_now();
+    m_host.show_layout(l);
+    Value a = Value::of_object(l);
+    fire_system("onshowlayout", {a});
+    l->fire("onsetvisible", {Value::of_bool(true)});
+}
+
+void Engine::hide(Layout* l) {
+    if (!l || !l->shown) return;
+    l->shown = false;
+    m_host.hide_layout(l);
+    Value a = Value::of_object(l);
+    fire_system("onhidelayout", {a});
+    l->fire("onsetvisible", {Value::of_bool(false)});
+}
+
+GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
+    static const TagClass simple[] = {
+        {"layer", cls::Layer},
+        {"animatedlayer", cls::AnimatedLayer},
+        {"button", cls::Button},
+        {"togglebutton", cls::ToggleButton},
+        {"nstatesbutton", cls::ToggleButton},
+        {"slider", cls::Slider},
+        {"text", cls::Text},
+        {"vis", cls::Vis},
+        {"status", cls::Status},
+        {"grid", cls::GuiObject},
+        {"progressgrid", cls::GuiObject},
+    };
+    const std::string& tag = n.tag;
+    Ref<GuiObject> o;
+    const XmlNode* content = nullptr; // children source for groups
+    std::string xui_group = m_skin->xui_group(tag);
+
+    if (tag == "group") {
+        Ref<Group> g(new Group(this, cls::Group, parent));
+        content = m_skin->groupdef(n.get("id"));
+        if (content) {
+            g->groupdef_id = to_lower(n.get("id"));
+            for (const auto& [k, v] : content->attrs)
+                if (k != "id" && k != "xuitag") g->set_param(k, v);
+        }
+        o = g;
+    } else if (!xui_group.empty()) {
+        Ref<Group> g(new Group(this, cls::Group, parent));
+        content = m_skin->groupdef(xui_group);
+        g->groupdef_id = xui_group;
+        if (content)
+            for (const auto& [k, v] : content->attrs)
+                if (k != "id" && k != "xuitag") g->set_param(k, v);
+        for (const auto& [k, v] : n.attrs) g->xui_params[k] = v;
+        o = g;
+    } else if (tag == "layer") {
+        o = new Layer(this, cls::Layer, parent);
+    } else if (tag == "animatedlayer") {
+        o = new AnimatedLayer(this, cls::AnimatedLayer, parent);
+    } else if (tag == "albumart") {
+        o = new Layer(this, cls::AlbumArtLayer, parent);
+    } else if (tag == "button") {
+        o = new Button(this, cls::Button, parent);
+    } else if (tag == "togglebutton" || tag == "nstatesbutton") {
+        auto* b = new Button(this, cls::ToggleButton, parent);
+        b->toggle = true;
+        o = b;
+    } else if (tag == "slider") {
+        o = new Slider(this, cls::Slider, parent);
+    } else if (tag == "text") {
+        o = new Text(this, cls::Text, parent);
+    } else if (tag == "vis") {
+        o = new Vis(this, cls::Vis, parent);
+    } else if (tag == "status") {
+        o = new Status(this, cls::Status, parent);
+    } else if (tag == "grid" || tag == "progressgrid") {
+        auto* g = new Grid(this, cls::GuiObject, parent);
+        g->progress = tag == "progressgrid";
+        o = g;
+    } else if (tag == "layoutstatus") {
+        o = new Placeholder(this, cls::LayoutStatus, parent);
+    } else if (tag == "eqvis") {
+        o = new Placeholder(this, cls::EqVis, parent);
+    } else if (tag == "browser") {
+        o = new Placeholder(this, cls::Browser, parent);
+    } else if (tag == "edit" || tag == "wasabi:edit" || tag == "wasabi:editbox") {
+        o = new Placeholder(this, cls::Edit, parent);
+    } else if (tag == "windowholder" || tag == "component") {
+        o = new Placeholder(this, cls::WindowHolder, parent);
+    } else if (tag == "componentbucket") {
+        o = new Placeholder(this, cls::ComponentBucket, parent);
+    } else if (tag == "groupxfade" || tag == "rect" || tag == "wasabi:frame" || tag == "frame") {
+        o = new Placeholder(this, cls::GuiObject, parent);
+    } else if (tag == "colorthemes:list" || tag == "list" || tag == "tree" || tag == "wasabi:list" || tag == "guilist") {
+        o = new Placeholder(this, cls::GuiList, parent);
+    } else if (tag == "mouseredir") {
+        o = new Placeholder(this, cls::MouseRedir, parent);
+    } else if (tag.compare(0, 7, "wasabi:") == 0) {
+        std::string kind = tag.substr(7);
+        ClassId c = cls::GuiObject;
+        if (kind == "checkbox") c = cls::CheckBox;
+        else if (kind == "button") c = cls::Button;
+        else if (kind == "tabsheet") c = cls::TabSheet;
+        else if (kind == "dropdownlist" || kind == "customdropdownlist") c = cls::DropDownList;
+        o = new WasabiObject(this, c, parent, kind);
+    } else {
+        return nullptr;
+    }
+    (void)simple;
+    o->tag = tag;
+    for (const auto& [k, v] : n.attrs) o->set_param(k, v);
+    if (auto* g = dynamic_cast<Group*>(o.get())) {
+        if (content) fill_group(*g, *content);
+        // Inline children of <group> / layouts.
+        if (!n.children.empty()) fill_group(*g, n);
+        if (!g->w_set) g->w = g->default_w;
+        if (!g->h_set) g->h = g->default_h;
+    }
+    o->on_init();
+    if (parent) parent->children.push_back(o);
+    return o.get();
+}
+
+void Engine::fill_group(Group& g, const XmlNode& def) {
+    for (const auto& cp : def.children) {
+        const XmlNode& c = *cp;
+        if (c.tag == "script") {
+            if (auto s = load_script(c, &g)) g.scripts.push_back(std::move(s));
+        } else if (c.tag == "sendparams" || c.tag == "hideobject") {
+            // <sendparams target="a;b" param="value"/>: forward params to children by id.
+            const auto targets = split(c.get("target"), ';');
+            for (const auto& t : targets) {
+                GuiObject* o = g.find_object(trim(t));
+                if (!o) continue;
+                if (c.tag == "hideobject") {
+                    o->set_visible(false);
+                    continue;
+                }
+                for (const auto& [k, v] : c.attrs)
+                    if (k != "target") o->set_param(k, v);
+            }
+        } else if (c.tag == "elements" || c.tag == "groupdef" || c.tag == "snappoint" || c.tag == "accelerators" ||
+                   c.tag == "accelerator" || c.tag == "cursor" || c.tag == "menu" || c.tag == "layout") {
+            // definitions, not objects
+        } else {
+            if (!create_object(c, &g) && m_unknown_logged.insert("tag:" + c.tag).second)
+                m_skin->warn("unsupported object <" + c.tag + ">");
+        }
+    }
+}
+
+void Engine::tick_object(GuiObject& o, double t) {
+    if (!o.alive()) return;
+    if (o.target.active) {
+        const bool more = o.step_target(t);
+        invalidate(&o);
+        if (!more) o.fire("ontargetreached");
+    }
+    if (auto* a = dynamic_cast<AnimatedLayer*>(&o)) {
+        if (a->tick(t)) invalidate(a);
+    } else if (auto* tx = dynamic_cast<Text*>(&o)) {
+        if (tx->tick(t)) invalidate(tx);
+    } else if (auto* v = dynamic_cast<Vis*>(&o)) {
+        if (v->is_visible()) invalidate(v);
+    } else if (auto* s = dynamic_cast<Slider*>(&o)) {
+        if (!s->dragging) s->sync_from_player();
+    }
+    if (auto* g = dynamic_cast<Group*>(&o)) {
+        // children may change while iterating
+        std::vector<Ref<GuiObject>> kids = g->children;
+        for (const auto& k : kids) tick_object(*k, t);
+    }
+}
+
+void Engine::tick() {
+    const double t = now();
+    // Timers
+    std::vector<Ref<ScriptObject>> due;
+    for (Timer* tm : m_timers)
+        if (tm->running && tm->alive() && t >= tm->next) due.emplace_back(tm);
+    for (const auto& r : due) {
+        auto* tm = static_cast<Timer*>(r.get());
+        if (!tm->running || !tm->alive()) continue;
+        tm->next = t + std::max(tm->delay, 10) / 1000.0;
+        fire(tm, "ontimer", nullptr, 0);
+    }
+    // Objects
+    std::vector<Ref<Layout>> layouts;
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts)
+            if (l->shown) layouts.push_back(l);
+    for (const auto& l : layouts) tick_object(*l, t);
+}
+
+void Engine::render(Layout& l, Surface& s) {
+    const int w = std::max(1, l.width()), h = std::max(1, l.height());
+    if (s.width() != w || s.height() != h) s.resize(w, h);
+    else s.clear();
+    l.paint(s, 255);
+}
+
+void Engine::on_play_status_changed() {
+    const int st = m_host.play_status();
+    const int prev = std::exchange(m_last_status, st);
+    if (st == prev) return;
+    if (st == 1) fire_system(prev == -1 ? "onresume" : "onplay");
+    else if (st == -1) fire_system("onpause");
+    else fire_system("onstop");
+}
+
+void Engine::on_title_changed() {
+    fire_system("ontitlechange", {Value::of_string(m_host.title())});
+}
+
+void Engine::on_volume_changed() { fire_system("onvolumechanged", {Value::of_int(m_host.volume())}); }
+
+void Engine::on_seek() { fire_system("onseek", {Value::of_int(m_host.position_ms())}); }
+
+void Engine::on_eq_changed() { fire_system("oneqchanged", {Value::of_int(m_host.eq_enabled() ? 1 : 0)}); }
+
+} // namespace wsz::modern

@@ -1,0 +1,332 @@
+#include "modern/skin_data.h"
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace wsz::modern {
+
+namespace {
+
+constexpr int max_include_depth = 32;
+
+bool parse_rgb(const std::string& s, COLORREF& out) {
+    const auto parts = split(s, ',');
+    if (parts.size() < 3) return false;
+    for (const auto& p : parts) {
+        const std::string t = trim(p);
+        if (t.empty() || !(std::isdigit((unsigned char)t[0]) || t[0] == '-')) return false;
+    }
+    auto c = [](const std::string& v) { return std::clamp(parse_int(v), 0, 255); };
+    out = RGB(c(parts[0]), c(parts[1]), c(parts[2]));
+    return true;
+}
+
+// Multiplier for a theme value (-4095..4095): 1.0 at 0, ~2.0 at 4095, 0 at -4095.
+int gamma_mul(int v) { return 65536 + v * 16; }
+
+void apply_gamma(Bitmap& b, const GammaGroup& g) {
+    if (!g.r && !g.g && !g.b && !g.gray && !g.boost) return;
+    const int rm = gamma_mul(g.r), gm = gamma_mul(g.g), bm = gamma_mul(g.b);
+    for (auto& p : b.px) {
+        const int a = int(p >> 24);
+        int r = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+        if (g.gray) {
+            const int c = g.gray == 2 ? (r + gg + bb) / 3 : std::max({r, gg, bb});
+            r = gg = bb = c;
+        }
+        if (g.boost) {
+            r = (r >> 1) + (a >> 1);
+            gg = (gg >> 1) + (a >> 1);
+            bb = (bb >> 1) + (a >> 1);
+        }
+        r = std::clamp(int((int64_t(r) * rm) >> 16), 0, a);
+        gg = std::clamp(int((int64_t(gg) * gm) >> 16), 0, a);
+        bb = std::clamp(int((int64_t(bb) * bm) >> 16), 0, a);
+        p = (uint32_t(a) << 24) | (uint32_t(r) << 16) | (uint32_t(gg) << 8) | uint32_t(bb);
+    }
+}
+
+} // namespace
+
+std::unique_ptr<SkinData> SkinData::load(const std::wstring& path) {
+    std::unique_ptr<SkinData> s(new SkinData());
+    s->m_archive = Archive::load(path);
+    {
+        std::wstring n = path;
+        while (!n.empty() && (n.back() == L'\\' || n.back() == L'/')) n.pop_back();
+        const size_t slash = n.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) n = n.substr(slash + 1);
+        const size_t dot = n.find_last_of(L'.');
+        if (dot != std::wstring::npos && dot > 0) {
+            const std::wstring ext = n.substr(dot);
+            if (_wcsicmp(ext.c_str(), L".wal") == 0 || _wcsicmp(ext.c_str(), L".zip") == 0) n = n.substr(0, dot);
+        }
+        s->m_file_name = n;
+    }
+    const auto* xml = s->m_archive->find("skin.xml");
+    if (!xml) throw std::runtime_error("skin.xml not found");
+    s->m_doc = parse_xml(*xml, "");
+    s->expand(*s->m_doc, 0);
+    s->collect(*s->m_doc, true);
+    if (!s->m_gamma_sets.empty()) s->m_gamma = s->m_gamma_sets.front().id;
+    return s;
+}
+
+void SkinData::warn(std::string w) {
+    if (m_warnings.size() < 500) m_warnings.push_back(std::move(w));
+}
+
+std::string SkinData::substitute(const std::string& s) const {
+    if (s.find('@') == std::string::npos) return s;
+    std::string out = s;
+    auto rep = [&](const char* from, const char* to) {
+        for (size_t p; (p = out.find(from)) != std::string::npos;) out.replace(p, strlen(from), to);
+    };
+    rep("@SKINPATH@", "/");
+    return out;
+}
+
+std::string SkinData::resolve(const std::string& file, const std::string& dir) const {
+    const std::string f = substitute(file);
+    if (!dir.empty()) {
+        const std::string p = join_path(dir, f);
+        if (m_archive->exists(p)) return p;
+    }
+    return normalize_path(f);
+}
+
+const std::vector<uint8_t>* SkinData::file(const std::string& path, const std::string& dir) const {
+    return m_archive->find(resolve(path, dir));
+}
+
+void SkinData::expand(XmlNode& node, int depth) {
+    for (size_t i = 0; i < node.children.size(); ++i) {
+        XmlNode& c = *node.children[i];
+        if (c.tag != "include") {
+            expand(c, depth);
+            continue;
+        }
+        const std::string f = c.get("file");
+        std::vector<std::unique_ptr<XmlNode>> repl;
+        if (f.find('@') != std::string::npos && f.find("@SKINPATH@") == std::string::npos) {
+            // Winamp's own files (@DEFAULTSKINPATH@, @WINAMPPATH@, color themes): not available.
+        } else if (depth >= max_include_depth) {
+            warn("include nesting too deep: " + f);
+        } else {
+            const std::string path = resolve(f, c.dir);
+            if (const auto* data = m_archive->find(path)) {
+                auto doc = parse_xml(*data, dir_of(path));
+                expand(*doc, depth + 1);
+                repl = std::move(doc->children);
+            } else {
+                warn("missing include: " + f);
+            }
+        }
+        node.children.erase(node.children.begin() + i);
+        for (size_t k = 0; k < repl.size(); ++k) node.children.insert(node.children.begin() + i + k, std::move(repl[k]));
+        i += repl.size();
+        --i;
+    }
+}
+
+void SkinData::read_elements(const XmlNode& elements) {
+    for (const auto& cp : elements.children) {
+        const XmlNode& c = *cp;
+        const std::string id = to_lower(c.get("id"));
+        if (c.tag == "elements") {
+            read_elements(c);
+        } else if (c.tag == "bitmap") {
+            if (id.empty()) continue;
+            BitmapDef d;
+            d.file = resolve(c.get("file"), c.dir);
+            d.x = c.get_int("x", -1);
+            d.y = c.get_int("y", -1);
+            d.w = c.get_int("w", -1);
+            d.h = c.get_int("h", -1);
+            d.gammagroup = to_lower(c.get("gammagroup"));
+            m_bitmaps[id] = std::move(d);
+        } else if (c.tag == "bitmapfont") {
+            if (id.empty()) continue;
+            FontDef d;
+            d.bitmap = true;
+            d.file = resolve(c.get("file"), c.dir);
+            d.charwidth = c.get_int("charwidth");
+            d.charheight = c.get_int("charheight");
+            d.hspacing = c.get_int("hspacing");
+            d.vspacing = c.get_int("vspacing");
+            m_fonts[id] = std::move(d);
+        } else if (c.tag == "truetypefont") {
+            if (id.empty()) continue;
+            FontDef d;
+            d.file = resolve(c.get("file"), c.dir);
+            m_fonts[id] = std::move(d);
+        } else if (c.tag == "color") {
+            if (id.empty()) continue;
+            ColorDef d;
+            if (!parse_rgb(c.get("value"), d.color)) continue;
+            d.gammagroup = to_lower(c.get("gammagroup"));
+            m_colors[id] = std::move(d);
+        } else if (c.tag == "elementalias") {
+            if (!id.empty()) m_aliases[id] = to_lower(c.get("target"));
+        }
+    }
+}
+
+void SkinData::collect(const XmlNode& node, bool top) {
+    for (const auto& cp : node.children) {
+        const XmlNode& c = *cp;
+        if (c.tag == "skininfo") {
+            for (const auto& f : c.children) {
+                const std::string v = trim(f->text);
+                if (f->tag == "name") m_info.name = v;
+                else if (f->tag == "version") m_info.version = v;
+                else if (f->tag == "comment") m_info.comment = v;
+                else if (f->tag == "author") m_info.author = v;
+                else if (f->tag == "email") m_info.email = v;
+                else if (f->tag == "homepage") m_info.homepage = v;
+                else if (f->tag == "screenshot") m_info.screenshot = v;
+            }
+        } else if (c.tag == "elements") {
+            read_elements(c);
+        } else if (c.tag == "groupdef") {
+            const std::string id = to_lower(c.get("id"));
+            if (!id.empty()) m_groupdefs[id] = &c;
+            const std::string xui = to_lower(c.get("xuitag"));
+            if (!xui.empty() && !id.empty()) m_xuitags[xui] = id;
+            // groupdefs may carry their own <elements>
+            for (const auto& g : c.children)
+                if (g->tag == "elements") read_elements(*g);
+        } else if (c.tag == "container") {
+            m_containers.push_back(&c);
+            collect(c, false); // nested groupdefs / elements
+        } else if (c.tag == "script") {
+            if (top) m_scripts.push_back(&c);
+        } else if (c.tag == "gammaset") {
+            GammaSet set;
+            set.id = c.get("id");
+            for (const auto& g : c.children) {
+                if (g->tag != "gammagroup") continue;
+                GammaGroup gg;
+                const auto v = split(g->get("value"), ',');
+                gg.r = v.size() > 0 ? std::clamp(parse_int(v[0]), -4095, 4095) : 0;
+                gg.g = v.size() > 1 ? std::clamp(parse_int(v[1]), -4095, 4095) : 0;
+                gg.b = v.size() > 2 ? std::clamp(parse_int(v[2]), -4095, 4095) : 0;
+                gg.gray = std::clamp(g->get_int("gray"), 0, 2);
+                gg.boost = g->get_int("boost") != 0;
+                set.groups[to_lower(g->get("id"))] = gg;
+            }
+            m_gamma_sets.push_back(std::move(set));
+        } else if (c.tag == "layout" || c.tag == "group") {
+            // inside containers: definitions only matter for nested groupdefs
+            collect(c, false);
+        } else {
+            collect(c, top);
+        }
+    }
+}
+
+void SkinData::set_gamma_set(const std::string& id) {
+    if (m_gamma == id) return;
+    m_gamma = id;
+    m_images.clear();
+}
+
+const BitmapDef* SkinData::bitmap_def(const std::string& id) const {
+    std::string key = to_lower(id);
+    for (int guard = 0; guard < 8; ++guard) {
+        auto a = m_aliases.find(key);
+        if (a == m_aliases.end()) break;
+        key = a->second;
+    }
+    auto it = m_bitmaps.find(key);
+    return it == m_bitmaps.end() ? nullptr : &it->second;
+}
+
+const Bitmap* SkinData::image(const std::string& path, const std::string& gammagroup) const {
+    const std::string key = path + "|" + gammagroup;
+    auto it = m_images.find(key);
+    if (it != m_images.end()) return it->second.get();
+    std::shared_ptr<Bitmap> img;
+    if (const auto* data = m_archive->find(path)) {
+        Bitmap b = decode_bitmap(data->data(), data->size());
+        if (!b.empty()) {
+            if (path.size() > 4 && path.compare(path.size() - 4, 4, ".bmp") == 0) key_magenta(b);
+            // color theme
+            const GammaSet* set = nullptr;
+            for (const auto& s : m_gamma_sets)
+                if (iequals(s.id, m_gamma)) set = &s;
+            if (set) {
+                GammaGroup g;
+                auto general = set->groups.find("general");
+                if (general != set->groups.end()) g = general->second;
+                auto gi = gammagroup.empty() ? set->groups.end() : set->groups.find(gammagroup);
+                if (gi != set->groups.end()) {
+                    g.r = std::clamp(g.r + gi->second.r, -4095, 4095);
+                    g.g = std::clamp(g.g + gi->second.g, -4095, 4095);
+                    g.b = std::clamp(g.b + gi->second.b, -4095, 4095);
+                    g.gray = g.gray | gi->second.gray;
+                    g.boost = g.boost || gi->second.boost;
+                }
+                apply_gamma(b, g);
+            }
+            img = std::make_shared<Bitmap>(std::move(b));
+        }
+    }
+    m_images[key] = img;
+    return img.get();
+}
+
+BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir) const {
+    BitmapRef ref;
+    if (id_or_file.empty()) return ref;
+    std::string path, gamma;
+    int x = -1, y = -1, w = -1, h = -1;
+    if (const BitmapDef* d = bitmap_def(id_or_file)) {
+        path = d->file;
+        gamma = d->gammagroup;
+        x = d->x;
+        y = d->y;
+        w = d->w;
+        h = d->h;
+    } else {
+        path = resolve(id_or_file, dir);
+        if (!m_archive->exists(path)) return ref;
+    }
+    const Bitmap* img = image(path, gamma);
+    if (!img) return ref;
+    auto it = m_images.find(path + "|" + gamma);
+    ref.img = it->second;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (w < 0) w = img->w - x;
+    if (h < 0) h = img->h - y;
+    ref.src = {x, y, std::min(x + w, img->w), std::min(y + h, img->h)};
+    if (ref.src.right < ref.src.left) ref.src.right = ref.src.left;
+    if (ref.src.bottom < ref.src.top) ref.src.bottom = ref.src.top;
+    return ref;
+}
+
+const FontDef* SkinData::font(const std::string& id) const {
+    auto it = m_fonts.find(to_lower(id));
+    return it == m_fonts.end() ? nullptr : &it->second;
+}
+
+bool SkinData::color(const std::string& id_or_rgb, COLORREF& out) const {
+    if (parse_rgb(id_or_rgb, out)) return true;
+    auto it = m_colors.find(to_lower(id_or_rgb));
+    if (it == m_colors.end()) return false;
+    out = it->second.color;
+    return true;
+}
+
+const XmlNode* SkinData::groupdef(const std::string& id) const {
+    auto it = m_groupdefs.find(to_lower(id));
+    return it == m_groupdefs.end() ? nullptr : it->second;
+}
+
+std::string SkinData::xui_group(const std::string& tag) const {
+    auto it = m_xuitags.find(to_lower(tag));
+    return it == m_xuitags.end() ? std::string() : it->second;
+}
+
+} // namespace wsz::modern

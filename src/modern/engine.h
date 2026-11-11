@@ -1,0 +1,123 @@
+#pragma once
+// Modern skin runtime: instantiates containers/layouts from the parsed skin, runs scripts, timers and
+// animations. Platform windows are the host's business.
+
+#include "modern/gui.h"
+#include "modern/host.h"
+#include "modern/script.h"
+#include "modern/skin_data.h"
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace wsz::modern {
+
+class Timer;
+
+class Engine {
+public:
+    Engine(Host& host, std::unique_ptr<SkinData> skin);
+    ~Engine();
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
+
+    // Builds containers and runs the scripts' onScriptLoaded; shows default-visible containers.
+    void start();
+    // onScriptUnloading, windows hidden, objects released.
+    void stop();
+
+    Host& host() { return m_host; }
+    SkinData& skin() { return *m_skin; }
+    const std::vector<Ref<Container>>& containers() const { return m_containers; }
+    Container* find_container(const std::string& id) const;
+    Container* new_container(const std::string& id);
+
+    // Seconds since start (monotonic).
+    double now() const;
+    // Timers, animations, tickers; call often (~every 10-20 ms). Returns the earliest next deadline.
+    void tick();
+
+    // Draws a layout (premultiplied ARGB, layout size).
+    void render(Layout& l, Surface& s);
+
+    // Player notifications from the host.
+    void on_play_status_changed();
+    void on_title_changed();
+    void on_volume_changed();
+    void on_seek();
+    void on_eq_changed();
+
+    // Script support.
+    void log(const std::string& msg);
+    Value call(Script* s, ScriptObject* self, ClassId declared, const std::string& lname, const MethodSig* sig,
+               const Value* args, int nargs);
+    ScriptObject* instantiate(ClassId c, Script* owner);
+    void destroy_instance(ScriptObject* o);
+    // Fires an event at an object in every script; returns the last handler result.
+    Value fire(ScriptObject* obj, std::string_view lname, const Value* args, int nargs);
+    // Whether the last fire() ran at least one handler.
+    bool last_fire_handled = false;
+    // System events (onPlay, onStop, ...) to every script's System object.
+    void fire_system(std::string_view lname, std::initializer_list<Value> args = {});
+    Script* current_script() const { return m_current; }
+
+    // Builds an object (and its subtree) from XML into `parent`. Null for unknown tags.
+    GuiObject* create_object(const XmlNode& node, Group* parent);
+    // Fills a group from a groupdef (children + scripts). Scripts are loaded but not started.
+    void fill_group(Group& g, const XmlNode& def);
+    // Loads and starts scripts of a freshly created subtree (onScriptLoaded).
+    void start_scripts(Group& g);
+    void stop_scripts(Group& g);
+
+    void register_timer(Timer* t);
+    void unregister_timer(Timer* t);
+    void invalidate(GuiObject* o);
+    void layout_changed(Layout* l); // geometry
+    void show(Layout* l);
+    void hide(Layout* l);
+
+    // Text rendering helpers (fonts.cpp).
+    void draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& style, int alpha, int offset_x);
+    int measure_text(const std::wstring& text, const Text& style);
+
+    // Mouse state for the window being handled.
+    GuiObject* captured = nullptr;
+    GuiObject* hovered = nullptr;
+
+    // Skin-wide ConfigItems (Config.newItem / getItem).
+    std::map<std::wstring, Ref<ScriptObject>> config_items;
+
+private:
+    std::unique_ptr<Script> load_script(const XmlNode& node, Group* group);
+    void start_script(Script& s);
+    void collect_scripts(Group& g, std::vector<Script*>& out);
+    void tick_object(GuiObject& o, double now);
+
+    Host& m_host;
+    std::unique_ptr<SkinData> m_skin;
+    std::vector<Ref<Container>> m_containers;
+    std::vector<std::unique_ptr<Script>> m_skin_scripts;
+    std::set<Script*> m_live_scripts;
+    std::vector<Timer*> m_timers;
+    std::vector<Ref<ScriptObject>> m_instances; // NEW'd objects
+    Script* m_current = nullptr;
+    LARGE_INTEGER m_freq{}, m_t0{};
+    std::set<std::string> m_unknown_logged;
+    bool m_started = false;
+    int m_last_status = 0;
+
+public:
+    struct FontCache;
+    struct FontCacheDeleter {
+        void operator()(FontCache* f) const;
+    };
+
+private:
+    std::unique_ptr<FontCache, FontCacheDeleter> m_fonts;
+};
+
+} // namespace wsz::modern

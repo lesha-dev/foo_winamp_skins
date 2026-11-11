@@ -1,0 +1,382 @@
+#pragma once
+// Skin GUI objects (XML-instantiated, scriptable).
+
+#include "modern/maki_classes.h"
+#include "modern/surface.h"
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace wsz::modern {
+
+class Container;
+class Group;
+class Layout;
+class Script;
+struct XmlNode;
+
+enum class MouseButton { left, right };
+
+class GuiObject : public ScriptObject {
+public:
+    GuiObject(Engine* e, ClassId c, Group* parent);
+    ~GuiObject() override;
+
+    void kill() override;
+    std::wstring script_id() const override { return widen(id); }
+
+    std::string id;
+    std::string tag; // xml tag it was created from
+    Group* parent() const { return m_parent; }
+    Layout* layout() const;
+
+    // XML parameters. set_param applies and records; returns false if unknown to the object.
+    bool set_param(const std::string& name, const std::string& value);
+    std::string get_param(const std::string& name) const;
+    // Applied after all initial params (images resolved, etc.).
+    virtual void on_init() {}
+
+    // Geometry: x/y/w/h with Winamp's relat modes (0 absolute, 1 from the far edge, 2 percent).
+    int x = 0, y = 0, w = 0, h = 0;
+    int rx = 0, ry = 0, rw = 0, rh = 0;
+    bool w_set = false, h_set = false;
+    virtual int auto_width() const { return 0; }
+    virtual int auto_height() const { return 0; }
+    // Computes m_rect from the parent's client rect (layout coordinates); groups recurse.
+    virtual void update_rect(const RECT& parent);
+    const RECT& rect() const { return m_rect; }
+    int width() const { return m_rect.right - m_rect.left; }
+    int height() const { return m_rect.bottom - m_rect.top; }
+    void resize(int x, int y, int w, int h); // script resize(): absolute values, relat cleared
+    void invalidate();
+
+    bool visible = true;
+    bool ghost = false;  // ignores the mouse
+    bool move = false;   // dragging moves the window
+    int alpha = 255;
+    std::wstring tooltip;
+    std::string resize_mode; // layer resize="bottomright"...: drag resizes the layout
+    bool rectrgn = false;
+    bool sysregion_off = false;
+    std::string dblclick_action, dblclick_param;
+    std::vector<uint8_t> region_mask; // per-pixel hit mask (setRegion / map), empty = rectangle
+
+    bool is_visible() const; // this and every parent
+    void set_visible(bool v);
+
+    // Rendering into the layout surface. Visibility and alpha are applied by the caller.
+    virtual void paint(Surface& s, int alpha) {}
+    int effective_alpha() const;
+
+    // Hit testing in layout coordinates.
+    virtual bool hit(POINT p) const;
+    virtual GuiObject* hit_child(POINT p) { return hit(p) ? this : nullptr; }
+
+    // Mouse (layout coordinates). Return true when the object handles the press itself (no window drag).
+    virtual bool on_mouse_down(POINT p, MouseButton b);
+    virtual void on_mouse_up(POINT p, MouseButton b);
+    virtual void on_mouse_move(POINT p);
+    virtual void on_mouse_enter();
+    virtual void on_mouse_leave();
+    virtual void on_dblclick(POINT p);
+    virtual bool wants_capture() const { return false; }
+    bool hovered = false;
+    bool pressed = false;
+
+    // Animation targets (setTargetX/Y/W/H/A + gotoTarget).
+    struct Target {
+        bool active = false;
+        int x0, y0, w0, h0, a0;
+        int x1, y1, w1, h1, a1;
+        bool has_x = false, has_y = false, has_w = false, has_h = false, has_a = false;
+        double speed = 0.2; // seconds
+        double t0 = 0;
+    } target;
+    void goto_target();
+    bool step_target(double now); // true while animating
+    void cancel_target();
+
+    // Fires an event to all scripts.
+    Value fire(std::string_view lname, std::initializer_list<Value> args = {});
+
+protected:
+    virtual bool apply_param(const std::string& name, const std::string& value);
+
+    Group* m_parent;
+    RECT m_rect{};
+    std::vector<std::pair<std::string, std::string>> m_params;
+};
+
+class Group : public GuiObject {
+public:
+    Group(Engine* e, ClassId c, Group* parent) : GuiObject(e, c, parent) {}
+    ~Group() override;
+    void kill() override;
+
+    std::vector<Ref<GuiObject>> children;
+    std::vector<std::unique_ptr<Script>> scripts;
+    std::string groupdef_id;
+    std::string background; // image id
+    BitmapRef background_bmp;
+    int default_w = 0, default_h = 0; // from groupdef w/h
+    std::map<std::string, std::string> xui_params; // params passed to a custom XUI object
+
+    int auto_width() const override { return default_w; }
+    int auto_height() const override { return default_h; }
+    void update_rect(const RECT& parent) override;
+    void paint(Surface& s, int alpha) override;
+    GuiObject* hit_child(POINT p) override;
+    void on_init() override;
+
+    // Child lookup by id (case-insensitive); find searches nested groups too.
+    GuiObject* get_object(const std::string& id) const;
+    GuiObject* find_object(const std::string& id) const;
+
+    void paint_children(Surface& s, int alpha);
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+class Layout : public Group {
+public:
+    Layout(Engine* e, Container* c);
+    Container* container = nullptr;
+
+    int min_w = 0, min_h = 0, max_w = 0, max_h = 0;
+    bool resizable = true;
+    bool scalable = false;
+    int desktop_alpha = 255;
+    bool lock_to_main = false;
+    bool owner_resize = false;
+    std::string link_width, link_height;
+    double scale = 1.0;
+
+    // Screen position (window) and size; the window code syncs these.
+    int screen_x = 0, screen_y = 0;
+    void layout_now(); // recompute all rects from w/h
+    bool shown = false;
+    void* window = nullptr; // platform window, owned by the host
+
+    void set_size(int nw, int nh);
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+class Container : public ScriptObject {
+public:
+    Container(Engine* e);
+    ~Container() override;
+    std::string id;
+    std::wstring name;
+    bool default_visible = true;
+    int default_x = -1, default_y = -1;
+    bool dynamic = false;
+    std::vector<Ref<Layout>> layouts;
+    Layout* current = nullptr;
+    std::wstring script_id() const override { return widen(id); }
+
+    Layout* get_layout(const std::string& id) const;
+    void switch_to(Layout* l);
+    void show();
+    void hide();
+    bool visible = false;
+};
+
+class Layer : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    std::string image_id;
+    BitmapRef image;
+    bool tile = false;
+    std::string inactive_image_id;
+    BitmapRef inactive_image;
+    int auto_width() const override { return image.width(); }
+    int auto_height() const override { return image.height(); }
+    void paint(Surface& s, int alpha) override;
+    void on_init() override;
+    bool hit(POINT p) const override;
+    void set_image(const std::string& id);
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+class AnimatedLayer : public Layer {
+public:
+    using Layer::Layer;
+    int frame = 0, start_frame = 0, end_frame = -1, speed = 200;
+    int frame_w = 0, frame_h = 0;
+    bool playing = false, autoreplay = true, autoplay = false;
+    double next_tick = 0;
+    int frame_count() const;
+    int auto_width() const override;
+    int auto_height() const override;
+    void paint(Surface& s, int alpha) override;
+    void on_init() override;
+    bool tick(double now); // true when the frame changed
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+class Button : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    BitmapRef image, hover, down, active;
+    std::string action, param;
+    std::wstring text;
+    bool activated = false;
+    bool toggle = false; // ToggleButton
+    std::string cfgattrib;
+    int auto_width() const override { return image.width(); }
+    int auto_height() const override { return image.height(); }
+    void paint(Surface& s, int alpha) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+    void on_mouse_up(POINT p, MouseButton b) override;
+    void on_mouse_enter() override;
+    void on_mouse_leave() override;
+    bool hit(POINT p) const override;
+    bool wants_capture() const override { return true; }
+    void click();
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+class Slider : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    BitmapRef thumb, thumb_down, thumb_hover, bar_left, bar_middle, bar_right;
+    bool vertical = false;
+    int low = 0, high = 255;
+    int position = 0;
+    std::string action, param;
+    int drag_offset = 0;
+    bool dragging = false;
+    void set_position(int pos, bool from_user);
+    void paint(Surface& s, int alpha) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+    void on_mouse_up(POINT p, MouseButton b) override;
+    void on_mouse_move(POINT p) override;
+    void on_mouse_enter() override;
+    void on_mouse_leave() override;
+    bool wants_capture() const override { return true; }
+    // Pulls the bound value from the player (volume, seek, ...).
+    void sync_from_player();
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+    RECT thumb_rect() const;
+    int pos_from_point(POINT p) const;
+};
+
+class Text : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    std::wstring text;           // explicit text (setText / text param)
+    std::wstring alternate;      // setAlternateText (wins while set)
+    std::string display;         // songname, time, ...
+    std::wstring default_text;
+    std::string font = "Arial";
+    int font_size = 14;
+    COLORREF color = RGB(255, 255, 255);
+    COLORREF shadow_color = 0;
+    int shadow_x = 0, shadow_y = 0;
+    bool shadow = false;
+    std::string align = "left", valign = "center";
+    bool bold = false, italic = false, antialias = true;
+    bool ticker = false;
+    int ticker_offset = 0;
+    double ticker_next = 0;
+    int offset_x = 0, offset_y = 0;
+    bool time_remaining = false;
+    bool show_len = false;
+    std::string timer_off_style;
+    std::wstring last_shown;
+    std::wstring shown_text() const;
+    int text_width() const;
+    int auto_width() const override;
+    void paint(Surface& s, int alpha) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+    bool tick(double now);
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+class Vis : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    int mode = 1; // 0 off, 1 spectrum, 2 oscilloscope
+    COLORREF bands[16]{};
+    COLORREF peak = RGB(255, 255, 255);
+    COLORREF osc[5]{};
+    bool peaks = true;
+    int falloff = 2, peak_falloff = 2;
+    std::string osc_style = "solid";
+    std::string bandwidth = "wide";
+    std::vector<float> levels, peak_levels, peak_speed;
+    void paint(Surface& s, int alpha) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+    void on_init() override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+class Status : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    BitmapRef playing, paused, stopped;
+    int auto_width() const override { return playing.width(); }
+    int auto_height() const override { return playing.height(); }
+    void paint(Surface& s, int alpha) override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+// 3x3 tiled frame (grid / progressgrid).
+class Grid : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    BitmapRef parts[9]; // tl t tr l m r bl b br
+    bool progress = false;
+    bool vertical = false;
+    void paint(Surface& s, int alpha) override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+// Unsupported windows (browser, component, windowholder, edit...): an inert placeholder.
+class Placeholder : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    std::wstring text; // Edit
+    void paint(Surface& s, int alpha) override;
+};
+
+// Native stand-ins for Winamp's wasabi:* objects when a skin doesn't define them.
+class WasabiObject : public GuiObject {
+public:
+    WasabiObject(Engine* e, ClassId c, Group* parent, std::string kind) : GuiObject(e, c, parent), kind(std::move(kind)) {}
+    std::string kind; // tag without "wasabi:"
+    std::wstring text;
+    bool checked = false;
+    std::string action, param;
+    void paint(Surface& s, int alpha) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+    void on_mouse_up(POINT p, MouseButton b) override;
+    bool wants_capture() const override { return true; }
+    int auto_height() const override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+} // namespace wsz::modern

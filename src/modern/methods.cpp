@@ -1,0 +1,876 @@
+// Native implementations of MAKI methods.
+#include "modern/engine.h"
+#include "modern/objects.h"
+
+#include <algorithm>
+#include <cmath>
+#include <ctime>
+
+namespace wsz::modern {
+
+namespace {
+
+const Value& arg(const Value* a, int n, int i) {
+    static const Value none;
+    return i < n ? a[i] : none;
+}
+
+#define FN [](Engine & e, ScriptObject & self, const Value* a, int n) -> Value
+#define A(i) arg(a, n, i)
+#define UNUSED (void)e, (void)self, (void)a, (void)n
+
+Value str(std::wstring s) { return Value::of_string(std::move(s)); }
+Value num(int v) { return Value::of_int(v); }
+Value obj(ScriptObject* o) { return Value::of_object(o); }
+Value none() { return Value::of_int(0); }
+
+std::string sa(const Value& v) { return narrow(v.type == VType::String ? v.s : v.to_string()); }
+
+SystemObject& sys(ScriptObject& s) { return static_cast<SystemObject&>(s); }
+GuiObject& gui(ScriptObject& s) { return static_cast<GuiObject&>(s); }
+
+std::wstring time_str(int secs, bool long_form) {
+    wchar_t buf[48];
+    if (secs < 0) secs = 0;
+    if (long_form || secs >= 3600) swprintf(buf, 48, L"%d:%02d:%02d", secs / 3600, (secs / 60) % 60, secs % 60);
+    else swprintf(buf, 48, L"%d:%02d", secs / 60, secs % 60);
+    return buf;
+}
+
+// Position relative to the parent group, as scripts see it.
+int rel_left(GuiObject& g) { return g.parent() ? g.rect().left - g.parent()->rect().left : g.rect().left; }
+int rel_top(GuiObject& g) { return g.parent() ? g.rect().top - g.parent()->rect().top : g.rect().top; }
+
+GuiObject* find_in(GuiObject& g, const std::string& id) {
+    if (auto* grp = dynamic_cast<Group*>(&g)) return grp->find_object(id);
+    return nullptr;
+}
+
+void key_lower(std::wstring& s) {
+    for (auto& c : s) c = towlower(c);
+}
+
+void register_system() {
+    register_method(cls::System, "getscriptgroup", FN {
+        UNUSED;
+        return obj(sys(self).script ? sys(self).script->group : nullptr);
+    });
+    register_method(cls::System, "getparam", FN { UNUSED; return str(sys(self).script ? sys(self).script->param : L""); });
+    register_method(cls::System, "messagebox", FN {
+        UNUSED;
+        e.host().message_box(A(0).s, A(1).s);
+        return num(0);
+    });
+    register_method(cls::System, "integertostring", FN { UNUSED; return str(std::to_wstring(A(0).to_int())); });
+    register_method(cls::System, "stringtointeger", FN { UNUSED; return num(A(0).to_int()); });
+    register_method(cls::System, "floattostring", FN {
+        UNUSED;
+        wchar_t buf[64];
+        swprintf(buf, 64, L"%.*f", std::clamp(A(1).to_int(), 0, 10), A(0).to_double());
+        return str(buf);
+    });
+    register_method(cls::System, "stringtofloat", FN { UNUSED; return Value::of_float(A(0).to_float()); });
+    register_method(cls::System, "integertotime", FN { UNUSED; return str(time_str(A(0).to_int() / 1000, false)); });
+    register_method(cls::System, "integertolongtime", FN { UNUSED; return str(time_str(A(0).to_int() / 1000, true)); });
+    register_method(cls::System, "datetotime", FN { UNUSED; return str(L""); });
+    register_method(cls::System, "gettimeofday", FN {
+        UNUSED;
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        return num(((st.wHour * 60 + st.wMinute) * 60 + st.wSecond) * 1000 + st.wMilliseconds);
+    });
+    register_method(cls::System, "getdate", FN { UNUSED; return num(int(time(nullptr))); });
+    register_method(cls::System, "gettickcount", FN { UNUSED; return num(int(GetTickCount())); });
+    register_method(cls::System, "gettoken", FN {
+        UNUSED;
+        const std::wstring& s = A(0).s;
+        const std::wstring& sep = A(1).s;
+        int idx = A(2).to_int();
+        if (sep.empty()) return str(idx == 0 ? s : L"");
+        size_t start = 0;
+        for (;;) {
+            const size_t p = s.find(sep, start);
+            if (idx == 0) return str(s.substr(start, p == std::wstring::npos ? std::wstring::npos : p - start));
+            if (p == std::wstring::npos) return str(L"");
+            start = p + sep.size();
+            --idx;
+        }
+    });
+    register_method(cls::System, "strleft", FN { UNUSED; return str(A(0).s.substr(0, std::max(0, A(1).to_int()))); });
+    register_method(cls::System, "strright", FN {
+        UNUSED;
+        const std::wstring& s = A(0).s;
+        const size_t k = std::min<size_t>(s.size(), std::max(0, A(1).to_int()));
+        return str(s.substr(s.size() - k));
+    });
+    register_method(cls::System, "strmid", FN {
+        UNUSED;
+        const std::wstring& s = A(0).s;
+        const int st = std::max(0, A(1).to_int()), len = std::max(0, A(2).to_int());
+        return str(size_t(st) < s.size() ? s.substr(st, len) : L"");
+    });
+    register_method(cls::System, "strlen", FN { UNUSED; return num(int(A(0).s.size())); });
+    register_method(cls::System, "strsearch", FN {
+        UNUSED;
+        const size_t p = A(0).s.find(A(1).s);
+        return num(p == std::wstring::npos ? -1 : int(p));
+    });
+    register_method(cls::System, "strupper", FN {
+        UNUSED;
+        std::wstring s = A(0).s;
+        for (auto& c : s) c = towupper(c);
+        return str(s);
+    });
+    register_method(cls::System, "strlower", FN {
+        UNUSED;
+        std::wstring s = A(0).s;
+        key_lower(s);
+        return str(s);
+    });
+    register_method(cls::System, "urlencode", FN { UNUSED; return str(A(0).s); });
+    register_method(cls::System, "removepath", FN {
+        UNUSED;
+        const std::wstring& s = A(0).s;
+        const size_t p = s.find_last_of(L"\\/");
+        return str(p == std::wstring::npos ? s : s.substr(p + 1));
+    });
+    register_method(cls::System, "getpath", FN {
+        UNUSED;
+        const std::wstring& s = A(0).s;
+        const size_t p = s.find_last_of(L"\\/");
+        return str(p == std::wstring::npos ? L"" : s.substr(0, p));
+    });
+    register_method(cls::System, "getextension", FN {
+        UNUSED;
+        const std::wstring& s = A(0).s;
+        const size_t p = s.find_last_of(L'.');
+        return str(p == std::wstring::npos ? L"" : s.substr(p + 1));
+    });
+    // Math
+    register_method(cls::System, "random", FN { UNUSED; const int m = A(0).to_int(); return num(m > 0 ? rand() % m : 0); });
+    register_method(cls::System, "integer", FN { UNUSED; return num(int(A(0).to_double())); });
+    register_method(cls::System, "frac", FN { UNUSED; double ip; return Value::of_double(modf(A(0).to_double(), &ip)); });
+    register_method(cls::System, "sin", FN { UNUSED; return Value::of_double(std::sin(A(0).to_double())); });
+    register_method(cls::System, "cos", FN { UNUSED; return Value::of_double(std::cos(A(0).to_double())); });
+    register_method(cls::System, "tan", FN { UNUSED; return Value::of_double(std::tan(A(0).to_double())); });
+    register_method(cls::System, "asin", FN { UNUSED; return Value::of_double(std::asin(A(0).to_double())); });
+    register_method(cls::System, "acos", FN { UNUSED; return Value::of_double(std::acos(A(0).to_double())); });
+    register_method(cls::System, "atan", FN { UNUSED; return Value::of_double(std::atan(A(0).to_double())); });
+    register_method(cls::System, "atan2", FN { UNUSED; return Value::of_double(std::atan2(A(0).to_double(), A(1).to_double())); });
+    register_method(cls::System, "pow", FN { UNUSED; return Value::of_double(std::pow(A(0).to_double(), A(1).to_double())); });
+    register_method(cls::System, "sqr", FN { UNUSED; const double v = A(0).to_double(); return Value::of_double(v * v); });
+    register_method(cls::System, "sqrt", FN { UNUSED; return Value::of_double(std::sqrt(std::max(0.0, A(0).to_double()))); });
+    register_method(cls::System, "log", FN { UNUSED; return Value::of_double(std::log(std::max(1e-300, A(0).to_double()))); });
+    register_method(cls::System, "log10", FN { UNUSED; return Value::of_double(std::log10(std::max(1e-300, A(0).to_double()))); });
+    register_method(cls::System, "ln", FN { UNUSED; return Value::of_double(std::log(std::max(1e-300, A(0).to_double()))); });
+    register_method(cls::System, "exp", FN { UNUSED; return Value::of_double(std::exp(A(0).to_double())); });
+    register_method(cls::System, "mod", FN { UNUSED; const int d = A(1).to_int(); return num(d ? A(0).to_int() % d : 0); });
+
+    // Skin / windows
+    register_method(cls::System, "getcontainer", FN { UNUSED; return obj(e.find_container(sa(A(0)))); });
+    register_method(cls::System, "newdynamiccontainer", FN { UNUSED; return obj(e.new_container(sa(A(0)))); });
+    register_method(cls::System, "getruntimeversion", FN { UNUSED; return str(L"5.666"); });
+    register_method(cls::System, "getskinname", FN { UNUSED; return str(e.skin().file_name()); });
+    register_method(cls::System, "getmonitorwidth", FN { UNUSED; return num(GetSystemMetrics(SM_CXSCREEN)); });
+    register_method(cls::System, "getmonitorheight", FN { UNUSED; return num(GetSystemMetrics(SM_CYSCREEN)); });
+    register_method(cls::System, "getmonitorleft", FN { UNUSED; return num(0); });
+    register_method(cls::System, "getmonitortop", FN { UNUSED; return num(0); });
+    register_method(cls::System, "debugstring", FN { UNUSED; return none(); });
+    register_method(cls::System, "getcurrenttrackrating", FN { UNUSED; return num(0); });
+    register_method(cls::System, "setcurrenttrackrating", FN { UNUSED; return none(); });
+    register_method(cls::System, "getvisband", FN {
+        UNUSED;
+        float spec[75] = {}, wave[576] = {};
+        if (!e.host().vis_data(spec, wave)) return num(0);
+        const int ch = A(0).to_int(), band = std::clamp(A(1).to_int(), 0, 74);
+        (void)ch;
+        return num(int(spec[band] * 255));
+    });
+    register_method(cls::System, "chr", FN { UNUSED; return str(std::wstring(1, wchar_t(A(0).to_int()))); });
+    register_method(cls::System, "getbuild", FN { UNUSED; return num(3660); });
+    register_method(cls::System, "newgroup", FN {
+        UNUSED;
+        const XmlNode* def = e.skin().groupdef(sa(A(0)));
+        if (!def) return Value::null_object();
+        Ref<Group> g(new Group(&e, cls::Group, nullptr));
+        g->groupdef_id = to_lower(sa(A(0)));
+        g->tag = "group";
+        for (const auto& [k, v] : def->attrs)
+            if (k != "id" && k != "xuitag") g->set_param(k, v);
+        e.fill_group(*g, *def);
+        g->on_init();
+        if (!g->w_set) g->w = g->default_w;
+        if (!g->h_set) g->h = g->default_h;
+        // Held by the creating script's variable until init() attaches it.
+        static std::vector<Ref<Group>> pending;
+        pending.push_back(g);
+        if (pending.size() > 256) pending.erase(pending.begin());
+        return obj(g.get());
+    });
+    register_method(cls::System, "getviewportwidth", FN { UNUSED; const RECT r = e.host().viewport(); return num(r.right - r.left); });
+    register_method(cls::System, "getviewportheight", FN { UNUSED; const RECT r = e.host().viewport(); return num(r.bottom - r.top); });
+    register_method(cls::System, "getviewportleft", FN { UNUSED; return num(e.host().viewport().left); });
+    register_method(cls::System, "getviewporttop", FN { UNUSED; return num(e.host().viewport().top); });
+    register_method(cls::System, "getviewportwidthfromguiobject", FN { UNUSED; const RECT r = e.host().viewport(); return num(r.right - r.left); });
+    register_method(cls::System, "getviewportheightfromguiobject", FN { UNUSED; const RECT r = e.host().viewport(); return num(r.bottom - r.top); });
+    register_method(cls::System, "getviewportleftfromguiobject", FN { UNUSED; return num(e.host().viewport().left); });
+    register_method(cls::System, "getviewporttopfromguiobject", FN { UNUSED; return num(e.host().viewport().top); });
+    register_method(cls::System, "getmouseposx", FN { UNUSED; return num(e.host().cursor_pos().x); });
+    register_method(cls::System, "getmouseposy", FN { UNUSED; return num(e.host().cursor_pos().y); });
+    register_method(cls::System, "navigateurl", FN { UNUSED; e.host().navigate_url(A(0).s); return none(); });
+    register_method(cls::System, "isminimized", FN { UNUSED; return num(e.host().is_minimized() ? 1 : 0); });
+    register_method(cls::System, "isvideo", FN { UNUSED; return num(0); });
+    register_method(cls::System, "isvideofullscreen", FN { UNUSED; return num(0); });
+    register_method(cls::System, "isappactive", FN { UNUSED; return num(1); });
+    register_method(cls::System, "isdesktopalphaavailable", FN { UNUSED; return num(1); });
+    register_method(cls::System, "istransparencyavailable", FN { UNUSED; return num(1); });
+    register_method(cls::System, "iskeydown", FN { UNUSED; return num((GetAsyncKeyState(A(0).to_int()) & 0x8000) ? 1 : 0); });
+    register_method(cls::System, "getcurappleft", FN { UNUSED; return num(0); });
+    register_method(cls::System, "getcurapptop", FN { UNUSED; return num(0); });
+    register_method(cls::System, "getcurappwidth", FN { UNUSED; return num(0); });
+    register_method(cls::System, "getcurappheight", FN { UNUSED; return num(0); });
+
+    // Player
+    register_method(cls::System, "getplayitemlength", FN { UNUSED; return num(e.host().length_ms()); });
+    register_method(cls::System, "getplayitemstring", FN { UNUSED; return str(e.host().title()); });
+    register_method(cls::System, "getplayitemdisplaytitle", FN { UNUSED; return str(e.host().title()); });
+    register_method(cls::System, "getplayitemmetadatastring", FN { UNUSED; return str(e.host().metadata(A(0).s)); });
+    register_method(cls::System, "getmetadatastring", FN { UNUSED; return str(e.host().metadata(A(1).s)); });
+    register_method(cls::System, "getsonginfotext", FN { UNUSED; return str(e.host().song_info()); });
+    register_method(cls::System, "getsonginfotexttranslated", FN { UNUSED; return str(e.host().song_info()); });
+    register_method(cls::System, "getposition", FN { UNUSED; return num(e.host().position_ms()); });
+    register_method(cls::System, "seekto", FN { UNUSED; e.host().seek_ms(A(0).to_int()); return none(); });
+    register_method(cls::System, "getstatus", FN { UNUSED; return num(e.host().play_status()); });
+    register_method(cls::System, "getvolume", FN { UNUSED; return num(e.host().volume()); });
+    register_method(cls::System, "setvolume", FN { UNUSED; e.host().set_volume(std::clamp(A(0).to_int(), 0, 255)); return none(); });
+    register_method(cls::System, "getbalance", FN { UNUSED; return num(e.host().balance()); });
+    register_method(cls::System, "setbalance", FN { UNUSED; e.host().set_balance(std::clamp(A(0).to_int(), -127, 127)); return none(); });
+    register_method(cls::System, "getleftvumeter", FN { UNUSED; return num(e.host().vu_meter(false)); });
+    register_method(cls::System, "getrightvumeter", FN { UNUSED; return num(e.host().vu_meter(true)); });
+    register_method(cls::System, "play", FN { UNUSED; e.host().action("play", "", nullptr); return none(); });
+    register_method(cls::System, "stop", FN { UNUSED; e.host().action("stop", "", nullptr); return none(); });
+    register_method(cls::System, "pause", FN { UNUSED; e.host().action("pause", "", nullptr); return none(); });
+    register_method(cls::System, "next", FN { UNUSED; e.host().action("next", "", nullptr); return none(); });
+    register_method(cls::System, "previous", FN { UNUSED; e.host().action("prev", "", nullptr); return none(); });
+    register_method(cls::System, "eject", FN { UNUSED; e.host().action("eject", "", nullptr); return none(); });
+    register_method(cls::System, "getplaylistindex", FN { UNUSED; return num(e.host().playlist_index()); });
+    register_method(cls::System, "getplaylistlength", FN { UNUSED; return num(e.host().playlist_length()); });
+    register_method(cls::System, "geteqband", FN { UNUSED; return num(e.host().eq_band(A(0).to_int())); });
+    register_method(cls::System, "seteqband", FN { UNUSED; e.host().set_eq_band(A(0).to_int(), A(1).to_int()); return none(); });
+    register_method(cls::System, "geteqpreamp", FN { UNUSED; return num(e.host().eq_preamp()); });
+    register_method(cls::System, "seteqpreamp", FN { UNUSED; e.host().set_eq_preamp(A(0).to_int()); return none(); });
+    register_method(cls::System, "geteq", FN { UNUSED; return num(e.host().eq_enabled() ? 1 : 0); });
+    register_method(cls::System, "seteq", FN { UNUSED; e.host().set_eq_enabled(A(0).to_bool()); return none(); });
+
+    // Settings
+    register_method(cls::System, "getprivatestring", FN { UNUSED; return str(e.host().get_private(A(0).s, A(1).s, A(2).s)); });
+    register_method(cls::System, "setprivatestring", FN { UNUSED; e.host().set_private(A(0).s, A(1).s, A(2).s); return none(); });
+    register_method(cls::System, "getprivateint", FN {
+        UNUSED;
+        const std::wstring v = e.host().get_private(A(0).s, A(1).s, std::to_wstring(A(2).to_int()));
+        return num(int(wcstol(v.c_str(), nullptr, 10)));
+    });
+    register_method(cls::System, "setprivateint", FN { UNUSED; e.host().set_private(A(0).s, A(1).s, std::to_wstring(A(2).to_int())); return none(); });
+    register_method(cls::System, "getpublicstring", FN { UNUSED; return str(e.host().get_private(L"public", A(0).s, A(1).s)); });
+    register_method(cls::System, "setpublicstring", FN { UNUSED; e.host().set_private(L"public", A(0).s, A(1).s); return none(); });
+    register_method(cls::System, "getpublicint", FN {
+        UNUSED;
+        const std::wstring v = e.host().get_private(L"public", A(0).s, std::to_wstring(A(1).to_int()));
+        return num(int(wcstol(v.c_str(), nullptr, 10)));
+    });
+    register_method(cls::System, "setpublicint", FN { UNUSED; e.host().set_private(L"public", A(0).s, std::to_wstring(A(1).to_int())); return none(); });
+    register_method(cls::System, "windowmenu", FN { UNUSED; e.host().action("menu", "", nullptr); return none(); });
+    register_method(cls::System, "systemmenu", FN { UNUSED; e.host().action("menu", "", nullptr); return none(); });
+    register_method(cls::System, "restoreapplication", FN { UNUSED; return none(); });
+    register_method(cls::System, "switchskin", FN { UNUSED; e.log("switchSkin() ignored"); return none(); });
+}
+
+void register_object() {
+    register_method(cls::Object, "getclassname", FN { UNUSED; return str(widen(self.class_name())); });
+    register_method(cls::Object, "getid", FN { UNUSED; return str(self.script_id()); });
+
+    // GuiObject
+    register_method(cls::GuiObject, "show", FN { UNUSED; gui(self).set_visible(true); return none(); });
+    register_method(cls::GuiObject, "hide", FN { UNUSED; gui(self).set_visible(false); return none(); });
+    register_method(cls::GuiObject, "isvisible", FN { UNUSED; return num(gui(self).is_visible() ? 1 : 0); });
+    register_method(cls::GuiObject, "getleft", FN { UNUSED; return num(rel_left(gui(self))); });
+    register_method(cls::GuiObject, "gettop", FN { UNUSED; return num(rel_top(gui(self))); });
+    register_method(cls::GuiObject, "getwidth", FN { UNUSED; return num(gui(self).width()); });
+    register_method(cls::GuiObject, "getheight", FN { UNUSED; return num(gui(self).height()); });
+    register_method(cls::GuiObject, "getguix", FN { UNUSED; return num(gui(self).x); });
+    register_method(cls::GuiObject, "getguiy", FN { UNUSED; return num(gui(self).y); });
+    register_method(cls::GuiObject, "getguiw", FN { UNUSED; return num(gui(self).w); });
+    register_method(cls::GuiObject, "getguih", FN { UNUSED; return num(gui(self).h); });
+    register_method(cls::GuiObject, "getguirelatx", FN { UNUSED; return num(gui(self).rx); });
+    register_method(cls::GuiObject, "getguirelaty", FN { UNUSED; return num(gui(self).ry); });
+    register_method(cls::GuiObject, "getguirelatw", FN { UNUSED; return num(gui(self).rw); });
+    register_method(cls::GuiObject, "getguirelath", FN { UNUSED; return num(gui(self).rh); });
+    register_method(cls::GuiObject, "resize", FN {
+        UNUSED;
+        GuiObject& g = gui(self);
+        if (g.class_id() == cls::Layout) {
+            auto& l = static_cast<Layout&>(g);
+            l.screen_x = A(0).to_int();
+            l.screen_y = A(1).to_int();
+            l.set_size(A(2).to_int(), A(3).to_int());
+            e.layout_changed(&l);
+        } else {
+            g.resize(A(0).to_int(), A(1).to_int(), A(2).to_int(), A(3).to_int());
+        }
+        return none();
+    });
+    register_method(cls::GuiObject, "setxmlparam", FN { UNUSED; gui(self).set_param(sa(A(0)), sa(A(1))); return none(); });
+    register_method(cls::GuiObject, "getxmlparam", FN { UNUSED; return str(widen(gui(self).get_param(sa(A(0))))); });
+    register_method(cls::GuiObject, "settargetx", FN { UNUSED; auto& t = gui(self).target; t.x1 = A(0).to_int(); t.has_x = true; return none(); });
+    register_method(cls::GuiObject, "settargety", FN { UNUSED; auto& t = gui(self).target; t.y1 = A(0).to_int(); t.has_y = true; return none(); });
+    register_method(cls::GuiObject, "settargetw", FN { UNUSED; auto& t = gui(self).target; t.w1 = A(0).to_int(); t.has_w = true; return none(); });
+    register_method(cls::GuiObject, "settargeth", FN { UNUSED; auto& t = gui(self).target; t.h1 = A(0).to_int(); t.has_h = true; return none(); });
+    register_method(cls::GuiObject, "settargeta", FN { UNUSED; auto& t = gui(self).target; t.a1 = std::clamp(A(0).to_int(), 0, 255); t.has_a = true; return none(); });
+    register_method(cls::GuiObject, "settargetspeed", FN { UNUSED; gui(self).target.speed = A(0).to_double(); return none(); });
+    register_method(cls::GuiObject, "gototarget", FN {
+        UNUSED;
+        GuiObject& g = gui(self);
+        if (g.class_id() == cls::Layout) {
+            auto& l = static_cast<Layout&>(g);
+            // layouts animate their screen position
+            g.goto_target();
+            g.target.x0 = l.screen_x;
+            g.target.y0 = l.screen_y;
+            if (!g.target.has_x) g.target.x1 = l.screen_x;
+            if (!g.target.has_y) g.target.y1 = l.screen_y;
+        } else {
+            g.goto_target();
+        }
+        return none();
+    });
+    register_method(cls::GuiObject, "canceltarget", FN { UNUSED; gui(self).cancel_target(); return none(); });
+    register_method(cls::GuiObject, "reversetarget", FN { UNUSED; return none(); });
+    register_method(cls::GuiObject, "isgoingtotarget", FN { UNUSED; return num(gui(self).target.active ? 1 : 0); });
+    register_method(cls::GuiObject, "setalpha", FN {
+        UNUSED;
+        gui(self).alpha = std::clamp(A(0).to_int(), 0, 255);
+        gui(self).invalidate();
+        if (gui(self).class_id() == cls::Layout) e.layout_changed(static_cast<Layout*>(&gui(self)));
+        return none();
+    });
+    register_method(cls::GuiObject, "getalpha", FN { UNUSED; return num(gui(self).alpha); });
+    register_method(cls::GuiObject, "setenabled", FN { UNUSED; return none(); });
+    register_method(cls::GuiObject, "getenabled", FN { UNUSED; return num(1); });
+    register_method(cls::GuiObject, "settooltip", FN { UNUSED; gui(self).tooltip = A(0).s; return none(); });
+    register_method(cls::GuiObject, "findobject", FN {
+        UNUSED;
+        GuiObject& g = gui(self);
+        GuiObject* r = find_in(g, sa(A(0)));
+        if (!r && g.parent()) r = g.parent()->find_object(sa(A(0)));
+        return obj(r);
+    });
+    register_method(cls::GuiObject, "findobjectxy", FN { UNUSED; return Value::null_object(); });
+    register_method(cls::GuiObject, "getparent", FN { UNUSED; return obj(gui(self).parent()); });
+    register_method(cls::GuiObject, "getparentlayout", FN { UNUSED; return obj(gui(self).layout()); });
+    register_method(cls::GuiObject, "gettopparent", FN { UNUSED; return obj(gui(self).layout()); });
+    register_method(cls::GuiObject, "clienttoscreenx", FN { UNUSED; Layout* l = gui(self).layout(); return num(A(0).to_int() + (l ? l->screen_x : 0)); });
+    register_method(cls::GuiObject, "clienttoscreeny", FN { UNUSED; Layout* l = gui(self).layout(); return num(A(0).to_int() + (l ? l->screen_y : 0)); });
+    register_method(cls::GuiObject, "screentoclientx", FN { UNUSED; Layout* l = gui(self).layout(); return num(A(0).to_int() - (l ? l->screen_x : 0)); });
+    register_method(cls::GuiObject, "screentoclienty", FN { UNUSED; Layout* l = gui(self).layout(); return num(A(0).to_int() - (l ? l->screen_y : 0)); });
+    register_method(cls::GuiObject, "clienttoscreenw", FN { UNUSED; return num(A(0).to_int()); });
+    register_method(cls::GuiObject, "clienttoscreenh", FN { UNUSED; return num(A(0).to_int()); });
+    register_method(cls::GuiObject, "getautowidth", FN { UNUSED; return num(gui(self).auto_width()); });
+    register_method(cls::GuiObject, "getautoheight", FN { UNUSED; return num(gui(self).auto_height()); });
+    register_method(cls::GuiObject, "isactive", FN { UNUSED; return num(1); });
+    register_method(cls::GuiObject, "setfocus", FN { UNUSED; return none(); });
+    register_method(cls::GuiObject, "ismouseover", FN { UNUSED; return num(gui(self).hovered ? 1 : 0); });
+    register_method(cls::GuiObject, "getinterface", FN { UNUSED; return Value::null_object(); });
+    register_method(cls::GuiObject, "sendaction", FN { UNUSED; return num(0); });
+    register_method(cls::GuiObject, "bringtofront", FN {
+        UNUSED;
+        GuiObject& g = gui(self);
+        if (Group* p = g.parent()) {
+            auto& c = p->children;
+            auto it = std::find_if(c.begin(), c.end(), [&](const Ref<GuiObject>& r) { return r.get() == &g; });
+            if (it != c.end()) std::rotate(it, it + 1, c.end());
+            g.invalidate();
+        }
+        return none();
+    });
+    register_method(cls::GuiObject, "bringtoback", FN {
+        UNUSED;
+        GuiObject& g = gui(self);
+        if (Group* p = g.parent()) {
+            auto& c = p->children;
+            auto it = std::find_if(c.begin(), c.end(), [&](const Ref<GuiObject>& r) { return r.get() == &g; });
+            if (it != c.end()) std::rotate(c.begin(), it, it + 1);
+            g.invalidate();
+        }
+        return none();
+    });
+    register_method(cls::GuiObject, "init", FN {
+        UNUSED;
+        // Group/GuiObject.init(parent group): attaches a newGroup() result.
+        GuiObject& g = gui(self);
+        auto* parent = dynamic_cast<Group*>(A(0).obj());
+        auto* grp = dynamic_cast<Group*>(&g);
+        if (!parent || !grp || g.parent()) return none();
+        // reparent
+        struct Access : GuiObject {
+            static void set_parent(GuiObject& o, Group* p) { static_cast<Access&>(o).m_parent = p; }
+        };
+        Access::set_parent(g, parent);
+        parent->children.emplace_back(&g);
+        g.update_rect(parent->rect());
+        e.start_scripts(*grp);
+        g.invalidate();
+        return none();
+    });
+
+    // Group
+    register_method(cls::Group, "getobject", FN {
+        UNUSED;
+        auto& g = static_cast<Group&>(self);
+        GuiObject* o = g.get_object(sa(A(0)));
+        if (!o) o = g.find_object(sa(A(0)));
+        return obj(o);
+    });
+    register_method(cls::Group, "getnumobjects", FN { UNUSED; return num(int(static_cast<Group&>(self).children.size())); });
+    register_method(cls::Group, "enumobject", FN {
+        UNUSED;
+        auto& c = static_cast<Group&>(self).children;
+        const int i = A(0).to_int();
+        return obj(i >= 0 && i < int(c.size()) ? c[i].get() : nullptr);
+    });
+    register_method(cls::Group, "islayout", FN { UNUSED; return num(self.class_id() == cls::Layout ? 1 : 0); });
+    register_method(cls::Group, "getmouseposx", FN {
+        UNUSED;
+        Layout* l = gui(self).layout();
+        return num(e.host().cursor_pos().x - (l ? l->screen_x : 0) - gui(self).rect().left);
+    });
+    register_method(cls::Group, "getmouseposy", FN {
+        UNUSED;
+        Layout* l = gui(self).layout();
+        return num(e.host().cursor_pos().y - (l ? l->screen_y : 0) - gui(self).rect().top);
+    });
+
+    // Layout
+    register_method(cls::Layout, "getcontainer", FN { UNUSED; return obj(static_cast<Layout&>(self).container); });
+    register_method(cls::Layout, "getleft", FN { UNUSED; return num(static_cast<Layout&>(self).screen_x); });
+    register_method(cls::Layout, "gettop", FN { UNUSED; return num(static_cast<Layout&>(self).screen_y); });
+    register_method(cls::Layout, "show", FN {
+        UNUSED;
+        auto& l = static_cast<Layout&>(self);
+        if (l.container) {
+            if (l.container->current != &l) l.container->switch_to(&l);
+            if (!l.container->visible) l.container->show();
+        }
+        return none();
+    });
+    register_method(cls::Layout, "hide", FN {
+        UNUSED;
+        auto& l = static_cast<Layout&>(self);
+        if (l.container && l.container->current == &l) l.container->hide();
+        return none();
+    });
+    register_method(cls::Layout, "isvisible", FN { UNUSED; return num(static_cast<Layout&>(self).shown ? 1 : 0); });
+    register_method(cls::Layout, "getscale", FN { UNUSED; return Value::of_double(static_cast<Layout&>(self).scale); });
+    register_method(cls::Layout, "setscale", FN { UNUSED; return none(); });
+    register_method(cls::Layout, "setredrawonresize", FN { UNUSED; return none(); });
+    register_method(cls::Layout, "beforeredock", FN { UNUSED; return none(); });
+    register_method(cls::Layout, "redock", FN { UNUSED; return none(); });
+    register_method(cls::Layout, "snapadjust", FN { UNUSED; return none(); });
+    register_method(cls::Layout, "center", FN { UNUSED; return none(); });
+    register_method(cls::Layout, "istransparencysafe", FN { UNUSED; return num(1); });
+    register_method(cls::Layout, "getsnapadjustleft", FN { UNUSED; return num(0); });
+    register_method(cls::Layout, "getsnapadjusttop", FN { UNUSED; return num(0); });
+    register_method(cls::Layout, "getsnapadjustright", FN { UNUSED; return num(0); });
+    register_method(cls::Layout, "getsnapadjustbottom", FN { UNUSED; return num(0); });
+
+    // Container
+    register_method(cls::Container, "getlayout", FN { UNUSED; return obj(static_cast<Container&>(self).get_layout(sa(A(0)))); });
+    register_method(cls::Container, "show", FN { UNUSED; static_cast<Container&>(self).show(); return none(); });
+    register_method(cls::Container, "hide", FN { UNUSED; static_cast<Container&>(self).hide(); return none(); });
+    register_method(cls::Container, "close", FN { UNUSED; static_cast<Container&>(self).hide(); return none(); });
+    register_method(cls::Container, "toggle", FN {
+        UNUSED;
+        auto& c = static_cast<Container&>(self);
+        if (c.visible) c.hide();
+        else c.show();
+        return none();
+    });
+    register_method(cls::Container, "switchtolayout", FN {
+        UNUSED;
+        auto& c = static_cast<Container&>(self);
+        c.switch_to(c.get_layout(sa(A(0))));
+        return none();
+    });
+    register_method(cls::Container, "getcurlayout", FN { UNUSED; return obj(static_cast<Container&>(self).current); });
+    register_method(cls::Container, "getnumlayouts", FN { UNUSED; return num(int(static_cast<Container&>(self).layouts.size())); });
+    register_method(cls::Container, "enumlayout", FN {
+        UNUSED;
+        auto& l = static_cast<Container&>(self).layouts;
+        const int i = A(0).to_int();
+        return obj(i >= 0 && i < int(l.size()) ? l[i].get() : nullptr);
+    });
+    register_method(cls::Container, "getname", FN { UNUSED; return str(static_cast<Container&>(self).name); });
+    register_method(cls::Container, "getid", FN { UNUSED; return str(widen(static_cast<Container&>(self).id)); });
+    register_method(cls::Container, "isdynamic", FN { UNUSED; return num(static_cast<Container&>(self).dynamic ? 1 : 0); });
+    register_method(cls::Container, "setname", FN { UNUSED; static_cast<Container&>(self).name = A(0).s; return none(); });
+}
+
+void register_widgets() {
+    // Layer
+    register_method(cls::Layer, "setregion", FN {
+        UNUSED;
+        auto* r = dynamic_cast<RegionObject*>(A(0).obj());
+        GuiObject& g = gui(self);
+        g.region_mask.clear();
+        if (r) {
+            const int w = g.width(), h = g.height();
+            g.region_mask.assign(size_t(std::max(w, 0)) * std::max(h, 0), 0);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) g.region_mask[size_t(y) * w + x] = r->contains(x, y) ? 1 : 0;
+        }
+        return none();
+    });
+    register_method(cls::Layer, "setregionfrommap", FN {
+        UNUSED;
+        auto* m = dynamic_cast<MapObject*>(A(0).obj());
+        GuiObject& g = gui(self);
+        g.region_mask.clear();
+        if (m) {
+            const int thr = A(1).to_int();
+            const bool rev = A(2).to_bool();
+            const int w = g.width(), h = g.height();
+            g.region_mask.assign(size_t(std::max(w, 0)) * std::max(h, 0), 0);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const bool in = m->value(x, y) > thr;
+                    g.region_mask[size_t(y) * w + x] = (in != rev) ? 1 : 0;
+                }
+        }
+        return none();
+    });
+    register_method(cls::Layer, "isinvalid", FN { UNUSED; return num(static_cast<Layer&>(self).image ? 0 : 1); });
+    for (const char* fx : {"fx_setenabled", "fx_setrealtime", "fx_setgridsize", "fx_setbilinear", "fx_setlocalized",
+                           "fx_setrect", "fx_setclear", "fx_setwrap", "fx_setbgfx", "fx_update", "fx_restart",
+                           "fx_setalphamode", "fx_setspeed"})
+        register_method(cls::Layer, fx, FN { UNUSED; return none(); });
+    register_method(cls::Layer, "fx_getenabled", FN { UNUSED; return num(0); });
+
+    // AnimatedLayer
+    register_method(cls::AnimatedLayer, "play", FN {
+        UNUSED;
+        auto& l = static_cast<AnimatedLayer&>(self);
+        l.playing = true;
+        l.next_tick = 0;
+        l.fire("onplay");
+        return none();
+    });
+    register_method(cls::AnimatedLayer, "stop", FN {
+        UNUSED;
+        auto& l = static_cast<AnimatedLayer&>(self);
+        l.playing = false;
+        l.fire("onstop");
+        return none();
+    });
+    register_method(cls::AnimatedLayer, "pause", FN {
+        UNUSED;
+        static_cast<AnimatedLayer&>(self).playing = false;
+        static_cast<AnimatedLayer&>(self).fire("onpause");
+        return none();
+    });
+    register_method(cls::AnimatedLayer, "isplaying", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).playing ? 1 : 0); });
+    register_method(cls::AnimatedLayer, "ispaused", FN { UNUSED; return num(0); });
+    register_method(cls::AnimatedLayer, "isstopped", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).playing ? 0 : 1); });
+    register_method(cls::AnimatedLayer, "gotoframe", FN {
+        UNUSED;
+        auto& l = static_cast<AnimatedLayer&>(self);
+        l.frame = std::clamp(A(0).to_int(), 0, std::max(0, l.frame_count() - 1));
+        l.invalidate();
+        return none();
+    });
+    register_method(cls::AnimatedLayer, "getlength", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).frame_count()); });
+    register_method(cls::AnimatedLayer, "getstartframe", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).start_frame); });
+    register_method(cls::AnimatedLayer, "getendframe", FN {
+        UNUSED;
+        auto& l = static_cast<AnimatedLayer&>(self);
+        return num(l.end_frame < 0 ? l.frame_count() - 1 : l.end_frame);
+    });
+    register_method(cls::AnimatedLayer, "getcurframe", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).frame); });
+    register_method(cls::AnimatedLayer, "setstartframe", FN { UNUSED; static_cast<AnimatedLayer&>(self).start_frame = A(0).to_int(); return none(); });
+    register_method(cls::AnimatedLayer, "setendframe", FN { UNUSED; static_cast<AnimatedLayer&>(self).end_frame = A(0).to_int(); return none(); });
+    register_method(cls::AnimatedLayer, "setspeed", FN { UNUSED; static_cast<AnimatedLayer&>(self).speed = std::max(1, A(0).to_int()); return none(); });
+    register_method(cls::AnimatedLayer, "setautoreplay", FN { UNUSED; static_cast<AnimatedLayer&>(self).autoreplay = A(0).to_bool(); return none(); });
+    register_method(cls::AnimatedLayer, "getdirection", FN {
+        UNUSED;
+        auto& l = static_cast<AnimatedLayer&>(self);
+        return num(l.end_frame >= 0 && l.end_frame < l.start_frame ? -1 : 1);
+    });
+
+    // Button / ToggleButton
+    register_method(cls::Button, "setactivated", FN {
+        UNUSED;
+        auto& b = static_cast<Button&>(self);
+        const bool v = A(0).to_bool();
+        if (b.activated != v) {
+            b.activated = v;
+            b.invalidate();
+            b.fire("onactivate", {num(v ? 1 : 0)});
+        }
+        return none();
+    });
+    register_method(cls::Button, "setactivatednocallback", FN {
+        UNUSED;
+        auto& b = static_cast<Button&>(self);
+        b.activated = A(0).to_bool();
+        b.invalidate();
+        return none();
+    });
+    register_method(cls::Button, "getactivated", FN { UNUSED; return num(static_cast<Button&>(self).activated ? 1 : 0); });
+    register_method(cls::Button, "leftclick", FN { UNUSED; static_cast<Button&>(self).click(); return none(); });
+    register_method(cls::Button, "rightclick", FN { UNUSED; static_cast<Button&>(self).fire("onrightclick"); return none(); });
+    register_method(cls::ToggleButton, "getcurcfgval", FN { UNUSED; return num(static_cast<Button&>(self).activated ? 1 : 0); });
+
+    // Slider
+    register_method(cls::Slider, "setposition", FN { UNUSED; static_cast<Slider&>(self).set_position(A(0).to_int(), false); return none(); });
+    register_method(cls::Slider, "getposition", FN { UNUSED; return num(static_cast<Slider&>(self).position); });
+    register_method(cls::Slider, "lock", FN { UNUSED; return none(); });
+    register_method(cls::Slider, "unlock", FN { UNUSED; return none(); });
+
+    // Text
+    register_method(cls::Text, "settext", FN {
+        UNUSED;
+        auto& t = static_cast<Text&>(self);
+        if (t.text != A(0).s) {
+            t.text = A(0).s;
+            t.display.clear();
+            t.invalidate();
+            t.fire("ontextchanged", {str(t.shown_text())});
+        }
+        return none();
+    });
+    register_method(cls::Text, "gettext", FN { UNUSED; return str(static_cast<Text&>(self).shown_text()); });
+    register_method(cls::Text, "setalternatetext", FN {
+        UNUSED;
+        auto& t = static_cast<Text&>(self);
+        t.alternate = A(0).s;
+        t.invalidate();
+        return none();
+    });
+    register_method(cls::Text, "gettextwidth", FN { UNUSED; return num(static_cast<Text&>(self).text_width()); });
+
+    // Vis
+    register_method(cls::Vis, "setmode", FN { UNUSED; static_cast<Vis&>(self).mode = A(0).to_int(); gui(self).invalidate(); return none(); });
+    register_method(cls::Vis, "getmode", FN { UNUSED; return num(static_cast<Vis&>(self).mode); });
+    register_method(cls::Vis, "nextmode", FN {
+        UNUSED;
+        auto& v = static_cast<Vis&>(self);
+        v.mode = (v.mode + 1) % 3;
+        return none();
+    });
+
+    // Edit (placeholder keeps the text)
+    register_method(cls::Edit, "settext", FN { UNUSED; if (auto* p = dynamic_cast<Placeholder*>(&self)) p->text = A(0).s; return none(); });
+    register_method(cls::Edit, "gettext", FN { UNUSED; auto* p = dynamic_cast<Placeholder*>(&self); return str(p ? p->text : L""); });
+
+    // CheckBox (wasabi stand-in)
+    register_method(cls::CheckBox, "setchecked", FN { UNUSED; if (auto* w = dynamic_cast<WasabiObject*>(&self)) { w->checked = A(0).to_bool(); w->invalidate(); } return none(); });
+    register_method(cls::CheckBox, "ischecked", FN { UNUSED; auto* w = dynamic_cast<WasabiObject*>(&self); return num(w && w->checked ? 1 : 0); });
+    register_method(cls::CheckBox, "settext", FN { UNUSED; if (auto* w = dynamic_cast<WasabiObject*>(&self)) { w->text = A(0).s; w->invalidate(); } return none(); });
+    register_method(cls::CheckBox, "gettext", FN { UNUSED; auto* w = dynamic_cast<WasabiObject*>(&self); return str(w ? w->text : L""); });
+}
+
+void register_utility() {
+    // Timer
+    register_method(cls::Timer, "setdelay", FN { UNUSED; static_cast<modern::Timer&>(self).delay = A(0).to_int(); return none(); });
+    register_method(cls::Timer, "getdelay", FN { UNUSED; return num(static_cast<modern::Timer&>(self).delay); });
+    register_method(cls::Timer, "start", FN { UNUSED; static_cast<modern::Timer&>(self).start(); return none(); });
+    register_method(cls::Timer, "stop", FN { UNUSED; static_cast<modern::Timer&>(self).stop(); return none(); });
+    register_method(cls::Timer, "isrunning", FN { UNUSED; return num(static_cast<modern::Timer&>(self).running ? 1 : 0); });
+    register_method(cls::Timer, "getskipped", FN { UNUSED; return num(0); });
+
+    // Map
+    register_method(cls::Map, "loadmap", FN { UNUSED; static_cast<MapObject&>(self).bmp = e.skin().bitmap(sa(A(0))); return none(); });
+    register_method(cls::Map, "getvalue", FN { UNUSED; return num(static_cast<MapObject&>(self).value(A(0).to_int(), A(1).to_int())); });
+    register_method(cls::Map, "getargbvalue", FN {
+        UNUSED;
+        return num(int(static_cast<MapObject&>(self).bmp.pixel(A(0).to_int(), A(1).to_int())));
+    });
+    register_method(cls::Map, "inregion", FN { UNUSED; return num(static_cast<MapObject&>(self).in_region(A(0).to_int(), A(1).to_int()) ? 1 : 0); });
+    register_method(cls::Map, "getwidth", FN { UNUSED; return num(static_cast<MapObject&>(self).bmp.width()); });
+    register_method(cls::Map, "getheight", FN { UNUSED; return num(static_cast<MapObject&>(self).bmp.height()); });
+    register_method(cls::Map, "getregion", FN { UNUSED; return Value::null_object(); });
+
+    // Region
+    register_method(cls::Region, "loadfrommap", FN {
+        UNUSED;
+        auto& r = static_cast<RegionObject&>(self);
+        auto* m = dynamic_cast<MapObject*>(A(0).obj());
+        if (!m || !m->bmp) return none();
+        const int thr = A(1).to_int();
+        const bool rev = A(2).to_bool();
+        r.w = m->bmp.width();
+        r.h = m->bmp.height();
+        r.mask.assign(size_t(r.w) * r.h, 0);
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x) r.mask[size_t(y) * r.w + x] = ((m->value(x, y) > thr) != rev) ? 1 : 0;
+        return none();
+    });
+    register_method(cls::Region, "loadfrombitmap", FN {
+        UNUSED;
+        auto& r = static_cast<RegionObject&>(self);
+        BitmapRef b = e.skin().bitmap(sa(A(0)));
+        r.w = b.width();
+        r.h = b.height();
+        r.mask.assign(size_t(std::max(r.w, 0)) * std::max(r.h, 0), 0);
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x) r.mask[size_t(y) * r.w + x] = (b.pixel(x, y) >> 24) ? 1 : 0;
+        return none();
+    });
+    register_method(cls::Region, "offset", FN {
+        UNUSED;
+        auto& r = static_cast<RegionObject&>(self);
+        r.ox += A(0).to_int();
+        r.oy += A(1).to_int();
+        return none();
+    });
+    register_method(cls::Region, "getboundingboxx", FN { UNUSED; return num(static_cast<RegionObject&>(self).ox); });
+    register_method(cls::Region, "getboundingboxy", FN { UNUSED; return num(static_cast<RegionObject&>(self).oy); });
+    register_method(cls::Region, "getboundingboxw", FN { UNUSED; return num(static_cast<RegionObject&>(self).w); });
+    register_method(cls::Region, "getboundingboxh", FN { UNUSED; return num(static_cast<RegionObject&>(self).h); });
+    register_method(cls::Region, "isinside", FN { UNUSED; return num(static_cast<RegionObject&>(self).contains(A(0).to_int(), A(1).to_int()) ? 1 : 0); });
+
+    // List
+    register_method(cls::List, "additem", FN { UNUSED; static_cast<ListObject&>(self).items.push_back(A(0)); return none(); });
+    register_method(cls::List, "removeitem", FN {
+        UNUSED;
+        auto& v = static_cast<ListObject&>(self).items;
+        const int i = A(0).to_int();
+        if (i >= 0 && i < int(v.size())) v.erase(v.begin() + i);
+        return none();
+    });
+    register_method(cls::List, "enumitem", FN {
+        UNUSED;
+        auto& v = static_cast<ListObject&>(self).items;
+        const int i = A(0).to_int();
+        if (i >= 0 && i < int(v.size())) return v[i];
+        return Value::null_object();
+    });
+    register_method(cls::List, "finditem", FN {
+        UNUSED;
+        auto& v = static_cast<ListObject&>(self).items;
+        for (size_t i = 0; i < v.size(); ++i) {
+            const Value& x = v[i];
+            if (x.type == A(0).type && ((x.type == VType::String && x.s == A(0).s) || (x.type == VType::Object && x.obj() == A(0).obj()) ||
+                                        (x.is_numeric() && x.to_double() == A(0).to_double())))
+                return num(int(i));
+        }
+        return num(-1);
+    });
+    register_method(cls::List, "getnumitems", FN { UNUSED; return num(int(static_cast<ListObject&>(self).items.size())); });
+    register_method(cls::List, "removeall", FN { UNUSED; static_cast<ListObject&>(self).items.clear(); return none(); });
+
+    // BitList
+    register_method(cls::BitList, "getitem", FN {
+        UNUSED;
+        auto& b = static_cast<BitListObject&>(self).bits;
+        const int i = A(0).to_int();
+        return Value::of_bool(i >= 0 && i < int(b.size()) && b[i]);
+    });
+    register_method(cls::BitList, "setitem", FN {
+        UNUSED;
+        auto& b = static_cast<BitListObject&>(self).bits;
+        const int i = A(0).to_int();
+        if (i >= 0 && i < int(b.size())) b[i] = A(1).to_bool();
+        return none();
+    });
+    register_method(cls::BitList, "setsize", FN { UNUSED; static_cast<BitListObject&>(self).bits.resize(std::max(0, A(0).to_int())); return none(); });
+    register_method(cls::BitList, "getsize", FN { UNUSED; return num(int(static_cast<BitListObject&>(self).bits.size())); });
+
+    // PopupMenu
+    register_method(cls::PopupMenu, "addcommand", FN {
+        UNUSED;
+        PopupMenuObject::Item it;
+        it.text = A(0).s;
+        it.id = A(1).to_int();
+        it.checked = A(2).to_bool();
+        it.disabled = A(3).to_bool();
+        static_cast<PopupMenuObject&>(self).items.push_back(it);
+        return none();
+    });
+    register_method(cls::PopupMenu, "addseparator", FN {
+        UNUSED;
+        PopupMenuObject::Item it;
+        it.kind = 1;
+        static_cast<PopupMenuObject&>(self).items.push_back(it);
+        return none();
+    });
+    register_method(cls::PopupMenu, "addsubmenu", FN {
+        UNUSED;
+        PopupMenuObject::Item it;
+        it.kind = 2;
+        it.sub = A(0).o;
+        it.text = A(1).s;
+        static_cast<PopupMenuObject&>(self).items.push_back(it);
+        return none();
+    });
+    register_method(cls::PopupMenu, "checkcommand", FN {
+        UNUSED;
+        for (auto& it : static_cast<PopupMenuObject&>(self).items)
+            if (it.kind == 0 && it.id == A(0).to_int()) it.checked = A(1).to_bool();
+        return none();
+    });
+    register_method(cls::PopupMenu, "disablecommand", FN {
+        UNUSED;
+        for (auto& it : static_cast<PopupMenuObject&>(self).items)
+            if (it.kind == 0 && it.id == A(0).to_int()) it.disabled = A(1).to_bool();
+        return none();
+    });
+    register_method(cls::PopupMenu, "popatmouse", FN {
+        UNUSED;
+        const POINT p = e.host().cursor_pos();
+        return num(static_cast<PopupMenuObject&>(self).popup(p.x, p.y));
+    });
+    register_method(cls::PopupMenu, "popatxy", FN { UNUSED; return num(static_cast<PopupMenuObject&>(self).popup(A(0).to_int(), A(1).to_int())); });
+    register_method(cls::PopupMenu, "getnumcommands", FN { UNUSED; return num(int(static_cast<PopupMenuObject&>(self).items.size())); });
+
+    // Config
+    // Winamp's own config items don't exist here; hand out empty ones so scripts keep working.
+    register_method(cls::Config, "getitem", FN { UNUSED; return obj(config_item(e, A(0).s, true)); });
+    register_method(cls::Config, "getitembyguid", FN { UNUSED; return obj(config_item(e, A(0).s, true)); });
+    register_method(cls::Config, "newitem", FN { UNUSED; return obj(config_item(e, A(0).s, true)); });
+    register_method(cls::ConfigItem, "getattribute", FN {
+        UNUSED;
+        auto& item = static_cast<ConfigItemObject&>(self);
+        if (ConfigAttributeObject* a0 = item.find(A(0).s)) return obj(a0);
+        Ref<ConfigAttributeObject> at(new ConfigAttributeObject(&e, &item, A(0).s));
+        item.attrs.push_back(at);
+        return obj(at.get());
+    });
+    register_method(cls::ConfigItem, "newattribute", FN {
+        UNUSED;
+        auto& item = static_cast<ConfigItemObject&>(self);
+        if (ConfigAttributeObject* a0 = item.find(A(0).s)) return obj(a0);
+        Ref<ConfigAttributeObject> at(new ConfigAttributeObject(&e, &item, A(0).s));
+        if (at->data.empty()) at->data = A(1).s;
+        item.attrs.push_back(at);
+        return obj(at.get());
+    });
+    register_method(cls::ConfigItem, "getname", FN { UNUSED; return str(static_cast<ConfigItemObject&>(self).name); });
+    register_method(cls::ConfigItem, "getguid", FN { UNUSED; return str(static_cast<ConfigItemObject&>(self).name); });
+    register_method(cls::ConfigAttribute, "setdata", FN { UNUSED; static_cast<ConfigAttributeObject&>(self).set(A(0).s, true); return none(); });
+    register_method(cls::ConfigAttribute, "getdata", FN { UNUSED; return str(static_cast<ConfigAttributeObject&>(self).data); });
+    register_method(cls::ConfigAttribute, "getparentitem", FN { UNUSED; return obj(static_cast<ConfigAttributeObject&>(self).item); });
+    register_method(cls::ConfigAttribute, "getattributename", FN { UNUSED; return str(static_cast<ConfigAttributeObject&>(self).name); });
+}
+
+} // namespace
+
+void register_all_methods() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    register_system();
+    register_object();
+    register_widgets();
+    register_utility();
+}
+
+} // namespace wsz::modern

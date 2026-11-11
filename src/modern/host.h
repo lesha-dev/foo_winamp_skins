@@ -1,0 +1,74 @@
+#pragma once
+// What the modern skin engine needs from the application: player state and actions, settings storage,
+// windows. The foobar2000 UI and the test harness implement it.
+
+#include <string>
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+namespace wsz::modern {
+
+class Layout;
+
+class Host {
+public:
+    virtual ~Host() = default;
+
+    // Player
+    virtual int play_status() { return 0; } // 1 playing, -1 paused, 0 stopped
+    virtual int position_ms() { return 0; }
+    virtual int length_ms() { return -1; }
+    virtual std::wstring title() { return {}; }
+    virtual std::wstring song_info() { return {}; } // "128kbps stereo 44.1kHz"
+    virtual int bitrate() { return 0; }    // kbps
+    virtual int samplerate() { return 0; } // Hz
+    virtual int channels() { return 0; }
+    virtual std::wstring metadata(const std::wstring& /*field*/) { return {}; }
+    virtual int volume() { return 255; } // 0..255
+    virtual void set_volume(int) {}
+    virtual int balance() { return 0; } // -127..127
+    virtual void set_balance(int) {}
+    virtual void seek_ms(int) {}
+    virtual bool shuffle() { return false; }
+    virtual void set_shuffle(bool) {}
+    virtual int repeat() { return 0; } // 0 off, 1 all, -1 track
+    virtual void set_repeat(int) {}
+    virtual bool eq_enabled() { return false; }
+    virtual void set_eq_enabled(bool) {}
+    virtual int eq_band(int /*band 0..9*/) { return 0; } // -127..127
+    virtual void set_eq_band(int, int) {}
+    virtual int eq_preamp() { return 0; }
+    virtual void set_eq_preamp(int) {}
+    virtual int playlist_index() { return 0; }
+    virtual int playlist_length() { return 0; }
+    virtual std::wstring playlist_item_title(int) { return {}; }
+    virtual int playlist_item_length_ms(int) { return -1; }
+    // Spectrum (75 bands, 0..1) and waveform (576 samples, -1..1); false when not playing.
+    virtual bool vis_data(float* /*spectrum75*/, float* /*wave576*/) { return false; }
+    virtual int vu_meter(bool /*right*/) { return 0; } // 0..255
+
+    // Winamp-style actions from buttons and scripts: PLAY, PAUSE, STOP, PREV, NEXT, EJECT, CLOSE,
+    // MINIMIZE, TOGGLE (param: window), MENU, PREFS, ... `param` as given in the skin.
+    virtual void action(const std::string& /*action*/, const std::string& /*param*/, Layout* /*from*/) {}
+
+    // Persistent script storage (getPrivateString/Int and friends).
+    virtual std::wstring get_private(const std::wstring& section, const std::wstring& key, const std::wstring& def) { return def; }
+    virtual void set_private(const std::wstring&, const std::wstring&, const std::wstring&) {}
+
+    // Windows: one per visible layout.
+    virtual void show_layout(Layout*) {}
+    virtual void hide_layout(Layout*) {}
+    virtual void invalidate(Layout*) {}
+    virtual void layout_geometry_changed(Layout*) {} // position or size changed by the skin
+    virtual POINT cursor_pos() { return {0, 0}; }
+    virtual RECT viewport() { return {0, 0, 1920, 1080}; }
+    virtual void navigate_url(const std::wstring&) {}
+    virtual void message_box(const std::wstring& /*text*/, const std::wstring& /*title*/) {}
+    virtual bool is_minimized() { return false; }
+
+    virtual void log(const std::string&) {}
+};
+
+} // namespace wsz::modern

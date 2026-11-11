@@ -1,0 +1,109 @@
+#pragma once
+// Parsed modern skin: includes expanded, element tables (bitmaps, fonts, colors), group definitions,
+// containers and skin-level scripts.
+
+#include "modern/archive.h"
+#include "modern/surface.h"
+#include "modern/xml.h"
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace wsz::modern {
+
+struct BitmapDef {
+    std::string file; // resolved archive path
+    int x = -1, y = -1, w = -1, h = -1;
+    std::string gammagroup;
+};
+
+struct FontDef {
+    bool bitmap = false;
+    std::string file; // resolved archive path
+    int charwidth = 0, charheight = 0, hspacing = 0, vspacing = 0;
+};
+
+struct ColorDef {
+    COLORREF color = 0;
+    std::string gammagroup;
+};
+
+struct GammaGroup {
+    int r = 0, g = 0, b = 0; // -4096..4096, like Winamp's color themes
+    int gray = 0; // 1: max channel, 2: average
+    bool boost = false;
+};
+
+struct GammaSet {
+    std::string id;
+    std::map<std::string, GammaGroup> groups; // lowercase id
+};
+
+struct SkinInfo {
+    std::string name, version, comment, author, email, homepage, screenshot;
+};
+
+class SkinData {
+public:
+    // Loads and parses the skin. Throws std::runtime_error when skin.xml is missing or unreadable.
+    static std::unique_ptr<SkinData> load(const std::wstring& path);
+
+    const SkinInfo& info() const { return m_info; }
+    // Skin file/folder name without extension (Winamp's getSkinName()).
+    const std::wstring& file_name() const { return m_file_name; }
+    const std::vector<std::string>& warnings() const { return m_warnings; }
+    void warn(std::string w);
+
+    // File by path relative to an XML file's directory, falling back to the skin root.
+    const std::vector<uint8_t>* file(const std::string& path, const std::string& dir = {}) const;
+
+    // Elements; ids case-insensitive, aliases followed.
+    const BitmapDef* bitmap_def(const std::string& id) const;
+    // A bitmap element, or a file name used directly as image. Empty ref if unknown.
+    BitmapRef bitmap(const std::string& id_or_file, const std::string& dir = {}) const;
+    const FontDef* font(const std::string& id) const;
+    // A color element or a literal "r,g,b"; false if neither.
+    bool color(const std::string& id_or_rgb, COLORREF& out) const;
+
+    const XmlNode* groupdef(const std::string& id) const;
+    // Groupdef id for a custom XUI tag (<groupdef xuitag="..."/>), or empty.
+    std::string xui_group(const std::string& tag) const;
+    const std::vector<const XmlNode*>& containers() const { return m_containers; }
+    const std::vector<const XmlNode*>& scripts() const { return m_scripts; }
+
+    const std::vector<GammaSet>& gamma_sets() const { return m_gamma_sets; }
+    // Active color theme; empty = the first set.
+    void set_gamma_set(const std::string& id);
+    const std::string& gamma_set() const { return m_gamma; }
+
+private:
+    SkinData() = default;
+    void expand(XmlNode& node, int depth);
+    void collect(const XmlNode& node, bool top);
+    void read_elements(const XmlNode& node);
+    std::string substitute(const std::string& s) const;
+    std::string resolve(const std::string& file, const std::string& dir) const;
+    const Bitmap* image(const std::string& path, const std::string& gammagroup) const;
+
+    std::unique_ptr<Archive> m_archive;
+    std::wstring m_file_name;
+    std::unique_ptr<XmlNode> m_doc;
+    SkinInfo m_info;
+    std::vector<std::string> m_warnings;
+    std::map<std::string, BitmapDef> m_bitmaps;
+    std::map<std::string, FontDef> m_fonts;
+    std::map<std::string, ColorDef> m_colors;
+    std::map<std::string, std::string> m_aliases;
+    std::map<std::string, const XmlNode*> m_groupdefs;
+    std::map<std::string, std::string> m_xuitags;
+    std::vector<const XmlNode*> m_containers;
+    std::vector<const XmlNode*> m_scripts;
+    std::vector<GammaSet> m_gamma_sets;
+    std::string m_gamma;
+    // image cache: path|gammagroup -> decoded (gamma applied)
+    mutable std::map<std::string, std::shared_ptr<Bitmap>> m_images;
+};
+
+} // namespace wsz::modern

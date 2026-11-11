@@ -22,6 +22,8 @@ bool browse(HWND owner, const std::wstring& start, std::wstring& out);
 // .wsz/.zip files and unpacked skin directories (containing main.bmp) in the folder, naturally sorted.
 std::vector<Entry> list();
 std::vector<Entry> list(const std::wstring& dir);
+// Modern skins: .wal files and unpacked directories containing skin.xml, naturally sorted.
+std::vector<Entry> list_modern();
 
 // A random skin from the folder, other than `exclude` when there's a choice; empty if the folder has none.
 std::wstring random(const std::wstring& exclude);

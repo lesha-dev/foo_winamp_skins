@@ -1,0 +1,839 @@
+#include "modern/gui.h"
+#include "modern/engine.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace wsz::modern {
+
+namespace {
+
+
+BitmapRef load_bmp(Engine* e, const std::string& id) { return e->skin().bitmap(id); }
+
+int clamp255(int v) { return std::clamp(v, 0, 255); }
+
+void ease(int& out, int a, int b, double f) { out = a + int(std::lround((b - a) * f)); }
+
+} // namespace
+
+// --- GuiObject ---------------------------------------------------------------------------------
+
+GuiObject::GuiObject(Engine* e, ClassId c, Group* parent) : ScriptObject(e, c), m_parent(parent) {}
+
+GuiObject::~GuiObject() = default;
+
+void GuiObject::kill() {
+    if (!alive()) return;
+    if (m_engine) {
+        if (m_engine->captured == this) m_engine->captured = nullptr;
+        if (m_engine->hovered == this) m_engine->hovered = nullptr;
+    }
+    ScriptObject::kill();
+}
+
+Layout* GuiObject::layout() const {
+    const GuiObject* o = this;
+    for (int guard = 0; o && guard < 64; ++guard) {
+        if (o->class_id() == cls::Layout) return static_cast<Layout*>(const_cast<GuiObject*>(o));
+        o = o->m_parent;
+    }
+    return nullptr;
+}
+
+bool GuiObject::set_param(const std::string& name_in, const std::string& value) {
+    const std::string name = to_lower(name_in);
+    bool found = false;
+    for (auto& [k, v] : m_params) {
+        if (k == name) {
+            v = value;
+            found = true;
+            break;
+        }
+    }
+    if (!found) m_params.emplace_back(name, value);
+    return apply_param(name, value);
+}
+
+std::string GuiObject::get_param(const std::string& name) const {
+    const std::string n = to_lower(name);
+    for (const auto& [k, v] : m_params)
+        if (k == n) return v;
+    return {};
+}
+
+bool GuiObject::apply_param(const std::string& n, const std::string& v) {
+    if (n == "id") id = v;
+    else if (n == "x") x = parse_int(v);
+    else if (n == "y") y = parse_int(v);
+    else if (n == "w") { w = parse_int(v); w_set = true; }
+    else if (n == "h") { h = parse_int(v); h_set = true; }
+    else if (n == "relatx") rx = parse_int(v);
+    else if (n == "relaty") ry = parse_int(v);
+    else if (n == "relatw") rw = parse_int(v);
+    else if (n == "relath") rh = parse_int(v);
+    else if (n == "visible") visible = parse_bool(v, true);
+    else if (n == "alpha") alpha = clamp255(parse_int(v, 255));
+    else if (n == "ghost") ghost = parse_bool(v);
+    else if (n == "move") move = parse_bool(v);
+    else if (n == "tooltip") tooltip = widen(v);
+    else if (n == "rectrgn") rectrgn = parse_bool(v);
+    else if (n == "sysregion") sysregion_off = parse_int(v, 1) == 0;
+    else if (n == "dblclickaction") dblclick_action = v;
+    else if (n == "dblclickparam") dblclick_param = v;
+    else if (n == "fitparent") {
+        if (parse_bool(v)) {
+            x = y = 0;
+            w = h = 0;
+            rw = rh = 1;
+            w_set = h_set = true;
+        }
+    } else return false;
+    if (n == "x" || n == "y" || n == "w" || n == "h" || n.compare(0, 5, "relat") == 0) {
+        if (m_parent && m_parent->alive()) {
+            update_rect(m_parent->rect());
+            invalidate();
+        }
+    } else if (n == "visible" || n == "alpha") {
+        invalidate();
+    }
+    return true;
+}
+
+void GuiObject::update_rect(const RECT& p) {
+    const int pw = p.right - p.left, ph = p.bottom - p.top;
+    const int ow = w_set ? w : auto_width();
+    const int oh = h_set ? h : auto_height();
+    const int orw = w_set ? rw : 0, orh = h_set ? rh : 0;
+    auto calc = [](int mode, int v, int size) {
+        if (mode == 1) return size + v;
+        if (mode == 2) return int(size * (v / 100.0f));
+        return v;
+    };
+    const int nx = p.left + calc(rx, x, pw);
+    const int ny = p.top + calc(ry, y, ph);
+    const int nw = std::max(0, calc(orw, ow, pw));
+    const int nh = std::max(0, calc(orh, oh, ph));
+    const RECT old = m_rect;
+    m_rect = {nx, ny, nx + nw, ny + nh};
+    if ((old.right - old.left != nw || old.bottom - old.top != nh) && alive() && m_engine && (old.right || old.bottom))
+        fire("onresize", {Value::of_int(nx - p.left), Value::of_int(ny - p.top), Value::of_int(nw), Value::of_int(nh)});
+}
+
+void GuiObject::resize(int nx, int ny, int nw, int nh) {
+    x = nx;
+    y = ny;
+    w = nw;
+    h = nh;
+    w_set = h_set = true;
+    rx = ry = rw = rh = 0;
+    if (m_parent) update_rect(m_parent->rect());
+    invalidate();
+}
+
+void GuiObject::invalidate() {
+    if (m_engine) m_engine->invalidate(this);
+}
+
+bool GuiObject::is_visible() const {
+    const GuiObject* o = this;
+    for (int guard = 0; o && guard < 64; ++guard) {
+        if (!o->visible) return false;
+        o = o->m_parent;
+    }
+    return true;
+}
+
+void GuiObject::set_visible(bool v) {
+    if (visible == v) return;
+    visible = v;
+    invalidate();
+    if (m_parent || class_id() != cls::Layout) fire("onsetvisible", {Value::of_bool(v)});
+}
+
+int GuiObject::effective_alpha() const { return alpha; }
+
+bool GuiObject::hit(POINT p) const {
+    if (ghost || !visible) return false;
+    if (p.x < m_rect.left || p.y < m_rect.top || p.x >= m_rect.right || p.y >= m_rect.bottom) return false;
+    if (!region_mask.empty()) {
+        const int lx = p.x - m_rect.left, ly = p.y - m_rect.top;
+        const int ww = width();
+        const size_t idx = size_t(ly) * ww + lx;
+        return idx < region_mask.size() && region_mask[idx];
+    }
+    return true;
+}
+
+Value GuiObject::fire(std::string_view lname, std::initializer_list<Value> args) {
+    if (!m_engine || !alive()) return Value::of_int(0);
+    return m_engine->fire(this, lname, args.begin(), int(args.size()));
+}
+
+bool GuiObject::on_mouse_down(POINT p, MouseButton b) {
+    if (b == MouseButton::left) fire("onleftbuttondown", {Value::of_int(p.x), Value::of_int(p.y)});
+    else fire("onrightbuttondown", {Value::of_int(p.x), Value::of_int(p.y)});
+    return false;
+}
+
+void GuiObject::on_mouse_up(POINT p, MouseButton b) {
+    if (b == MouseButton::left) fire("onleftbuttonup", {Value::of_int(p.x), Value::of_int(p.y)});
+    else fire("onrightbuttonup", {Value::of_int(p.x), Value::of_int(p.y)});
+}
+
+void GuiObject::on_mouse_move(POINT p) { fire("onmousemove", {Value::of_int(p.x), Value::of_int(p.y)}); }
+void GuiObject::on_mouse_enter() {
+    hovered = true;
+    fire("onenterarea");
+}
+void GuiObject::on_mouse_leave() {
+    hovered = false;
+    fire("onleavearea");
+}
+void GuiObject::on_dblclick(POINT p) {
+    fire("onleftbuttondblclk", {Value::of_int(p.x), Value::of_int(p.y)});
+    if (!dblclick_action.empty() && m_engine) m_engine->host().action(dblclick_action, dblclick_param, layout());
+}
+
+void GuiObject::goto_target() {
+    if (!target.has_x && !target.has_y && !target.has_w && !target.has_h && !target.has_a) return;
+    target.x0 = x;
+    target.y0 = y;
+    target.w0 = w_set ? w : width();
+    target.h0 = h_set ? h : height();
+    target.a0 = alpha;
+    if (!target.has_x) target.x1 = x;
+    if (!target.has_y) target.y1 = y;
+    if (!target.has_w) target.w1 = target.w0;
+    if (!target.has_h) target.h1 = target.h0;
+    if (!target.has_a) target.a1 = alpha;
+    target.t0 = m_engine ? m_engine->now() : 0;
+    target.active = true;
+}
+
+bool GuiObject::step_target(double now) {
+    if (!target.active) return false;
+    const double f = target.speed <= 0 ? 1.0 : std::min(1.0, (now - target.t0) / target.speed);
+    int nx, ny, nw, nh, na;
+    ease(nx, target.x0, target.x1, f);
+    ease(ny, target.y0, target.y1, f);
+    ease(nw, target.w0, target.w1, f);
+    ease(nh, target.h0, target.h1, f);
+    ease(na, target.a0, target.a1, f);
+    if (class_id() == cls::Layout) {
+        auto* l = static_cast<Layout*>(this);
+        if (target.has_x || target.has_y) {
+            l->screen_x = nx;
+            l->screen_y = ny;
+        }
+        if (target.has_w || target.has_h) l->set_size(nw, nh);
+        if (target.has_a) l->alpha = na;
+        if (m_engine) m_engine->layout_changed(l);
+    } else {
+        if (target.has_x) x = nx;
+        if (target.has_y) y = ny;
+        if (target.has_w) { w = nw; w_set = true; rw = 0; }
+        if (target.has_h) { h = nh; h_set = true; rh = 0; }
+        if (target.has_a) alpha = na;
+        if (m_parent) update_rect(m_parent->rect());
+    }
+    if (f >= 1.0) {
+        target.active = false;
+        target.has_x = target.has_y = target.has_w = target.has_h = target.has_a = false;
+        return false;
+    }
+    return true;
+}
+
+void GuiObject::cancel_target() {
+    target.active = false;
+    target.has_x = target.has_y = target.has_w = target.has_h = target.has_a = false;
+}
+
+// --- Group -------------------------------------------------------------------------------------
+
+Group::~Group() = default;
+
+void Group::kill() {
+    if (!alive()) return;
+    for (auto& c : children) c->kill();
+    if (m_engine) m_engine->stop_scripts(*this);
+    for (auto& s : scripts) s->disabled = true;
+    GuiObject::kill();
+}
+
+bool Group::apply_param(const std::string& n, const std::string& v) {
+    if (n == "background") {
+        background = v;
+        background_bmp = load_bmp(m_engine, v);
+        invalidate();
+        return true;
+    }
+    if (n == "default_w" || (n == "w" && !w_set && class_id() != cls::Layout && false)) {
+        default_w = parse_int(v);
+        return true;
+    }
+    if (n == "default_h") {
+        default_h = parse_int(v);
+        return true;
+    }
+    if (n == "inherit_group" || n == "inherit_content" || n == "instance_id" || n == "xuitag" || n == "name" ||
+        n == "embed_xui" || n == "lockminmax" || n == "drawbackground")
+        return true;
+    return GuiObject::apply_param(n, v);
+}
+
+void Group::on_init() {
+    if (default_w == 0 && background_bmp) default_w = background_bmp.width();
+    if (default_h == 0 && background_bmp) default_h = background_bmp.height();
+}
+
+void Group::update_rect(const RECT& p) {
+    GuiObject::update_rect(p);
+    for (auto& c : children) c->update_rect(m_rect);
+}
+
+void Group::paint_children(Surface& s, int a) {
+    for (auto& c : children) {
+        if (!c->visible || c->alpha <= 0) continue;
+        const RECT& r = c->rect();
+        if (r.right <= r.left || r.bottom <= r.top) continue;
+        s.push_clip(r);
+        c->paint(s, a * c->alpha / 255);
+        s.pop_clip();
+    }
+}
+
+void Group::paint(Surface& s, int a) {
+    if (background_bmp) s.draw(background_bmp, m_rect, a);
+    paint_children(s, a);
+}
+
+GuiObject* Group::hit_child(POINT p) {
+    if (!visible) return nullptr;
+    if (p.x < m_rect.left || p.y < m_rect.top || p.x >= m_rect.right || p.y >= m_rect.bottom) return nullptr;
+    for (auto it = children.rbegin(); it != children.rend(); ++it) {
+        if (!(*it)->visible) continue;
+        if (GuiObject* h = (*it)->hit_child(p)) return h;
+    }
+    if (!ghost && background_bmp) {
+        const uint32_t px = background_bmp.pixel(p.x - m_rect.left, p.y - m_rect.top);
+        if (px >> 24) return this;
+    }
+    return nullptr;
+}
+
+GuiObject* Group::get_object(const std::string& oid) const {
+    for (const auto& c : children)
+        if (c->alive() && iequals(c->id, oid)) return c.get();
+    return nullptr;
+}
+
+GuiObject* Group::find_object(const std::string& oid) const {
+    if (GuiObject* o = get_object(oid)) return o;
+    for (const auto& c : children) {
+        if (auto* g = dynamic_cast<Group*>(c.get()))
+            if (GuiObject* o = g->find_object(oid)) return o;
+    }
+    return nullptr;
+}
+
+// --- Layout / Container ------------------------------------------------------------------------
+
+Layout::Layout(Engine* e, Container* c) : Group(e, cls::Layout, nullptr), container(c) {}
+
+bool Layout::apply_param(const std::string& n, const std::string& v) {
+    if (n == "minimum_w") min_w = parse_int(v);
+    else if (n == "minimum_h") min_h = parse_int(v);
+    else if (n == "maximum_w") max_w = parse_int(v);
+    else if (n == "maximum_h") max_h = parse_int(v);
+    else if (n == "resizable") resizable = parse_bool(v, true);
+    else if (n == "scalable") scalable = parse_bool(v);
+    else if (n == "desktopalpha") desktop_alpha = parse_bool(v) ? 255 : 0;
+    else if (n == "lockto") lock_to_main = true;
+    else if (n == "linkwidth") link_width = v;
+    else if (n == "linkheight") link_height = v;
+    else if (n == "w") { w = default_w = parse_int(v); w_set = true; }
+    else if (n == "h") { h = default_h = parse_int(v); h_set = true; }
+    else if (n == "x" || n == "y" || n == "taskbar" || n == "ownerresize" || n == "unlinked" || n == "nodock" ||
+             n == "noparent" || n == "nooffscreencheck" || n == "appbar" || n == "droptarget" || n == "indesktop")
+        return true;
+    else return Group::apply_param(n, v);
+    return true;
+}
+
+void Layout::set_size(int nw, int nh) {
+    if (min_w > 0) nw = std::max(nw, min_w);
+    if (min_h > 0) nh = std::max(nh, min_h);
+    if (max_w > 0) nw = std::min(nw, max_w);
+    if (max_h > 0) nh = std::min(nh, max_h);
+    nw = std::max(nw, 1);
+    nh = std::max(nh, 1);
+    if (nw == w && nh == h && w_set && h_set) return;
+    w = nw;
+    h = nh;
+    w_set = h_set = true;
+    layout_now();
+    if (m_engine) m_engine->layout_changed(this);
+}
+
+void Layout::layout_now() {
+    const int lw = std::max(w_set ? w : default_w, 1);
+    const int lh = std::max(h_set ? h : default_h, 1);
+    const RECT old = m_rect;
+    m_rect = {0, 0, lw, lh};
+    for (auto& c : children) c->update_rect(m_rect);
+    if ((old.right != lw || old.bottom != lh) && (old.right || old.bottom))
+        fire("onresize", {Value::of_int(0), Value::of_int(0), Value::of_int(lw), Value::of_int(lh)});
+    invalidate();
+}
+
+Container::Container(Engine* e) : ScriptObject(e, cls::Container) {}
+Container::~Container() = default;
+
+Layout* Container::get_layout(const std::string& lid) const {
+    for (const auto& l : layouts)
+        if (iequals(l->id, lid)) return l.get();
+    return nullptr;
+}
+
+void Container::switch_to(Layout* l) {
+    if (!l || l == current) return;
+    Layout* old = current;
+    current = l;
+    if (visible && m_engine) {
+        if (old) {
+            l->screen_x = old->screen_x;
+            l->screen_y = old->screen_y;
+            m_engine->hide(old);
+        }
+        m_engine->show(l);
+    }
+    if (m_engine) m_engine->fire(this, "onswitchtolayout", nullptr, 0);
+}
+
+void Container::show() {
+    if (!current && !layouts.empty()) current = layouts.front().get();
+    visible = true;
+    if (current && m_engine) m_engine->show(current);
+    if (m_engine) {
+        Value a = Value::of_bool(true);
+        m_engine->fire(this, "onshowlayout", nullptr, 0);
+        (void)a;
+    }
+}
+
+void Container::hide() {
+    visible = false;
+    if (current && m_engine) m_engine->hide(current);
+}
+
+// --- Layer -------------------------------------------------------------------------------------
+
+bool Layer::apply_param(const std::string& n, const std::string& v) {
+    if (n == "image") {
+        set_image(v);
+        return true;
+    }
+    if (n == "inactiveimage") {
+        inactive_image_id = v;
+        inactive_image = load_bmp(m_engine, v);
+        return true;
+    }
+    if (n == "tile") {
+        tile = parse_bool(v);
+        return true;
+    }
+    if (n == "resize" || n == "scale") {
+        resize_mode = to_lower(v);
+        return true;
+    }
+    if (n == "region" || n == "quality" || n == "cursor") return true;
+    return GuiObject::apply_param(n, v);
+}
+
+void Layer::set_image(const std::string& iid) {
+    image_id = iid;
+    image = load_bmp(m_engine, iid);
+    if (m_parent) update_rect(m_parent->rect());
+    invalidate();
+}
+
+void Layer::on_init() {}
+
+void Layer::paint(Surface& s, int a) {
+    if (!image) return;
+    if (tile) s.tile(image, m_rect, a);
+    else s.draw(image, m_rect, a);
+}
+
+bool Layer::hit(POINT p) const {
+    if (!GuiObject::hit(p)) return false;
+    if (!region_mask.empty() || rectrgn || !resize_mode.empty() || move) return true;
+    if (!image) return true;
+    // Transparent pixels let clicks through.
+    const int iw = image.width(), ih = image.height();
+    const int lx = (p.x - m_rect.left) * iw / std::max(1, width());
+    const int ly = (p.y - m_rect.top) * ih / std::max(1, height());
+    return (image.pixel(tile ? (p.x - m_rect.left) % std::max(1, iw) : lx, tile ? (p.y - m_rect.top) % std::max(1, ih) : ly) >> 24) != 0;
+}
+
+// --- AnimatedLayer -----------------------------------------------------------------------------
+
+bool AnimatedLayer::apply_param(const std::string& n, const std::string& v) {
+    if (n == "frameheight") frame_h = parse_int(v);
+    else if (n == "framewidth") frame_w = parse_int(v);
+    else if (n == "speed") speed = std::max(1, parse_int(v, 200));
+    else if (n == "autoreplay") autoreplay = parse_bool(v, true);
+    else if (n == "autoplay") autoplay = parse_bool(v);
+    else if (n == "start") start_frame = parse_int(v);
+    else if (n == "end") end_frame = parse_int(v);
+    else return Layer::apply_param(n, v);
+    return true;
+}
+
+int AnimatedLayer::frame_count() const {
+    if (!image) return 0;
+    if (frame_h > 0) return std::max(1, image.height() / frame_h);
+    if (frame_w > 0) return std::max(1, image.width() / frame_w);
+    // Square-ish frames stacked vertically by default.
+    const int fw = image.width();
+    return fw > 0 ? std::max(1, image.height() / fw) : 1;
+}
+
+int AnimatedLayer::auto_width() const { return frame_w > 0 ? frame_w : image.width(); }
+int AnimatedLayer::auto_height() const {
+    if (frame_h > 0) return frame_h;
+    if (frame_w > 0) return image.height();
+    return image.width();
+}
+
+void AnimatedLayer::on_init() {
+    if (autoplay) {
+        playing = true;
+        next_tick = 0;
+    }
+}
+
+void AnimatedLayer::paint(Surface& s, int a) {
+    if (!image) return;
+    const int n = frame_count();
+    const int f = std::clamp(frame, 0, std::max(0, n - 1));
+    RECT src;
+    if (frame_w > 0 && frame_h <= 0) src = {f * frame_w, 0, (f + 1) * frame_w, image.height()};
+    else {
+        const int fh = auto_height();
+        src = {0, f * fh, image.width(), (f + 1) * fh};
+    }
+    s.draw(image, src, m_rect, a);
+}
+
+bool AnimatedLayer::tick(double now) {
+    if (!playing || !is_visible()) return false;
+    if (now < next_tick) return false;
+    next_tick = now + speed / 1000.0;
+    const int n = frame_count();
+    const int first = std::clamp(start_frame, 0, std::max(0, n - 1));
+    const int last = end_frame < 0 ? n - 1 : std::clamp(end_frame, 0, std::max(0, n - 1));
+    const int dir = last >= first ? 1 : -1;
+    if (frame == last) {
+        if (!autoreplay) {
+            playing = false;
+            fire("onstop");
+            return false;
+        }
+        frame = first;
+    } else {
+        frame += dir;
+    }
+    fire("onframe", {Value::of_int(frame)});
+    return true;
+}
+
+// --- Button ------------------------------------------------------------------------------------
+
+bool Button::apply_param(const std::string& n, const std::string& v) {
+    if (n == "image") image = load_bmp(m_engine, v);
+    else if (n == "hoverimage") hover = load_bmp(m_engine, v);
+    else if (n == "downimage") down = load_bmp(m_engine, v);
+    else if (n == "activeimage") active = load_bmp(m_engine, v);
+    else if (n == "action") action = to_lower(v);
+    else if (n == "param") param = v;
+    else if (n == "text") text = widen(v);
+    else if (n == "cfgattrib") cfgattrib = v;
+    else if (n == "activated") activated = parse_bool(v);
+    else return GuiObject::apply_param(n, v);
+    if (n != "action" && n != "param") {
+        if (m_parent) update_rect(m_parent->rect());
+        invalidate();
+    }
+    return true;
+}
+
+void Button::paint(Surface& s, int a) {
+    const BitmapRef* b = &image;
+    if (pressed && hovered && down) b = &down;
+    else if (activated && active) b = &active;
+    else if (hovered && hover) b = &hover;
+    if (*b) s.draw(*b, m_rect, a);
+}
+
+bool Button::hit(POINT p) const {
+    if (!GuiObject::hit(p)) return false;
+    if (rectrgn || !region_mask.empty() || !image) return true;
+    const int lx = (p.x - m_rect.left) * image.width() / std::max(1, width());
+    const int ly = (p.y - m_rect.top) * image.height() / std::max(1, height());
+    return (image.pixel(lx, ly) >> 24) != 0;
+}
+
+bool Button::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    if (b == MouseButton::left) {
+        pressed = true;
+        invalidate();
+    }
+    return true;
+}
+
+void Button::on_mouse_up(POINT p, MouseButton b) {
+    const bool was = pressed;
+    pressed = false;
+    invalidate();
+    GuiObject::on_mouse_up(p, b);
+    if (b == MouseButton::left && was && hit(p)) click();
+    if (b == MouseButton::right && hit(p)) fire("onrightclick");
+}
+
+void Button::on_mouse_enter() {
+    GuiObject::on_mouse_enter();
+    invalidate();
+}
+
+void Button::on_mouse_leave() {
+    GuiObject::on_mouse_leave();
+    invalidate();
+}
+
+void Button::click() {
+    Ref<ScriptObject> keep(this);
+    if (toggle) {
+        activated = !activated;
+        invalidate();
+        fire("ontoggle", {Value::of_bool(activated)});
+        fire("onactivate", {Value::of_int(activated ? 1 : 0)});
+    }
+    fire("onleftclick");
+    if (!alive()) return;
+    if (!action.empty() && m_engine) m_engine->host().action(action, param, layout());
+}
+
+// --- Slider ------------------------------------------------------------------------------------
+
+bool Slider::apply_param(const std::string& n, const std::string& v) {
+    if (n == "thumb") thumb = load_bmp(m_engine, v);
+    else if (n == "downthumb") thumb_down = load_bmp(m_engine, v);
+    else if (n == "hoverthumb") thumb_hover = load_bmp(m_engine, v);
+    else if (n == "barleft") bar_left = load_bmp(m_engine, v);
+    else if (n == "barmiddle") bar_middle = load_bmp(m_engine, v);
+    else if (n == "barright") bar_right = load_bmp(m_engine, v);
+    else if (n == "orientation") vertical = !v.empty() && (v[0] == 'v' || v[0] == 'V');
+    else if (n == "low") low = parse_int(v);
+    else if (n == "high") high = parse_int(v, 255);
+    else if (n == "action") {
+        action = to_lower(v);
+        if (action == "pan") { low = -127; high = 127; }
+        if (action == "eq_band" || action == "eq_preamp") { low = -127; high = 127; vertical = true; }
+    } else if (n == "param") param = v;
+    else if (n == "hotpos" || n == "hotrange" || n == "stretchthumb") return true;
+    else return GuiObject::apply_param(n, v);
+    invalidate();
+    return true;
+}
+
+RECT Slider::thumb_rect() const {
+    const BitmapRef& t = thumb;
+    const int tw = t ? t.width() : 0, th = t ? t.height() : 0;
+    const int range = std::max(1, high - low);
+    const double f = std::clamp(double(position - low) / range, 0.0, 1.0);
+    if (vertical) {
+        const int span = std::max(0, height() - th);
+        const int ty = m_rect.top + int(std::lround((1.0 - f) * span));
+        return {m_rect.left, ty, m_rect.left + std::max(tw, width()), ty + th};
+    }
+    const int span = std::max(0, width() - tw);
+    const int tx = m_rect.left + int(std::lround(f * span));
+    return {tx, m_rect.top, tx + tw, m_rect.top + std::max(th, 0)};
+}
+
+int Slider::pos_from_point(POINT p) const {
+    const int tw = thumb ? thumb.width() : 0, th = thumb ? thumb.height() : 0;
+    double f;
+    if (vertical) {
+        const int span = std::max(1, height() - th);
+        f = 1.0 - double(p.y - m_rect.top - drag_offset) / span;
+    } else {
+        const int span = std::max(1, width() - tw);
+        f = double(p.x - m_rect.left - drag_offset) / span;
+    }
+    f = std::clamp(f, 0.0, 1.0);
+    return low + int(std::lround(f * (high - low)));
+}
+
+void Slider::paint(Surface& s, int a) {
+    if (bar_middle) s.draw(bar_middle, m_rect, a);
+    if (bar_left) {
+        const RECT r = vertical ? RECT{m_rect.left, m_rect.bottom - bar_left.height(), m_rect.right, m_rect.bottom}
+                                : RECT{m_rect.left, m_rect.top, m_rect.left + bar_left.width(), m_rect.bottom};
+        s.draw(bar_left, r, a);
+    }
+    if (bar_right) {
+        const RECT r = vertical ? RECT{m_rect.left, m_rect.top, m_rect.right, m_rect.top + bar_right.height()}
+                                : RECT{m_rect.right - bar_right.width(), m_rect.top, m_rect.right, m_rect.bottom};
+        s.draw(bar_right, r, a);
+    }
+    const BitmapRef* t = &thumb;
+    if (dragging && thumb_down) t = &thumb_down;
+    else if (hovered && thumb_hover) t = &thumb_hover;
+    if (*t) {
+        RECT r = thumb_rect();
+        r.right = r.left + t->width();
+        r.bottom = r.top + t->height();
+        s.draw(*t, r, a);
+    }
+}
+
+void Slider::set_position(int pos, bool from_user) {
+    pos = std::clamp(pos, std::min(low, high), std::max(low, high));
+    if (pos == position) return;
+    position = pos;
+    invalidate();
+    fire("onsetposition", {Value::of_int(pos)});
+    if (!from_user || !m_engine) return;
+    Host& h = m_engine->host();
+    if (action == "volume") h.set_volume(pos);
+    else if (action == "pan") h.set_balance(pos);
+    else if (action == "eq_band") h.set_eq_band(parse_int(param, 1) - 1, pos);
+    else if (action == "eq_preamp") h.set_eq_preamp(pos);
+}
+
+void Slider::sync_from_player() {
+    if (!m_engine || action.empty()) return;
+    Host& h = m_engine->host();
+    int v = position;
+    if (action == "volume") v = h.volume();
+    else if (action == "pan") v = h.balance();
+    else if (action == "seek") {
+        const int len = h.length_ms();
+        v = len > 0 ? int(int64_t(h.position_ms()) * 255 / len) : 0;
+    } else if (action == "eq_band") v = h.eq_band(parse_int(param, 1) - 1);
+    else if (action == "eq_preamp") v = h.eq_preamp();
+    else return;
+    if (v != position) {
+        position = std::clamp(v, std::min(low, high), std::max(low, high));
+        invalidate();
+    }
+}
+
+bool Slider::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    if (b != MouseButton::left) return true;
+    const RECT t = thumb_rect();
+    if (p.x >= t.left && p.x < t.right && p.y >= t.top && p.y < t.bottom)
+        drag_offset = vertical ? p.y - t.top : p.x - t.left;
+    else
+        drag_offset = vertical ? (t.bottom - t.top) / 2 : (t.right - t.left) / 2;
+    dragging = true;
+    set_position(pos_from_point(p), action != "seek");
+    return true;
+}
+
+void Slider::on_mouse_move(POINT p) {
+    GuiObject::on_mouse_move(p);
+    if (dragging) {
+        set_position(pos_from_point(p), action != "seek");
+        fire("onpostedposition", {Value::of_int(position)});
+    }
+}
+
+void Slider::on_mouse_up(POINT p, MouseButton b) {
+    GuiObject::on_mouse_up(p, b);
+    if (!dragging) return;
+    dragging = false;
+    if (action == "seek" && m_engine) {
+        const int len = m_engine->host().length_ms();
+        if (len > 0) m_engine->host().seek_ms(int(int64_t(position) * len / 255));
+    }
+    fire("onsetfinalposition", {Value::of_int(position)});
+    invalidate();
+}
+
+void Slider::on_mouse_enter() {
+    GuiObject::on_mouse_enter();
+    invalidate();
+}
+
+void Slider::on_mouse_leave() {
+    GuiObject::on_mouse_leave();
+    invalidate();
+}
+
+// --- Status / Grid / Placeholder ---------------------------------------------------------------
+
+bool Status::apply_param(const std::string& n, const std::string& v) {
+    if (n == "playbitmap") playing = load_bmp(m_engine, v);
+    else if (n == "pausebitmap") paused = load_bmp(m_engine, v);
+    else if (n == "stopbitmap") stopped = load_bmp(m_engine, v);
+    else return GuiObject::apply_param(n, v);
+    return true;
+}
+
+void Status::paint(Surface& s, int a) {
+    const int st = m_engine ? m_engine->host().play_status() : 0;
+    const BitmapRef& b = st == 1 ? playing : st == -1 ? paused : stopped;
+    if (b) s.draw(b, m_rect, a);
+}
+
+bool Grid::apply_param(const std::string& n, const std::string& v) {
+    static const char* names[9] = {"topleft", "top", "topright", "left", "middle", "right", "bottomleft", "bottom", "bottomright"};
+    for (int i = 0; i < 9; ++i) {
+        if (n == names[i]) {
+            parts[i] = load_bmp(m_engine, v);
+            invalidate();
+            return true;
+        }
+    }
+    if (n == "orientation") {
+        vertical = !v.empty() && (v[0] == 'v' || v[0] == 'V');
+        return true;
+    }
+    return GuiObject::apply_param(n, v);
+}
+
+void Grid::paint(Surface& s, int a) {
+    RECT r = m_rect;
+    if (progress && m_engine) {
+        const int len = m_engine->host().length_ms();
+        const double f = len > 0 ? std::clamp(double(m_engine->host().position_ms()) / len, 0.0, 1.0) : 0.0;
+        if (vertical) r.top = r.bottom - int((r.bottom - r.top) * f);
+        else r.right = r.left + int((r.right - r.left) * f);
+    }
+    const int lw = std::max({parts[0].width(), parts[3].width(), parts[6].width()});
+    const int rw2 = std::max({parts[2].width(), parts[5].width(), parts[8].width()});
+    const int th = std::max({parts[0].height(), parts[1].height(), parts[2].height()});
+    const int bh = std::max({parts[6].height(), parts[7].height(), parts[8].height()});
+    const int xs[4] = {int(r.left), int(r.left) + lw, std::max(int(r.left) + lw, int(r.right) - rw2), int(r.right)};
+    const int ys[4] = {int(r.top), int(r.top) + th, std::max(int(r.top) + th, int(r.bottom) - bh), int(r.bottom)};
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col) {
+            const BitmapRef& b = parts[row * 3 + col];
+            if (!b) continue;
+            const RECT d{xs[col], ys[row], xs[col + 1], ys[row + 1]};
+            if (d.right <= d.left || d.bottom <= d.top) continue;
+            if (row == 1 || col == 1) s.tile(b, d, a);
+            else s.draw(b, d, a);
+        }
+}
+
+void Placeholder::paint(Surface&, int) {}
+
+} // namespace wsz::modern

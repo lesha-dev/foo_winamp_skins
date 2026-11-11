@@ -1,0 +1,262 @@
+// Development harness for the modern skin engine (not shipped): loads a .wal, runs its scripts without
+// windows and writes every shown layout to PNG.
+//
+//   modern_harness.exe <skin.wal|folder> <out_dir> [seconds]
+//   modern_harness.exe --batch <skins_dir> <report.txt>
+
+#include "modern/engine.h"
+
+#include <wincodec.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <string>
+
+using namespace wsz::modern;
+using Microsoft::WRL::ComPtr;
+
+namespace {
+
+class FakeHost : public Host {
+public:
+    std::vector<std::string> log_lines;
+    std::map<std::wstring, std::wstring> store;
+    int status = 1;
+    int play_status() override { return status; }
+    int position_ms() override { return 83000; }
+    int length_ms() override { return 241000; }
+    std::wstring title() override { return L"1. Artist - Song Title (harness)"; }
+    std::wstring song_info() override { return L"320kbps stereo 44.1kHz"; }
+    int bitrate() override { return 320; }
+    int samplerate() override { return 44100; }
+    int channels() override { return 2; }
+    int volume() override { return 200; }
+    bool vis_data(float* spec, float* wave) override {
+        for (int i = 0; i < 75; ++i) spec[i] = 0.9f * (1.0f - i / 90.0f) * (0.6f + 0.4f * ((i * 7) % 5) / 4.0f);
+        for (int i = 0; i < 576; ++i) wave[i] = 0.6f * float(std::sin(i / 20.0));
+        return true;
+    }
+    std::wstring get_private(const std::wstring& s, const std::wstring& k, const std::wstring& d) override {
+        auto it = store.find(s + L"/" + k);
+        return it == store.end() ? d : it->second;
+    }
+    void set_private(const std::wstring& s, const std::wstring& k, const std::wstring& v) override { store[s + L"/" + k] = v; }
+    void log(const std::string& m) override { log_lines.push_back(m); }
+    void message_box(const std::wstring& t, const std::wstring& title) override {
+        log_lines.push_back("messagebox: " + narrow(title) + ": " + narrow(t));
+    }
+};
+
+bool write_png(const Surface& s, const std::wstring& path) {
+    ComPtr<IWICImagingFactory> f;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return false;
+    ComPtr<IWICStream> st;
+    f->CreateStream(&st);
+    if (FAILED(st->InitializeFromFilename(path.c_str(), GENERIC_WRITE))) return false;
+    ComPtr<IWICBitmapEncoder> enc;
+    f->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc);
+    enc->Initialize(st.Get(), WICBitmapEncoderNoCache);
+    ComPtr<IWICBitmapFrameEncode> fr;
+    enc->CreateNewFrame(&fr, nullptr);
+    fr->Initialize(nullptr);
+    fr->SetSize(s.width(), s.height());
+    WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppPBGRA;
+    fr->SetPixelFormat(&fmt);
+    // Composite over a checkerboard-free mid gray so transparency is visible as gray.
+    std::vector<uint32_t> px(s.data(), s.data() + size_t(s.width()) * s.height());
+    for (auto& p : px) p = over(0xFF808080u, p);
+    fr->WritePixels(s.height(), s.width() * 4, UINT(px.size() * 4), reinterpret_cast<BYTE*>(px.data()));
+    fr->Commit();
+    enc->Commit();
+    return true;
+}
+
+void run_for(Engine& e, double seconds) {
+    const double end = e.now() + seconds;
+    while (e.now() < end) {
+        e.tick();
+        Sleep(10);
+    }
+}
+
+std::wstring sanitize(std::string s) {
+    for (auto& c : s)
+        if (!isalnum((unsigned char)c) && c != '-' && c != '_') c = '_';
+    return widen(s);
+}
+
+int single(const std::wstring& skin, const std::wstring& out, double secs) {
+    FakeHost host;
+    std::unique_ptr<Engine> e;
+    try {
+        e = std::make_unique<Engine>(host, SkinData::load(skin));
+    } catch (const std::exception& ex) {
+        printf("load failed: %s\n", ex.what());
+        return 1;
+    }
+    e->start();
+    run_for(*e, secs);
+    for (const auto& w : e->skin().warnings()) printf("warn: %s\n", w.c_str());
+    for (const auto& l : host.log_lines) printf("log: %s\n", l.c_str());
+    CreateDirectoryW(out.c_str(), nullptr);
+    for (const auto& c : e->containers()) {
+        for (const auto& l : c->layouts) {
+            printf("container %s (%s) layout %s: %dx%d%s\n", c->id.c_str(), c->visible ? "visible" : "hidden", l->id.c_str(),
+                   l->width(), l->height(), l->shown ? " shown" : "");
+            if (!l->shown) continue;
+            Surface s;
+            e->render(*l, s);
+            write_png(s, out + L"\\" + sanitize(c->id + "_" + l->id) + L".png");
+        }
+    }
+    e->stop();
+    return 0;
+}
+
+int batch(const std::wstring& dir, const std::wstring& report) {
+    std::ofstream rep(report);
+    std::map<std::string, int> counts;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\*.wal").c_str(), &fd);
+    int n = 0, failed = 0;
+    if (h == INVALID_HANDLE_VALUE) return 1;
+    do {
+        const std::wstring path = dir + L"\\" + fd.cFileName;
+        printf("%s\n", narrow(fd.cFileName).c_str());
+        fflush(stdout);
+        rep.flush();
+        FakeHost host;
+        ++n;
+        try {
+            Engine e(host, SkinData::load(path));
+            e.start();
+            run_for(e, 0.3);
+            int shown = 0;
+            for (const auto& c : e.containers())
+                for (const auto& l : c->layouts) {
+                    if (!l->shown) continue;
+                    ++shown;
+                    Surface s;
+                    e.render(*l, s);
+                }
+            rep << narrow(fd.cFileName) << ": shown=" << shown << " warnings=" << e.skin().warnings().size()
+                << " log=" << host.log_lines.size() << "\n";
+            for (const auto& l : host.log_lines) {
+                rep << "  " << l << "\n";
+                counts[l.substr(0, l.find(':') == std::string::npos ? l.size() : std::min(l.size(), size_t(80)))]++;
+            }
+            e.stop();
+        } catch (const std::exception& ex) {
+            ++failed;
+            rep << narrow(fd.cFileName) << ": FAILED " << ex.what() << "\n";
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    rep << "\n== " << n << " skins, " << failed << " failed\n";
+    std::vector<std::pair<int, std::string>> sorted;
+    for (const auto& [k, v] : counts) sorted.emplace_back(v, k);
+    std::sort(sorted.rbegin(), sorted.rend());
+    for (const auto& [v, k] : sorted) rep << v << "  " << k << "\n";
+    printf("%d skins, %d failed\n", n, failed);
+    return 0;
+}
+
+// Contact sheet: the main layout of skins [start, start+count) scaled into 360x200 cells, 4 per row.
+int sheet(const std::wstring& dir, const std::wstring& out, int start, int count) {
+    std::vector<std::wstring> files;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\*.wal").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return 1;
+    do files.push_back(fd.cFileName);
+    while (FindNextFileW(h, &fd));
+    FindClose(h);
+    const int cw = 360, ch = 200, cols = 4;
+    const int n = std::max(0, std::min(count, int(files.size()) - start));
+    Surface sheet_s;
+    sheet_s.resize(cols * cw, ((n + cols - 1) / cols) * ch);
+    sheet_s.clear(0xFF202020);
+    for (int i = 0; i < n; ++i) {
+        FakeHost host;
+        const int cx = (i % cols) * cw, cy = (i / cols) * ch;
+        try {
+            Engine e(host, SkinData::load(dir + L"\\" + files[start + i]));
+            e.start();
+            run_for(e, 0.4);
+            Layout* main = nullptr;
+            for (const auto& c : e.containers())
+                if (c->visible && c->current && c->current->shown && (!main || iequals(c->id, "main"))) main = c->current;
+            if (main) {
+                Surface s;
+                e.render(*main, s);
+                const double k = std::min({1.0, double(cw - 4) / s.width(), double(ch - 4) / s.height()});
+                const int dw = std::max(1, int(s.width() * k)), dh = std::max(1, int(s.height() * k));
+                auto bmp = std::make_shared<Bitmap>();
+                bmp->w = s.width();
+                bmp->h = s.height();
+                bmp->px.assign(s.data(), s.data() + size_t(s.width()) * s.height());
+                BitmapRef ref;
+                ref.img = bmp;
+                ref.src = {0, 0, bmp->w, bmp->h};
+                sheet_s.draw(ref, RECT{cx + 2, cy + 2, cx + 2 + dw, cy + 2 + dh});
+            }
+            e.stop();
+        } catch (...) {
+        }
+        printf("%d %s\n", start + i, narrow(files[start + i]).c_str());
+    }
+    return write_png(sheet_s, out) ? 0 : 1;
+}
+
+LONG WINAPI crash_filter(EXCEPTION_POINTERS* ep) {
+    const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    printf("CRASH code=%08lX at +0x%llX\n", ep->ExceptionRecord->ExceptionCode,
+           (unsigned long long)(reinterpret_cast<uintptr_t>(ep->ExceptionRecord->ExceptionAddress) - base));
+    void* frames[32];
+    const USHORT n = RtlCaptureStackBackTrace(0, 32, frames, nullptr);
+    for (USHORT i = 0; i < n; ++i) printf("  frame +0x%llX\n", (unsigned long long)(reinterpret_cast<uintptr_t>(frames[i]) - base));
+#if defined(_M_X64)
+    // walk from the faulting context
+    CONTEXT ctx = *ep->ContextRecord;
+    for (int i = 0; i < 24; ++i) {
+        DWORD64 img = 0;
+        auto* rf = RtlLookupFunctionEntry(ctx.Rip, &img, nullptr);
+        if (!rf) break;
+        void* hd = nullptr;
+        DWORD64 est = 0;
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, img, ctx.Rip, rf, &ctx, &hd, &est, nullptr);
+        if (!ctx.Rip) break;
+        printf("  ctx +0x%llX\n", (unsigned long long)(ctx.Rip - base));
+    }
+#endif
+    fflush(stdout);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+} // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    ULONG guarantee = 128 * 1024;
+    SetThreadStackGuarantee(&guarantee);
+    AddVectoredExceptionHandler(1, [](EXCEPTION_POINTERS* ep) -> LONG {
+        const DWORD code = ep->ExceptionRecord->ExceptionCode;
+        if (code == EXCEPTION_STACK_OVERFLOW || code == EXCEPTION_ACCESS_VIOLATION) {
+            crash_filter(ep);
+            TerminateProcess(GetCurrentProcess(), 3);
+        }
+        return EXCEPTION_CONTINUE_SEARCH;
+    });
+    SetUnhandledExceptionFilter(crash_filter);
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (argc >= 4 && std::wstring(argv[1]) == L"--batch") return batch(argv[2], argv[3]);
+    if (argc >= 6 && std::wstring(argv[1]) == L"--sheet") return sheet(argv[2], argv[3], _wtoi(argv[4]), _wtoi(argv[5]));
+    if (argc >= 6 && std::wstring(argv[1]) == L"--sheet") return sheet(argv[2], argv[3], _wtoi(argv[4]), _wtoi(argv[5]));
+    if (argc < 3) {
+        printf("usage: modern_harness <skin> <outdir> [seconds] | --batch <dir> <report>\n");
+        return 2;
+    }
+    return single(argv[1], argv[2], argc > 3 ? _wtof(argv[3]) : 1.0);
+}

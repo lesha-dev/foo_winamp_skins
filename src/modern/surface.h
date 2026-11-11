@@ -1,0 +1,93 @@
+#pragma once
+// Premultiplied ARGB images and drawing for the modern engine (software compositing).
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace wsz::modern {
+
+// Premultiplied BGRA, top-down.
+struct Bitmap {
+    int w = 0, h = 0;
+    std::vector<uint32_t> px;
+    bool empty() const { return w <= 0 || h <= 0; }
+    uint32_t at(int x, int y) const { return px[size_t(y) * w + x]; }
+};
+
+// Decodes PNG/BMP/JPG/GIF via WIC into premultiplied BGRA. Empty bitmap on failure.
+Bitmap decode_bitmap(const void* data, size_t size);
+// Classic skins' magenta (255,0,255) is transparent in BMPs.
+void key_magenta(Bitmap& b);
+
+// A rectangle of a bitmap (skin <bitmap> element).
+struct BitmapRef {
+    std::shared_ptr<const Bitmap> img;
+    RECT src{}; // in img
+    int width() const { return src.right - src.left; }
+    int height() const { return src.bottom - src.top; }
+    explicit operator bool() const { return img && width() > 0 && height() > 0; }
+    // Pixel in the referenced rectangle (premultiplied); 0 outside.
+    uint32_t pixel(int x, int y) const;
+};
+
+class Surface {
+public:
+    void resize(int w, int h);
+    void clear(uint32_t argb = 0);
+    int width() const { return m_w; }
+    int height() const { return m_h; }
+    uint32_t* data() { return m_px.data(); }
+    const uint32_t* data() const { return m_px.data(); }
+    uint32_t at(int x, int y) const { return m_px[size_t(y) * m_w + x]; }
+
+    // Clip in destination coordinates (intersected with the current clip by push).
+    void push_clip(const RECT& r);
+    void pop_clip();
+    const RECT& clip() const { return m_clip; }
+
+    // Draws src into dst, stretching (nearest) when sizes differ. alpha 0..255 multiplies.
+    void draw(const BitmapRef& b, const RECT& dst, int alpha = 255);
+    // Draws a sub-rectangle of a reference.
+    void draw(const BitmapRef& b, const RECT& src_in_ref, const RECT& dst, int alpha = 255);
+    // Repeats the bitmap to fill dst.
+    void tile(const BitmapRef& b, const RECT& dst, int alpha = 255);
+    void fill(const RECT& r, uint32_t argb_premul);
+    // Blends another surface at (x, y).
+    void blend(const Surface& s, int x, int y, int alpha = 255);
+    // Multiplies color channels by a tint (gamma-like colorize), for text coverage masks.
+    void blend_mask(const std::vector<uint8_t>& cov, int mw, int mh, int x, int y, COLORREF color, int alpha);
+
+private:
+    int m_w = 0, m_h = 0;
+    std::vector<uint32_t> m_px;
+    RECT m_clip{};
+    std::vector<RECT> m_clips;
+};
+
+inline uint32_t premul(uint8_t a, uint8_t r, uint8_t g, uint8_t b) {
+    return (uint32_t(a) << 24) | (uint32_t(r * a / 255) << 16) | (uint32_t(g * a / 255) << 8) | uint32_t(b * a / 255);
+}
+
+// src over dst, both premultiplied; alpha multiplies src.
+inline uint32_t over(uint32_t dst, uint32_t src, int alpha = 255) {
+    uint32_t sa = src >> 24;
+    if (alpha != 255) {
+        const uint32_t rb = ((src & 0x00FF00FF) * alpha >> 8) & 0x00FF00FF;
+        const uint32_t ag = (((src >> 8) & 0x00FF00FF) * alpha >> 8) & 0x00FF00FF;
+        src = rb | (ag << 8);
+        sa = src >> 24;
+    }
+    if (sa == 255) return src;
+    if (sa == 0) return dst;
+    const uint32_t ia = 255 - sa;
+    const uint32_t rb = (((dst & 0x00FF00FF) * ia) >> 8) & 0x00FF00FF;
+    const uint32_t ag = ((((dst >> 8) & 0x00FF00FF) * ia) >> 8) & 0x00FF00FF;
+    return src + (rb | (ag << 8));
+}
+
+} // namespace wsz::modern

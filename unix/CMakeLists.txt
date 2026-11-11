@@ -69,21 +69,14 @@ target_link_libraries(foo_winamp_skins PRIVATE
   ${SDK}/foobar2000/shared/shared-${FB2K_PLATFORM}.lib
   user32 gdi32 shell32 comctl32 comdlg32 ole32 uuid shlwapi winmm msimg32 windowscodecs)
 
-# --- captures portable Winamp's skinned windows for comparison (not shipped) ---
-add_executable(winamp_capture ${REPO}/unix/harness/winamp_capture.cpp)
-target_compile_options(winamp_capture PRIVATE -W4 -Wno-unused-parameter -Wno-unused-command-line-argument)
-target_link_libraries(winamp_capture PRIVATE user32 gdi32 ole32 windowscodecs)
-set_target_properties(winamp_capture PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
-
-# --- test helper component for skintest's foobar2000 profiles (not shipped): /skintest_tracks: ---
-add_library(foo_skintest SHARED ${REPO}/unix/harness/foo_skintest.cpp)
-target_include_directories(foo_skintest SYSTEM PRIVATE ${REPO}/3rdParty)
-target_compile_options(foo_skintest PRIVATE -W4 -Wno-unused-parameter -Wno-microsoft-include -Wno-pragma-pack -Wno-unknown-pragmas -Wno-nonportable-include-path -Wno-unused-command-line-argument)
-target_link_libraries(foo_skintest PRIVATE foobar2000_component_client foobar2000_SDK pfc ${SDK}/foobar2000/shared/shared-${FB2K_PLATFORM}.lib
-  user32 gdi32 shell32 comctl32 comdlg32 ole32 uuid shlwapi winmm)
-
-# --- captures foo_winamp_skins' windows in a portable test foobar2000 (not shipped) ---
-add_executable(fb2k_capture ${REPO}/unix/harness/fb2k_capture.cpp)
-target_compile_options(fb2k_capture PRIVATE -W4 -Wno-unused-parameter -Wno-unused-command-line-argument)
-target_link_libraries(fb2k_capture PRIVATE user32 gdi32 ole32 windowscodecs)
-set_target_properties(fb2k_capture PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+# --- development harness for the modern skin engine (not shipped) ---
+file(GLOB MODERN_SRCS ${REPO}/src/modern/*.cpp)
+add_executable(modern_harness ${REPO}/unix/harness/modern_harness.cpp ${MODERN_SRCS} ${REPO}/3rdParty/miniz/miniz.c)
+target_include_directories(modern_harness PRIVATE ${REPO}/src ${REPO}/3rdParty/miniz)
+target_compile_definitions(modern_harness PRIVATE MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+set_source_files_properties(${REPO}/3rdParty/miniz/miniz.c TARGET_DIRECTORY modern_harness PROPERTIES COMPILE_OPTIONS "-Wno-everything")
+target_compile_options(modern_harness PRIVATE -W4 -Wno-unused-parameter -Wno-microsoft-include -Wno-unused-command-line-argument)
+target_link_libraries(modern_harness PRIVATE user32 gdi32 ole32 windowscodecs)
+set_target_properties(modern_harness PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+target_compile_options(modern_harness PRIVATE /Z7)
+target_link_options(modern_harness PRIVATE /DEBUG)
