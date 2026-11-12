@@ -469,8 +469,9 @@ private:
                     e.guid = g;
                     e.wnd = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, w.wnd, nullptr,
                                             core_api::get_my_instance(), nullptr);
+                    // created once its window is shown at its size (below), as in the classic skin's
+                    // element windows: the Console didn't lay out its controls when created hidden
                     e.element = std::make_unique<HostedElement>(g, unhex(m_store.get(element_key(g), L"")));
-                    if (!e.element->create(e.wnd)) e.element.reset();
                     w.embedded.push_back(std::move(e));
                 }
         if (w.embedded.empty() && l->shown && !m_unloading) {
@@ -528,7 +529,13 @@ private:
                 return resized;
             };
             if (!e.playlist) { // an element window: the element fills the holder
-                if (place(e.wnd, list, e.placed, e.shown, show) && e.element) {
+                const bool resized = place(e.wnd, list, e.placed, e.shown, show);
+                bool created = false;
+                if (e.element && e.shown && !e.element->hwnd()) {
+                    created = e.element->create(e.wnd);
+                    if (!created) e.element.reset();
+                }
+                if ((resized || created) && e.element) {
                     e.element->set_rect(RECT{0, 0, list.right - list.left, list.bottom - list.top});
                     RedrawWindow(e.wnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN); // in step with the skin
                 }
