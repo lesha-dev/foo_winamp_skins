@@ -76,45 +76,105 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
     }
 }
 
+Ref<Container> Engine::build_container(const XmlNode& cn) {
+    Ref<Container> c(new Container(this));
+    c->id = cn.get("id");
+    c->name = widen(cn.get("name", c->id));
+    c->default_x = cn.get_int("default_x", -1);
+    c->default_y = cn.get_int("default_y", -1);
+    // The player window ("main") is always shown, like Winamp.
+    // Dynamic containers are templates opened on demand.
+    c->dynamic = parse_bool(cn.get("dynamic", "0"));
+    c->default_visible = iequals(c->id, "main") || (!c->dynamic && parse_bool(cn.get("default_visible", "1"), true));
+    for (const auto& ln : cn.children) {
+        if (ln->tag != "layout") continue;
+        Ref<Layout> l(new Layout(this, c.get()));
+        l->tag = "layout";
+        for (const auto& [k, v] : ln->attrs) l->set_param(k, v);
+        // A layout may name a groupdef as its content.
+        if (const XmlNode* def = m_skin->groupdef(ln->get("id"))) {
+            (void)def;
+        }
+        fill_group(*l, *ln);
+        l->on_init();
+        if (!l->w_set) l->w = l->default_w;
+        if (!l->h_set) l->h = l->default_h;
+        // minimum/maximum bound the initial size too
+        if (l->min_w > 0 && l->w < l->min_w) l->w = l->min_w;
+        if (l->min_h > 0 && l->h < l->min_h) l->h = l->min_h;
+        if (l->max_w > 0 && l->w > l->max_w) l->w = l->max_w;
+        if (l->max_h > 0 && l->h > l->max_h) l->h = l->max_h;
+        l->w_set = l->w > 0;
+        l->h_set = l->h > 0;
+        c->layouts.push_back(l);
+    }
+    if (!c->layouts.empty()) c->current = c->layouts.front().get();
+    return c;
+}
+
+const XmlNode& Engine::generic_container() {
+    if (m_generic) return *m_generic;
+    auto node = [](const char* tag, std::initializer_list<std::pair<const char*, const char*>> attrs) {
+        auto n = std::make_unique<XmlNode>();
+        n->tag = tag;
+        for (const auto& [k, v] : attrs) n->attrs.emplace_back(k, v);
+        return n;
+    };
+    auto holder = node("windowholder", {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"}, {"hold", "@ALL@"}});
+    auto layout = node("layout", {{"id", "normal"}, {"minimum_w", "150"}, {"minimum_h", "100"}, {"default_w", "300"}, {"default_h", "300"}});
+    const char* frame = m_skin->groupdef("wasabi.standardframe.statusbar")     ? "wasabi:standardframe:status"
+                        : m_skin->groupdef("wasabi.standardframe.nostatusbar") ? "wasabi:standardframe:nostatus"
+                                                                               : nullptr;
+    if (frame) {
+        // the skin's frame, the element as its content
+        auto content = node("groupdef", {{"id", "fb2k.component.content"}});
+        content->children.push_back(std::move(holder));
+        m_skin->add_groupdef(std::move(content));
+        layout->children.push_back(node(frame, {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"},
+                                                {"content", "fb2k.component.content"}}));
+    } else {
+        layout->children.push_back(std::move(holder));
+    }
+    m_generic = node("container", {{"id", "fb2k.component"}, {"dynamic", "1"}});
+    m_generic->children.push_back(std::move(layout));
+    return *m_generic;
+}
+
+Container* Engine::open_component(const std::string& id, const std::wstring& name) {
+    if (Container* c = find_container(id)) return c;
+    auto holds_all = [](const XmlNode& n) {
+        return to_lower(n.get("hold")).find("@all@") != std::string::npos ||
+               to_lower(n.get("component")).find("@all@") != std::string::npos;
+    };
+    // Like Winamp: the last generic container, unless one is "resizable_status".
+    const XmlNode* tmpl = nullptr;
+    const auto& all = m_skin->containers();
+    for (auto it = all.rbegin(); it != all.rend(); ++it) {
+        if (!holds_all(**it)) continue;
+        if (!tmpl) tmpl = *it;
+        if (iequals((*it)->get("id"), "resizable_status")) {
+            tmpl = *it;
+            break;
+        }
+    }
+    if (!tmpl) tmpl = &generic_container();
+    Ref<Container> c = build_container(*tmpl);
+    c->id = id;
+    c->name = name;
+    c->dynamic = true;
+    c->default_visible = false;
+    m_containers.push_back(c);
+    for (const auto& l : c->layouts) l->layout_now();
+    const std::vector<Ref<Layout>> layouts = c->layouts;
+    for (const auto& l : layouts) start_scripts(*l);
+    return c.get();
+}
+
 void Engine::start() {
     if (m_started) return;
     m_started = true;
     // Containers and layouts.
-    for (const XmlNode* cn : m_skin->containers()) {
-        Ref<Container> c(new Container(this));
-        c->id = cn->get("id");
-        c->name = widen(cn->get("name", c->id));
-        c->default_x = cn->get_int("default_x", -1);
-        c->default_y = cn->get_int("default_y", -1);
-        // The player window ("main") is always shown, like Winamp.
-        // Dynamic containers are templates opened on demand.
-        c->dynamic = parse_bool(cn->get("dynamic", "0"));
-        c->default_visible = iequals(c->id, "main") || (!c->dynamic && parse_bool(cn->get("default_visible", "1"), true));
-        for (const auto& ln : cn->children) {
-            if (ln->tag != "layout") continue;
-            Ref<Layout> l(new Layout(this, c.get()));
-            l->tag = "layout";
-            for (const auto& [k, v] : ln->attrs) l->set_param(k, v);
-            // A layout may name a groupdef as its content.
-            if (const XmlNode* def = m_skin->groupdef(ln->get("id"))) {
-                (void)def;
-            }
-            fill_group(*l, *ln);
-            l->on_init();
-            if (!l->w_set) l->w = l->default_w;
-            if (!l->h_set) l->h = l->default_h;
-            // minimum/maximum bound the initial size too
-            if (l->min_w > 0 && l->w < l->min_w) l->w = l->min_w;
-            if (l->min_h > 0 && l->h < l->min_h) l->h = l->min_h;
-            if (l->max_w > 0 && l->w > l->max_w) l->w = l->max_w;
-            if (l->max_h > 0 && l->h > l->max_h) l->h = l->max_h;
-            l->w_set = l->w > 0;
-            l->h_set = l->h > 0;
-            c->layouts.push_back(l);
-        }
-        if (!c->layouts.empty()) c->current = c->layouts.front().get();
-        m_containers.push_back(c);
-    }
+    for (const XmlNode* cn : m_skin->containers()) m_containers.push_back(build_container(*cn));
     for (const auto& c : m_containers)
         for (const auto& l : c->layouts) l->layout_now();
 
@@ -449,11 +509,23 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     if (parent) parent->children.push_back(o);
     if (frame_margins) {
         if (auto* g = dynamic_cast<Group*>(o.get())) setup_standard_frame(*g, frame_margins);
+    } else if (auto* g = dynamic_cast<Group*>(o.get())) {
+        // Winamp3-style frames: <group id="wasabi.standardframe.*" notify="content,<groupdef>"/>. Winamp's frame
+        // script handled that notify like the content XUI parameter, with the same client-area margins.
+        const std::string nt = n.get("notify");
+        if (to_lower(nt).rfind("content,", 0) == 0) {
+            const std::string gid = to_lower(n.get("id"));
+            const char* margins = gid == "wasabi.standardframe.statusbar" ? "5,15,-10,-34"
+                                  : gid.rfind("wasabi.standardframe.", 0) == 0 ? "5,15,-10,-20"
+                                                                            : "0,0,0,0";
+            // not as a XUI parameter: the skin's frame script would also try to add it
+            setup_standard_frame(*g, margins, trim(nt.substr(8, nt.find(';') == std::string::npos ? std::string::npos : nt.find(';') - 8)));
+        }
     }
     return o.get();
 }
 
-void Engine::setup_standard_frame(Group& frame, const char* margins) {
+void Engine::setup_standard_frame(Group& frame, const char* margins, const std::string& content_id) {
     auto param = [&](const char* k) {
         auto it = frame.xui_params.find(k);
         return it == frame.xui_params.end() ? std::string() : it->second;
@@ -477,12 +549,13 @@ void Engine::setup_standard_frame(Group& frame, const char* margins) {
         frame.children.insert(frame.children.begin(), fill);
         break;
     }
-    const std::string content = param("content");
+    const std::string content = content_id.empty() ? param("content") : content_id;
     if (!content.empty()) {
         if (const XmlNode* def = m_skin->groupdef(content)) {
             Ref<Group> g(new Group(this, cls::Group, &frame));
             g->groupdef_id = to_lower(content);
             g->tag = "group";
+            g->id = content; // scripts find it by its groupdef id
             for (const auto& [k, v] : def->attrs)
                 if (k != "id" && k != "xuitag") g->set_param(k, v);
             fill_group(*g, *def);

@@ -13,6 +13,7 @@
 #include "common/version.h"
 
 #include "modern/engine.h"
+#include "modern/ui/playlist_list.h"
 
 #include <shellapi.h>
 
@@ -151,12 +152,16 @@ struct LayoutWindow {
     std::string resize_mode;
     bool down_handled = false; // a script handled the button press
     bool user_sized = false;   // resized by the user: its size is saved
-    // foobar2000's Playlist View in the skin's playlist component (an owned popup: layered windows can't
-    // show child windows).
+    // The playlist in the skin's playlist component (an owned popup: layered windows can't show child
+    // windows): Winamp's own list, or a playlist view element chosen in the menu.
     struct Embedded {
         Ref<GuiObject> holder;
         HWND wnd = nullptr;
         std::unique_ptr<HostedElement> element;
+        std::unique_ptr<PlaylistList> list;
+        // Not the playlist: a UI element in its own generic window (element_container), no bar or scrollbar.
+        bool playlist = true;
+        GUID guid{};
         RECT placed{};        // screen rect last applied
         bool shown = false;
         // Winamp's playlist buttons (Add, Rem, Sel, Misc, List): in the frame's LayoutStatus when the
@@ -180,6 +185,24 @@ struct LayoutWindow {
 
 constexpr wchar_t host_class[] = L"foo_winamp_skins_modern_host";
 constexpr char playlist_component_guid[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}";
+
+// The first WindowHolder of a layout (an element window's content).
+GuiObject* find_window_holder(Group& g) {
+    for (const auto& c : g.children) {
+        if (dynamic_cast<Placeholder*>(c.get()) && c->is_a(cls::WindowHolder)) return c.get();
+        if (auto* sub = dynamic_cast<Group*>(c.get()))
+            if (GuiObject* o = find_window_holder(*sub)) return o;
+    }
+    return nullptr;
+}
+
+// Containers of UI element windows: "fb2k.element.<guid>".
+constexpr char element_prefix[] = "fb2k.element.";
+std::string element_container_id(const GUID& g) { return element_prefix + to_lower(pfc::print_guid(g).get_ptr()); }
+GUID element_of(const Container* c) {
+    if (!c || c->id.rfind(element_prefix, 0) != 0) return pfc::guid_null;
+    return pfc::GUID_from_text(c->id.c_str() + strlen(element_prefix));
+}
 
 // Component placeholders that ask for the playlist editor.
 void find_playlist_holders(Group& g, std::vector<GuiObject*>& out) {
@@ -260,6 +283,7 @@ private:
                 m_engine = std::make_unique<Engine>(static_cast<Host&>(*this), SkinData::load(path, wide(cfg_default_skin.get())));
                 for (const auto& w : m_engine->skin().warnings()) FB2K_console_formatter() << "foo_winamp_skins (modern): " << w.c_str();
                 m_engine->start();
+                restore_elements();
             } catch (const std::exception& e) {
                 FB2K_console_formatter() << "foo_winamp_skins: cannot load modern skin: " << e.what();
                 m_engine.reset();
@@ -376,6 +400,7 @@ private:
         if (it == m_windows.end()) return;
         save_pos(*it->second);
         ShowWindow(it->second->wnd, SW_HIDE);
+        if (element_of(l->container) != pfc::guid_null) save_elements(); // closed by its frame
         update_owners();
         sync_embedded(*it->second);
         sync_toggle_buttons();
@@ -405,9 +430,10 @@ private:
         for (auto& e : w.embedded) {
             if (e.element) {
                 const auto& cfg = e.element->config();
-                m_store.set(L"plview", hex(cfg));
+                m_store.set(e.playlist ? std::wstring(L"plview") : element_key(e.guid), hex(cfg));
                 e.element->release();
             }
+            e.list.reset();
             if (e.bar) DestroyWindow(e.bar);
             if (e.sb) DestroyWindow(e.sb);
             if (e.wnd) DestroyWindow(e.wnd);
@@ -434,18 +460,37 @@ private:
     // Creates the playlist popups on first show and keeps them over their placeholders.
     void sync_embedded(LayoutWindow& w) {
         Layout* l = w.layout;
+        if (w.embedded.empty() && l->shown && !m_unloading)
+            if (const GUID g = element_of(l->container); g != pfc::guid_null)
+                if (GuiObject* h = find_window_holder(*l)) {
+                    LayoutWindow::Embedded e;
+                    e.holder = h;
+                    e.playlist = false;
+                    e.guid = g;
+                    e.wnd = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, w.wnd, nullptr,
+                                            core_api::get_my_instance(), nullptr);
+                    e.element = std::make_unique<HostedElement>(g, unhex(m_store.get(element_key(g), L"")));
+                    if (!e.element->create(e.wnd)) e.element.reset();
+                    w.embedded.push_back(std::move(e));
+                }
         if (w.embedded.empty() && l->shown && !m_unloading) {
             std::vector<GuiObject*> holders;
             find_playlist_holders(*l, holders);
-            const GUID view = playlist_view_guid();
+            const GUID view = hosted_view();
             for (GuiObject* h : holders) {
-                if (view == pfc::guid_null) break;
                 LayoutWindow::Embedded e;
                 e.holder = h;
                 e.wnd = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, w.wnd, nullptr,
                                         core_api::get_my_instance(), nullptr);
-                e.element = std::make_unique<HostedElement>(view, unhex(m_store.get(L"plview", L"")));
-                if (!e.element->create(e.wnd)) e.element.reset();
+                if (view != pfc::guid_null) {
+                    e.element = std::make_unique<HostedElement>(view, unhex(m_store.get(L"plview", L"")));
+                    if (!e.element->create(e.wnd)) e.element.reset();
+                } else {
+                    e.list = std::make_unique<PlaylistList>();
+                    e.list->set_colors(list_colors());
+                    e.list->on_menu = [this](POINT pt) { show_menu(pt, nullptr); };
+                    if (!e.list->create(e.wnd)) e.list.reset();
+                }
                 e.bar = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP, 0, 0, 1, 1, w.wnd, nullptr,
                                         core_api::get_my_instance(), nullptr);
                 e.sb = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP, 0, 0, 1, 1, w.wnd, nullptr,
@@ -464,22 +509,7 @@ private:
             GuiObject* h = e.holder.get();
             const bool show = l->shown && IsWindowVisible(w.wnd) && !IsIconic(w.wnd) && h->alive() && h->is_visible() &&
                               h->width() > 0 && h->height() > 0;
-            GuiObject* st = e.status.get();
-            const bool in_status = st && st->alive() && st->is_visible() && st->width() > 0 && st->height() > 0;
             RECT list = h->rect();
-            RECT bar = list;
-            if (in_status) {
-                bar = st->rect();
-            } else {
-                list.bottom = std::max(list.top, list.bottom - bar_h);
-                bar.top = list.bottom;
-            }
-            e.bar_layout = bar;
-            RECT sb = list;
-            sb.right = list.right - art.margin;
-            sb.left = std::max(list.left, sb.right - art.width);
-            list.right = std::max(list.left, sb.left - art.gap);
-            e.sb_layout = sb;
             // Only real changes: repositioning on every skin redraw made the list blink.
             auto place = [&](HWND wnd, const RECT& r, RECT& placed, bool& shown, bool want) {
                 if (!want || r.right <= r.left || r.bottom <= r.top) {
@@ -497,9 +527,35 @@ private:
                 shown = true;
                 return resized;
             };
-            if (place(e.wnd, list, e.placed, e.shown, show) && e.element)
-                // wider than the popup: the element's own scrollbar is clipped off
-                e.element->set_rect(RECT{0, 0, list.right - list.left + GetSystemMetrics(SM_CXVSCROLL), list.bottom - list.top});
+            if (!e.playlist) { // an element window: the element fills the holder
+                if (place(e.wnd, list, e.placed, e.shown, show) && e.element) {
+                    e.element->set_rect(RECT{0, 0, list.right - list.left, list.bottom - list.top});
+                    RedrawWindow(e.wnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN); // in step with the skin
+                }
+                continue;
+            }
+            GuiObject* st = e.status.get();
+            const bool in_status = st && st->alive() && st->is_visible() && st->width() > 0 && st->height() > 0;
+            RECT bar = list;
+            if (in_status) {
+                bar = st->rect();
+            } else {
+                list.bottom = std::max(list.top, list.bottom - bar_h);
+                bar.top = list.bottom;
+            }
+            e.bar_layout = bar;
+            RECT sb = list;
+            sb.right = list.right - art.margin;
+            sb.left = std::max(list.left, sb.right - art.width);
+            list.right = std::max(list.left, sb.left - art.gap);
+            e.sb_layout = sb;
+            if (place(e.wnd, list, e.placed, e.shown, show)) {
+                // wider than the popup: the list's own scrollbar is clipped off
+                const RECT r{0, 0, list.right - list.left + GetSystemMetrics(SM_CXVSCROLL), list.bottom - list.top};
+                if (e.element) e.element->set_rect(r);
+                if (e.list) e.list->set_rect(r);
+                RedrawWindow(e.wnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
+            }
             if (place(e.bar, bar, e.bar_placed, e.bar_shown, show)) InvalidateRect(e.bar, nullptr, FALSE);
             if (place(e.sb, sb, e.sb_placed, e.sb_shown, show)) InvalidateRect(e.sb, nullptr, FALSE);
         }
@@ -543,8 +599,10 @@ private:
             POINT src{0, 0}, dst{l->screen_x, l->screen_y};
             SIZE size{sw, sh};
             BLENDFUNCTION bf{AC_SRC_OVER, 0, BYTE(std::clamp(l->alpha, 0, 255)), AC_SRC_ALPHA};
+            // The hosted windows first: Windows shows a layered window's update at once and moved
+            // windows a frame later, so placing them after the skin left them a frame behind.
+            sync_embedded(w);
             UpdateLayeredWindow(w.wnd, screen, &dst, &size, mem, &src, 0, &bf, ULW_ALPHA);
-            m_sync_pending = true;
             SelectObject(mem, old);
             DeleteObject(dib);
         }
@@ -803,11 +861,110 @@ private:
         if (m_engine) m_engine->on_volume_changed();
     }
 
+    // --- playlist view switch --------------------------------------------------------------------
+    // Like the classic UI: the playlist shows Winamp's own list unless a playlist view element (Default
+    // UI's Playlist View or a Columns UI playlist) is switched on in the menu.
+
+    // The switched-on view, or guid_null for Winamp's list.
+    GUID hosted_view() const {
+        const std::wstring s = m_store.get(L"plview.guid", L"");
+        if (s.empty()) return pfc::guid_null;
+        const GUID g = pfc::GUID_from_text(pfc::stringcvt::string_utf8_from_wide(s.c_str()));
+        if (g == pfc::guid_null) return g;
+        if (g == playlist_view_guid() || cui::find_panel(g)) return g;
+        return pfc::guid_null; // its component is gone
+    }
+
+    // Menu click on a playlist view: switches to it, or back to Winamp's list when it's already shown.
+    void toggle_view(const GUID& g) {
+        const GUID cur = hosted_view();
+        for (auto& [l, w] : m_windows) // saves the current view's settings; element windows stay
+            if (element_of(l->container) == pfc::guid_null) destroy_embedded(*w);
+        if (cur == g) {
+            m_store.set(L"plview.guid", L"");
+        } else {
+            if (cur != pfc::guid_null) m_store.set(L"plview", L""); // another view: its settings don't apply
+            m_store.set(L"plview.guid", wide(pfc::print_guid(g)));
+        }
+        m_store.save();
+        for (auto& [l, w] : m_windows) sync_embedded(*w);
+    }
+
+    // --- UI element windows ----------------------------------------------------------------------
+    // Other elements and panels open in generic skin windows (Engine::open_component), like Winamp's
+    // windows of plugins the skin doesn't know. Open ones are reopened with the skin; settings per element.
+
+    static std::wstring element_key(const GUID& g) { return L"elem:" + wide(pfc::print_guid(g)); }
+
+    void toggle_element(const GUID& g) {
+        if (!m_engine) return;
+        const std::string id = element_container_id(g);
+        if (Container* c = m_engine->find_container(id); c && c->visible) {
+            c->hide();
+        } else if (Container* c2 = open_element(g)) {
+            c2->show();
+        }
+        save_elements();
+    }
+
+    Container* open_element(const GUID& g) {
+        pfc::string8 name;
+        if (!element_name(g, name)) return nullptr; // its component is gone
+        return m_engine->open_component(element_container_id(g), wide(name));
+    }
+
+    // Which element windows are open, for the next start.
+    void save_elements() {
+        if (!m_engine || m_unloading) return;
+        std::wstring list;
+        for (const auto& c : m_engine->containers()) {
+            const GUID g = element_of(c.get());
+            if (g == pfc::guid_null || !c->visible) continue;
+            if (!list.empty()) list += L";";
+            list += wide(pfc::print_guid(g));
+        }
+        m_store.set(L"elements", list);
+    }
+
+    void restore_elements() {
+        if (!m_engine) return;
+        const std::wstring list = m_store.get(L"elements", L"");
+        size_t pos = 0;
+        while (pos < list.size()) {
+            size_t end = list.find(L';', pos);
+            if (end == std::wstring::npos) end = list.size();
+            const GUID g = pfc::GUID_from_text(pfc::stringcvt::string_utf8_from_wide(list.substr(pos, end - pos).c_str()));
+            if (g != pfc::guid_null)
+                if (Container* c = open_element(g)) c->show();
+            pos = end + 1;
+        }
+    }
+
+    // Winamp's list colours from the skin (Wasabi's list and playlist colour elements).
+    ListColors list_colors() const {
+        ListColors c{RGB(192, 192, 192), RGB(0, 0, 0), RGB(255, 255, 255), RGB(128, 128, 128), RGB(0, 0, 0)};
+        if (!m_engine) return c;
+        SkinData& skin = m_engine->skin();
+        auto pick = [&](std::initializer_list<const char*> ids, COLORREF& out) {
+            for (const char* id : ids)
+                if (skin.color(id, out)) return true;
+            return false;
+        };
+        pick({"wasabi.list.background", "pledit.bgcolor"}, c.background);
+        pick({"pledit.text", "wasabi.list.text"}, c.text);
+        if (!pick({"pledit.text.current", "wasabi.list.text.current"}, c.current)) c.current = c.text;
+        if (!pick({"wasabi.list.item.selected", "wasabi.list.text.selected.background", "studio.list.item.selected"}, c.selected_bg))
+            c.selected_bg = RGB(GetRValue(c.background) * 2 / 3, GetGValue(c.background) * 2 / 3, GetBValue(c.background) * 2 / 3);
+        if (!pick({"wasabi.list.text.selected", "studio.list.item.selected.fg"}, c.selected_text)) c.selected_text = c.text;
+        return c;
+    }
+
     // --- menu ------------------------------------------------------------------------------------
 
     void show_menu(POINT pt, Layout* from) {
         enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF, id_default_first = 0x400, id_default_last = 0x7FE,
-                      id_default_none = 0x7FF, id_open_folder = 0x800, id_reload, id_no_skin, id_prefs };
+                      id_default_none = 0x7FF, id_open_folder = 0x800, id_reload, id_no_skin, id_prefs,
+                      id_view_first = 0x900, id_view_last = 0xFFF };
         constexpr UINT stride = 0x1000;
         static const std::pair<const GUID*, const wchar_t*> roots[] = {
             {&mainmenu_groups::file, L"&File"},         {&mainmenu_groups::edit, L"&Edit"},
@@ -838,6 +995,39 @@ private:
         AppendMenuW(skins_menu, MF_STRING, id_open_folder, L"Open skins &folder");
         AppendMenuW(skins_menu, MF_STRING | (m_engine ? 0 : MF_GRAYED), id_reload, L"&Reload skin");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(skins_menu), L"&Skins");
+        // UI elements, in the classic UI's two lists: playlist views switch the playlist, others open in
+        // their own windows.
+        std::vector<ElementInfo> views = list_elements();
+        const size_t dui_count = views.size();
+        for (auto& v : list_cui_panels(views)) views.push_back(std::move(v));
+        {
+            const GUID shown = hosted_view();
+            HMENU dui = CreatePopupMenu(), cui_menu = CreatePopupMenu();
+            pfc::string8 group[2];
+            bool first[2] = {true, true};
+            for (size_t i = 0; i < views.size() && i <= id_view_last - id_view_first; ++i) {
+                const ElementInfo& v = views[i];
+                const int k = i >= dui_count ? 1 : 0;
+                HMENU sub = k ? cui_menu : dui;
+                // each group: a separator and its name as an unclickable header
+                if (first[k] || v.group != group[k]) {
+                    if (!first[k]) AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
+                    first[k] = false;
+                    group[k] = v.group;
+                    AppendMenuW(sub, MF_STRING | MF_GRAYED, 0, wide(v.group).c_str());
+                }
+                bool on = false;
+                if (v.playlist) on = v.guid == shown;
+                else if (m_engine)
+                    if (Container* c = m_engine->find_container(element_container_id(v.guid))) on = c->visible;
+                AppendMenuW(sub, MF_STRING | (on ? MF_CHECKED : 0) | (m_engine || v.playlist ? 0 : MF_GRAYED),
+                            id_view_first + UINT(i), wide(v.name).c_str());
+            }
+            if (!dui_count) AppendMenuW(dui, MF_STRING | MF_GRAYED, 0, L"(no UI elements)");
+            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(dui), L"Default UI Ele&ments");
+            if (views.size() > dui_count) AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(cui_menu), L"Columns &UI Panels");
+            else DestroyMenu(cui_menu);
+        }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         const bool shortcuts = standard_config_objects::query_show_keyboard_shortcuts_in_menus();
         std::vector<mainmenu_manager::ptr> managers;
@@ -869,6 +1059,10 @@ private:
             skins_folder::open_in_explorer();
         } else if (cmd == id_reload) {
             fb2k::inMainThread([this] { load_skin(m_skin_path); });
+        } else if (cmd >= id_view_first && cmd <= id_view_last && cmd - id_view_first < views.size()) {
+            const GUID g = views[cmd - id_view_first].guid;
+            if (views[cmd - id_view_first].playlist) fb2k::inMainThread([this, g] { toggle_view(g); });
+            else fb2k::inMainThread([this, g] { toggle_element(g); });
         } else if (cmd == id_prefs) {
             standard_commands::main_preferences();
         } else if (cmd >= stride) {

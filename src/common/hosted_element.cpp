@@ -203,4 +203,33 @@ void set_vscroll_pos(HWND list, int pos) {
     SendMessageW(list, WM_VSCROLL, MAKEWPARAM(SB_ENDSCROLL, 0), 0);
 }
 
+std::vector<ElementInfo> list_elements() {
+    std::vector<ElementInfo> out;
+    for (auto e : ui_element::enumerate()) {
+        if (!e->is_user_addable() || e->get_subclass() == ui_element_subclass_containers) continue;
+        ElementInfo info{ e->get_guid(), {}, {} };
+        e->get_name(info.name);
+        if (!e->get_element_group(info.group)) info.group = "Other";
+        out.push_back(std::move(info));
+    }
+    std::sort(out.begin(), out.end(), [](const ElementInfo& a, const ElementInfo& b) {
+        if (int g = pfc::stricmp_ascii(a.group, b.group)) return g < 0;
+        return pfc::stricmp_ascii(a.name, b.name) < 0;
+    });
+    const GUID playlist_view = playlist_view_guid();
+    for (auto& e : out) e.playlist = e.guid == playlist_view;
+    return out;
+}
+
+std::vector<ElementInfo> list_cui_panels(const std::vector<ElementInfo>& elements) {
+    std::vector<ElementInfo> out;
+    for (auto& p : cui::list_panels()) {
+        const bool duplicate = std::any_of(elements.begin(), elements.end(),
+            [&](const ElementInfo& e) { return !e.cui && pfc::stricmp_ascii(e.name, p.name) == 0; });
+        if (duplicate && !p.playlist) continue;
+        out.push_back({ p.guid, p.name, p.category, true, p.playlist });
+    }
+    return out;
+}
+
 } // namespace wsz

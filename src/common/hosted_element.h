@@ -76,5 +76,17 @@ bool get_vscroll(HWND list, SCROLLINFO& si);
 // Scrolls it to a position (as if its thumb were dragged there).
 void set_vscroll_pos(HWND list, int pos);
 
+// Elements offered in the Elements menu: user-addable, not containers (they need Default UI's edit mode).
+struct ElementInfo {
+    GUID guid;
+    pfc::string8 name;
+    pfc::string8 group;
+    bool cui = false;      // a Columns UI panel
+    bool playlist = false; // a playlist view: shown in the playlist editor
+};
+std::vector<ElementInfo> list_elements();
+// Columns UI panels offered in their own menu (none without Columns UI). Panels named like one of
+// `elements` (a component registering both kinds) are left out; playlist views are always offered.
+std::vector<ElementInfo> list_cui_panels(const std::vector<ElementInfo>& elements);
 
 } // namespace wsz

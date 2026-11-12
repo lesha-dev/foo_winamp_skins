@@ -120,6 +120,7 @@ exit /b 0</Command>
     <ClInclude Include="src\classic\gen_frame.h" />
     <ClInclude Include="src\classic\visualizer.h" />
     <ClInclude Include="src\modern\archive.h" />
+    <ClInclude Include="src\modern\ui\playlist_list.h" />
     <ClInclude Include="src\modern\engine.h" />
     <ClInclude Include="src\modern\gui.h" />
     <ClInclude Include="src\modern\host.h" />
@@ -175,6 +176,7 @@ exit /b 0</Command>
     <ClCompile Include="src\modern\text.cpp" />
     <ClCompile Include="src\modern\xml.cpp" />
     <ClCompile Include="src\modern\ui\modern_ui.cpp" />
+    <ClCompile Include="src\modern\ui\playlist_list.cpp" />
     <ClCompile Include="3rdParty\columns_ui-sdk\ui_extension.cpp">
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>

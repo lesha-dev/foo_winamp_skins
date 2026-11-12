@@ -371,6 +371,11 @@ bool SkinData::color(const std::string& id_or_rgb, COLORREF& out) const {
     return true;
 }
 
+void SkinData::add_groupdef(std::unique_ptr<XmlNode> def) {
+    m_groupdefs[to_lower(def->get("id"))] = def.get();
+    m_added.push_back(std::move(def));
+}
+
 const XmlNode* SkinData::groupdef(const std::string& id) const {
     auto it = m_groupdefs.find(to_lower(id));
     return it == m_groupdefs.end() ? nullptr : it->second;

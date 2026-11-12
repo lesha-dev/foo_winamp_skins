@@ -35,6 +35,10 @@ public:
     const std::vector<Ref<Container>>& containers() const { return m_containers; }
     Container* find_container(const std::string& id) const;
     Container* new_container(const std::string& id);
+    // A window for a host component (a foobar2000 UI element): a new copy of the skin's generic container
+    // (hold="@all@", "resizable_status" preferred, as Winamp picks it), or else a standard frame around a
+    // WindowHolder built here. Hidden; an existing one with that id is returned as is.
+    Container* open_component(const std::string& id, const std::wstring& name);
 
     // Seconds since start (monotonic).
     double now() const;
@@ -70,7 +74,8 @@ public:
     // Fills a group from a groupdef (children + scripts). Scripts are loaded but not started.
     void fill_group(Group& g, const XmlNode& def, int depth = 0);
     // Wasabi:StandardFrame:* behaviour: content group inside the frame, shade on titlebar double-click.
-    void setup_standard_frame(Group& frame, const char* margins);
+    // `content`: the content groupdef when not given as the frame's "content" XUI parameter.
+    void setup_standard_frame(Group& frame, const char* margins, const std::string& content_id = {});
     // Loads and starts scripts of a freshly created subtree (onScriptLoaded).
     void start_scripts(Group& g);
     void stop_scripts(Group& g);
@@ -97,6 +102,9 @@ private:
     std::unique_ptr<Script> load_script(const XmlNode& node, Group* group);
     void start_script(Script& s);
     void collect_scripts(Group& g, std::vector<Script*>& out);
+    Ref<Container> build_container(const XmlNode& cn);
+    const XmlNode& generic_container();
+    std::unique_ptr<XmlNode> m_generic; // open_component's own container
     void tick_object(GuiObject& o, double now);
 
     Host& m_host;

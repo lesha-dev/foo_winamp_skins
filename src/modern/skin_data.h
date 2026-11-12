@@ -70,6 +70,8 @@ public:
     bool color(const std::string& id_or_rgb, COLORREF& out) const;
 
     const XmlNode* groupdef(const std::string& id) const;
+    // Registers a group definition made by the engine (kept alive by the skin).
+    void add_groupdef(std::unique_ptr<XmlNode> def);
     // Groupdef id for a custom XUI tag (<groupdef xuitag="..."/>), or empty.
     std::string xui_group(const std::string& tag) const;
     const std::vector<const XmlNode*>& containers() const { return m_containers; }
@@ -104,6 +106,7 @@ private:
     std::map<std::string, ColorDef> m_colors;
     std::map<std::string, std::string> m_aliases;
     std::map<std::string, const XmlNode*> m_groupdefs;
+    std::vector<std::unique_ptr<XmlNode>> m_added; // add_groupdef
     std::map<std::string, std::string> m_xuitags;
     std::vector<const XmlNode*> m_containers;
     std::vector<const XmlNode*> m_scripts;

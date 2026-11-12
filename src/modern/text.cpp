@@ -315,6 +315,11 @@ std::wstring Text::shown_text() const {
             return format_time(pos, false);
         }
     }
+    if (text.empty() && (_wcsicmp(default_text.c_str(), L":componentname") == 0 || _wcsicmp(default_text.c_str(), L":componenttitle") == 0)) {
+        // a standard frame's title: the hosted component's (container's) name
+        const Layout* l = layout();
+        return l && l->container ? l->container->name : std::wstring();
+    }
     return text.empty() ? default_text : text;
 }
 

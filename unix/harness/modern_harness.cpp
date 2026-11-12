@@ -4,6 +4,7 @@
 //   modern_harness.exe <skin.wal|folder> <out_dir> [seconds]
 //   modern_harness.exe --batch <skins_dir> <report.txt>
 
+#include <functional>
 #include "modern/engine.h"
 
 #include <wincodec.h>
@@ -106,6 +107,9 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
         return 1;
     }
     e->start();
+    // COMPONENT=<name>: opens a generic component window (a UI element window in the real UI).
+    if (const char* cn = getenv("COMPONENT"))
+        if (Container* c = e->open_component("fb2k.element.test", widen(cn))) c->show();
     run_for(*e, secs);
     for (const auto& w : e->skin().warnings()) printf("warn: %s\n", w.c_str());
     for (const auto& l : host.log_lines) printf("log: %s\n", l.c_str());
@@ -122,6 +126,17 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
                     if (o == l.get()) break;
                 }
                 if (GuiObject* o = l->hit_child(pt)) printf("  down handled=%d\n", o->on_mouse_down(pt, MouseButton::left));
+            }
+            if (getenv("COMPONENT")) {
+                std::function<void(Group&, int)> dump = [&](Group& g, int d) {
+                    for (const auto& ch : g.children) {
+                        if (ch->is_a(cls::WindowHolder) || d < 2)
+                            printf("  %*s%s id=%s tag=%s vis=%d rect=%ld,%ld,%ld,%ld\n", d * 2, "", ch->class_name(), ch->id.c_str(), ch->tag.c_str(),
+                                   ch->is_visible(), ch->rect().left, ch->rect().top, ch->rect().right, ch->rect().bottom);
+                        if (auto* sg = dynamic_cast<Group*>(ch.get())) dump(*sg, d + 1);
+                    }
+                };
+                if (c->id == "fb2k.element.test") dump(*l, 0);
             }
             Surface s;
             e->render(*l, s);
