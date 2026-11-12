@@ -8,6 +8,9 @@
 - [ ] Rename default panels
 - [ ] Pick up current Playlist layout for Default UI's Playlist
 - [ ] PR into Columns UI to support colors override
+- [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel
+- [ ] New panels are opened somewhere over the display edge and one below the other
+- [ ] AIMP skins
 
 
 ## Done

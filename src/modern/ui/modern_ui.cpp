@@ -7,6 +7,7 @@
 #include "common/eq.h"
 #include "common/guids.h"
 #include "common/player.h"
+#include "common/playlist_actions.h"
 #include "common/skins_folder.h"
 #include "common/hosted_element.h"
 #include "common/version.h"
@@ -156,6 +157,15 @@ struct LayoutWindow {
         Ref<GuiObject> holder;
         HWND wnd = nullptr;
         std::unique_ptr<HostedElement> element;
+        RECT placed{};        // screen rect last applied
+        bool shown = false;
+        // Winamp's playlist buttons (Add, Rem, Sel, Misc, List): in the frame's LayoutStatus when the
+        // component says noshowcmdbar="1" (Winamp moves its command bar there), else under the list.
+        HWND bar = nullptr;
+        Ref<GuiObject> status;
+        RECT bar_layout{};    // layout coordinates
+        RECT bar_placed{};
+        bool bar_shown = false;
     };
     std::vector<Embedded> embedded;
 };
@@ -390,6 +400,7 @@ private:
                 m_store.set(L"plview", hex(cfg));
                 e.element->release();
             }
+            if (e.bar) DestroyWindow(e.bar);
             if (e.wnd) DestroyWindow(e.wnd);
         }
         w.embedded.clear();
@@ -426,22 +437,59 @@ private:
                                         core_api::get_my_instance(), nullptr);
                 e.element = std::make_unique<HostedElement>(view, unhex(m_store.get(L"plview", L"")));
                 if (!e.element->create(e.wnd)) e.element.reset();
+                e.bar = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP, 0, 0, 1, 1, w.wnd, nullptr,
+                                        core_api::get_my_instance(), nullptr);
+                if (parse_bool(h->get_param("noshowcmdbar"))) e.status = find_layout_status(*l);
                 w.embedded.push_back(std::move(e));
             }
+            for (auto& e : w.embedded) SetWindowLongPtrW(e.bar, GWLP_USERDATA, LONG_PTR(&w)); // for painting the bar
         }
         for (auto& e : w.embedded) {
             GuiObject* h = e.holder.get();
             const bool show = l->shown && IsWindowVisible(w.wnd) && !IsIconic(w.wnd) && h->alive() && h->is_visible() &&
                               h->width() > 0 && h->height() > 0;
-            if (!show) {
-                ShowWindow(e.wnd, SW_HIDE);
-                continue;
+            GuiObject* st = e.status.get();
+            const bool in_status = st && st->alive() && st->is_visible() && st->width() > 0 && st->height() > 0;
+            RECT list = h->rect();
+            RECT bar = list;
+            if (in_status) {
+                bar = st->rect();
+            } else {
+                list.bottom = std::max(list.top, list.bottom - bar_h);
+                bar.top = list.bottom;
             }
-            const RECT r = h->rect();
-            SetWindowPos(e.wnd, nullptr, l->screen_x + r.left, l->screen_y + r.top, r.right - r.left, r.bottom - r.top,
-                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            if (e.element) e.element->set_rect(RECT{0, 0, r.right - r.left, r.bottom - r.top});
+            e.bar_layout = bar;
+            // Only real changes: repositioning on every skin redraw made the list blink.
+            auto place = [&](HWND wnd, const RECT& r, RECT& placed, bool& shown, bool want) {
+                if (!want || r.right <= r.left || r.bottom <= r.top) {
+                    if (shown) ShowWindow(wnd, SW_HIDE);
+                    shown = false;
+                    return false;
+                }
+                const RECT target{l->screen_x + r.left, l->screen_y + r.top, l->screen_x + r.right, l->screen_y + r.bottom};
+                if (shown && EqualRect(&target, &placed)) return false;
+                const bool resized = (target.right - target.left) != (placed.right - placed.left) ||
+                                     (target.bottom - target.top) != (placed.bottom - placed.top);
+                SetWindowPos(wnd, nullptr, target.left, target.top, target.right - target.left, target.bottom - target.top,
+                             SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                placed = target;
+                shown = true;
+                return resized;
+            };
+            if (place(e.wnd, list, e.placed, e.shown, show) && e.element)
+                e.element->set_rect(RECT{0, 0, list.right - list.left, list.bottom - list.top});
+            if (place(e.bar, bar, e.bar_placed, e.bar_shown, show)) InvalidateRect(e.bar, nullptr, FALSE);
         }
+    }
+
+    // The frame's status bar (LayoutStatus) in the layout, if any.
+    static GuiObject* find_layout_status(Group& g) {
+        for (const auto& c : g.children) {
+            if (c->is_a(cls::LayoutStatus)) return c.get();
+            if (auto* sub = dynamic_cast<Group*>(c.get()))
+                if (GuiObject* o = find_layout_status(*sub)) return o;
+        }
+        return nullptr;
     }
 
     void present(LayoutWindow& w) {
@@ -808,6 +856,158 @@ private:
 
     // --- window procedures -----------------------------------------------------------------------
 
+    // --- playlist button bar ------------------------------------------------------------------------
+
+    static constexpr int bar_h = 16;
+
+    static HFONT bar_font() {
+        static HFONT f = CreateFontW(-11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                     CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Tahoma");
+        return f;
+    }
+
+    // Winamp's small text buttons: Add Rem Sel Misc packed at the bottom left, List at the bottom right,
+    // each as wide as its label.
+    static RECT bar_button(HWND wnd, HDC dc, int i) {
+        static const wchar_t* const names[5] = {L"Add", L"Rem", L"Sel", L"Misc", L"List"};
+        RECT c;
+        GetClientRect(wnd, &c);
+        HGDIOBJ old = SelectObject(dc, bar_font());
+        auto width = [&](int k) {
+            SIZE sz{};
+            GetTextExtentPoint32W(dc, names[k], int(wcslen(names[k])), &sz);
+            return int(sz.cx) + 6;
+        };
+        // 14 px tall, at the bottom of the strip
+        const int bottom = c.bottom - (c.bottom > 15 ? 1 : 0), top = std::max(0, bottom - 14);
+        RECT r;
+        if (i < 4) {
+            int x = 2;
+            for (int k = 0; k < i; ++k) x += width(k) + 1;
+            r = RECT{x, top, x + width(i), bottom};
+        } else {
+            r = RECT{c.right - 2 - width(4), top, c.right - 2, bottom};
+        }
+        SelectObject(dc, old);
+        return r;
+    }
+
+    static const wchar_t* bar_label(int i) {
+        static const wchar_t* const names[5] = {L"Add", L"Rem", L"Sel", L"Misc", L"List"};
+        return names[i];
+    }
+
+    static void paint_bar(HWND wnd) {
+        PAINTSTRUCT ps;
+        HDC wdc = BeginPaint(wnd, &ps);
+        RECT c;
+        GetClientRect(wnd, &c);
+        const int cw = c.right, ch = c.bottom;
+        // Double-buffered strip.
+        HDC dc = CreateCompatibleDC(wdc);
+        HBITMAP bmp = CreateCompatibleBitmap(wdc, std::max(cw, 1), ch);
+        HGDIOBJ old_bmp = SelectObject(dc, bmp);
+        // Background: the skin as rendered underneath the strip.
+        bool drawn = false;
+        auto* w = reinterpret_cast<LayoutWindow*>(GetWindowLongPtrW(wnd, GWLP_USERDATA));
+        if (w) {
+            for (const auto& e : w->embedded) {
+                if (e.bar != wnd) continue;
+                const Surface& sf = w->surface;
+                const int sx = e.bar_layout.left, sy = e.bar_layout.top;
+                if (sx < 0 || sy < 0 || sx + cw > sf.width() || sy + ch > sf.height()) break;
+                // copy the strip's rows out of the layout surface
+                std::vector<uint32_t> px(size_t(cw) * ch);
+                for (int y = 0; y < ch; ++y)
+                    memcpy(&px[size_t(y) * cw], sf.data() + size_t(sy + y) * sf.width() + sx, size_t(cw) * 4);
+                BITMAPINFO bi{};
+                bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+                bi.bmiHeader.biWidth = cw;
+                bi.bmiHeader.biHeight = -ch;
+                bi.bmiHeader.biPlanes = 1;
+                bi.bmiHeader.biBitCount = 32;
+                SetDIBitsToDevice(dc, 0, 0, cw, ch, 0, 0, 0, ch, px.data(), &bi, DIB_RGB_COLORS);
+                drawn = true;
+            }
+        }
+        if (!drawn) {
+            RECT all{0, 0, cw, ch};
+            FillRect(dc, &all, GetSysColorBrush(COLOR_BTNFACE));
+        }
+        HGDIOBJ old_font = SelectObject(dc, bar_font());
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(0, 0, 0));
+        for (int i = 0; i < 5; ++i) {
+            RECT r = bar_button(wnd, dc, i);
+            FillRect(dc, &r, GetSysColorBrush(COLOR_BTNFACE));
+            // light top-left, dark bottom-right, black outline
+            HPEN black = CreatePen(PS_SOLID, 1, RGB(0, 0, 0));
+            HPEN light = CreatePen(PS_SOLID, 1, RGB(255, 255, 255));
+            HPEN dark = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_BTNSHADOW));
+            HGDIOBJ op = SelectObject(dc, black);
+            HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+            Rectangle(dc, r.left, r.top, r.right, r.bottom);
+            SelectObject(dc, light);
+            MoveToEx(dc, r.left + 1, r.bottom - 2, nullptr);
+            LineTo(dc, r.left + 1, r.top + 1);
+            LineTo(dc, r.right - 1, r.top + 1);
+            SelectObject(dc, dark);
+            MoveToEx(dc, r.left + 1, r.bottom - 2, nullptr);
+            LineTo(dc, r.right - 2, r.bottom - 2);
+            LineTo(dc, r.right - 2, r.top);
+            SelectObject(dc, ob);
+            SelectObject(dc, op);
+            DeleteObject(black);
+            DeleteObject(light);
+            DeleteObject(dark);
+            DrawTextW(dc, bar_label(i), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        SelectObject(dc, old_font);
+        BitBlt(wdc, 0, 0, cw, ch, dc, 0, 0, SRCCOPY);
+        SelectObject(dc, old_bmp);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        EndPaint(wnd, &ps);
+    }
+
+    static void bar_click(HWND wnd, POINT p) {
+        HDC dc = GetDC(wnd);
+        int hit = -1;
+        RECT hit_rect{};
+        for (int i = 0; i < 5 && hit < 0; ++i) {
+            const RECT r = bar_button(wnd, dc, i);
+            if (PtInRect(&r, p)) {
+                hit = i;
+                hit_rect = r;
+            }
+        }
+        ReleaseDC(wnd, dc);
+        if (hit < 0) return;
+        const auto menu = static_cast<playlist_actions::Menu>(hit);
+        HMENU m = CreatePopupMenu();
+        for (int k = 0; k < playlist_actions::item_count(menu); ++k)
+            AppendMenuW(m, MF_STRING, UINT(k + 1), playlist_actions::item_label(menu, k));
+        POINT at{hit_rect.left, hit_rect.top};
+        ClientToScreen(wnd, &at);
+        const UINT cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN | TPM_LEFTALIGN, at.x, at.y, 0, wnd, nullptr);
+        DestroyMenu(m);
+        if (cmd)
+            playlist_actions::run(menu, int(cmd - 1), wnd, [wnd](HMENU h, POINT pt) {
+                return UINT(TrackPopupMenu(h, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0, wnd, nullptr));
+            });
+    }
+
+    static LRESULT CALLBACK s_host_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
+        // Only bar windows carry user data; the list's host window is covered by the element.
+        if (!GetWindowLongPtrW(wnd, GWLP_USERDATA)) return DefWindowProcW(wnd, msg, wp, lp);
+        switch (msg) {
+        case WM_PAINT: paint_bar(wnd); return 0;
+        case WM_ERASEBKGND: return 1;
+        case WM_LBUTTONDOWN: bar_click(wnd, POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}); return 0;
+        }
+        return DefWindowProcW(wnd, msg, wp, lp);
+    }
+
     void register_classes() {
         static bool done = false;
         if (done) return;
@@ -831,7 +1031,7 @@ private:
         RegisterClassExW(&lc);
         WNDCLASSEXW hc{};
         hc.cbSize = sizeof(hc);
-        hc.lpfnWndProc = DefWindowProcW;
+        hc.lpfnWndProc = s_host_proc;
         hc.hInstance = core_api::get_my_instance();
         hc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         hc.lpszClassName = host_class;
