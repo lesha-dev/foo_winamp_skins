@@ -69,5 +69,12 @@ bool element_name(const GUID& guid, pfc::string8& out);
 GUID find_element(const char* name);
 inline GUID playlist_view_guid() { return find_element("Playlist View"); }
 
+// A hosted element's scrollable list: the first child window of `parent` with a vertical scrollbar.
+HWND find_vscroll_window(HWND parent);
+// Its vertical scroll state; false without a window or a valid range.
+bool get_vscroll(HWND list, SCROLLINFO& si);
+// Scrolls it to a position (as if its thumb were dragged there).
+void set_vscroll_pos(HWND list, int pos);
+
 
 } // namespace wsz

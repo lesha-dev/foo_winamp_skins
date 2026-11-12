@@ -166,6 +166,14 @@ struct LayoutWindow {
         RECT bar_layout{};    // layout coordinates
         RECT bar_placed{};
         bool bar_shown = false;
+        // Skinned vertical scrollbar beside the list, always shown (the element's own one is clipped off).
+        HWND sb = nullptr;
+        RECT sb_layout{};
+        RECT sb_placed{};
+        bool sb_shown = false;
+        int sb_hover = 0, sb_pressed = 0; // SbPart
+        int sb_grab = 0;                  // cursor offset inside the dragged thumb
+        int sb_last_pos = -1, sb_last_range = -1;
     };
     std::vector<Embedded> embedded;
 };
@@ -401,6 +409,7 @@ private:
                 e.element->release();
             }
             if (e.bar) DestroyWindow(e.bar);
+            if (e.sb) DestroyWindow(e.sb);
             if (e.wnd) DestroyWindow(e.wnd);
         }
         w.embedded.clear();
@@ -439,11 +448,18 @@ private:
                 if (!e.element->create(e.wnd)) e.element.reset();
                 e.bar = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP, 0, 0, 1, 1, w.wnd, nullptr,
                                         core_api::get_my_instance(), nullptr);
+                e.sb = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP, 0, 0, 1, 1, w.wnd, nullptr,
+                                       core_api::get_my_instance(), nullptr);
+                SetTimer(e.sb, sb_poll_timer, 100, nullptr); // follows the list's own scrolling
                 if (parse_bool(h->get_param("noshowcmdbar"))) e.status = find_layout_status(*l);
                 w.embedded.push_back(std::move(e));
             }
-            for (auto& e : w.embedded) SetWindowLongPtrW(e.bar, GWLP_USERDATA, LONG_PTR(&w)); // for painting the bar
+            for (auto& e : w.embedded) { // for painting the bar and the scrollbar
+                SetWindowLongPtrW(e.bar, GWLP_USERDATA, LONG_PTR(&w));
+                SetWindowLongPtrW(e.sb, GWLP_USERDATA, LONG_PTR(&w));
+            }
         }
+        const SbArt art = sb_art();
         for (auto& e : w.embedded) {
             GuiObject* h = e.holder.get();
             const bool show = l->shown && IsWindowVisible(w.wnd) && !IsIconic(w.wnd) && h->alive() && h->is_visible() &&
@@ -459,6 +475,11 @@ private:
                 bar.top = list.bottom;
             }
             e.bar_layout = bar;
+            RECT sb = list;
+            sb.right = list.right - art.margin;
+            sb.left = std::max(list.left, sb.right - art.width);
+            list.right = std::max(list.left, sb.left - art.gap);
+            e.sb_layout = sb;
             // Only real changes: repositioning on every skin redraw made the list blink.
             auto place = [&](HWND wnd, const RECT& r, RECT& placed, bool& shown, bool want) {
                 if (!want || r.right <= r.left || r.bottom <= r.top) {
@@ -477,8 +498,10 @@ private:
                 return resized;
             };
             if (place(e.wnd, list, e.placed, e.shown, show) && e.element)
-                e.element->set_rect(RECT{0, 0, list.right - list.left, list.bottom - list.top});
+                // wider than the popup: the element's own scrollbar is clipped off
+                e.element->set_rect(RECT{0, 0, list.right - list.left + GetSystemMetrics(SM_CXVSCROLL), list.bottom - list.top});
             if (place(e.bar, bar, e.bar_placed, e.bar_shown, show)) InvalidateRect(e.bar, nullptr, FALSE);
+            if (place(e.sb, sb, e.sb_placed, e.sb_shown, show)) InvalidateRect(e.sb, nullptr, FALSE);
         }
     }
 
@@ -908,32 +931,10 @@ private:
         HBITMAP bmp = CreateCompatibleBitmap(wdc, std::max(cw, 1), ch);
         HGDIOBJ old_bmp = SelectObject(dc, bmp);
         // Background: the skin as rendered underneath the strip.
-        bool drawn = false;
-        auto* w = reinterpret_cast<LayoutWindow*>(GetWindowLongPtrW(wnd, GWLP_USERDATA));
-        if (w) {
-            for (const auto& e : w->embedded) {
-                if (e.bar != wnd) continue;
-                const Surface& sf = w->surface;
-                const int sx = e.bar_layout.left, sy = e.bar_layout.top;
-                if (sx < 0 || sy < 0 || sx + cw > sf.width() || sy + ch > sf.height()) break;
-                // copy the strip's rows out of the layout surface
-                std::vector<uint32_t> px(size_t(cw) * ch);
-                for (int y = 0; y < ch; ++y)
-                    memcpy(&px[size_t(y) * cw], sf.data() + size_t(sy + y) * sf.width() + sx, size_t(cw) * 4);
-                BITMAPINFO bi{};
-                bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-                bi.bmiHeader.biWidth = cw;
-                bi.bmiHeader.biHeight = -ch;
-                bi.bmiHeader.biPlanes = 1;
-                bi.bmiHeader.biBitCount = 32;
-                SetDIBitsToDevice(dc, 0, 0, cw, ch, 0, 0, 0, ch, px.data(), &bi, DIB_RGB_COLORS);
-                drawn = true;
-            }
-        }
-        if (!drawn) {
-            RECT all{0, 0, cw, ch};
-            FillRect(dc, &all, GetSysColorBrush(COLOR_BTNFACE));
-        }
+        Surface bg;
+        auto [w, e] = embedded_of(wnd);
+        copy_layout(w, e ? e->bar_layout : RECT{}, cw, ch, bg);
+        blit(dc, bg);
         HGDIOBJ old_font = SelectObject(dc, bar_font());
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(0, 0, 0));
@@ -970,6 +971,39 @@ private:
         EndPaint(wnd, &ps);
     }
 
+    // The layout window and playlist embedding a bar or scrollbar popup belongs to.
+    static std::pair<LayoutWindow*, LayoutWindow::Embedded*> embedded_of(HWND wnd) {
+        auto* w = reinterpret_cast<LayoutWindow*>(GetWindowLongPtrW(wnd, GWLP_USERDATA));
+        if (w)
+            for (auto& e : w->embedded)
+                if (e.bar == wnd || e.sb == wnd) return {w, &e};
+        return {w, nullptr};
+    }
+
+    // The skin as rendered under a popup (layout coordinates `r`), or the button face colour.
+    static void copy_layout(const LayoutWindow* w, const RECT& r, int cw, int ch, Surface& out) {
+        out.resize(cw, ch);
+        const int sx = r.left, sy = r.top;
+        if (!w || sx < 0 || sy < 0 || sx + cw > w->surface.width() || sy + ch > w->surface.height()) {
+            const COLORREF c = GetSysColor(COLOR_BTNFACE);
+            out.clear(premul(255, GetRValue(c), GetGValue(c), GetBValue(c)));
+            return;
+        }
+        const Surface& sf = w->surface;
+        for (int y = 0; y < ch; ++y)
+            memcpy(out.data() + size_t(y) * cw, sf.data() + size_t(sy + y) * sf.width() + sx, size_t(cw) * 4);
+    }
+
+    static void blit(HDC dc, const Surface& sf) {
+        BITMAPINFO bi{};
+        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+        bi.bmiHeader.biWidth = sf.width();
+        bi.bmiHeader.biHeight = -sf.height();
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        SetDIBitsToDevice(dc, 0, 0, sf.width(), sf.height(), 0, 0, 0, sf.height(), sf.data(), &bi, DIB_RGB_COLORS);
+    }
+
     static void bar_click(HWND wnd, POINT p) {
         HDC dc = GetDC(wnd);
         int hit = -1;
@@ -997,13 +1031,224 @@ private:
             });
     }
 
+    // --- playlist scrollbar -------------------------------------------------------------------------
+    // The skin's wasabi.scrollbar.vertical.* bitmaps (Wasabi's list scrollbar: arrows, fixed-size thumb,
+    // three-part background); skins without them get a plain drawn bar.
+
+    static constexpr UINT_PTR sb_poll_timer = 1, sb_repeat_timer = 2;
+    enum SbPart { sb_none, sb_up, sb_down, sb_thumb, sb_page_up, sb_page_down };
+
+    struct SbArt {
+        bool skinned = false;
+        int width = 8, gap = 5, margin = 1; // gap: between list and bar; margin: right of the bar
+        BitmapRef up[3], down[3], thumb[3]; // normal, hover, pressed
+        BitmapRef bg_top, bg_mid, bg_bot;
+    };
+
+    static SbArt sb_art() {
+        SbArt a;
+        if (!g_ui || !g_ui->m_engine) return a;
+        SkinData& skin = g_ui->m_engine->skin();
+        auto get = [&](const std::string& id) { return skin.bitmap("wasabi.scrollbar.vertical." + id); };
+        a.thumb[0] = get("button");
+        if (!a.thumb[0]) return a;
+        a.skinned = true;
+        a.width = a.thumb[0].width();
+        a.gap = a.margin = 0;
+        a.up[0] = get("left");
+        a.down[0] = get("right");
+        static const char* const states[3] = {"", ".hover", ".pressed"};
+        for (int i = 1; i < 3; ++i) {
+            a.up[i] = get(std::string("left") + states[i]);
+            a.down[i] = get(std::string("right") + states[i]);
+            a.thumb[i] = get(std::string("button") + states[i]);
+            if (!a.up[i]) a.up[i] = a.up[0];
+            if (!a.down[i]) a.down[i] = a.down[0];
+            if (!a.thumb[i]) a.thumb[i] = a.thumb[0];
+        }
+        a.bg_top = get("background.top");
+        a.bg_mid = get("background.middle");
+        a.bg_bot = get("background.bottom");
+        if (!a.bg_mid) a.bg_mid = get("background");
+        return a;
+    }
+
+    struct SbGeo {
+        int up_h = 0, down_h = 0, thumb_y = 0, thumb_h = 0, travel = 0, range = 0;
+        SCROLLINFO si{};
+    };
+
+    static SbGeo sb_geo(const SbArt& a, HWND list, int ch) {
+        SbGeo g;
+        g.up_h = a.up[0] ? a.up[0].height() : 0;
+        g.down_h = a.down[0] ? a.down[0].height() : 0;
+        if (g.up_h + g.down_h > ch) g.up_h = g.down_h = ch / 2;
+        g.thumb_h = std::clamp(a.skinned ? a.thumb[0].height() : 18, 0, ch - g.up_h - g.down_h);
+        g.travel = ch - g.up_h - g.down_h - g.thumb_h;
+        if (get_vscroll(list, g.si)) g.range = std::max(0, g.si.nMax + 1 - g.si.nMin - int(g.si.nPage));
+        g.thumb_y = g.up_h + (g.range > 0 && g.travel > 0 ? int(std::lround(g.travel * double(g.si.nPos - g.si.nMin) / g.range)) : 0);
+        return g;
+    }
+
+    static int sb_hit(const SbGeo& g, int ch, int y) {
+        if (y < g.up_h) return sb_up;
+        if (y >= ch - g.down_h) return sb_down;
+        if (y < g.thumb_y) return sb_page_up;
+        if (y >= g.thumb_y + g.thumb_h) return sb_page_down;
+        return sb_thumb;
+    }
+
+    static HWND sb_list(const LayoutWindow::Embedded& e) { return find_vscroll_window(e.wnd); }
+
+    static void paint_sb(HWND wnd) {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(wnd, &ps);
+        RECT c;
+        GetClientRect(wnd, &c);
+        const int cw = std::max<int>(c.right, 1), ch = std::max<int>(c.bottom, 1);
+        auto [w, e] = embedded_of(wnd);
+        Surface sf;
+        copy_layout(w, e ? e->sb_layout : RECT{}, cw, ch, sf);
+        if (e) {
+            const SbArt a = sb_art();
+            const SbGeo g = sb_geo(a, sb_list(*e), ch);
+            auto state = [&](int part) { return e->sb_pressed == part ? 2 : e->sb_hover == part && !e->sb_pressed ? 1 : 0; };
+            const RECT thumb{0, g.thumb_y, cw, g.thumb_y + g.thumb_h};
+            if (a.skinned) {
+                const int top_h = a.bg_top ? std::min(a.bg_top.height(), ch / 2) : 0;
+                const int bot_h = a.bg_bot ? std::min(a.bg_bot.height(), ch / 2) : 0;
+                if (top_h) sf.draw(a.bg_top, RECT{0, 0, cw, top_h});
+                if (bot_h) sf.draw(a.bg_bot, RECT{0, ch - bot_h, cw, ch});
+                if (a.bg_mid) sf.draw(a.bg_mid, RECT{0, top_h, cw, ch - bot_h});
+                if (g.up_h) sf.draw(a.up[state(sb_up)], RECT{0, 0, cw, g.up_h});
+                if (g.down_h) sf.draw(a.down[state(sb_down)], RECT{0, ch - g.down_h, cw, ch});
+                if (g.thumb_h) sf.draw(a.thumb[state(sb_thumb)], thumb);
+            } else {
+                // light rails, dark track; raised thumb with grip lines
+                sf.fill(RECT{0, 0, cw, ch}, premul(255, 200, 200, 212));
+                sf.fill(RECT{1, 0, cw - 1, ch}, premul(255, 60, 56, 64));
+                if (g.thumb_h > 2) {
+                    const bool down = e->sb_pressed == sb_thumb;
+                    sf.fill(thumb, premul(255, 24, 24, 24));
+                    sf.fill(RECT{0, thumb.top, cw - 1, thumb.bottom - 1}, down ? premul(255, 128, 128, 136) : premul(255, 255, 255, 255));
+                    sf.fill(RECT{1, thumb.top + 1, cw - 1, thumb.bottom - 1}, premul(255, 140, 140, 150));
+                    sf.fill(RECT{1, thumb.top + 1, cw - 2, thumb.bottom - 2}, down ? premul(255, 168, 168, 176) : premul(255, 196, 196, 204));
+                    const int mid = (thumb.top + thumb.bottom) / 2;
+                    for (int k = -1; k <= 1; ++k) {
+                        const int y = mid + k * 3 - 1;
+                        sf.fill(RECT{2, y, cw - 3, y + 1}, premul(255, 96, 96, 104));
+                        sf.fill(RECT{2, y + 1, cw - 3, y + 2}, premul(255, 255, 255, 255));
+                    }
+                }
+            }
+        }
+        blit(dc, sf);
+        EndPaint(wnd, &ps);
+    }
+
+    // Line/page step for a pressed arrow or track part; false when the thumb has reached the cursor.
+    static bool sb_step(HWND wnd, LayoutWindow::Embedded& e) {
+        HWND list = sb_list(e);
+        if (!list) return false;
+        RECT c;
+        GetClientRect(wnd, &c);
+        POINT p;
+        GetCursorPos(&p);
+        ScreenToClient(wnd, &p);
+        const SbGeo g = sb_geo(sb_art(), list, c.bottom);
+        if (sb_hit(g, c.bottom, p.y) != e.sb_pressed || !PtInRect(&c, p)) return false;
+        static const WORD codes[] = {0, SB_LINEUP, SB_LINEDOWN, 0, SB_PAGEUP, SB_PAGEDOWN};
+        SendMessageW(list, WM_VSCROLL, MAKEWPARAM(codes[e.sb_pressed], 0), 0);
+        SendMessageW(list, WM_VSCROLL, MAKEWPARAM(SB_ENDSCROLL, 0), 0);
+        InvalidateRect(wnd, nullptr, FALSE);
+        return true;
+    }
+
+    static LRESULT sb_proc(HWND wnd, LayoutWindow::Embedded& e, UINT msg, WPARAM wp, LPARAM lp) {
+        RECT c;
+        GetClientRect(wnd, &c);
+        const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        switch (msg) {
+        case WM_PAINT: paint_sb(wnd); return 0;
+        case WM_ERASEBKGND: return 1;
+        case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+        case WM_TIMER:
+            if (wp == sb_poll_timer) {
+                SCROLLINFO si;
+                const bool ok = get_vscroll(sb_list(e), si);
+                const int pos = ok ? si.nPos : -1, range = ok ? si.nMax + 1 - si.nMin - int(si.nPage) : -1;
+                if (pos != e.sb_last_pos || range != e.sb_last_range) {
+                    e.sb_last_pos = pos;
+                    e.sb_last_range = range;
+                    InvalidateRect(wnd, nullptr, FALSE);
+                }
+            } else if (wp == sb_repeat_timer) {
+                SetTimer(wnd, sb_repeat_timer, 75, nullptr);
+                sb_step(wnd, e);
+            }
+            return 0;
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK: {
+            const SbGeo g = sb_geo(sb_art(), sb_list(e), c.bottom);
+            e.sb_pressed = sb_hit(g, c.bottom, p.y);
+            SetCapture(wnd);
+            if (e.sb_pressed == sb_thumb) {
+                e.sb_grab = p.y - g.thumb_y;
+            } else {
+                sb_step(wnd, e);
+                SetTimer(wnd, sb_repeat_timer, 350, nullptr);
+            }
+            InvalidateRect(wnd, nullptr, FALSE);
+            return 0;
+        }
+        case WM_MOUSEMOVE: {
+            HWND list = sb_list(e);
+            const SbGeo g = sb_geo(sb_art(), list, c.bottom);
+            if (e.sb_pressed == sb_thumb) {
+                if (g.range > 0 && g.travel > 0) {
+                    const double t = std::clamp((p.y - e.sb_grab - g.up_h) / double(g.travel), 0.0, 1.0);
+                    set_vscroll_pos(list, g.si.nMin + int(std::lround(t * g.range)));
+                    InvalidateRect(wnd, nullptr, FALSE);
+                }
+                return 0;
+            }
+            const int hover = PtInRect(&c, p) ? sb_hit(g, c.bottom, p.y) : sb_none;
+            if (hover != e.sb_hover) {
+                e.sb_hover = hover;
+                InvalidateRect(wnd, nullptr, FALSE);
+            }
+            TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, wnd, 0};
+            TrackMouseEvent(&t);
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            e.sb_hover = sb_none;
+            InvalidateRect(wnd, nullptr, FALSE);
+            return 0;
+        case WM_LBUTTONUP:
+            if (GetCapture() == wnd) ReleaseCapture();
+            return 0;
+        case WM_CAPTURECHANGED:
+            KillTimer(wnd, sb_repeat_timer);
+            e.sb_pressed = sb_none;
+            InvalidateRect(wnd, nullptr, FALSE);
+            return 0;
+        case WM_MOUSEWHEEL:
+            if (HWND list = sb_list(e)) return SendMessageW(list, msg, wp, lp);
+            return 0;
+        }
+        return DefWindowProcW(wnd, msg, wp, lp);
+    }
+
     static LRESULT CALLBACK s_host_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
-        // Only bar windows carry user data; the list's host window is covered by the element.
+        // Only bar and scrollbar windows carry user data; the list's host window is covered by the element.
         if (!GetWindowLongPtrW(wnd, GWLP_USERDATA)) return DefWindowProcW(wnd, msg, wp, lp);
+        if (auto [w, e] = embedded_of(wnd); e && e->sb == wnd) return sb_proc(wnd, *e, msg, wp, lp);
         switch (msg) {
         case WM_PAINT: paint_bar(wnd); return 0;
         case WM_ERASEBKGND: return 1;
-        case WM_LBUTTONDOWN: bar_click(wnd, POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}); return 0;
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK: bar_click(wnd, POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}); return 0;
         }
         return DefWindowProcW(wnd, msg, wp, lp);
     }
@@ -1031,6 +1276,7 @@ private:
         RegisterClassExW(&lc);
         WNDCLASSEXW hc{};
         hc.cbSize = sizeof(hc);
+        hc.style = CS_DBLCLKS;
         hc.lpfnWndProc = s_host_proc;
         hc.hInstance = core_api::get_my_instance();
         hc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
