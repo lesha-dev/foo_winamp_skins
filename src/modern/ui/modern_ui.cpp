@@ -1672,6 +1672,10 @@ private:
             break;
         case WM_MOUSEWHEEL: {
             const int d = GET_WHEEL_DELTA_WPARAM(wp);
+            POINT sp{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ScreenToClient(wnd, &sp);
+            for (GuiObject* o = hit(w, sp); o && o != l; o = o->parent())
+                if (o->on_wheel(sp, d)) return 0; // a list scrolls
             set_volume(volume() + (d > 0 ? 8 : -8));
             return 0;
         }

@@ -173,6 +173,10 @@ Container* Engine::open_component(const std::string& id, const std::wstring& nam
 void Engine::start() {
     if (m_started) return;
     m_started = true;
+    // The color theme chosen for this skin last time.
+    const std::wstring theme = m_host.get_private(L"foo_winamp_skins", L"colortheme:" + m_skin->file_name(), L"");
+    for (const auto& s : m_skin->gamma_sets())
+        if (!theme.empty() && iequals(s.id, narrow(theme))) m_skin->set_gamma_set(s.id);
     // Containers and layouts.
     for (const XmlNode* cn : m_skin->containers()) m_containers.push_back(build_container(*cn));
     for (const auto& c : m_containers)
@@ -278,6 +282,23 @@ Value Engine::fire(ScriptObject* obj, std::string_view lname, const Value* args,
     }
     last_fire_handled = any;
     return ret;
+}
+
+void Engine::set_color_theme(const std::string& id) {
+    if (iequals(m_skin->gamma_set(), id)) return;
+    m_skin->set_gamma_set(id);
+    for (const auto& c : std::vector<Ref<Container>>(m_containers))
+        for (const auto& l : std::vector<Ref<Layout>>(c->layouts)) l->reload_images();
+    m_host.set_private(L"foo_winamp_skins", L"colortheme:" + m_skin->file_name(), widen(id));
+    fire_system("oncolorthemechanged", {Value::of_string(widen(id))});
+}
+
+void Engine::run_action(GuiObject& from, const std::string& action, const std::string& param) {
+    const std::string target = from.get_param("action_target");
+    if (!target.empty())
+        if (Layout* l = from.layout())
+            if (GuiObject* t = l->find_object(target); t && t->on_action(action, param)) return;
+    m_host.action(action, param, from.layout());
 }
 
 void Engine::fire_system(std::string_view lname, std::initializer_list<Value> args) {
@@ -471,7 +492,9 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new Placeholder(this, cls::ComponentBucket, parent);
     } else if (tag == "groupxfade" || tag == "rect" || tag == "wasabi:frame" || tag == "frame") {
         o = new Placeholder(this, cls::GuiObject, parent);
-    } else if (tag == "colorthemes:list" || tag == "list" || tag == "tree" || tag == "wasabi:list" || tag == "guilist") {
+    } else if (tag == "colorthemes:list") {
+        o = new ThemesList(this, parent);
+    } else if (tag == "list" || tag == "tree" || tag == "wasabi:list" || tag == "guilist") {
         o = new Placeholder(this, cls::GuiList, parent);
     } else if (tag == "mouseredir") {
         o = new Placeholder(this, cls::MouseRedir, parent);

@@ -110,6 +110,11 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
     // COMPONENT=<name>: opens a generic component window (a UI element window in the real UI).
     if (const char* cn = getenv("COMPONENT"))
         if (Container* c = e->open_component("fb2k.element.test", widen(cn))) c->show();
+    // SHOW=<container id>: shows that container. THEME=<gamma set>: applies a color theme.
+    if (const char* sc = getenv("SHOW"))
+        for (const auto& c : e->containers())
+            if (_stricmp(c->id.c_str(), sc) == 0) c->show();
+    if (const char* th = getenv("THEME")) e->set_color_theme(th);
     run_for(*e, secs);
     for (const auto& w : e->skin().warnings()) printf("warn: %s\n", w.c_str());
     for (const auto& l : host.log_lines) printf("log: %s\n", l.c_str());

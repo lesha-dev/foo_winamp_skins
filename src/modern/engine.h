@@ -67,6 +67,10 @@ public:
     bool last_fire_handled = false;
     // System events (onPlay, onStop, ...) to every script's System object.
     void fire_system(std::string_view lname, std::initializer_list<Value> args = {});
+    // Applies a color theme (gamma set) to every window and remembers it for the skin.
+    void set_color_theme(const std::string& id);
+    // A button's action: to its action_target object when that handles it, else to the host.
+    void run_action(GuiObject& from, const std::string& action, const std::string& param);
     Script* current_script() const { return m_current; }
 
     // Builds an object (and its subtree) from XML into `parent`. Null for unknown tags.

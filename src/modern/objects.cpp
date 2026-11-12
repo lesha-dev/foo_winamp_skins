@@ -189,7 +189,7 @@ void WasabiObject::on_mouse_up(POINT p, MouseButton b) {
         fire("ontoggle", {Value::of_int(checked ? 1 : 0)});
     } else if (kind == "button") {
         fire("onleftclick");
-        if (!action.empty() && m_engine) m_engine->host().action(action, param, layout());
+        if (!action.empty() && m_engine) m_engine->run_action(*this, action, param);
     }
 }
 

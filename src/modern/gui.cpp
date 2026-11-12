@@ -131,6 +131,22 @@ void GuiObject::resize(int nx, int ny, int nw, int nh) {
     invalidate();
 }
 
+void GuiObject::reload_images() {
+    static const char* const names[] = {"background", "image", "inactiveimage", "hoverimage", "downimage", "activeimage",
+                                        "thumb", "downthumb", "hoverthumb", "barleft", "barmiddle", "barright",
+                                        "playbitmap", "pausebitmap", "stopbitmap", "topleft", "top", "topright",
+                                        "left", "middle", "right", "bottomleft", "bottom", "bottomright"};
+    for (const auto& [k, v] : std::vector<std::pair<std::string, std::string>>(m_params))
+        for (const char* n : names)
+            if (k == n) {
+                apply_param(k, v);
+                break;
+            }
+    if (auto* g = dynamic_cast<Group*>(this))
+        for (const auto& c : std::vector<Ref<GuiObject>>(g->children)) c->reload_images();
+    invalidate();
+}
+
 void GuiObject::invalidate() {
     if (m_engine) m_engine->invalidate(this);
 }
@@ -466,6 +482,11 @@ void Layer::set_image(const std::string& iid) {
     invalidate();
 }
 
+void Layer::reload_images() {
+    GuiObject::reload_images();
+    if (!image_id.empty()) set_image(image_id); // also images set without a parameter
+}
+
 void Layer::on_init() {}
 
 void Layer::paint(Surface& s, int a) {
@@ -631,7 +652,7 @@ void Button::click() {
     }
     fire("onleftclick");
     if (!alive()) return;
-    if (!action.empty() && m_engine) m_engine->host().action(action, param, layout());
+    if (!action.empty() && m_engine) m_engine->run_action(*this, action, param);
 }
 
 // --- Slider ------------------------------------------------------------------------------------
@@ -851,6 +872,118 @@ void Placeholder::paint(Surface& s, int a) {
         }
     }
     s.fill(m_rect, premul(uint8_t(a), 64, 64, 64));
+}
+
+// --- ThemesList --------------------------------------------------------------------------------
+
+ThemesList::ThemesList(Engine* e, Group* parent) : GuiObject(e, cls::GuiList, parent), m_style(new Text(e, cls::Text, nullptr)) {
+    m_style->font = "Arial";
+    m_style->font_size = 13;
+    m_style->valign = "center";
+    m_style->antialias = true;
+}
+
+std::vector<std::string> ThemesList::items() const {
+    std::vector<std::string> v;
+    if (!m_engine) return v;
+    for (const auto& s : m_engine->skin().gamma_sets()) v.push_back(s.id);
+    std::stable_sort(v.begin(), v.end(), [](const std::string& a, const std::string& b) { return to_lower(a) < to_lower(b); });
+    return v;
+}
+
+int ThemesList::row_h() const { return 16; }
+
+int ThemesList::item_at(POINT p) const {
+    if (!PtInRect(&m_rect, p)) return -1;
+    const int i = m_top + (p.y - m_rect.top) / row_h();
+    return i < int(items().size()) ? i : -1;
+}
+
+void ThemesList::paint(Surface& s, int a) {
+    if (!m_engine) return;
+    auto col = [&](std::initializer_list<const char*> ids, COLORREF def) {
+        COLORREF c;
+        for (const char* id : ids)
+            if (m_engine->skin().color(id, c)) return c;
+        return def;
+    };
+    auto fill = [&](const RECT& r, COLORREF c) { s.fill(r, premul(uint8_t(a), GetRValue(c), GetGValue(c), GetBValue(c))); };
+    const COLORREF bg = col({"wasabi.list.background"}, RGB(255, 255, 255));
+    const COLORREF fg = col({"wasabi.list.text"}, RGB(0, 0, 0));
+    const COLORREF sel_bg = col({"wasabi.list.item.selected", "wasabi.list.text.selected.background"}, RGB(0, 0, 128));
+    const COLORREF sel_fg = col({"wasabi.list.text.selected"}, RGB(255, 255, 255));
+    fill(m_rect, bg);
+    const auto v = items();
+    const std::string& cur = m_engine->skin().gamma_set();
+    int sel = m_sel;
+    if (sel < 0)
+        for (int i = 0; i < int(v.size()); ++i)
+            if (iequals(v[i], cur)) sel = i;
+    const int rh = row_h();
+    m_top = std::clamp(m_top, 0, std::max(0, int(v.size()) - std::max(1, height() / rh)));
+    s.push_clip(m_rect);
+    for (int i = m_top, y = m_rect.top; i < int(v.size()) && y < m_rect.bottom; ++i, y += rh) {
+        const RECT r{m_rect.left, y, m_rect.right, y + rh};
+        if (i == sel) fill(r, sel_bg);
+        m_style->color = i == sel ? sel_fg : fg;
+        m_style->bold = iequals(v[i], cur);
+        const RECT tr{r.left + 3, r.top, r.right - 2, r.bottom};
+        m_engine->draw_text(s, tr, widen(v[i]), *m_style, a, 0);
+    }
+    s.pop_clip();
+}
+
+bool ThemesList::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    if (const int i = item_at(p); i >= 0) {
+        m_sel = i;
+        invalidate();
+    }
+    return true;
+}
+
+void ThemesList::on_dblclick(POINT p) {
+    GuiObject::on_dblclick(p);
+    if (const int i = item_at(p); i >= 0) {
+        m_sel = i;
+        on_action("colorthemes_switch", {});
+    }
+}
+
+bool ThemesList::on_wheel(POINT, int delta) {
+    m_top = std::max(0, m_top + (delta > 0 ? -3 : 3)); // clamped when painted
+    invalidate();
+    return true;
+}
+
+bool ThemesList::on_action(const std::string& action, const std::string&) {
+    const std::string a = to_lower(action);
+    if (a == "colorthemes_switch") {
+        const auto v = items();
+        if (m_sel >= 0 && m_sel < int(v.size())) m_engine->set_color_theme(v[m_sel]);
+        m_sel = -1;
+        invalidate();
+        return true;
+    }
+    if (a == "colorthemes_next") advance(1);
+    else if (a == "colorthemes_previous") advance(-1);
+    else return false;
+    return true;
+}
+
+void ThemesList::advance(int n) {
+    const auto v = items();
+    if (v.empty()) return;
+    int i = 0;
+    for (int k = 0; k < int(v.size()); ++k)
+        if (iequals(v[k], m_engine->skin().gamma_set())) i = k;
+    i = (i + n + int(v.size())) % int(v.size());
+    m_sel = -1;
+    const int rows = std::max(1, height() / row_h());
+    if (i < m_top) m_top = i;
+    else if (i >= m_top + rows) m_top = i - rows + 1;
+    m_engine->set_color_theme(v[i]);
+    invalidate();
 }
 
 } // namespace wsz::modern

@@ -81,7 +81,12 @@ public:
     virtual void on_mouse_enter();
     virtual void on_mouse_leave();
     virtual void on_dblclick(POINT p);
+    virtual bool on_wheel(POINT /*p*/, int /*delta*/) { return false; } // true when handled
     virtual bool wants_capture() const { return false; }
+    // A button's action sent to this object through action_target; true when handled.
+    virtual bool on_action(const std::string& /*action*/, const std::string& /*param*/) { return false; }
+    // Resolves the image parameters again (after a color theme change).
+    virtual void reload_images();
     bool hovered = false;
     bool pressed = false;
 
@@ -200,6 +205,7 @@ public:
     void on_init() override;
     bool hit(POINT p) const override;
     void set_image(const std::string& id);
+    void reload_images() override;
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;
@@ -360,6 +366,27 @@ public:
     using GuiObject::GuiObject;
     std::wstring text; // Edit
     void paint(Surface& s, int alpha) override;
+};
+
+// ColorThemes:List: the skin's color themes (gamma sets), sorted; the current one bold. Double-click or
+// the colorthemes_switch action applies the selected one; colorthemes_next/previous step through them.
+class ThemesList : public GuiObject {
+public:
+    ThemesList(Engine* e, Group* parent);
+    void paint(Surface& s, int alpha) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+    void on_dblclick(POINT p) override;
+    bool on_wheel(POINT p, int delta) override;
+    bool on_action(const std::string& action, const std::string& param) override;
+
+private:
+    std::vector<std::string> items() const;
+    int row_h() const;
+    int item_at(POINT p) const;
+    void advance(int n);
+    Ref<Text> m_style;
+    int m_sel = -1; // -1: the current theme
+    int m_top = 0;
 };
 
 // Native stand-ins for Winamp's wasabi:* objects when a skin doesn't define them.
