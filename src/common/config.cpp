@@ -85,4 +85,21 @@ cfg_blob pl_view_config(guids::cfg_pl_view_config);
 cfg_guid pl_view_guid(guids::cfg_pl_view_guid, pfc::guid_null);
 
 cfg_blob element_windows(guids::cfg_element_windows);
+
+namespace {
+std::vector<std::pair<const void*, std::function<void()>>>& listeners() {
+    static std::vector<std::pair<const void*, std::function<void()>>> l;
+    return l;
+}
+} // namespace
+
+void add_options_listener(const void* key, std::function<void()> fn) { listeners().emplace_back(key, std::move(fn)); }
+void remove_options_listener(const void* key) {
+    auto& l = listeners();
+    l.erase(std::remove_if(l.begin(), l.end(), [key](const auto& e) { return e.first == key; }), l.end());
+}
+void notify_options_changed() {
+    const auto copy = listeners();
+    for (const auto& [k, fn] : copy) fn();
+}
 }

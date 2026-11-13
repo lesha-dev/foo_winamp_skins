@@ -4,6 +4,8 @@
 #define IDD_PREFS_VIS       102
 #define IDD_PREFS_OPTIONS   103
 #define IDD_RENAME          104
+#define IDD_PREFS_EMPTY     105
+#define IDD_PREFS_COMMON    106
 
 #define IDC_SKIN_LIST       1001
 #define IDC_PREVIEW         1002

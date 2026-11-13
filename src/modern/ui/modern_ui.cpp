@@ -240,12 +240,26 @@ public:
                                 core_api::get_my_instance(), this);
         SetTimer(m_app, tick_timer, tick_ms, nullptr);
         titleformat_compiler::get()->compile_safe(m_title_script, config::format_main.get());
+        // Options applied: title formats and the playlist font, live.
+        config::add_options_listener(this, [this] {
+            titleformat_compiler::get()->compile_safe(m_title_script, config::format_main.get());
+            for (auto& [l, w] : m_windows)
+                for (auto& e : w->embedded)
+                    if (e.list) {
+                        e.list->update_title_format();
+                        e.list->update_font();
+                    }
+            update_playlist_view_font();
+        });
         load_skin(wide(cfg_skin.get()));
         return m_app;
     }
 
     void shutdown() override {
+        config::remove_options_listener(this);
         unload_skin();
+        if (m_pl_font) DeleteObject(m_pl_font);
+        m_pl_font = nullptr;
         m_store.save();
         if (m_app) DestroyWindow(m_app);
         m_app = nullptr;
@@ -503,6 +517,7 @@ private:
                                         core_api::get_my_instance(), nullptr);
                 if (view != pfc::guid_null) {
                     e.element = std::make_unique<HostedElement>(view, unhex(m_store.get(L"plview", L"")));
+                    e.element->set_list_font(config::playlist_view_skin_font.get() ? playlist_font() : nullptr);
                     if (!e.element->create(e.wnd)) e.element.reset();
                 } else {
                     e.list = std::make_unique<PlaylistList>();
@@ -655,6 +670,7 @@ private:
                                  << pfc::stringcvt::string_utf8_from_wide(text.c_str()).get_ptr();
     }
     bool autoscroll_title() override { return config::autoscroll.get(); }
+    int balance_snap() override { return balance::enabled() ? int(config::balance_snap.get()) : 0; }
     bool is_minimized() override {
         HWND m = main_window();
         return m && IsIconic(m);
@@ -997,6 +1013,30 @@ private:
             c.selected_bg = RGB(GetRValue(c.background) * 2 / 3, GetGValue(c.background) * 2 / 3, GetBValue(c.background) * 2 / 3);
         if (!pick({"wasabi.list.text.selected", "studio.list.item.selected.fg"}, c.selected_text, "text")) c.selected_text = c.text;
         return c;
+    }
+
+    // The playlist font of the Font options, for a hosted playlist view ("Set font settings to Default UI");
+    // made again when the options change.
+    HFONT playlist_font() {
+        if (!m_pl_font) {
+            const pfc::string8 face = config::pl_skin_font.get() ? pfc::string8("Arial") : pfc::string8(config::pl_font.get());
+            LOGFONTW lf{};
+            lf.lfHeight = -std::clamp(static_cast<int>(config::pl_font_size.get()), config::pl_font_size_min, config::pl_font_size_max);
+            lf.lfWeight = FW_NORMAL;
+            lf.lfCharSet = DEFAULT_CHARSET;
+            lf.lfQuality = config::pl_font_smooth.get() ? DEFAULT_QUALITY : NONANTIALIASED_QUALITY;
+            wcsncpy_s(lf.lfFaceName, pfc::stringcvt::string_wide_from_utf8(face).get_ptr(), _TRUNCATE);
+            m_pl_font = CreateFontIndirectW(&lf);
+        }
+        return m_pl_font;
+    }
+    void update_playlist_view_font() {
+        HFONT old = std::exchange(m_pl_font, nullptr);
+        HFONT f = config::playlist_view_skin_font.get() ? playlist_font() : nullptr;
+        for (auto& [l, w] : m_windows)
+            for (auto& e : w->embedded)
+                if (e.playlist && e.element) e.element->set_list_font(f);
+        if (old) DeleteObject(old); // after the views moved to the new one
     }
 
     // --- menu ------------------------------------------------------------------------------------
@@ -1829,6 +1869,7 @@ private:
     VisSource m_vis;
     titleformat_object::ptr m_title_script;
     metadb_handle_ptr m_last_played; // shown after playback stops when nothing is focused
+    HFONT m_pl_font = nullptr;       // playlist_font()
     bool m_sync_pending = false;
     bool m_unloading = false;
 };

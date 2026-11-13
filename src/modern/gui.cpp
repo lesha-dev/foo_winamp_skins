@@ -739,7 +739,14 @@ void Slider::set_position(int pos, bool from_user) {
     if (!from_user || !m_engine) return;
     Host& h = m_engine->host();
     if (action == "volume") h.set_volume(pos);
-    else if (action == "pan") h.set_balance(pos);
+    else if (action == "pan") {
+        // As the classic sliders: near the center snaps to it (Shift: no snap).
+        if (GetKeyState(VK_SHIFT) >= 0 && std::abs(pos) * 100 < h.balance_snap() * 127) {
+            pos = position = 0;
+            invalidate();
+        }
+        h.set_balance(pos);
+    }
     else if (action == "eq_band") h.set_eq_band(parse_int(param, 1) - 1, pos);
     else if (action == "eq_preamp") h.set_eq_preamp(pos);
 }

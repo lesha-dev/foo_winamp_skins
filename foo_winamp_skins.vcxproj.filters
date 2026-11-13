@@ -41,6 +41,7 @@
     <ClCompile Include="src\classic\prefs_page.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\prefs_options.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\prefs_vis.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="src\common\prefs_pages.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\common\skins_folder.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\taskbar_buttons.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\text_font.cpp"><Filter>Source Files</Filter></ClCompile>

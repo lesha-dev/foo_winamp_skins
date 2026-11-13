@@ -64,6 +64,7 @@ public:
     virtual void layout_geometry_changed(Layout*) {} // position or size changed by the skin
     virtual void color_theme_changed() {} // after the skin's windows were recolored
     virtual bool autoscroll_title() { return true; } // the song title scrolls by itself
+    virtual int balance_snap() { return 0; }         // % around center a dragged balance snaps to it
     virtual POINT cursor_pos() { return {0, 0}; }
     virtual RECT viewport() { return {0, 0, 1920, 1080}; }
     virtual void navigate_url(const std::wstring&) {}

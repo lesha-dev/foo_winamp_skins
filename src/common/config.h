@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include "common/vis_options.h"
 
 namespace wsz::config {
@@ -75,4 +77,9 @@ extern cfg_blob pl_view_config;       // its configuration
 extern cfg_guid pl_view_guid;         // a Columns UI playlist view; null: Default UI's Playlist View
 
 extern cfg_blob element_windows;      // UI element windows: placement + element configuration (see MainWindow)
+
+// Preferences pages applied: listeners (the modern UI) refresh what depends on the options.
+void add_options_listener(const void* key, std::function<void()> fn);
+void remove_options_listener(const void* key);
+void notify_options_changed();
 }

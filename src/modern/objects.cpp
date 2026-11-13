@@ -281,12 +281,6 @@ void WasabiContainer::select_tab(int i) {
 void WasabiContainer::paint(Surface& s, int a) {
     const uint8_t al = uint8_t(a);
     const RECT r = m_rect;
-    auto frame = [&](RECT f) {
-        s.fill(RECT{f.left, f.top, f.right, f.top + 1}, premul(al, 90, 90, 90));
-        s.fill(RECT{f.left, f.bottom - 1, f.right, f.bottom}, premul(al, 90, 90, 90));
-        s.fill(RECT{f.left, f.top, f.left + 1, f.bottom}, premul(al, 90, 90, 90));
-        s.fill(RECT{f.right - 1, f.top, f.right, f.bottom}, premul(al, 90, 90, 90));
-    };
     Text style(m_engine, cls::Text, nullptr);
     style.font = "Arial";
     style.font_size = 13;
