@@ -1001,6 +1001,23 @@ private:
 
     // --- menu ------------------------------------------------------------------------------------
 
+    // A visualizer's modes, as the classic main window's.
+    static void show_vis_menu(HWND owner, Vis& v, POINT pt) {
+        Ref<GuiObject> keep(&v);
+        HMENU menu = CreatePopupMenu();
+        AppendMenuW(menu, MF_STRING, 1 + 1, L"&Spectrum analyzer");
+        AppendMenuW(menu, MF_STRING, 1 + 2, L"&Oscilloscope");
+        AppendMenuW(menu, MF_STRING, 1 + 0, L"O&ff");
+        CheckMenuRadioItem(menu, 1, 3, UINT(1 + std::clamp(v.mode, 0, 2)), MF_BYCOMMAND);
+        SetForegroundWindow(owner);
+        const UINT cmd = UINT(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, owner, nullptr));
+        DestroyMenu(menu);
+        if (cmd && v.alive()) {
+            v.mode = int(cmd) - 1;
+            v.invalidate();
+        }
+    }
+
     void show_menu(POINT pt, Layout* from) {
         enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF, id_default_first = 0x400, id_default_last = 0x7FE,
                       id_default_none = 0x7FF, id_open_folder = 0x800, id_reload, id_no_skin, id_prefs, id_autoscroll,
@@ -1719,12 +1736,19 @@ private:
                 c->on_mouse_up(p, b);
                 script_handled = m_engine && m_engine->last_fire_handled;
             }
-            if (b == MouseButton::right && !script_handled && !w.down_handled && !dynamic_cast<Button*>(c.get())) {
+            if (b == MouseButton::right && !script_handled && !w.down_handled) {
                 POINT s = p;
                 ClientToScreen(w.wnd, &s);
-                // the song title: the track's menu, as on the classic main window
+                // As the classic main window: the song title gets the track's menu, a visualizer its modes,
+                // a transport button its commands; anything else (other buttons too) the common menu.
                 auto* t = dynamic_cast<Text*>(c.get());
-                if (!(t && t->is_song_title() && player::show_track_menu(w.wnd, s))) show_menu(s, l);
+                auto* bt = dynamic_cast<Button*>(c.get());
+                if (t && t->is_song_title() && player::show_track_menu(w.wnd, s)) {
+                } else if (auto* v = dynamic_cast<Vis*>(c.get())) {
+                    show_vis_menu(w.wnd, *v, s);
+                } else if (!(bt && player::show_transport_menu(w.wnd, s, bt->action))) {
+                    show_menu(s, l);
+                }
             }
             set_hover(w, hit(w, p));
             return 0;

@@ -39,5 +39,8 @@ void show_file_info();
 // foobar2000's context menu for the playing track, or the focused playlist entry while stopped; false
 // when there's neither.
 bool show_track_menu(HWND owner, POINT screen);
+// The classic main window's right-click menu for a transport button ("play", "pause", "stop", "prev",
+// "next"): foobar2000's matching commands. False for other actions.
+bool show_transport_menu(HWND owner, POINT screen, const std::string& action);
 
 } // namespace wsz::player

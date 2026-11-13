@@ -125,6 +125,50 @@ void show_file_info() {
     standard_commands::run_context(standard_commands::guid_context_file_properties, items);
 }
 
+namespace {
+// foobar2000's main menu command as a menu item: its name, check state and key binding.
+void append_main_command(HMENU menu, UINT id, const GUID& guid) {
+    mainmenu_commands::ptr cmd;
+    uint32_t index = 0;
+    if (!menu_item_resolver::g_resolve_main_command(guid, cmd, index)) return;
+    pfc::string8 text;
+    uint32_t flags = 0;
+    if (!cmd->get_display(index, text, flags)) return;
+    pfc::string8 keys;
+    if (standard_config_objects::query_show_keyboard_shortcuts_in_menus() &&
+        keyboard_shortcut_manager::get()->get_key_description_for_action(guid, pfc::guid_null, keys, keyboard_shortcut_manager::TYPE_MAIN, false))
+        text << "\t" << keys;
+    UINT mf = MF_STRING;
+    if (flags & mainmenu_commands::flag_disabled) mf |= MF_GRAYED;
+    if (flags & (mainmenu_commands::flag_checked | mainmenu_commands::flag_radiochecked)) mf |= MF_CHECKED;
+    AppendMenuW(menu, mf, id, pfc::stringcvt::string_wide_from_utf8(text).get_ptr());
+}
+} // namespace
+
+bool show_transport_menu(HWND owner, POINT screen, const std::string& action) {
+    using sc = standard_commands;
+    enum : UINT { id_start_of_list = 0x100, id_end_of_list };
+    std::vector<GUID> commands; // menu item i + 1
+    bool start = false, end = false;
+    if (action == "prev") commands = {sc::guid_main_previous, sc::guid_seek_back_5s}, start = true;
+    else if (action == "play") commands = {sc::guid_main_play, sc::guid_main_random};
+    else if (action == "pause") commands = {sc::guid_main_pause, sc::guid_main_play_or_pause};
+    else if (action == "stop") commands = {sc::guid_main_stop, sc::guid_main_stop_after_current};
+    else if (action == "next") commands = {sc::guid_main_next, sc::guid_seek_ahead_5s}, end = true;
+    else return false;
+    HMENU menu = CreatePopupMenu();
+    for (size_t i = 0; i < commands.size(); ++i) append_main_command(menu, UINT(i + 1), commands[i]);
+    if (start) AppendMenuW(menu, MF_STRING, id_start_of_list, L"&Start of list");
+    if (end) AppendMenuW(menu, MF_STRING, id_end_of_list, L"&End of list");
+    SetForegroundWindow(owner);
+    const UINT cmd = UINT(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, screen.x, screen.y, 0, owner, nullptr));
+    DestroyMenu(menu);
+    if (cmd == id_start_of_list) first_track(false);
+    else if (cmd == id_end_of_list) first_track(true);
+    else if (cmd >= 1 && cmd <= commands.size()) sc::run_main(commands[cmd - 1]);
+    return true;
+}
+
 bool show_track_menu(HWND owner, POINT screen) {
     contextmenu_manager::ptr cm;
     contextmenu_manager::g_create(cm);
