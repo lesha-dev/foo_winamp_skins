@@ -262,11 +262,19 @@ void WasabiContainer::paint(Surface& s, int a) {
     style.color = RGB(0, 0, 0);
     style.valign = "center";
     if (kind == "titlebox") {
-        frame(RECT{r.left, r.top + title_h / 2, r.right, r.bottom});
-        if (!title.empty() && m_engine) {
-            const int tw = m_engine->measure_text(title, style);
-            s.fill(RECT{r.left + 6, r.top, r.left + 10 + tw, r.top + title_h}, premul(al, 200, 200, 210));
+        // No background behind the title, as in Winamp: the top line stops around it.
+        const RECT f{r.left, r.top + title_h / 2, r.right, r.bottom};
+        const uint32_t line = premul(al, 90, 90, 90);
+        s.fill(RECT{f.left, f.bottom - 1, f.right, f.bottom}, line);
+        s.fill(RECT{f.left, f.top, f.left + 1, f.bottom}, line);
+        s.fill(RECT{f.right - 1, f.top, f.right, f.bottom}, line);
+        const int tw = !title.empty() && m_engine ? m_engine->measure_text(title, style) : 0;
+        if (tw > 0) {
+            s.fill(RECT{f.left, f.top, r.left + 6, f.top + 1}, line);
+            s.fill(RECT{std::min<int>(f.right, r.left + 10 + tw), f.top, f.right, f.top + 1}, line);
             m_engine->draw_text(s, RECT{r.left + 8, r.top, r.left + 10 + tw, r.top + title_h}, title, style, a, 0);
+        } else {
+            s.fill(RECT{f.left, f.top, f.right, f.top + 1}, line);
         }
     } else {
         int x = r.left;
