@@ -41,8 +41,9 @@
       - themes
       - subskins
       - header reaction
-- allow resizing upwards
 
+## Common features
+- [x] snap while resizing
 
 ## Backlog
 - [ ] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.

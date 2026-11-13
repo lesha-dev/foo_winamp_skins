@@ -1835,6 +1835,16 @@ private:
                     if (has("bottom")) nh += dy;
                     else if (has("top")) nh -= dy;
                     l->clamp_size(nw, nh);
+                    // Dragged edges snap like moves do.
+                    const docking::Edges edges{has("left"), has("top"), has("right"), has("bottom")};
+                    RECT r{edges.left ? w.drag_rect.right - nw : w.drag_rect.left,
+                           edges.top ? w.drag_rect.bottom - nh : w.drag_rect.top, 0, 0};
+                    r.right = r.left + nw;
+                    r.bottom = r.top + nh;
+                    docking::snap_resize(w.wnd, r, edges);
+                    nw = r.right - r.left;
+                    nh = r.bottom - r.top;
+                    l->clamp_size(nw, nh);
                     if (has("left")) l->screen_x = w.drag_rect.right - nw;
                     if (has("top")) l->screen_y = w.drag_rect.bottom - nh;
                     l->set_size(nw, nh);
