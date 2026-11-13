@@ -168,6 +168,7 @@ public:
     void* window = nullptr; // platform window, owned by the host
 
     void set_size(int nw, int nh);
+    void clamp_size(int& nw, int& nh) const; // minimum/maximum size limits
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;

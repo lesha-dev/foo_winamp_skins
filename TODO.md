@@ -1,11 +1,13 @@
 # TODO
 
 ## Now
+- MiniMe
 - Main Window
       - visualization differs
       - shortcuts
       - common menu
       - header jumps
+
 - Check Equalizer
       - RMB
             - menu structure as in classics
@@ -24,7 +26,6 @@
 - Sync with classic features
 - Sync with W sources
 - Window thumbnail: controls
-- Tooltips
 - window checklist:
       - all buttons
       - tooltips
@@ -40,6 +41,7 @@
       - themes
       - subskins
       - header reaction
+- allow resizing upwards
 
 
 ## Backlog

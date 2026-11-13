@@ -386,13 +386,17 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
     return true;
 }
 
-void Layout::set_size(int nw, int nh) {
+void Layout::clamp_size(int& nw, int& nh) const {
     if (min_w > 0) nw = std::max(nw, min_w);
     if (min_h > 0) nh = std::max(nh, min_h);
     if (max_w > 0) nw = std::min(nw, max_w);
     if (max_h > 0) nh = std::min(nh, max_h);
     nw = std::max(nw, 1);
     nh = std::max(nh, 1);
+}
+
+void Layout::set_size(int nw, int nh) {
+    clamp_size(nw, nh);
     if (nw == w && nh == h && w_set && h_set) return;
     w = nw;
     h = nh;
@@ -470,6 +474,7 @@ bool Layer::apply_param(const std::string& n, const std::string& v) {
     }
     if (n == "resize" || n == "scale") {
         resize_mode = to_lower(v);
+        if (resize_mode == "0" || resize_mode == "1") resize_mode.clear(); // not a direction
         return true;
     }
     if (n == "region" || n == "quality") return true;

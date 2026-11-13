@@ -1827,9 +1827,16 @@ private:
                     }
                     docking::move_to_cursor(w.wnd); // position lands in WM_WINDOWPOSCHANGED
                 } else {
+                    // Left/top edges move the window too, keeping the opposite edge in place.
+                    const auto has = [&](const char* s) { return w.resize_mode.find(s) != std::string::npos; };
                     int nw = w.drag_rect.right - w.drag_rect.left, nh = w.drag_rect.bottom - w.drag_rect.top;
-                    if (w.resize_mode.find("right") != std::string::npos || w.resize_mode == "bottomright") nw += dx;
-                    if (w.resize_mode.find("bottom") != std::string::npos) nh += dy;
+                    if (has("right")) nw += dx;
+                    else if (has("left")) nw -= dx;
+                    if (has("bottom")) nh += dy;
+                    else if (has("top")) nh -= dy;
+                    l->clamp_size(nw, nh);
+                    if (has("left")) l->screen_x = w.drag_rect.right - nw;
+                    if (has("top")) l->screen_y = w.drag_rect.bottom - nh;
                     l->set_size(nw, nh);
                     present(w);
                 }
