@@ -7,7 +7,7 @@
 #include "classic/main_renderer.h"
 #include "classic/skin.h"
 #include "classic/taskbar_buttons.h"
-#include "classic/tooltip.h"
+#include "common/tooltip.h"
 #include "classic/visualizer.h"
 
 #include <memory>

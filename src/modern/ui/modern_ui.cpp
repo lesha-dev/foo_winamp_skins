@@ -9,6 +9,7 @@
 #include "common/player.h"
 #include "common/playlist_actions.h"
 #include "common/skins_folder.h"
+#include "common/tooltip.h"
 #include "common/hosted_element.h"
 #include "common/version.h"
 
@@ -139,6 +140,7 @@ ModernUI* g_ui = nullptr;
 
 struct LayoutWindow {
     HWND wnd = nullptr;
+    Tooltip tip; // the skin's tooltip="" of the object under the mouse (Options: tooltips)
     Layout* layout = nullptr;
     Surface surface;
     bool dirty = true;
@@ -386,6 +388,7 @@ private:
                                      is_main ? nullptr : m_app, nullptr,
                                      core_api::get_my_instance(), w.get());
             docking::add(w->wnd);
+            w->tip.attach(w->wnd);
         }
         w->dirty = true;
         present(*w);
@@ -1674,6 +1677,11 @@ private:
         return o == w.layout ? nullptr : o;
     }
 
+    // The hovered object's own tooltip, if any (as Winamp).
+    static void update_tooltip(LayoutWindow& w) {
+        w.tip.set(w.hover && !w.hover->tooltip.empty() ? w.hover->tooltip.c_str() : nullptr);
+    }
+
     void set_hover(LayoutWindow& w, GuiObject* o) {
         if (w.hover == o) return;
         Ref<GuiObject> old(w.hover);
@@ -1749,6 +1757,7 @@ private:
             }
             set_hover(w, hit(w, p));
             if (w.hover) w.hover->on_mouse_move(p);
+            update_tooltip(w);
             return 0;
         }
         case WM_MOUSELEAVE:
@@ -1851,6 +1860,7 @@ private:
             break;
         }
         case WM_DESTROY:
+            w.tip.destroy();
             docking::remove(wnd);
             w.wnd = nullptr;
             return 0;

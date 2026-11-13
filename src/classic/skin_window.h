@@ -2,7 +2,7 @@
 
 #include "classic/canvas.h"
 #include "classic/skin.h"
-#include "classic/tooltip.h"
+#include "common/tooltip.h"
 
 namespace wsz {
 

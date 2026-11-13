@@ -81,6 +81,7 @@ public:
         config::balance_snap = snap_value();
         config::snap = checked(IDC_SNAP);
         config::snap_distance = dock_value();
+        config::tooltips = checked(IDC_TOOLTIPS);
         config::format_main = text(IDC_FORMAT_MAIN);
         config::format_playlist = text(IDC_FORMAT_PL);
         config::format_playlist_shade = text(IDC_FORMAT_PL_SHADE);
@@ -99,6 +100,7 @@ public:
         SetDlgItemInt(m_wnd, IDC_BALANCE_SNAP, default_snap, FALSE);
         CheckDlgButton(m_wnd, IDC_SNAP, BST_CHECKED);
         SetDlgItemInt(m_wnd, IDC_SNAP_PX, default_dock, FALSE);
+        CheckDlgButton(m_wnd, IDC_TOOLTIPS, BST_CHECKED);
         uSetDlgItemText(m_wnd, IDC_FORMAT_MAIN, config::default_format_main);
         uSetDlgItemText(m_wnd, IDC_FORMAT_PL, config::default_format_playlist);
         uSetDlgItemText(m_wnd, IDC_FORMAT_PL_SHADE, config::default_format_playlist_shade);
@@ -145,6 +147,7 @@ private:
         CheckDlgButton(m_wnd, IDC_SNAP, config::snap.get() ? BST_CHECKED : BST_UNCHECKED);
         SetDlgItemInt(m_wnd, IDC_SNAP_PX, static_cast<UINT>(config::snap_distance.get()), FALSE);
         SendDlgItemMessageW(m_wnd, IDC_SNAP_PX, EM_SETLIMITTEXT, 2, 0);
+        CheckDlgButton(m_wnd, IDC_TOOLTIPS, config::tooltips.get() ? BST_CHECKED : BST_UNCHECKED);
         uSetDlgItemText(m_wnd, IDC_FORMAT_MAIN, config::format_main.get());
         uSetDlgItemText(m_wnd, IDC_FORMAT_PL, config::format_playlist.get());
         uSetDlgItemText(m_wnd, IDC_FORMAT_PL_SHADE, config::format_playlist_shade.get());
@@ -223,6 +226,7 @@ private:
             || snap_value() != static_cast<int>(config::balance_snap.get())
             || checked(IDC_SNAP) != config::snap.get()
             || dock_value() != static_cast<int>(config::snap_distance.get())
+            || checked(IDC_TOOLTIPS) != config::tooltips.get()
             || text(IDC_FORMAT_MAIN) != config::format_main.get()
             || text(IDC_FORMAT_PL) != config::format_playlist.get()
             || text(IDC_FORMAT_PL_SHADE) != config::format_playlist_shade.get()

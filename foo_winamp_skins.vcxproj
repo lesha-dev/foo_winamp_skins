@@ -114,7 +114,7 @@ exit /b 0</Command>
     <ClInclude Include="src\classic\text_font.h" />
     <ClInclude Include="src\common\version.h" />
     <ClInclude Include="src\common\vis_options.h" />
-    <ClInclude Include="src\classic\tooltip.h" />
+    <ClInclude Include="src\common\tooltip.h" />
     <ClInclude Include="src\classic\element_window.h" />
     <ClInclude Include="src\common\hosted_element.h" />
     <ClInclude Include="src\classic\gen_frame.h" />
@@ -160,7 +160,7 @@ exit /b 0</Command>
     <ClCompile Include="src\classic\taskbar_buttons.cpp" />
     <ClCompile Include="src\classic\text_font.cpp" />
     <ClCompile Include="src\classic\ui_module.cpp" />
-    <ClCompile Include="src\classic\tooltip.cpp" />
+    <ClCompile Include="src\common\tooltip.cpp" />
     <ClCompile Include="src\classic\element_window.cpp" />
     <ClCompile Include="src\common\hosted_element.cpp" />
     <ClCompile Include="src\classic\gen_frame.cpp" />

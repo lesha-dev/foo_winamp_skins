@@ -46,7 +46,7 @@
     <ClCompile Include="src\classic\taskbar_buttons.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\text_font.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\ui_module.cpp"><Filter>Source Files</Filter></ClCompile>
-    <ClCompile Include="src\classic\tooltip.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="src\common\tooltip.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\element_window.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\common\hosted_element.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\gen_frame.cpp"><Filter>Source Files</Filter></ClCompile>
@@ -94,7 +94,7 @@
     <ClInclude Include="src\classic\text_font.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="src\common\version.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="src\common\vis_options.h"><Filter>Header Files</Filter></ClInclude>
-    <ClInclude Include="src\classic\tooltip.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="src\common\tooltip.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="src\classic\element_window.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="src\common\hosted_element.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="src\classic\gen_frame.h"><Filter>Header Files</Filter></ClInclude>
