@@ -954,7 +954,9 @@ void ThemesList::paint(Surface& s, int a) {
     const COLORREF bg = m_engine->skin().list_background(RGB(255, 255, 255));
     const COLORREF fg = col({"wasabi.list.text", "studio.list.text"}, RGB(0, 0, 0), "text");
     const COLORREF sel_bg = col({"wasabi.list.item.selected", "wasabi.list.text.selected.background", "studio.list.item.selected"}, RGB(0, 0, 128), "text backgrounds");
-    const COLORREF sel_fg = col({"wasabi.list.text.selected", "wasabi.list.item.selected.fg", "studio.list.item.selected.fg"}, RGB(255, 255, 255), "text");
+    // Winamp's list reads wasabi.list.text.selected for skins of version 1+; an undefined color comes back
+    // as magenta (its palette's "missing" value), which is what Winamp shows for most skins.
+    const COLORREF sel_fg = col({"wasabi.list.text.selected"}, RGB(255, 0, 255), "text");
     fill(m_rect, bg);
     const auto v = items();
     const std::string& cur = m_engine->skin().gamma_set();
