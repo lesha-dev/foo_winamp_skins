@@ -180,6 +180,37 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
         BitmapRef img = m_skin->bitmap(def->file);
         const int cw = def->charwidth, ch = def->charheight;
         if (!img || cw <= 0 || ch <= 0) return;
+        const int adv = cw + def->hspacing;
+        if (st.wrap && adv > 0) {
+            // Word wrap from the top, as Winamp's bitmap fonts do: whole words per line, a word longer
+            // than a line is cut.
+            const size_t per_line = size_t(std::max(1, rw / adv));
+            int y = r.top + st.offset_y;
+            size_t i = 0;
+            while (i < text.size() && y < r.bottom) {
+                while (i < text.size() && text[i] == L' ') ++i;
+                size_t end = std::min(text.size(), i + per_line);
+                if (end < text.size() && text[end] != L' ') {
+                    const size_t sp = text.rfind(L' ', end);
+                    if (sp != std::wstring::npos && sp > i) end = sp;
+                }
+                std::wstring line = text.substr(i, end - i);
+                while (!line.empty() && line.back() == L' ') line.pop_back();
+                const int lw = int(line.size()) * adv;
+                int lx = r.left + st.offset_x;
+                if (st.align == "center") lx += (rw - lw) / 2;
+                else if (st.align == "right") lx = r.right - lw + st.offset_x;
+                for (wchar_t c : line) {
+                    int col, row;
+                    bitmap_glyph(c, col, row);
+                    s.draw(img, RECT{col * cw, row * ch, col * cw + cw, row * ch + ch}, RECT{lx, y, lx + cw, y + ch}, alpha);
+                    lx += adv;
+                }
+                y += ch + def->vspacing;
+                i = end;
+            }
+            return;
+        }
         int y = r.top + st.offset_y;
         if (st.valign == "center") y += (rh - ch) / 2;
         else if (st.valign == "bottom") y = r.bottom - ch;
@@ -329,7 +360,11 @@ int Text::auto_width() const { return text_width(); }
 void Text::paint(Surface& s, int a) {
     if (!m_engine) return;
     std::wstring t = shown_text();
-    m_engine->draw_text(s, m_rect, t, *this, a, ticker_offset);
+    // Winamp's Text draws 2 px in from the left (from the right for times).
+    RECT r = m_rect;
+    if (display == "time" || display == "timeelapsed" || display == "timeremaining") r.right -= 2;
+    else r.left += 2;
+    m_engine->draw_text(s, r, t, *this, a, ticker_offset);
 }
 
 bool Text::on_mouse_down(POINT p, MouseButton b) {

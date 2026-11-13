@@ -207,7 +207,7 @@ bool WasabiContainer::apply_param(const std::string& n, const std::string& v) {
 
 void WasabiContainer::build() {
     if (!m_engine) return;
-    auto add_page = [&](const std::string& gid, int top) -> Group* {
+    auto add_page = [&](const std::string& gid, int left, int top, int w, int h) -> Group* {
         const XmlNode* def = m_engine->skin().groupdef(trim(gid));
         if (!def) return nullptr;
         Ref<Group> g(new Group(m_engine, cls::Group, this));
@@ -216,10 +216,10 @@ void WasabiContainer::build() {
         for (const auto& [k, v] : def->attrs)
             if (k != "id" && k != "xuitag") g->set_param(k, v);
         m_engine->fill_group(*g, *def);
-        g->set_param("x", "2");
+        g->set_param("x", std::to_string(left));
         g->set_param("y", std::to_string(top));
-        g->set_param("w", "-4");
-        g->set_param("h", std::to_string(-top - 2));
+        g->set_param("w", std::to_string(w));
+        g->set_param("h", std::to_string(h));
         g->set_param("relatw", "1");
         g->set_param("relath", "1");
         g->on_init();
@@ -227,12 +227,12 @@ void WasabiContainer::build() {
         return g.get();
     };
     if (kind == "titlebox") {
-        add_page(get_param("content"), title_h + 2);
+        add_page(get_param("content"), 8, 16, -16, -23); // Winamp's titlebox.content placement
     } else {
         for (const auto& gid : split(get_param("children"), ';')) {
             if (trim(gid).empty()) continue;
             const XmlNode* def = m_engine->skin().groupdef(trim(gid));
-            if (Group* g = add_page(gid, tab_h + 2)) {
+            if (Group* g = add_page(gid, 2, tab_h + 2, -4, -tab_h - 4)) { // under the tab bar, inside the 2 px panel border
                 tab_names.push_back(widen(def->get("name", trim(gid))));
                 g->visible = tab_names.size() == 1;
             }

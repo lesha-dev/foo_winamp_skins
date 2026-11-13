@@ -143,6 +143,19 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
                 };
                 if (c->id == "fb2k.element.test") dump(*l, 0);
             }
+            // DUMP=<container id>: every object of its shown layout.
+            if (const char* dc = getenv("DUMP"); dc && _stricmp(c->id.c_str(), dc) == 0) {
+                std::function<void(Group&, int)> dump = [&](Group& g, int d) {
+                    for (const auto& ch : g.children) {
+                        printf("  %*s%s id=%s tag=%s vis=%d rect=%ld,%ld,%ld,%ld\n", d * 2, "", ch->class_name(), ch->id.c_str(), ch->tag.c_str(),
+                               ch->is_visible(), ch->rect().left, ch->rect().top, ch->rect().right, ch->rect().bottom);
+                        if (auto* t = dynamic_cast<Text*>(ch.get()))
+                            printf("  %*s  text=\"%s\" font=%s wrap=%d\n", d * 2, "", narrow(t->shown_text()).substr(0, 60).c_str(), t->font.c_str(), t->wrap);
+                        if (auto* sg = dynamic_cast<Group*>(ch.get())) dump(*sg, d + 1);
+                    }
+                };
+                dump(*l, 0);
+            }
             Surface s;
             e->render(*l, s);
             write_png(s, out + L"\\" + sanitize(c->id + "_" + l->id) + L".png");

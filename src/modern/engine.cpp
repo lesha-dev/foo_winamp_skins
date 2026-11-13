@@ -522,6 +522,15 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     for (const auto& [k, v] : n.attrs) o->set_param(k, v);
     if (auto* g = dynamic_cast<Group*>(o.get())) {
         if (content) fill_group(*g, *content);
+        // embed_xui="<id>": the object's other parameters go to that inner object, as in Winamp.
+        if (const std::string embed = content ? content->get("embed_xui") : std::string(); !embed.empty())
+            if (GuiObject* inner = g->find_object(embed)) {
+                static const char* const own[] = {"id", "x", "y", "w", "h", "relatx", "relaty", "relatw", "relath",
+                                                  "visible", "alpha", "ghost", "move", "sysregion", "xuitag"};
+                for (const auto& [k, v] : g->xui_params)
+                    if (std::none_of(std::begin(own), std::end(own), [&](const char* n) { return iequals(k, n); }))
+                        inner->set_param(k, v);
+            }
         // Inline children of <group> / layouts.
         if (!n.children.empty()) fill_group(*g, n);
         if (!g->w_set) g->w = g->default_w;

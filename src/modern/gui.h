@@ -416,7 +416,7 @@ public:
     std::wstring title;
     std::vector<std::wstring> tab_names;
     int current_tab = 0;
-    static constexpr int tab_h = 18, title_h = 14;
+    static constexpr int tab_h = 25, title_h = 14; // Winamp: 25 px tab buttons, then a 2 px line
     void build(); // creates the content / page groups from the params
     void select_tab(int i);
     void paint(Surface& s, int alpha) override;
