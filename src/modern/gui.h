@@ -82,6 +82,7 @@ public:
     virtual void on_mouse_leave();
     virtual void on_dblclick(POINT p);
     virtual bool on_wheel(POINT /*p*/, int /*delta*/) { return false; } // true when handled
+    virtual bool wants_hand_cursor(POINT /*p*/) const { return false; } // a link under the mouse
     virtual bool wants_capture() const { return false; }
     // A button's action sent to this object through action_target; true when handled.
     virtual bool on_action(const std::string& /*action*/, const std::string& /*param*/) { return false; }
@@ -366,6 +367,14 @@ public:
     using GuiObject::GuiObject;
     std::wstring text; // Edit
     void paint(Surface& s, int alpha) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+    bool wants_hand_cursor(POINT p) const override {
+        const RECT r = link_rect();
+        return PtInRect(&r, p) != FALSE;
+    }
+
+private:
+    RECT link_rect() const; // Browser: where its url is drawn as a link (layout coordinates)
 };
 
 // ColorThemes:List: the skin's color themes (gamma sets), sorted; the current one bold. Double-click or

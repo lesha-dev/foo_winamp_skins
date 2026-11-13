@@ -1670,6 +1670,18 @@ private:
                 m_sync_pending = true;
             }
             break;
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT) {
+                POINT cp;
+                GetCursorPos(&cp);
+                ScreenToClient(wnd, &cp);
+                for (GuiObject* o = hit(w, cp); o && o != l; o = o->parent())
+                    if (o->wants_hand_cursor(cp)) {
+                        SetCursor(LoadCursorW(nullptr, IDC_HAND));
+                        return TRUE;
+                    }
+            }
+            break;
         case WM_MOUSEWHEEL: {
             const int d = GET_WHEEL_DELTA_WPARAM(wp);
             POINT sp{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};

@@ -862,7 +862,49 @@ void Grid::paint(Surface& s, int a) {
         }
 }
 
+RECT Placeholder::link_rect() const {
+    const std::wstring url = widen(get_param("url"));
+    if (class_id() != cls::Browser || !m_engine || url.empty() || width() <= 8 || height() <= 0) return {};
+    Text style(m_engine, cls::Text, nullptr);
+    style.font = "Arial";
+    style.font_size = 13;
+    const int tw = std::min<int>(m_engine->measure_text(url, style), width() - 8);
+    const int th = 15, x0 = (m_rect.left + m_rect.right - tw) / 2, y0 = (m_rect.top + m_rect.bottom - th) / 2;
+    return {x0, y0, x0 + tw, y0 + th};
+}
+
+bool Placeholder::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    const RECT link = link_rect();
+    if (class_id() == cls::Browser && b == MouseButton::left && m_engine && PtInRect(&link, p)) {
+        m_engine->host().navigate_url(widen(get_param("url")));
+        return true;
+    }
+    return false;
+}
+
 void Placeholder::paint(Surface& s, int a) {
+    if (class_id() == cls::Browser && m_engine) {
+        // No embedded browser: the page's address as a link that opens in the default browser.
+        const std::wstring url = widen(get_param("url"));
+        const RECT link = link_rect();
+        if (url.empty() || IsRectEmpty(&link)) return;
+        // Dark or light underneath: pick a readable link blue.
+        const int cx = std::clamp<int>((m_rect.left + m_rect.right) / 2, 0, s.width() - 1);
+        const int cy = std::clamp<int>((m_rect.top + m_rect.bottom) / 2, 0, s.height() - 1);
+        const uint32_t bg = s.width() > 0 && s.height() > 0 ? s.at(cx, cy) : 0;
+        const int lum = (((bg >> 16) & 0xFF) * 3 + ((bg >> 8) & 0xFF) * 6 + (bg & 0xFF)) / 10;
+        const bool dark = (bg >> 24) < 128 || lum < 110;
+        Text style(m_engine, cls::Text, nullptr);
+        style.font = "Arial";
+        style.font_size = 13;
+        style.color = dark ? RGB(130, 185, 255) : RGB(0, 70, 170);
+        style.align = "center";
+        style.valign = "center";
+        m_engine->draw_text(s, RECT{m_rect.left + 4, link.top, m_rect.right - 4, link.bottom}, url, style, a, 0);
+        s.fill(RECT{link.left, link.bottom - 1, link.right, link.bottom}, premul(uint8_t(a), GetRValue(style.color), GetGValue(style.color), GetBValue(style.color)));
+        return;
+    }
     if (class_id() != cls::LayoutStatus || !m_engine) return;
     // Winamp drew its status bar from its own files: use the skin's frame texture instead.
     for (const char* id : {"wasabi.frame.basetexture", "component.basetexture", "wasabi.list.background"}) {

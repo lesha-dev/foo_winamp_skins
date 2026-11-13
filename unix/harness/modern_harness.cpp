@@ -35,6 +35,7 @@ public:
     std::map<std::wstring, std::wstring> store;
     int status = 1;
     int play_status() override { return status; }
+    void navigate_url(const std::wstring& url) override { printf("navigate: %s\n", narrow(url).c_str()); }
     int position_ms() override { return 83000; }
     int length_ms() override { return 241000; }
     std::wstring title() override { return L"1. Artist - Song Title (harness)"; }
@@ -83,11 +84,12 @@ bool write_png(const Surface& s, const std::wstring& path) {
     return true;
 }
 
-void run_for(Engine& e, double seconds) {
+void run_for(Engine& e, double seconds, bool simulated = false) {
     const double end = e.now() + seconds;
     while (e.now() < end) {
         e.tick();
-        Sleep(10);
+        if (simulated) e.advance_clock(0.01); // batch: no waiting
+        else Sleep(10);
     }
 }
 
@@ -124,7 +126,9 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
             printf("container %s (%s) layout %s: %dx%d%s\n", c->id.c_str(), c->visible ? "visible" : "hidden", l->id.c_str(),
                    l->width(), l->height(), l->shown ? " shown" : "");
             if (!l->shown) continue;
-            if (const char* hp = getenv("HIT")) {
+            // HIT=x,y[;x,y...]: clicks in order (the last one is reported in full).
+            if (const char* hp_all = getenv("HIT")) for (const std::string& hs : split(hp_all, ';')) {
+                const char* hp = hs.c_str();
                 POINT pt{atoi(hp), atoi(strchr(hp, ',') ? strchr(hp, ',') + 1 : hp)};
                 for (GuiObject* o = l->hit_child(pt); o; o = o->parent()) {
                     printf("  hit: %s id=%s tag=%s vis=%d\n", o->class_name(), o->id.c_str(), o->tag.c_str(), o->visible);
@@ -183,8 +187,9 @@ int batch(const std::wstring& dir, const std::wstring& report) {
         ++n;
         try {
             Engine e(host, SkinData::load(path, default_skin()));
+            e.use_simulated_clock();
             e.start();
-            run_for(e, 0.3);
+            run_for(e, 0.3, true);
             int shown = 0;
             for (const auto& c : e.containers())
                 for (const auto& l : c->layouts) {

@@ -35,6 +35,7 @@ Engine::Engine(Host& host, std::unique_ptr<SkinData> skin) : m_host(host), m_ski
 Engine::~Engine() { stop(); }
 
 double Engine::now() const {
+    if (m_sim_now >= 0) return m_sim_now;
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
     return double(t.QuadPart - m_t0.QuadPart) / double(m_freq.QuadPart);

@@ -42,6 +42,9 @@ public:
 
     // Seconds since start (monotonic).
     double now() const;
+    // Tests: a simulated clock that only moves with advance_clock() (negative = the real clock).
+    void use_simulated_clock() { m_sim_now = 0; }
+    void advance_clock(double seconds) { if (m_sim_now >= 0) m_sim_now += seconds; }
     // Timers, animations, tickers; call often (~every 10-20 ms). Returns the earliest next deadline.
     void tick();
 
@@ -112,6 +115,7 @@ private:
     void tick_object(GuiObject& o, double now);
 
     Host& m_host;
+    double m_sim_now = -1;
     std::unique_ptr<SkinData> m_skin;
     std::vector<Ref<Container>> m_containers;
     std::vector<std::unique_ptr<Script>> m_skin_scripts;
