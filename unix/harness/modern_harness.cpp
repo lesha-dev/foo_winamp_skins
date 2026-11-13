@@ -130,7 +130,9 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
                     printf("  hit: %s id=%s tag=%s vis=%d\n", o->class_name(), o->id.c_str(), o->tag.c_str(), o->visible);
                     if (o == l.get()) break;
                 }
-                if (GuiObject* o = l->hit_child(pt)) printf("  down handled=%d\n", o->on_mouse_down(pt, MouseButton::left));
+                if (GuiObject* o = l->hit_child(pt)) printf("  down handled=%d\n", o->on_mouse_down(pt, getenv("RBUTTON") ? MouseButton::right : MouseButton::left));
+                if (getenv("CLICK")) // CLICK=1: also release (a full click); RBUTTON=1: right button
+                    if (GuiObject* o = l->hit_child(pt)) o->on_mouse_up(pt, getenv("RBUTTON") ? MouseButton::right : MouseButton::left);
             }
             if (getenv("COMPONENT")) {
                 std::function<void(Group&, int)> dump = [&](Group& g, int d) {

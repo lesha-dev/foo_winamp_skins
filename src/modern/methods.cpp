@@ -292,7 +292,12 @@ void register_object() {
     // GuiObject
     register_method(cls::GuiObject, "show", FN { UNUSED; gui(self).set_visible(true); return none(); });
     register_method(cls::GuiObject, "hide", FN { UNUSED; gui(self).set_visible(false); return none(); });
-    register_method(cls::GuiObject, "isvisible", FN { UNUSED; return num(gui(self).is_visible() ? 1 : 0); });
+    // Winamp answers for the object's window: hidden while its layout's window is closed.
+    register_method(cls::GuiObject, "isvisible", FN {
+        UNUSED;
+        const Layout* l = gui(self).layout();
+        return num(gui(self).is_visible() && (!l || l->shown) ? 1 : 0);
+    });
     register_method(cls::GuiObject, "getleft", FN { UNUSED; return num(rel_left(gui(self))); });
     register_method(cls::GuiObject, "gettop", FN { UNUSED; return num(rel_top(gui(self))); });
     register_method(cls::GuiObject, "getwidth", FN { UNUSED; return num(gui(self).width()); });
