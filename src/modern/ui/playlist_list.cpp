@@ -187,9 +187,6 @@ void PlaylistList::paint() {
 
     auto pm = playlist_manager::get();
     const size_t count = pm->activeplaylist_get_item_count();
-    size_t playing_pl = SIZE_MAX, playing_idx = SIZE_MAX;
-    pm->get_playing_item_location(&playing_pl, &playing_idx);
-    const bool playing_here = playing_pl == pm->get_active_playlist();
     const size_t focus = pm->activeplaylist_get_focus_item();
     const size_t n = size_t(rows()) + 1; // a partial last row
     const bool has_focus = GetFocus() == m_wnd;
@@ -205,9 +202,7 @@ void PlaylistList::paint() {
         const double len = pm->activeplaylist_get_item_handle(item)->get_length();
         const std::wstring left = pfc::stringcvt::string_wide_from_utf8(title).get_ptr();
         const std::wstring right = len > 0 ? time_str(len) : std::wstring();
-        COLORREF text = selected ? m_colors.selected_text : m_colors.text;
-        if (playing_here && item == playing_idx) text = m_colors.current;
-        SetTextColor(dc, text);
+        SetTextColor(dc, selected ? m_colors.selected_text : m_colors.text); // no current-track color, as foobar2000
         RECT tr{2, y, cw - 3, y + m_row_h};
         SIZE rs{};
         if (!right.empty()) {

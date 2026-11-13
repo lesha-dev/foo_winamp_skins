@@ -967,10 +967,10 @@ private:
 
     // Winamp's list colours from the skin (Wasabi's list and playlist colour elements).
     ListColors list_colors() const {
-        ListColors c{RGB(192, 192, 192), RGB(0, 0, 0), RGB(255, 255, 255), RGB(128, 128, 128), RGB(0, 0, 0)};
+        ListColors c{RGB(192, 192, 192), RGB(0, 0, 0), RGB(128, 128, 128), RGB(0, 0, 0)};
         if (!m_engine) return c;
         SkinData& skin = m_engine->skin();
-        // Through the color theme, with Winamp's groups for list colors (a color's own group wins).
+        // Through the color theme: a color's own group, else "Text" (Winamp's default for skin colors).
         auto pick = [&](std::initializer_list<const char*> ids, COLORREF& out, const char* group) {
             for (const char* id : ids)
                 if (skin.themed_color(id, out, group)) return true;
@@ -979,8 +979,8 @@ private:
         };
         c.background = skin.list_background(c.background);
         pick({"pledit.text", "wasabi.list.text"}, c.text, "text");
-        if (!pick({"pledit.text.current", "wasabi.list.text.current"}, c.current, "text")) c.current = c.text;
-        if (!pick({"wasabi.list.item.selected", "wasabi.list.text.selected.background", "studio.list.item.selected"}, c.selected_bg, "text backgrounds"))
+
+        if (!pick({"wasabi.list.item.selected", "wasabi.list.text.selected.background", "studio.list.item.selected"}, c.selected_bg, "text"))
             c.selected_bg = RGB(GetRValue(c.background) * 2 / 3, GetGValue(c.background) * 2 / 3, GetBValue(c.background) * 2 / 3);
         if (!pick({"wasabi.list.text.selected", "studio.list.item.selected.fg"}, c.selected_text, "text")) c.selected_text = c.text;
         return c;

@@ -154,11 +154,12 @@ int Engine::measure_text(const std::wstring& text, const Text& st) {
     const std::wstring face = face_for(*this, *m_fonts, st.font, bitmap, def);
     if (bitmap) return int(text.size()) * (def->charwidth + def->hspacing);
     if (!m_fonts->dc) m_fonts->dc = CreateCompatibleDC(nullptr);
-    HGDIOBJ old = SelectObject(m_fonts->dc, get_font(*m_fonts, face, st.font_size, st.bold, st.italic, st.antialias));
+    const bool faux_bold = st.bold && MulDiv(st.font_size, 72, 96) <= 11; // as draw_text
+    HGDIOBJ old = SelectObject(m_fonts->dc, get_font(*m_fonts, face, st.font_size, st.bold && !faux_bold, st.italic, st.antialias));
     SIZE sz{};
     GetTextExtentPoint32W(m_fonts->dc, text.c_str(), int(text.size()), &sz);
     SelectObject(m_fonts->dc, old);
-    return sz.cx;
+    return sz.cx + (faux_bold ? 1 : 0);
 }
 
 void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& st, int alpha, int scroll) {
@@ -232,7 +233,10 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     // TrueType: render white-on-black coverage, then tint.
     FontCache& fc = *m_fonts;
     if (!fc.dc) fc.dc = CreateCompatibleDC(nullptr);
-    HFONT font = get_font(fc, face, st.font_size, st.bold, st.italic, st.antialias);
+    // Tiny bold: hinting gives Windows' bold the same 1 px stems as regular, so draw the regular font
+    // smeared 1 px to the right instead (how Windows emboldens bitmap fonts).
+    const bool faux_bold = st.bold && MulDiv(st.font_size, 72, 96) <= 11;
+    HFONT font = get_font(fc, face, st.font_size, st.bold && !faux_bold, st.italic, st.antialias);
     HGDIOBJ oldf = SelectObject(fc.dc, font);
     TEXTMETRICW tm{};
     GetTextMetricsW(fc.dc, &tm);
@@ -268,6 +272,12 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
         const uint32_t p = px[i];
         cov[i] = uint8_t(std::max({(p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF}));
     }
+    if (faux_bold)
+        for (int y = 0; y < bh; ++y)
+            for (int x = bw - 1; x > 0; --x) {
+                uint8_t& c = cov[size_t(y) * bw + x];
+                c = std::max(c, cov[size_t(y) * bw + x - 1]);
+            }
     SelectObject(fc.dc, oldb);
     SelectObject(fc.dc, oldf);
     DeleteObject(dib);

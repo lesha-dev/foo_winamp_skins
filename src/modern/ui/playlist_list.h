@@ -11,7 +11,7 @@
 namespace wsz::modern_ui {
 
 struct ListColors {
-    COLORREF background, text, current, selected_bg, selected_text;
+    COLORREF background, text, selected_bg, selected_text;
 };
 
 class PlaylistList : private DropTarget::Handler {
@@ -62,7 +62,7 @@ private:
     titleformat_object::ptr m_script;
     HFONT m_font = nullptr;
     int m_row_h = 13;
-    ListColors m_colors{RGB(192, 192, 192), RGB(0, 0, 0), RGB(255, 255, 255), RGB(128, 128, 128), RGB(0, 0, 0)};
+    ListColors m_colors{RGB(192, 192, 192), RGB(0, 0, 0), RGB(128, 128, 128), RGB(0, 0, 0)};
     size_t m_scroll = 0;        // first visible row
     size_t m_anchor = SIZE_MAX; // shift-select anchor
     bool m_pressed = false;
