@@ -62,6 +62,7 @@ public:
     virtual void hide_layout(Layout*) {}
     virtual void invalidate(Layout*) {}
     virtual void layout_geometry_changed(Layout*) {} // position or size changed by the skin
+    virtual void color_theme_changed() {} // after the skin's windows were recolored
     virtual POINT cursor_pos() { return {0, 0}; }
     virtual RECT viewport() { return {0, 0, 1920, 1080}; }
     virtual void navigate_url(const std::wstring&) {}

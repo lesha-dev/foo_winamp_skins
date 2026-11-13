@@ -411,6 +411,23 @@ private:
         if (it != m_windows.end()) it->second->dirty = true;
     }
 
+    // Our windows over the skin: the playlist bar and scrollbar copy its (now recolored) art, the list
+    // takes its colors from it.
+    void color_theme_changed() override {
+        const ListColors colors = list_colors();
+        for (auto& [l, w] : m_windows) {
+            if (l->shown && w->wnd) {
+                w->dirty = true;
+                present(*w); // the art the bar and scrollbar copy
+            }
+            for (auto& e : w->embedded) {
+                if (e.list) e.list->set_colors(colors);
+                if (e.bar) InvalidateRect(e.bar, nullptr, FALSE);
+                if (e.sb) InvalidateRect(e.sb, nullptr, FALSE);
+            }
+        }
+    }
+
     void layout_geometry_changed(Layout* l) override {
         auto it = m_windows.find(l);
         if (it == m_windows.end()) return;

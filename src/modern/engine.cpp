@@ -291,6 +291,7 @@ void Engine::set_color_theme(const std::string& id) {
     for (const auto& c : std::vector<Ref<Container>>(m_containers))
         for (const auto& l : std::vector<Ref<Layout>>(c->layouts)) l->reload_images();
     m_host.set_private(L"foo_winamp_skins", L"colortheme:" + m_skin->file_name(), widen(id));
+    m_host.color_theme_changed();
     fire_system("oncolorthemechanged", {Value::of_string(widen(id))});
 }
 
