@@ -71,6 +71,8 @@ public:
     // A color through the active color theme's gamma group (plus its general group), as Winamp filters colors.
     COLORREF filter_color(COLORREF c, const std::string& gammagroup) const;
     GammaGroup gamma_for(const std::string& gammagroup) const;
+    // A skin color through the color theme: the color's own gammagroup, else default_group.
+    bool themed_color(const std::string& id, COLORREF& out, const std::string& default_group) const;
 
     const XmlNode* groupdef(const std::string& id) const;
     // Registers a group definition made by the engine (kept alive by the skin).

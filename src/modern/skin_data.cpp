@@ -382,6 +382,19 @@ bool SkinData::color(const std::string& id_or_rgb, COLORREF& out) const {
     return true;
 }
 
+bool SkinData::themed_color(const std::string& id, COLORREF& out, const std::string& default_group) const {
+    std::string key = to_lower(id);
+    for (int guard = 0; guard < 8; ++guard) {
+        auto a = m_aliases.find(key);
+        if (a == m_aliases.end()) break;
+        key = a->second;
+    }
+    auto it = m_colors.find(key);
+    if (it == m_colors.end()) return false;
+    out = filter_color(it->second.color, it->second.gammagroup.empty() ? default_group : it->second.gammagroup);
+    return true;
+}
+
 void SkinData::add_groupdef(std::unique_ptr<XmlNode> def) {
     m_groupdefs[to_lower(def->get("id"))] = def.get();
     m_added.push_back(std::move(def));

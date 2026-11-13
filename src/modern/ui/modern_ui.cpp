@@ -969,17 +969,34 @@ private:
         ListColors c{RGB(192, 192, 192), RGB(0, 0, 0), RGB(255, 255, 255), RGB(128, 128, 128), RGB(0, 0, 0)};
         if (!m_engine) return c;
         SkinData& skin = m_engine->skin();
-        auto pick = [&](std::initializer_list<const char*> ids, COLORREF& out) {
+        // Through the color theme, with Winamp's groups for list colors (a color's own group wins).
+        auto pick = [&](std::initializer_list<const char*> ids, COLORREF& out, const char* group) {
             for (const char* id : ids)
-                if (skin.color(id, out)) return true;
+                if (skin.themed_color(id, out, group)) return true;
+            out = skin.filter_color(out, group); // our default, themed too
             return false;
         };
-        pick({"wasabi.list.background", "pledit.bgcolor"}, c.background);
-        pick({"pledit.text", "wasabi.list.text"}, c.text);
-        if (!pick({"pledit.text.current", "wasabi.list.text.current"}, c.current)) c.current = c.text;
-        if (!pick({"wasabi.list.item.selected", "wasabi.list.text.selected.background", "studio.list.item.selected"}, c.selected_bg))
+        // Winamp's lists tile the skin's list background bitmap ("Display Backgrounds"): its average color.
+        if (!pick({"wasabi.list.background", "pledit.bgcolor"}, c.background, "display backgrounds"))
+            for (const char* id : {"wasabi.list.background", "studio.list.background"})
+                if (const BitmapRef bmp = skin.bitmap(id)) {
+                    uint64_t r = 0, g = 0, b = 0, n = 0;
+                    for (int y = 0; y < bmp.height(); ++y)
+                        for (int x = 0; x < bmp.width(); ++x) {
+                            const uint32_t p = bmp.pixel(x, y);
+                            if ((p >> 24) == 0) continue;
+                            r += (p >> 16) & 0xFF, g += (p >> 8) & 0xFF, b += p & 0xFF, ++n;
+                        }
+                    if (n) {
+                        c.background = RGB(BYTE(r / n), BYTE(g / n), BYTE(b / n));
+                        break;
+                    }
+                }
+        pick({"pledit.text", "wasabi.list.text"}, c.text, "text");
+        if (!pick({"pledit.text.current", "wasabi.list.text.current"}, c.current, "text")) c.current = c.text;
+        if (!pick({"wasabi.list.item.selected", "wasabi.list.text.selected.background", "studio.list.item.selected"}, c.selected_bg, "text backgrounds"))
             c.selected_bg = RGB(GetRValue(c.background) * 2 / 3, GetGValue(c.background) * 2 / 3, GetBValue(c.background) * 2 / 3);
-        if (!pick({"wasabi.list.text.selected", "studio.list.item.selected.fg"}, c.selected_text)) c.selected_text = c.text;
+        if (!pick({"wasabi.list.text.selected", "studio.list.item.selected.fg"}, c.selected_text, "text")) c.selected_text = c.text;
         return c;
     }
 
@@ -1138,6 +1155,16 @@ private:
         return names[i];
     }
 
+    // One of our drawn colors through the active color theme's group (premultiplied, opaque).
+    static uint32_t themed(uint8_t r, uint8_t g, uint8_t b, const char* group) {
+        COLORREF c = RGB(r, g, b);
+        if (g_ui && g_ui->m_engine) c = g_ui->m_engine->skin().filter_color(c, group);
+        return premul(255, GetRValue(c), GetGValue(c), GetBValue(c));
+    }
+    static COLORREF themed_ref(COLORREF c, const char* group) {
+        return g_ui && g_ui->m_engine ? g_ui->m_engine->skin().filter_color(c, group) : c;
+    }
+
     static void paint_bar(HWND wnd) {
         PAINTSTRUCT ps;
         HDC wdc = BeginPaint(wnd, &ps);
@@ -1155,14 +1182,22 @@ private:
         blit(dc, bg);
         HGDIOBJ old_font = SelectObject(dc, bar_font());
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(0, 0, 0));
+        // Colors through the color theme: faces in "Buttons", text in "Text" (or the skin's button text color).
+        COLORREF text = RGB(0, 0, 0);
+        if (!(g_ui && g_ui->m_engine && (g_ui->m_engine->skin().themed_color("wasabi.button.text", text, "text") ||
+                                         g_ui->m_engine->skin().themed_color("studio.button.text", text, "text"))))
+            text = themed_ref(text, "text");
+        SetTextColor(dc, text);
+        const COLORREF face = themed_ref(GetSysColor(COLOR_BTNFACE), "buttons");
+        const COLORREF shade = themed_ref(GetSysColor(COLOR_BTNSHADOW), "buttons");
+        HBRUSH face_brush = CreateSolidBrush(face);
         for (int i = 0; i < 5; ++i) {
             RECT r = bar_button(wnd, dc, i);
-            FillRect(dc, &r, GetSysColorBrush(COLOR_BTNFACE));
+            FillRect(dc, &r, face_brush);
             // light top-left, dark bottom-right, black outline
             HPEN black = CreatePen(PS_SOLID, 1, RGB(0, 0, 0));
-            HPEN light = CreatePen(PS_SOLID, 1, RGB(255, 255, 255));
-            HPEN dark = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_BTNSHADOW));
+            HPEN light = CreatePen(PS_SOLID, 1, themed_ref(RGB(255, 255, 255), "buttons"));
+            HPEN dark = CreatePen(PS_SOLID, 1, shade);
             HGDIOBJ op = SelectObject(dc, black);
             HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
             Rectangle(dc, r.left, r.top, r.right, r.bottom);
@@ -1181,6 +1216,7 @@ private:
             DeleteObject(dark);
             DrawTextW(dc, bar_label(i), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
+        DeleteObject(face_brush);
         SelectObject(dc, old_font);
         BitBlt(wdc, 0, 0, cw, ch, dc, 0, 0, SRCCOPY);
         SelectObject(dc, old_bmp);
@@ -1343,19 +1379,19 @@ private:
                 if (g.thumb_h) sf.draw(a.thumb[state(sb_thumb)], thumb);
             } else {
                 // light rails, dark track; raised thumb with grip lines
-                sf.fill(RECT{0, 0, cw, ch}, premul(255, 200, 200, 212));
-                sf.fill(RECT{1, 0, cw - 1, ch}, premul(255, 60, 56, 64));
+                sf.fill(RECT{0, 0, cw, ch}, themed(200, 200, 212, "scrollbar backgrounds"));
+                sf.fill(RECT{1, 0, cw - 1, ch}, themed(60, 56, 64, "scrollbar backgrounds"));
                 if (g.thumb_h > 2) {
                     const bool down = e->sb_pressed == sb_thumb;
-                    sf.fill(thumb, premul(255, 24, 24, 24));
-                    sf.fill(RECT{0, thumb.top, cw - 1, thumb.bottom - 1}, down ? premul(255, 128, 128, 136) : premul(255, 255, 255, 255));
-                    sf.fill(RECT{1, thumb.top + 1, cw - 1, thumb.bottom - 1}, premul(255, 140, 140, 150));
-                    sf.fill(RECT{1, thumb.top + 1, cw - 2, thumb.bottom - 2}, down ? premul(255, 168, 168, 176) : premul(255, 196, 196, 204));
+                    sf.fill(thumb, themed(24, 24, 24, "scrollbar buttons"));
+                    sf.fill(RECT{0, thumb.top, cw - 1, thumb.bottom - 1}, down ? themed(128, 128, 136, "scrollbar buttons") : themed(255, 255, 255, "scrollbar buttons"));
+                    sf.fill(RECT{1, thumb.top + 1, cw - 1, thumb.bottom - 1}, themed(140, 140, 150, "scrollbar buttons"));
+                    sf.fill(RECT{1, thumb.top + 1, cw - 2, thumb.bottom - 2}, down ? themed(168, 168, 176, "scrollbar buttons") : themed(196, 196, 204, "scrollbar buttons"));
                     const int mid = (thumb.top + thumb.bottom) / 2;
                     for (int k = -1; k <= 1; ++k) {
                         const int y = mid + k * 3 - 1;
-                        sf.fill(RECT{2, y, cw - 3, y + 1}, premul(255, 96, 96, 104));
-                        sf.fill(RECT{2, y + 1, cw - 3, y + 2}, premul(255, 255, 255, 255));
+                        sf.fill(RECT{2, y, cw - 3, y + 1}, themed(96, 96, 104, "scrollbar buttons"));
+                        sf.fill(RECT{2, y + 1, cw - 3, y + 2}, themed(255, 255, 255, "scrollbar buttons"));
                     }
                 }
             }
