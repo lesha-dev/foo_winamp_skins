@@ -82,6 +82,7 @@ public:
         config::snap = checked(IDC_SNAP);
         config::snap_distance = dock_value();
         config::tooltips = checked(IDC_TOOLTIPS);
+        config::skin_cursors = checked(IDC_SKIN_CURSORS);
         config::format_main = text(IDC_FORMAT_MAIN);
         config::format_playlist = text(IDC_FORMAT_PL);
         config::format_playlist_shade = text(IDC_FORMAT_PL_SHADE);
@@ -101,6 +102,7 @@ public:
         CheckDlgButton(m_wnd, IDC_SNAP, BST_CHECKED);
         SetDlgItemInt(m_wnd, IDC_SNAP_PX, default_dock, FALSE);
         CheckDlgButton(m_wnd, IDC_TOOLTIPS, BST_CHECKED);
+        CheckDlgButton(m_wnd, IDC_SKIN_CURSORS, BST_CHECKED);
         uSetDlgItemText(m_wnd, IDC_FORMAT_MAIN, config::default_format_main);
         uSetDlgItemText(m_wnd, IDC_FORMAT_PL, config::default_format_playlist);
         uSetDlgItemText(m_wnd, IDC_FORMAT_PL_SHADE, config::default_format_playlist_shade);
@@ -148,6 +150,7 @@ private:
         SetDlgItemInt(m_wnd, IDC_SNAP_PX, static_cast<UINT>(config::snap_distance.get()), FALSE);
         SendDlgItemMessageW(m_wnd, IDC_SNAP_PX, EM_SETLIMITTEXT, 2, 0);
         CheckDlgButton(m_wnd, IDC_TOOLTIPS, config::tooltips.get() ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(m_wnd, IDC_SKIN_CURSORS, config::skin_cursors.get() ? BST_CHECKED : BST_UNCHECKED);
         uSetDlgItemText(m_wnd, IDC_FORMAT_MAIN, config::format_main.get());
         uSetDlgItemText(m_wnd, IDC_FORMAT_PL, config::format_playlist.get());
         uSetDlgItemText(m_wnd, IDC_FORMAT_PL_SHADE, config::format_playlist_shade.get());
@@ -227,6 +230,7 @@ private:
             || checked(IDC_SNAP) != config::snap.get()
             || dock_value() != static_cast<int>(config::snap_distance.get())
             || checked(IDC_TOOLTIPS) != config::tooltips.get()
+            || checked(IDC_SKIN_CURSORS) != config::skin_cursors.get()
             || text(IDC_FORMAT_MAIN) != config::format_main.get()
             || text(IDC_FORMAT_PL) != config::format_playlist.get()
             || text(IDC_FORMAT_PL_SHADE) != config::format_playlist_shade.get()

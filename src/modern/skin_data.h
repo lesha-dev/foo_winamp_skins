@@ -25,6 +25,12 @@ struct FontDef {
     int charwidth = 0, charheight = 0, hspacing = 0, vspacing = 0;
 };
 
+struct CursorDef {
+    std::string bitmap; // bitmap element id or file
+    std::string dir;    // XML file's directory, for a file name
+    int hotspot_x = 0, hotspot_y = 0;
+};
+
 struct ColorDef {
     COLORREF color = 0;
     std::string gammagroup;
@@ -66,6 +72,7 @@ public:
     // A bitmap element, or a file name used directly as image. Empty ref if unknown.
     BitmapRef bitmap(const std::string& id_or_file, const std::string& dir = {}) const;
     const FontDef* font(const std::string& id) const;
+    const CursorDef* cursor(const std::string& id) const;
     // A color element or a literal "r,g,b"; false if neither.
     bool color(const std::string& id_or_rgb, COLORREF& out) const;
     // A color through the active color theme's gamma group (plus its general group), as Winamp filters colors.
@@ -120,6 +127,7 @@ private:
     std::map<std::string, BitmapDef> m_bitmaps;
     std::map<std::string, FontDef> m_fonts;
     std::map<std::string, ColorDef> m_colors;
+    std::map<std::string, CursorDef> m_cursors;
     std::map<std::string, std::string> m_aliases;
     std::map<std::string, const XmlNode*> m_groupdefs;
     std::vector<std::unique_ptr<XmlNode>> m_added; // add_groupdef

@@ -205,6 +205,15 @@ void SkinData::read_elements(const XmlNode& elements) {
             d.gammagroup = to_lower(c.get("gammagroup"));
             m_colors[id] = std::move(d);
             if (!m_base) m_aliases.erase(id);
+        } else if (c.tag == "cursor") {
+            // Winamp reads only bitmap= (file="x.cur" does nothing there either).
+            if (id.empty() || c.get("bitmap").empty()) continue;
+            CursorDef d;
+            d.bitmap = c.get("bitmap");
+            d.dir = c.dir;
+            d.hotspot_x = c.get_int("hotspot_x");
+            d.hotspot_y = c.get_int("hotspot_y");
+            m_cursors[id] = std::move(d);
         } else if (c.tag == "elementalias") {
             if (!id.empty()) m_aliases[id] = to_lower(c.get("target"));
         }
@@ -270,6 +279,17 @@ void SkinData::set_gamma_set(const std::string& id) {
     if (m_gamma == id) return;
     m_gamma = id;
     m_images.clear();
+}
+
+const CursorDef* SkinData::cursor(const std::string& id) const {
+    std::string key = to_lower(id);
+    for (int guard = 0; guard < 8; ++guard) {
+        auto a = m_aliases.find(key);
+        if (a == m_aliases.end()) break;
+        key = a->second;
+    }
+    auto it = m_cursors.find(key);
+    return it == m_cursors.end() ? nullptr : &it->second;
 }
 
 const BitmapDef* SkinData::bitmap_def(const std::string& id) const {

@@ -322,7 +322,90 @@ private:
             if (w->wnd) DestroyWindow(w->wnd);
         m_windows.clear();
         m_engine.reset();
+        clear_cursors();
         m_unloading = false;
+    }
+
+    // Skin cursors (<cursor id= bitmap= hotspot_x= hotspot_y=>), built on first use.
+    void clear_cursors() {
+        for (auto& [id, c] : m_cursors)
+            if (c) DestroyCursor(c);
+        m_cursors.clear();
+    }
+
+    HCURSOR skin_cursor(const std::string& id) {
+        const std::string key = to_lower(id);
+        if (auto it = m_cursors.find(key); it != m_cursors.end()) return it->second;
+        HCURSOR& out = m_cursors[key];
+        const CursorDef* d = m_engine ? m_engine->skin().cursor(key) : nullptr;
+        if (!d) return out;
+        const BitmapRef b = m_engine->skin().bitmap(d->bitmap, d->dir);
+        if (!b) return out;
+        const int cw = b.width(), ch = b.height();
+        BITMAPV5HEADER bh{};
+        bh.bV5Size = sizeof bh;
+        bh.bV5Width = cw;
+        bh.bV5Height = -ch;
+        bh.bV5Planes = 1;
+        bh.bV5BitCount = 32;
+        bh.bV5Compression = BI_BITFIELDS;
+        bh.bV5RedMask = 0x00FF0000;
+        bh.bV5GreenMask = 0x0000FF00;
+        bh.bV5BlueMask = 0x000000FF;
+        bh.bV5AlphaMask = 0xFF000000;
+        void* bits = nullptr;
+        HDC dc = GetDC(nullptr);
+        HBITMAP color = CreateDIBSection(dc, reinterpret_cast<BITMAPINFO*>(&bh), DIB_RGB_COLORS, &bits, nullptr, 0);
+        ReleaseDC(nullptr, dc);
+        if (!color) return out;
+        auto* px = static_cast<uint32_t*>(bits);
+        for (int y = 0; y < ch; ++y)
+            for (int x = 0; x < cw; ++x) {
+                const uint32_t p = b.pixel(x, y); // premultiplied; cursors want straight alpha
+                const uint32_t a = p >> 24;
+                uint32_t r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, bl = p & 0xFF;
+                if (a && a < 255) {
+                    r = std::min(255u, r * 255 / a);
+                    g = std::min(255u, g * 255 / a);
+                    bl = std::min(255u, bl * 255 / a);
+                }
+                px[size_t(y) * cw + x] = a << 24 | r << 16 | g << 8 | bl;
+            }
+        HBITMAP mask = CreateBitmap(cw, ch, 1, 1, nullptr);
+        ICONINFO ii{};
+        ii.fIcon = FALSE;
+        ii.xHotspot = static_cast<DWORD>(std::clamp(d->hotspot_x, 0, cw - 1));
+        ii.yHotspot = static_cast<DWORD>(std::clamp(d->hotspot_y, 0, ch - 1));
+        ii.hbmMask = mask;
+        ii.hbmColor = color;
+        out = reinterpret_cast<HCURSOR>(CreateIconIndirect(&ii));
+        DeleteObject(mask);
+        DeleteObject(color);
+        return out;
+    }
+
+    // An object's cursor= value: a Windows IDC_* name, or (with skinned cursors on) a skin cursor.
+    HCURSOR object_cursor(const std::string& id) {
+        static const std::pair<const char*, LPCWSTR> system[] = {
+            {"idc_arrow", IDC_ARROW},   {"idc_sizens", IDC_SIZENS},   {"idc_sizewe", IDC_SIZEWE},
+            {"idc_sizenwse", IDC_SIZENWSE}, {"idc_sizenesw", IDC_SIZENESW}, {"idc_sizeall", IDC_SIZEALL},
+            {"idc_ibeam", IDC_IBEAM},   {"idc_wait", IDC_WAIT},       {"idc_cross", IDC_CROSS},
+            {"idc_uparrow", IDC_UPARROW}, {"idc_no", IDC_NO},         {"idc_hand", IDC_HAND},
+            {"idc_appstarting", IDC_APPSTARTING}, {"idc_help", IDC_HELP},
+        };
+        const std::string key = to_lower(id);
+        for (const auto& [name, idc] : system)
+            if (key == name) return LoadCursorW(nullptr, idc);
+        return config::skin_cursors.get() ? skin_cursor(key) : nullptr;
+    }
+
+    // Size cursor over a resize layer (as Winamp's Layer).
+    static LPCWSTR resize_cursor(const std::string& mode) {
+        if (mode == "bottomright" || mode == "topleft") return IDC_SIZENWSE;
+        if (mode == "bottomleft" || mode == "topright") return IDC_SIZENESW;
+        if (mode == "right" || mode == "left") return IDC_SIZEWE;
+        if (mode == "bottom" || mode == "top") return IDC_SIZENS;
+        return nullptr;
     }
 
     void switch_skin(const std::wstring& path) {
@@ -432,6 +515,7 @@ private:
     // Our windows over the skin: the playlist bar and scrollbar copy its (now recolored) art, the list
     // takes its colors from it.
     void color_theme_changed() override {
+        clear_cursors(); // rebuilt with the new gamma
         const ListColors colors = list_colors();
         for (auto& [l, w] : m_windows) {
             if (l->shown && w->wnd) {
@@ -1818,11 +1902,26 @@ private:
                 POINT cp;
                 GetCursorPos(&cp);
                 ScreenToClient(wnd, &cp);
-                for (GuiObject* o = hit(w, cp); o && o != l; o = o->parent())
+                GuiObject* top = hit(w, cp);
+                for (GuiObject* o = top; o && o != l; o = o->parent())
                     if (o->wants_hand_cursor(cp)) {
                         SetCursor(LoadCursorW(nullptr, IDC_HAND));
                         return TRUE;
                     }
+                // The nearest cursor= up from the hovered object (groups set it for their contents),
+                // else a resize layer's size cursor.
+                for (GuiObject* o = top; o && o != l; o = o->parent()) {
+                    if (!o->cursor.empty())
+                        if (HCURSOR c = object_cursor(o->cursor)) {
+                            SetCursor(c);
+                            return TRUE;
+                        }
+                    if (!o->resize_mode.empty() && l->resizable)
+                        if (LPCWSTR c = resize_cursor(o->resize_mode)) {
+                            SetCursor(LoadCursorW(nullptr, c));
+                            return TRUE;
+                        }
+                }
             }
             break;
         case WM_MOUSEWHEEL: {
@@ -1880,6 +1979,7 @@ private:
     titleformat_object::ptr m_title_script;
     metadb_handle_ptr m_last_played; // shown after playback stops when nothing is focused
     HFONT m_pl_font = nullptr;       // playlist_font()
+    std::map<std::string, HCURSOR> m_cursors; // skin_cursor(), lowercase id
     bool m_sync_pending = false;
     bool m_unloading = false;
 };

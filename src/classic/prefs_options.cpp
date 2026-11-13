@@ -34,7 +34,6 @@ public:
         config::double_size_all = checked(IDC_DSIZE_ALL);
         config::clutterbar = checked(IDC_CLUTTERBAR);
         config::oldschool_pl_buttons = checked(IDC_OLDSCHOOL_PL);
-        config::skin_cursors = checked(IDC_SKIN_CURSORS);
         config::title_easter_egg = checked(IDC_TITLE_EGG);
         config::title_bitmap_font = checked(IDC_TITLE_BITMAP);
         config::title_font_alt = checked(IDC_TITLE_ALT);
@@ -51,7 +50,6 @@ public:
         CheckRadioButton(m_wnd, IDC_DSIZE_ALL, IDC_DSIZE_EACH, IDC_DSIZE_ALL);
         CheckDlgButton(m_wnd, IDC_CLUTTERBAR, BST_CHECKED);
         CheckDlgButton(m_wnd, IDC_OLDSCHOOL_PL, BST_UNCHECKED);
-        CheckDlgButton(m_wnd, IDC_SKIN_CURSORS, BST_CHECKED);
         CheckDlgButton(m_wnd, IDC_TITLE_EGG, BST_UNCHECKED);
         CheckDlgButton(m_wnd, IDC_TITLE_BITMAP, BST_CHECKED);
         CheckDlgButton(m_wnd, IDC_TITLE_ALT, BST_UNCHECKED);
@@ -92,7 +90,6 @@ private:
         CheckRadioButton(m_wnd, IDC_DSIZE_ALL, IDC_DSIZE_EACH, config::double_size_all.get() ? IDC_DSIZE_ALL : IDC_DSIZE_EACH);
         CheckDlgButton(m_wnd, IDC_CLUTTERBAR, config::clutterbar.get() ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(m_wnd, IDC_OLDSCHOOL_PL, config::oldschool_pl_buttons.get() ? BST_CHECKED : BST_UNCHECKED);
-        CheckDlgButton(m_wnd, IDC_SKIN_CURSORS, config::skin_cursors.get() ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(m_wnd, IDC_TITLE_EGG, config::title_easter_egg.get() ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(m_wnd, IDC_TITLE_BITMAP, config::title_bitmap_font.get() ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(m_wnd, IDC_TITLE_ALT, config::title_font_alt.get() ? BST_CHECKED : BST_UNCHECKED);
@@ -114,7 +111,6 @@ private:
             || checked(IDC_DSIZE_ALL) != config::double_size_all.get()
             || checked(IDC_CLUTTERBAR) != config::clutterbar.get()
             || checked(IDC_OLDSCHOOL_PL) != config::oldschool_pl_buttons.get()
-            || checked(IDC_SKIN_CURSORS) != config::skin_cursors.get()
             || checked(IDC_TITLE_EGG) != config::title_easter_egg.get()
             || checked(IDC_TITLE_BITMAP) != config::title_bitmap_font.get()
             || checked(IDC_TITLE_ALT) != config::title_font_alt.get();

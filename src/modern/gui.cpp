@@ -77,6 +77,7 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "ghost") ghost = parse_bool(v);
     else if (n == "move") move = parse_bool(v);
     else if (n == "tooltip") tooltip = widen(v);
+    else if (n == "cursor") cursor = v;
     else if (n == "rectrgn") rectrgn = parse_bool(v);
     else if (n == "sysregion") sysregion_off = parse_int(v, 1) == 0;
     else if (n == "dblclickaction") dblclick_action = v;
@@ -471,7 +472,7 @@ bool Layer::apply_param(const std::string& n, const std::string& v) {
         resize_mode = to_lower(v);
         return true;
     }
-    if (n == "region" || n == "quality" || n == "cursor") return true;
+    if (n == "region" || n == "quality") return true;
     return GuiObject::apply_param(n, v);
 }
 

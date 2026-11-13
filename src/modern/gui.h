@@ -57,6 +57,7 @@ public:
     bool move = false;   // dragging moves the window
     int alpha = 255;
     std::wstring tooltip;
+    std::string cursor; // cursor element id or a Windows IDC_* name
     std::string resize_mode; // layer resize="bottomright"...: drag resizes the layout
     bool rectrgn = false;
     bool sysregion_off = false;

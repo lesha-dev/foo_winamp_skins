@@ -1,17 +1,63 @@
 # TODO
 
+## Now
+- Main Window
+      - visualization differs
+      - shortcuts
+      - common menu
+      - header jumps
+- Check Equalizer
+      - RMB
+            - menu structure as in classics
+- Lock UI
+- Thinger
+- cursors
+- Settings
+      - Chose skin
+            - About section
+      - Set default skin
+      - font size
+      - Check bold font on bigger sizes
+      - Check W's
+- Take border color from theme
+- Click on Time Menu (elapsed/remaining)
+- Sync with classic features
+- Sync with W sources
+- Window thumbnail: controls
+- Tooltips
+- window checklist:
+      - all buttons
+      - tooltips
+      - clicks
+      - doubleclicks
+      - drag
+      - rmb
+      - common menu
+      - resize
+      - snap
+      - minimize
+      - colors
+      - themes
+      - subskins
+      - header reaction
+
+
 ## Backlog
-- [ ] EQ: AUTO button is a toggle only (no per-track presets, keyed by file path, applied on track start). Preset load/save is via .feq files.
 - [ ] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.
-- [ ] (On request) Tray icon and notifications: tray/notifications are per-UI (Default UI's settings are private to foo_ui_std), so this needs our own options (minimize/close behaviour, tray icon mode, notifications).
-- [ ] (On request) "Show now playing" does nothing (would show the tray notification).
 - [ ] Rename default panels
-- [ ] Pick up current Playlist layout for Default UI's Playlist
-- [ ] PR into Columns UI to support colors override
 - [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel
 - [ ] New panels are opened somewhere over the display edge and one below the other
-- [ ] AIMP skins
+- [ ] Support AIMP skins
+- [ ] Lock: hide close button, disable resize
+- [ ] Hacks for Default UI and Columns UI
+      - [ ] Pick up current Playlist layout for Default UI's Playlist
+      - [ ] Force fonts and colors to Columns UI
+- [ ] When there are too many skins, there's no way to fit them into menu
 
+## Low priority
+- [ ] EQ: AUTO button is a toggle only (no per-track presets, keyed by file path, applied on track start). Preset load/save is via .feq files.
+- [ ] (On request) Tray icon and notifications: tray/notifications are per-UI (Default UI's settings are private to foo_ui_std), so this needs our own options (minimize/close behaviour, tray icon mode, notifications).
+- [ ] (On request) "Show now playing" does nothing (would show the tray notification).
 
 ## Done
 - [x] 1. Skin loader (.wsz/.zip/folder, BMP decode, viscolor/pledit/region parsing)
@@ -95,3 +141,4 @@
   - [x] Visualizer: clicking should cycle modes only while playing.
   - [x] Playlist: Bigger/smaller font.
 - [x] Check compatibility with Columns UI
+- [x] PR into Columns UI to support colors override
