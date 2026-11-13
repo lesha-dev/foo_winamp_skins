@@ -277,17 +277,57 @@ void WasabiContainer::paint(Surface& s, int a) {
             s.fill(RECT{f.left, f.top, f.right, f.top + 1}, line);
         }
     } else {
-        int x = r.left;
-        for (int i = 0; i < int(tab_names.size()) && m_engine; ++i) {
-            const int tw = m_engine->measure_text(tab_names[i], style) + 16;
-            const RECT t{x, r.top, x + tw, r.top + tab_h};
-            s.fill(t, i == current_tab ? premul(al, 220, 220, 230) : premul(al, 170, 170, 185));
-            frame(t);
-            style.align = "center";
-            m_engine->draw_text(s, t, tab_names[i], style, a, 0);
-            x += tw + 1;
+        // Minimal tabs: single-line edges; the selected tab is open at the bottom and has no fill, so it
+        // merges with the page under it; the others sit 3 px lower, slightly darkened. Text colors come
+        // from the skin's scheme.
+        const uint32_t line = premul(al, 90, 90, 90);
+        auto scheme = [&](std::initializer_list<const char*> ids, COLORREF def) {
+            COLORREF c;
+            for (const char* id : ids)
+                if (m_engine && m_engine->skin().color(id, c)) return c;
+            return def;
+        };
+        // Winamp's tab text: wasabi.text.color (white) when selected, 200,200,200 otherwise, both through
+        // the color theme's "Text" group (e.g. Mini Me's default theme makes the inactive ones pink).
+        const COLORREF text_sel = m_engine ? m_engine->skin().filter_color(scheme({"wasabi.text.color"}, RGB(255, 255, 255)), "text") : RGB(255, 255, 255);
+        const COLORREF text_off = m_engine ? m_engine->skin().filter_color(RGB(200, 200, 200), "text") : RGB(200, 200, 200);
+        const int bar = r.top + tab_h; // the page's top line
+        int sel_l = 0, sel_r = 0;
+        // Neighbours share their 1 px edge; the selected tab is drawn last, over its neighbours' edges.
+        std::vector<int> lefts;
+        for (int i = 0, x = r.left; i < int(tab_names.size()) && m_engine; ++i) {
+            lefts.push_back(x);
+            x += m_engine->measure_text(tab_names[i], style) + 16 - 1;
         }
-        frame(RECT{r.left, r.top + tab_h, r.right, r.bottom});
+        std::vector<int> order;
+        for (int i = 0; i < int(lefts.size()); ++i)
+            if (i != current_tab) order.push_back(i);
+        if (current_tab >= 0 && current_tab < int(lefts.size())) order.push_back(current_tab);
+        for (int i : order) {
+            const int x = lefts[i];
+            const int tw = m_engine->measure_text(tab_names[i], style) + 16;
+            const bool sel = i == current_tab;
+            const RECT t{x, sel ? r.top : r.top + 3, x + tw, bar};
+            if (!sel) s.fill(RECT{t.left + 1, t.top + 1, t.right - 1, t.bottom}, premul(uint8_t(al * 28 / 255), 0, 0, 0));
+            s.fill(RECT{t.left, t.top, t.right, t.top + 1}, line);
+            s.fill(RECT{t.left, t.top, t.left + 1, sel ? bar + 1 : bar}, line);
+            s.fill(RECT{t.right - 1, t.top, t.right, sel ? bar + 1 : bar}, line);
+            if (sel) sel_l = t.left + 1, sel_r = t.right - 1;
+            style.align = "center";
+            style.color = sel ? text_sel : text_off;
+            m_engine->draw_text(s, RECT{t.left, t.top + (sel ? 0 : 1), t.right, bar + (sel ? 0 : 1)}, tab_names[i], style, a, 0);
+        }
+        // The page: its top line stops under the selected tab.
+        const RECT f{r.left, bar, r.right, r.bottom};
+        s.fill(RECT{f.left, f.bottom - 1, f.right, f.bottom}, line);
+        s.fill(RECT{f.left, f.top, f.left + 1, f.bottom}, line);
+        s.fill(RECT{f.right - 1, f.top, f.right, f.bottom}, line);
+        if (sel_r > sel_l) {
+            s.fill(RECT{f.left, f.top, sel_l, f.top + 1}, line);
+            s.fill(RECT{sel_r, f.top, f.right, f.top + 1}, line);
+        } else {
+            s.fill(RECT{f.left, f.top, f.right, f.top + 1}, line);
+        }
     }
     paint_children(s, a);
 }
@@ -311,7 +351,7 @@ bool WasabiContainer::on_mouse_down(POINT p, MouseButton b) {
             select_tab(i);
             return true;
         }
-        x += tw + 1;
+        x += tw - 1; // shared edge, as painted
     }
     return true;
 }

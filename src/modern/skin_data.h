@@ -68,6 +68,9 @@ public:
     const FontDef* font(const std::string& id) const;
     // A color element or a literal "r,g,b"; false if neither.
     bool color(const std::string& id_or_rgb, COLORREF& out) const;
+    // A color through the active color theme's gamma group (plus its general group), as Winamp filters colors.
+    COLORREF filter_color(COLORREF c, const std::string& gammagroup) const;
+    GammaGroup gamma_for(const std::string& gammagroup) const;
 
     const XmlNode* groupdef(const std::string& id) const;
     // Registers a group definition made by the engine (kept alive by the skin).

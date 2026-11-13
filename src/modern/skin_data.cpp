@@ -292,29 +292,40 @@ const Bitmap* SkinData::image(const std::string& path, const std::string& gammag
         Bitmap b = decode_bitmap(data->data(), data->size());
         if (!b.empty()) {
             if (path.size() > 4 && path.compare(path.size() - 4, 4, ".bmp") == 0) key_magenta(b);
-            // color theme
-            const GammaSet* set = nullptr;
-            for (const auto& s : m_gamma_sets)
-                if (iequals(s.id, m_gamma)) set = &s;
-            if (set) {
-                GammaGroup g;
-                auto general = set->groups.find("general");
-                if (general != set->groups.end()) g = general->second;
-                auto gi = gammagroup.empty() ? set->groups.end() : set->groups.find(gammagroup);
-                if (gi != set->groups.end()) {
-                    g.r = std::clamp(g.r + gi->second.r, -4095, 4095);
-                    g.g = std::clamp(g.g + gi->second.g, -4095, 4095);
-                    g.b = std::clamp(g.b + gi->second.b, -4095, 4095);
-                    g.gray = g.gray | gi->second.gray;
-                    g.boost = g.boost || gi->second.boost;
-                }
-                apply_gamma(b, g);
-            }
+            apply_gamma(b, gamma_for(gammagroup)); // color theme
             img = std::make_shared<Bitmap>(std::move(b));
         }
     }
     m_images[key] = img;
     return img.get();
+}
+
+GammaGroup SkinData::gamma_for(const std::string& gammagroup) const {
+    GammaGroup g;
+    const GammaSet* set = nullptr;
+    for (const auto& s : m_gamma_sets)
+        if (iequals(s.id, m_gamma)) set = &s;
+    if (!set) return g;
+    auto general = set->groups.find("general");
+    if (general != set->groups.end()) g = general->second;
+    auto gi = gammagroup.empty() ? set->groups.end() : set->groups.find(to_lower(gammagroup));
+    if (gi != set->groups.end()) {
+        g.r = std::clamp(g.r + gi->second.r, -4095, 4095);
+        g.g = std::clamp(g.g + gi->second.g, -4095, 4095);
+        g.b = std::clamp(g.b + gi->second.b, -4095, 4095);
+        g.gray = g.gray | gi->second.gray;
+        g.boost = g.boost || gi->second.boost;
+    }
+    return g;
+}
+
+COLORREF SkinData::filter_color(COLORREF c, const std::string& gammagroup) const {
+    Bitmap b;
+    b.w = b.h = 1;
+    b.px.assign(1, 0xFF000000u | (uint32_t(GetRValue(c)) << 16) | (uint32_t(GetGValue(c)) << 8) | GetBValue(c));
+    apply_gamma(b, gamma_for(gammagroup));
+    const uint32_t p = b.px[0];
+    return RGB((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
 }
 
 BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir) const {
