@@ -73,6 +73,17 @@ public:
     GammaGroup gamma_for(const std::string& gammagroup) const;
     // A skin color through the color theme: the color's own gammagroup, else default_group.
     bool themed_color(const std::string& id, COLORREF& out, const std::string& default_group) const;
+    // A list's background through the color theme: an explicit list color, else the average of the
+    // list background bitmap Winamp tiles ("Display Backgrounds"), else def in that group.
+    COLORREF list_background(COLORREF def) const;
+    // A button face through the color theme: the average of the skin's button art ("Buttons"), else def
+    // in that group.
+    COLORREF button_face(COLORREF def, bool pressed = false) const;
+    // Button text: the skin's button text color through the theme, or a light one when that wouldn't
+    // read on the face (e.g. the darker pressed face).
+    COLORREF button_text(COLORREF face) const;
+    // Average opaque color of a skin bitmap (as themed); false when it has none.
+    bool bitmap_average(const std::string& id, COLORREF& out) const;
 
     const XmlNode* groupdef(const std::string& id) const;
     // Registers a group definition made by the engine (kept alive by the skin).

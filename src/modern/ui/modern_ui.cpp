@@ -169,6 +169,7 @@ struct LayoutWindow {
         HWND bar = nullptr;
         Ref<GuiObject> status;
         RECT bar_layout{};    // layout coordinates
+        int bar_pressed = -1; // the button whose menu is open (drawn down)
         RECT bar_placed{};
         bool bar_shown = false;
         // Skinned vertical scrollbar beside the list, always shown (the element's own one is clipped off).
@@ -976,22 +977,7 @@ private:
             out = skin.filter_color(out, group); // our default, themed too
             return false;
         };
-        // Winamp's lists tile the skin's list background bitmap ("Display Backgrounds"): its average color.
-        if (!pick({"wasabi.list.background", "pledit.bgcolor"}, c.background, "display backgrounds"))
-            for (const char* id : {"wasabi.list.background", "studio.list.background"})
-                if (const BitmapRef bmp = skin.bitmap(id)) {
-                    uint64_t r = 0, g = 0, b = 0, n = 0;
-                    for (int y = 0; y < bmp.height(); ++y)
-                        for (int x = 0; x < bmp.width(); ++x) {
-                            const uint32_t p = bmp.pixel(x, y);
-                            if ((p >> 24) == 0) continue;
-                            r += (p >> 16) & 0xFF, g += (p >> 8) & 0xFF, b += p & 0xFF, ++n;
-                        }
-                    if (n) {
-                        c.background = RGB(BYTE(r / n), BYTE(g / n), BYTE(b / n));
-                        break;
-                    }
-                }
+        c.background = skin.list_background(c.background);
         pick({"pledit.text", "wasabi.list.text"}, c.text, "text");
         if (!pick({"pledit.text.current", "wasabi.list.text.current"}, c.current, "text")) c.current = c.text;
         if (!pick({"wasabi.list.item.selected", "wasabi.list.text.selected.background", "studio.list.item.selected"}, c.selected_bg, "text backgrounds"))
@@ -1182,22 +1168,22 @@ private:
         blit(dc, bg);
         HGDIOBJ old_font = SelectObject(dc, bar_font());
         SetBkMode(dc, TRANSPARENT);
-        // Colors through the color theme: faces in "Buttons", text in "Text" (or the skin's button text color).
-        COLORREF text = RGB(0, 0, 0);
-        if (!(g_ui && g_ui->m_engine && (g_ui->m_engine->skin().themed_color("wasabi.button.text", text, "text") ||
-                                         g_ui->m_engine->skin().themed_color("studio.button.text", text, "text"))))
-            text = themed_ref(text, "text");
-        SetTextColor(dc, text);
-        const COLORREF face = themed_ref(GetSysColor(COLOR_BTNFACE), "buttons");
+        // Colors through the color theme: faces from the skin's button art ("Buttons"), text in "Text".
+        const SkinData* skin = g_ui && g_ui->m_engine ? &g_ui->m_engine->skin() : nullptr;
         const COLORREF shade = themed_ref(GetSysColor(COLOR_BTNSHADOW), "buttons");
-        HBRUSH face_brush = CreateSolidBrush(face);
+        const COLORREF hilite = themed_ref(RGB(255, 255, 255), "buttons");
         for (int i = 0; i < 5; ++i) {
             RECT r = bar_button(wnd, dc, i);
+            const bool down = e && e->bar_pressed == i;
+            const COLORREF face = skin ? skin->button_face(GetSysColor(COLOR_BTNFACE), down) : GetSysColor(down ? COLOR_BTNSHADOW : COLOR_BTNFACE);
+            SetTextColor(dc, skin ? skin->button_text(face) : RGB(0, 0, 0));
+            HBRUSH face_brush = CreateSolidBrush(face);
             FillRect(dc, &r, face_brush);
-            // light top-left, dark bottom-right, black outline
+            DeleteObject(face_brush);
+            // up: light top-left, dark bottom-right; down: the other way round. Black outline.
             HPEN black = CreatePen(PS_SOLID, 1, RGB(0, 0, 0));
-            HPEN light = CreatePen(PS_SOLID, 1, themed_ref(RGB(255, 255, 255), "buttons"));
-            HPEN dark = CreatePen(PS_SOLID, 1, shade);
+            HPEN light = CreatePen(PS_SOLID, 1, down ? shade : hilite);
+            HPEN dark = CreatePen(PS_SOLID, 1, down ? hilite : shade);
             HGDIOBJ op = SelectObject(dc, black);
             HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
             Rectangle(dc, r.left, r.top, r.right, r.bottom);
@@ -1214,9 +1200,9 @@ private:
             DeleteObject(black);
             DeleteObject(light);
             DeleteObject(dark);
+            if (down) OffsetRect(&r, 1, 1);
             DrawTextW(dc, bar_label(i), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
-        DeleteObject(face_brush);
         SelectObject(dc, old_font);
         BitBlt(wdc, 0, 0, cw, ch, dc, 0, 0, SRCCOPY);
         SelectObject(dc, old_bmp);
@@ -1271,6 +1257,19 @@ private:
         }
         ReleaseDC(wnd, dc);
         if (hit < 0) return;
+        // Drawn down while its menu is open.
+        auto [lw, emb] = embedded_of(wnd);
+        if (emb) {
+            emb->bar_pressed = hit;
+            RedrawWindow(wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+        }
+        struct Release {
+            HWND wnd;
+            ~Release() {
+                if (auto [lw2, e2] = embedded_of(wnd); e2) e2->bar_pressed = -1;
+                InvalidateRect(wnd, nullptr, FALSE);
+            }
+        } release{wnd};
         const auto menu = static_cast<playlist_actions::Menu>(hit);
         HMENU m = CreatePopupMenu();
         for (int k = 0; k < playlist_actions::item_count(menu); ++k)

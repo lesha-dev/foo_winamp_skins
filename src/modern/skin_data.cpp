@@ -395,6 +395,50 @@ bool SkinData::themed_color(const std::string& id, COLORREF& out, const std::str
     return true;
 }
 
+bool SkinData::bitmap_average(const std::string& id, COLORREF& out) const {
+    const BitmapRef bmp = bitmap(id);
+    if (!bmp) return false;
+    uint64_t r = 0, g = 0, b = 0, n = 0;
+    for (int y = 0; y < bmp.height(); ++y)
+        for (int x = 0; x < bmp.width(); ++x) {
+            const uint32_t p = bmp.pixel(x, y);
+            if ((p >> 24) == 0) continue;
+            r += (p >> 16) & 0xFF, g += (p >> 8) & 0xFF, b += p & 0xFF, ++n;
+        }
+    if (!n) return false;
+    out = RGB(BYTE(r / n), BYTE(g / n), BYTE(b / n));
+    return true;
+}
+
+COLORREF SkinData::list_background(COLORREF def) const {
+    COLORREF c;
+    for (const char* id : {"wasabi.list.background", "pledit.bgcolor"})
+        if (themed_color(id, c, "display backgrounds")) return c;
+    for (const char* id : {"wasabi.list.background", "studio.list.background"})
+        if (bitmap_average(id, c)) return c;
+    return filter_color(def, "display backgrounds");
+}
+
+COLORREF SkinData::button_face(COLORREF def, bool pressed) const {
+    COLORREF c;
+    for (const char* id : pressed ? std::initializer_list<const char*>{"wasabi.button.pressed.center", "studio.button.pressed.middle"}
+                                  : std::initializer_list<const char*>{"wasabi.button.center", "studio.button.middle"})
+        if (bitmap_average(id, c)) return c;
+    if (pressed) {
+        const COLORREF f = button_face(def, false);
+        return RGB(GetRValue(f) * 4 / 5, GetGValue(f) * 4 / 5, GetBValue(f) * 4 / 5);
+    }
+    return filter_color(def, "buttons");
+}
+
+COLORREF SkinData::button_text(COLORREF face) const {
+    COLORREF t = RGB(0, 0, 0);
+    if (!themed_color("wasabi.button.text", t, "text") && !themed_color("studio.button.text", t, "text")) t = filter_color(t, "text");
+    auto lum = [](COLORREF c) { return (GetRValue(c) * 3 + GetGValue(c) * 6 + GetBValue(c)) / 10; };
+    if (std::abs(lum(t) - lum(face)) < 90) t = lum(face) < 128 ? filter_color(RGB(240, 240, 240), "text") : RGB(0, 0, 0);
+    return t;
+}
+
 void SkinData::add_groupdef(std::unique_ptr<XmlNode> def) {
     m_groupdefs[to_lower(def->get("id"))] = def.get();
     m_added.push_back(std::move(def));

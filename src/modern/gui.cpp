@@ -943,17 +943,18 @@ int ThemesList::item_at(POINT p) const {
 
 void ThemesList::paint(Surface& s, int a) {
     if (!m_engine) return;
-    auto col = [&](std::initializer_list<const char*> ids, COLORREF def) {
+    // Through the color theme, with Winamp's groups for list colors (a color's own group wins).
+    auto col = [&](std::initializer_list<const char*> ids, COLORREF def, const char* group) {
         COLORREF c;
         for (const char* id : ids)
-            if (m_engine->skin().color(id, c)) return c;
-        return def;
+            if (m_engine->skin().themed_color(id, c, group)) return c;
+        return m_engine->skin().filter_color(def, group);
     };
     auto fill = [&](const RECT& r, COLORREF c) { s.fill(r, premul(uint8_t(a), GetRValue(c), GetGValue(c), GetBValue(c))); };
-    const COLORREF bg = col({"wasabi.list.background"}, RGB(255, 255, 255));
-    const COLORREF fg = col({"wasabi.list.text"}, RGB(0, 0, 0));
-    const COLORREF sel_bg = col({"wasabi.list.item.selected", "wasabi.list.text.selected.background"}, RGB(0, 0, 128));
-    const COLORREF sel_fg = col({"wasabi.list.text.selected"}, RGB(255, 255, 255));
+    const COLORREF bg = m_engine->skin().list_background(RGB(255, 255, 255));
+    const COLORREF fg = col({"wasabi.list.text", "studio.list.text"}, RGB(0, 0, 0), "text");
+    const COLORREF sel_bg = col({"wasabi.list.item.selected", "wasabi.list.text.selected.background", "studio.list.item.selected"}, RGB(0, 0, 128), "text backgrounds");
+    const COLORREF sel_fg = col({"wasabi.list.text.selected", "wasabi.list.item.selected.fg", "studio.list.item.selected.fg"}, RGB(255, 255, 255), "text");
     fill(m_rect, bg);
     const auto v = items();
     const std::string& cur = m_engine->skin().gamma_set();

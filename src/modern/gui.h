@@ -409,8 +409,10 @@ public:
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
     void on_mouse_up(POINT p, MouseButton b) override;
+    void on_mouse_move(POINT p) override;
     bool wants_capture() const override { return true; }
     int auto_height() const override;
+    bool down_inside = false; // pressed and the mouse still over it: drawn down
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;

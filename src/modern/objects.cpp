@@ -135,28 +135,46 @@ int WasabiObject::auto_height() const { return 16; }
 
 void WasabiObject::paint(Surface& s, int a) {
     // Plain flat look: only interactive kinds draw anything; frames and titlebars stay transparent.
+    // Our colors through the color theme: faces in "Buttons", text in "Text".
+    auto themed = [&](COLORREF c, const char* group) { return m_engine ? m_engine->skin().filter_color(c, group) : c; };
+    auto pm = [](int alpha, COLORREF c) { return premul(uint8_t(alpha), GetRValue(c), GetGValue(c), GetBValue(c)); };
     if (kind == "button") {
-        s.fill(m_rect, premul(uint8_t(160 * a / 255), 60, 60, 60));
+        // The same look as our playlist bar buttons: black outline, raised face, theme colors.
         const RECT r = m_rect;
-        s.fill(RECT{r.left, r.top, r.right, r.top + 1}, premul(uint8_t(a), 120, 120, 120));
-        s.fill(RECT{r.left, r.bottom - 1, r.right, r.bottom}, premul(uint8_t(a), 20, 20, 20));
+        if (r.right - r.left < 4 || r.bottom - r.top < 4) return;
+        const bool down = kind == "button" && down_inside;
+        const uint32_t black = premul(uint8_t(a), 0, 0, 0);
+        const COLORREF face_c = m_engine ? m_engine->skin().button_face(GetSysColor(COLOR_BTNFACE), down) : GetSysColor(COLOR_BTNFACE);
+        const uint32_t face = pm(a, face_c);
+        const uint32_t hilite = pm(a, themed(RGB(255, 255, 255), "buttons"));
+        const uint32_t shade = pm(a, themed(GetSysColor(COLOR_BTNSHADOW), "buttons"));
+        const uint32_t light = down ? shade : hilite, dark = down ? hilite : shade; // down: sunken
+        s.fill(r, black);
+        s.fill(RECT{r.left + 1, r.top + 1, r.right - 1, r.bottom - 1}, face);
+        s.fill(RECT{r.left + 1, r.top + 1, r.right - 1, r.top + 2}, light);    // top
+        s.fill(RECT{r.left + 1, r.top + 1, r.left + 2, r.bottom - 1}, light);  // left
+        s.fill(RECT{r.left + 1, r.bottom - 2, r.right - 1, r.bottom - 1}, dark); // bottom
+        s.fill(RECT{r.right - 2, r.top + 1, r.right - 1, r.bottom - 1}, dark);   // right
         if (!text.empty() && m_engine) {
             Text style(m_engine, cls::Text, nullptr);
-            style.font = "Arial";
-            style.font_size = 13;
+            style.font = "Tahoma";
+            style.font_size = 15; // 11 px, as the bar's
             style.align = "center";
-            style.color = RGB(230, 230, 230);
-            m_engine->draw_text(s, m_rect, text, style, a, 0);
+            style.valign = "center";
+            style.color = m_engine->skin().button_text(face_c);
+            RECT tr = m_rect;
+            if (down) OffsetRect(&tr, 1, 1);
+            m_engine->draw_text(s, tr, text, style, a, 0);
         }
     } else if (kind == "checkbox") {
         const RECT box{m_rect.left, m_rect.top + 2, m_rect.left + 12, m_rect.top + 14};
-        s.fill(box, premul(uint8_t(a), 40, 40, 40));
-        if (checked) s.fill(RECT{box.left + 3, box.top + 3, box.right - 3, box.bottom - 3}, premul(uint8_t(a), 220, 220, 220));
+        s.fill(box, pm(a, themed(RGB(40, 40, 40), "buttons")));
+        if (checked) s.fill(RECT{box.left + 3, box.top + 3, box.right - 3, box.bottom - 3}, pm(a, themed(RGB(220, 220, 220), "buttons")));
         if (!text.empty() && m_engine) {
             Text style(m_engine, cls::Text, nullptr);
             style.font = "Arial";
             style.font_size = 13;
-            style.color = RGB(220, 220, 220);
+            style.color = themed(RGB(220, 220, 220), "text");
             m_engine->draw_text(s, RECT{m_rect.left + 16, m_rect.top, m_rect.right, m_rect.bottom}, text, style, a, 0);
         }
     } else if (kind == "text") {
@@ -173,11 +191,24 @@ void WasabiObject::paint(Surface& s, int a) {
 bool WasabiObject::on_mouse_down(POINT p, MouseButton b) {
     GuiObject::on_mouse_down(p, b);
     pressed = b == MouseButton::left;
+    down_inside = pressed;
+    invalidate();
     return kind == "button" || kind == "checkbox";
+}
+
+void WasabiObject::on_mouse_move(POINT p) {
+    GuiObject::on_mouse_move(p);
+    const bool inside = pressed && hit(p);
+    if (inside != down_inside) {
+        down_inside = inside;
+        invalidate();
+    }
 }
 
 void WasabiObject::on_mouse_up(POINT p, MouseButton b) {
     GuiObject::on_mouse_up(p, b);
+    down_inside = false;
+    invalidate();
     if (!pressed || !hit(p)) {
         pressed = false;
         return;
