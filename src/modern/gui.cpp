@@ -751,8 +751,12 @@ void Slider::sync_from_player() {
     if (action == "volume") v = h.volume();
     else if (action == "pan") v = h.balance();
     else if (action == "seek") {
+        // As Winamp's seeker: hidden while there's nothing to seek (stopped, or no length).
         const int len = h.length_ms();
-        v = len > 0 ? int(int64_t(h.position_ms()) * 255 / len) : 0;
+        const bool seekable = h.play_status() != 0 && len > 0 && h.position_ms() >= 0;
+        if (seekable != visible) set_visible(seekable);
+        if (!seekable) return;
+        v = int(int64_t(h.position_ms()) * 255 / len);
     } else if (action == "eq_band") v = h.eq_band(parse_int(param, 1) - 1);
     else if (action == "eq_preamp") v = h.eq_preamp();
     else return;
