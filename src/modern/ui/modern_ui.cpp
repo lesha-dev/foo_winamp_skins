@@ -654,6 +654,7 @@ private:
                                  << pfc::stringcvt::string_utf8_from_wide(title.c_str()).get_ptr() << ": "
                                  << pfc::stringcvt::string_utf8_from_wide(text.c_str()).get_ptr();
     }
+    bool autoscroll_title() override { return config::autoscroll.get(); }
     bool is_minimized() override {
         HWND m = main_window();
         return m && IsIconic(m);
@@ -687,11 +688,23 @@ private:
         playback_control::get()->playback_format_title(nullptr, out, obj, nullptr, playback_control::display_level_all);
         return wide(out);
     }
+    // The playing track; when stopped, the playlist's focused one (as the classic main window), else the
+    // last played one (Winamp keeps showing its current entry).
     std::wstring title() override {
         auto pc = playback_control::get();
-        if (!pc->is_playing()) return {};
         pfc::string8 out;
-        pc->playback_format_title(nullptr, out, m_title_script, nullptr, playback_control::display_level_all);
+        if (pc->is_playing()) {
+            pc->playback_format_title(nullptr, out, m_title_script, nullptr, playback_control::display_level_all);
+            metadb_handle_ptr now;
+            if (pc->get_now_playing(now)) m_last_played = now;
+        } else {
+            auto pm = playlist_manager::get();
+            const size_t focus = pm->activeplaylist_get_focus_item();
+            if (focus < pm->activeplaylist_get_item_count())
+                pm->activeplaylist_item_format_title(focus, nullptr, out, m_title_script, nullptr, playback_control::display_level_all);
+            else if (m_last_played.is_valid())
+                m_last_played->format_title(nullptr, out, m_title_script, nullptr);
+        }
         return wide(out);
     }
     std::wstring song_info() override {
@@ -990,7 +1003,7 @@ private:
 
     void show_menu(POINT pt, Layout* from) {
         enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF, id_default_first = 0x400, id_default_last = 0x7FE,
-                      id_default_none = 0x7FF, id_open_folder = 0x800, id_reload, id_no_skin, id_prefs,
+                      id_default_none = 0x7FF, id_open_folder = 0x800, id_reload, id_no_skin, id_prefs, id_autoscroll,
                       id_view_first = 0x900, id_view_last = 0xFFF };
         constexpr UINT stride = 0x1000;
         static const std::pair<const GUID*, const wchar_t*> roots[] = {
@@ -1067,6 +1080,7 @@ private:
             managers.push_back(std::move(mgr));
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING | (config::autoscroll.get() ? MF_CHECKED : 0), id_autoscroll, L"Autoscroll song &title");
         AppendMenuW(menu, MF_STRING, id_prefs, L"P&references...");
         HWND owner = main_window();
         if (!owner) owner = m_app;
@@ -1084,6 +1098,8 @@ private:
             fb2k::inMainThread([this] { load_skin(m_skin_path); });
         } else if (cmd == id_open_folder) {
             skins_folder::open_in_explorer();
+        } else if (cmd == id_autoscroll) {
+            config::autoscroll = !config::autoscroll.get(); // shared with the classic skins
         } else if (cmd == id_reload) {
             fb2k::inMainThread([this] { load_skin(m_skin_path); });
         } else if (cmd >= id_view_first && cmd <= id_view_last && cmd - id_view_first < views.size()) {
@@ -1706,7 +1722,9 @@ private:
             if (b == MouseButton::right && !script_handled && !w.down_handled && !dynamic_cast<Button*>(c.get())) {
                 POINT s = p;
                 ClientToScreen(w.wnd, &s);
-                show_menu(s, l);
+                // the song title: the track's menu, as on the classic main window
+                auto* t = dynamic_cast<Text*>(c.get());
+                if (!(t && t->is_song_title() && player::show_track_menu(w.wnd, s))) show_menu(s, l);
             }
             set_hover(w, hit(w, p));
             return 0;
@@ -1786,6 +1804,7 @@ private:
     Store m_store;
     VisSource m_vis;
     titleformat_object::ptr m_title_script;
+    metadb_handle_ptr m_last_played; // shown after playback stops when nothing is focused
     bool m_sync_pending = false;
     bool m_unloading = false;
 };

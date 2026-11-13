@@ -285,7 +285,8 @@ class Text : public GuiObject {
 public:
     using GuiObject::GuiObject;
     std::wstring text;           // explicit text (setText / text param)
-    std::wstring alternate;      // setAlternateText (wins while set)
+    std::wstring alternate;      // setAlternateText (wins while set, for a second)
+    double alternate_until = 0;
     std::string display;         // songname, time, ...
     std::wstring default_text;
     std::string font = "Arial";
@@ -310,7 +311,19 @@ public:
     int auto_width() const override;
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
+    void on_mouse_move(POINT p) override;
+    void on_mouse_up(POINT p, MouseButton b) override;
     bool tick(double now);
+    bool nograb = false;
+    bool is_song_title() const { return display == "songname" || display == "songtitle"; }
+    void on_dblclick(POINT p) override;
+
+private:
+    // Dragging a scrolling text scrolls it by hand (Winamp's grab); auto-scroll waits meanwhile.
+    bool m_grab = false;
+    int m_grab_x = 0;
+
+public:
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;

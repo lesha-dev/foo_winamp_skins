@@ -125,4 +125,24 @@ void show_file_info() {
     standard_commands::run_context(standard_commands::guid_context_file_properties, items);
 }
 
+bool show_track_menu(HWND owner, POINT screen) {
+    contextmenu_manager::ptr cm;
+    contextmenu_manager::g_create(cm);
+    const unsigned flags = standard_config_objects::query_show_keyboard_shortcuts_in_menus() ? contextmenu_manager::flag_show_shortcuts : 0;
+    if (!cm->init_context_now_playing(flags)) {
+        metadb_handle_ptr focus;
+        if (!playlist_manager::get()->activeplaylist_get_focus_item_handle(focus)) return false;
+        metadb_handle_list items;
+        items.add_item(focus);
+        cm->init_context_ex(items, flags, contextmenu_item::caller_undefined);
+    }
+    HMENU menu = CreatePopupMenu();
+    cm->win32_build_menu(menu, 1, 0x7FFF);
+    SetForegroundWindow(owner);
+    const UINT cmd = UINT(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, screen.x, screen.y, 0, owner, nullptr));
+    DestroyMenu(menu);
+    if (cmd) cm->execute_by_id(cmd - 1);
+    return true;
+}
+
 } // namespace wsz::player

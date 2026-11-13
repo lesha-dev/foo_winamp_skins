@@ -319,7 +319,8 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "offsety") offset_y = parse_int(v);
     else if (n == "showlen") show_len = parse_bool(v);
     else if (n == "timeroffstyle") timer_off_style = v;
-    else if (n == "forceupcase" || n == "forceuppercase" || n == "forcelocase" || n == "forcelowercase" || n == "nograb" ||
+    else if (n == "nograb") nograb = parse_bool(v);
+    else if (n == "forceupcase" || n == "forceuppercase" || n == "forcelocase" || n == "forcelowercase" ||
              n == "forcefixed" || n == "timecolonwidth" || n == "tickerstep" || n == "cbsource" ||
              n == "altshadowcolor" || n == "altshadowx" || n == "altshadowy" || n == "altvalign" || n == "timerhours" ||
              n == "timerhoursrollover" || n == "underline")
@@ -329,8 +330,10 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     return true;
 }
 
+// As Winamp's Text: alternate text, else text set by the skin or a script, else the display, else default.
 std::wstring Text::shown_text() const {
     if (!alternate.empty()) return alternate;
+    if (!text.empty()) return text;
     if (!display.empty() && m_engine) {
         Host& h = m_engine->host();
         const int st = h.play_status();
@@ -384,20 +387,59 @@ bool Text::on_mouse_down(POINT p, MouseButton b) {
         invalidate();
         return true;
     }
+    if (b == MouseButton::left && ticker && !nograb && !wrap) {
+        const int over = text_width() - (width() - 2);
+        if (over > 0) {
+            m_grab = true;
+            m_grab_x = int(p.x) + std::clamp(ticker_offset, 0, over);
+            return true;
+        }
+    }
     return false;
 }
 
+// The song title: double-click shows the track's properties, as the classic main window's title.
+void Text::on_dblclick(POINT p) {
+    GuiObject::on_dblclick(p);
+    if (is_song_title() && dblclick_action.empty() && m_engine) m_engine->host().action("view_file_info", "", layout());
+}
+
+void Text::on_mouse_move(POINT p) {
+    GuiObject::on_mouse_move(p);
+    if (!m_grab) return;
+    const int over = std::max(0, text_width() - (width() - 2));
+    const int pos = std::clamp(m_grab_x - int(p.x), 0, over);
+    if (pos != ticker_offset) {
+        ticker_offset = pos;
+        invalidate();
+    }
+}
+
+void Text::on_mouse_up(POINT p, MouseButton b) {
+    GuiObject::on_mouse_up(p, b);
+    if (!m_grab) return;
+    m_grab = false;
+    if (m_engine) ticker_next = m_engine->now() + 1.0; // a moment before scrolling on from there
+}
+
 bool Text::tick(double now) {
+    if (!alternate.empty() && now >= alternate_until) alternate.clear(); // shown again below
     if (!is_visible()) return false;
     bool dirty = false;
-    if (!display.empty()) {
+    { // display content, script text and expiring alternate text all change on their own
         std::wstring t = shown_text();
         if (t != last_shown) {
             last_shown = std::move(t);
+            ticker_offset = 0; // a new track (or text) scrolls from its start
             dirty = true;
         }
     }
-    if (ticker && now >= ticker_next) {
+    if (ticker && is_song_title() && m_engine && !m_engine->host().autoscroll_title()) {
+        if (ticker_offset && !m_grab && now >= ticker_next) { // off: back to the start (dragging still works)
+            ticker_offset = 0;
+            dirty = true;
+        }
+    } else if (ticker && !m_grab && now >= ticker_next) {
         ticker_next = now + 0.05;
         const int tw = text_width();
         if (tw > width()) {

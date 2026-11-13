@@ -644,8 +644,7 @@ void register_widgets() {
         UNUSED;
         auto& t = static_cast<Text&>(self);
         if (t.text != A(0).s) {
-            t.text = A(0).s;
-            t.display.clear();
+            t.text = A(0).s; // wins over the display while set; "" brings the display back (as Winamp)
             t.invalidate();
             t.fire("ontextchanged", {str(t.shown_text())});
         }
@@ -656,6 +655,7 @@ void register_widgets() {
         UNUSED;
         auto& t = static_cast<Text&>(self);
         t.alternate = A(0).s;
+        t.alternate_until = e.now() + 1.0; // Winamp clears it after a second
         t.invalidate();
         return none();
     });

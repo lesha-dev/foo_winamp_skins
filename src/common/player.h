@@ -36,5 +36,8 @@ void next_button();
 void stop_button();
 void open_files();
 void show_file_info();
+// foobar2000's context menu for the playing track, or the focused playlist entry while stopped; false
+// when there's neither.
+bool show_track_menu(HWND owner, POINT screen);
 
 } // namespace wsz::player
