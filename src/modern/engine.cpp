@@ -636,8 +636,9 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
                     if (k != "target") o->set_param(k, v);
             }
         } else if (c.tag == "elements" || c.tag == "groupdef" || c.tag == "snappoint" || c.tag == "accelerators" ||
-                   c.tag == "accelerator" || c.tag == "cursor" || c.tag == "menu" || c.tag == "layout") {
-            // definitions, not objects
+                   c.tag == "accelerator" || c.tag == "cursor" || c.tag == "menu" || c.tag == "layout" ||
+                   c.tag == "syscmds") {
+            // definitions, not objects (SysCmds: an id-only Winamp 3 leftover, ignored by Winamp 5 too)
         } else {
             if (!create_object(c, &g) && m_unknown_logged.insert("tag:" + c.tag).second)
                 m_skin->warn("unsupported object <" + c.tag + ">");
