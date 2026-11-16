@@ -919,6 +919,10 @@ private:
         } else if (a == "prefs" || a == "preferences") standard_commands::main_preferences();
         else if (a == "about") standard_commands::main_about();
         else if (a == "eq_toggle") eq::set_enabled(!eq::enabled());
+        else if (a == "eq_auto") {
+            config::eq_auto = !config::eq_auto.get();
+            sync_toggle_buttons();
+        }
         else if (a == "view_file_info") player::show_file_info();
         else if (a == "toggle_always_on_top") standard_commands::run_main(standard_commands::guid_main_always_on_top);
         else if (a == "volume_up") set_volume(volume() + 8);
@@ -971,8 +975,8 @@ private:
                         b->activated = on;
                         b->invalidate();
                     }
-                } else if (b->action == "eq_toggle") {
-                    const bool on = eq::enabled();
+                } else if (b->action == "eq_toggle" || b->action == "eq_auto") {
+                    const bool on = b->action == "eq_toggle" ? eq::enabled() : config::eq_auto.get();
                     if (b->activated != on) {
                         b->activated = on;
                         b->invalidate();
