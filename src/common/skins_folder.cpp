@@ -25,22 +25,26 @@ bool is_skin_dir(const std::wstring& dir) {
 
 } // namespace
 
-static std::wstring default_path() {
-    const pfc::string8 native = filesystem::g_get_native_path(core_api::pathInProfile("winamp-skins"));
+static cfg_string& folder_cfg(Kind kind) { return kind == Kind::modern ? config::modern_skins_folder : config::skins_folder; }
+
+static std::wstring default_path(Kind kind) {
+    const pfc::string8 native = filesystem::g_get_native_path(core_api::pathInProfile(kind == Kind::modern ? "winamp-modern-skins" : "winamp-skins"));
     std::wstring dir = pfc::stringcvt::string_wide_from_utf8(native).get_ptr();
     CreateDirectoryW(dir.c_str(), nullptr);
     return dir;
 }
 
-std::wstring path() {
-    const char* custom = config::skins_folder.get();
+std::wstring path(Kind kind) {
+    const char* custom = folder_cfg(kind).get();
     if (*custom) return pfc::stringcvt::string_wide_from_utf8(custom).get_ptr();
-    return default_path();
+    return default_path(kind);
 }
 
-void set_path(const std::wstring& dir) {
-    if (_wcsicmp(dir.c_str(), default_path().c_str()) == 0) config::skins_folder = "";
-    else config::skins_folder = pfc::stringcvt::string_utf8_from_wide(dir.c_str()).get_ptr();
+void set_path(const std::wstring& dir) { set_path(Kind::classic, dir); }
+
+void set_path(Kind kind, const std::wstring& dir) {
+    if (_wcsicmp(dir.c_str(), default_path(kind).c_str()) == 0) folder_cfg(kind) = "";
+    else folder_cfg(kind) = pfc::stringcvt::string_utf8_from_wide(dir.c_str()).get_ptr();
 }
 
 bool browse(HWND owner, const std::wstring& start_dir, std::wstring& out) {
@@ -94,9 +98,12 @@ std::vector<Entry> list(const std::wstring& dir) {
     return out;
 }
 
-std::vector<Entry> list_modern() {
+std::vector<Entry> list(Kind kind, const std::wstring& dir) { return kind == Kind::modern ? list_modern(dir) : list(dir); }
+
+std::vector<Entry> list_modern() { return list_modern(path(Kind::modern)); }
+
+std::vector<Entry> list_modern(const std::wstring& dir) {
     std::vector<Entry> out;
-    const std::wstring dir = path();
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
     if (h == INVALID_HANDLE_VALUE) return out;
@@ -115,7 +122,7 @@ std::vector<Entry> list_modern() {
     return out;
 }
 
-void open_in_explorer() { open_in_explorer(path()); }
+void open_in_explorer(Kind kind) { open_in_explorer(path(kind)); }
 
 void open_in_explorer(const std::wstring& dir) {
     ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);

@@ -17,79 +17,100 @@ IDD_PREFS DIALOGEX 0, 0, 332, 285
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    LTEXT           "Skins:", IDC_STATIC, 0, 0, 132, 8
-    LISTBOX         IDC_SKIN_LIST, 0, 11, 132, 240, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Preview:", IDC_STATIC, 138, 0, 194, 8
-    CONTROL         "", IDC_PREVIEW, "Static", SS_OWNERDRAW, 138, 11, 194, 72
-    EDITTEXT        IDC_SKIN_INFO, 138, 87, 194, 146, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL
-    PUSHBUTTON      "Set as Fallback", IDC_SET_FALLBACK, 250, 237, 70, 14
-    RTEXT           "?", IDC_FALLBACK_HELP, 324, 240, 8, 8, SS_NOTIFY
-    AUTOCHECKBOX    "Random skin:", IDC_RANDOM_SKIN, 0, 256, 56, 10
-    AUTORADIOBUTTON "on startup", IDC_RANDOM_STARTUP, 59, 256, 50, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "on play", IDC_RANDOM_PLAY, 113, 256, 44, 10
-    LTEXT           "Folder:", IDC_STATIC, 0, 273, 26, 8
-    EDITTEXT        IDC_FOLDER, 28, 271, 252, 12, ES_AUTOHSCROLL | ES_READONLY | WS_GROUP
-    PUSHBUTTON      "...", IDC_BROWSE_FOLDER, 282, 270, 16, 14
-    PUSHBUTTON      "Open", IDC_OPEN_FOLDER, 299, 270, 16, 14
-    PUSHBUTTON      "Refresh", IDC_REFRESH, 316, 270, 16, 14
+    CONTROL         "", IDC_SKIN_TABS, "SysTabControl32", WS_TABSTOP | WS_CLIPSIBLINGS, 0, 0, 332, 285
 END
 
-IDD_PREFS_OPTIONS DIALOGEX 0, 0, 332, 126
+IDD_PREFS_CLASSIC_SKINS DIALOGEX 0, 0, 326, 268
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    GROUPBOX        "General", IDC_STATIC, 7, 7, 319, 41
-    AUTOCHECKBOX    "Dim window titlebars when not in focus", IDC_DIM_TITLEBARS, 14, 19, 300, 10
-    LTEXT           "Apply double size:", IDC_STATIC, 14, 33, 62, 8
-    AUTORADIOBUTTON "to all windows", IDC_DSIZE_ALL, 78, 32, 66, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "individually", IDC_DSIZE_EACH, 150, 32, 60, 10
-    GROUPBOX        "Main window", IDC_STATIC, 7, 53, 157, 66
-    AUTOCHECKBOX    "Always show Clutterbar", IDC_CLUTTERBAR, 14, 65, 145, 10, WS_GROUP | WS_TABSTOP
-    AUTOCHECKBOX    "Show Easter egg header", IDC_TITLE_EGG, 14, 78, 145, 10
-    AUTOCHECKBOX    "Use bitmap font", IDC_TITLE_BITMAP, 14, 91, 145, 10
-    AUTOCHECKBOX    "Alt. font style for double size", IDC_TITLE_ALT, 24, 104, 135, 10
-    GROUPBOX        "Playlist", IDC_STATIC, 169, 53, 157, 66
-    AUTOCHECKBOX    "Smooth resize", IDC_SMOOTH_RESIZE, 176, 65, 145, 10
-    AUTOCHECKBOX    "Oldschool buttons behavior", IDC_OLDSCHOOL_PL, 176, 78, 145, 10
+    LTEXT           "Skins:", IDC_STATIC, 4, 4, 132, 8
+    LISTBOX         IDC_SKIN_LIST, 4, 15, 132, 219, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Preview:", IDC_STATIC, 142, 4, 180, 8
+    CONTROL         "", IDC_PREVIEW, "Static", SS_OWNERDRAW, 142, 15, 180, 72
+    EDITTEXT        IDC_SKIN_INFO, 142, 91, 180, 143, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL
+    AUTOCHECKBOX    "Random skin:", IDC_RANDOM_SKIN, 4, 239, 56, 10
+    AUTORADIOBUTTON "on startup", IDC_RANDOM_STARTUP, 63, 239, 50, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "on play", IDC_RANDOM_PLAY, 117, 239, 44, 10
+    LTEXT           "Folder:", IDC_STATIC, 4, 256, 26, 8
+    EDITTEXT        IDC_FOLDER, 32, 254, 238, 12, ES_AUTOHSCROLL | ES_READONLY | WS_GROUP
+    PUSHBUTTON      "...", IDC_BROWSE_FOLDER, 272, 253, 16, 14
+    PUSHBUTTON      "Open", IDC_OPEN_FOLDER, 289, 253, 16, 14
+    PUSHBUTTON      "Refresh", IDC_REFRESH, 306, 253, 16, 14
 END
 
-IDD_PREFS_COMMON DIALOGEX 0, 0, 332, 209
+IDD_PREFS_MODERN_SKINS DIALOGEX 0, 0, 326, 268
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    GROUPBOX        "General", IDC_STATIC, 7, 7, 319, 67
-    AUTOCHECKBOX    "Enable balance DSP", IDC_BALANCE_DSP, 14, 19, 84, 10
-    LTEXT           "center snap:", IDC_BALANCE_SNAP_LABEL, 100, 20, 44, 8
-    EDITTEXT        IDC_BALANCE_SNAP, 146, 18, 22, 12, ES_NUMBER
-    LTEXT           "%", IDC_BALANCE_SNAP_PCT, 171, 20, 10, 8
-    AUTOCHECKBOX    "Dock skinned windows at", IDC_SNAP, 14, 32, 94, 10
-    EDITTEXT        IDC_SNAP_PX, 109, 31, 22, 12, ES_NUMBER
-    LTEXT           "pixels (hold Shift while dragging to invert)", IDC_STATIC, 135, 33, 180, 8
-    AUTOCHECKBOX    "Display tooltips in skinned windows", IDC_TOOLTIPS, 14, 45, 300, 10
-    AUTOCHECKBOX    "Use skinned mouse cursors", IDC_SKIN_CURSORS, 14, 58, 300, 10
-    GROUPBOX        "Title formatting", IDC_STATIC, 7, 79, 319, 59
-    LTEXT           "Main window title:", IDC_STATIC, 14, 93, 84, 8
-    EDITTEXT        IDC_FORMAT_MAIN, 100, 91, 219, 12, ES_AUTOHSCROLL
-    LTEXT           "Playlist entry:", IDC_STATIC, 14, 108, 84, 8
-    EDITTEXT        IDC_FORMAT_PL, 100, 106, 219, 12, ES_AUTOHSCROLL
-    LTEXT           "Playlist shade title:", IDC_STATIC, 14, 123, 84, 8
-    EDITTEXT        IDC_FORMAT_PL_SHADE, 100, 121, 219, 12, ES_AUTOHSCROLL
-    GROUPBOX        "Font", IDC_STATIC, 7, 143, 319, 59
-    LTEXT           "Playlist font size:", IDC_STATIC, 14, 157, 60, 8
-    EDITTEXT        IDC_PL_FONT_SIZE, 76, 155, 26, 12, ES_NUMBER
-    CONTROL         "", IDC_PL_FONT_SPIN, "msctls_updown32", UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_ARROWKEYS | UDS_NOTHOUSANDS, 102, 155, 10, 12
-    AUTOCHECKBOX    "Antialiased font", IDC_PL_FONT_SMOOTH, 120, 156, 100, 10
-    AUTOCHECKBOX    "Override skin font", IDC_PL_SKIN_FONT, 14, 172, 84, 10
-    LTEXT           "Font:", IDC_PL_FONT_LABEL, 100, 173, 20, 8
-    COMBOBOX        IDC_PL_FONT, 122, 171, 197, 150, CBS_DROPDOWNLIST | CBS_SORT | WS_VSCROLL | WS_TABSTOP
-    AUTOCHECKBOX    "Set font settings to Default UI", IDC_PLVIEW_FONT, 14, 186, 300, 10
+    LTEXT           "Skins:", IDC_STATIC, 4, 4, 132, 8
+    LISTBOX         IDC_SKIN_LIST, 4, 15, 132, 234, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Preview:", IDC_STATIC, 142, 4, 180, 8
+    CONTROL         "", IDC_PREVIEW, "Static", SS_OWNERDRAW, 142, 15, 180, 110
+    EDITTEXT        IDC_SKIN_INFO, 142, 129, 180, 120, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL
+    LTEXT           "Folder:", IDC_STATIC, 4, 256, 26, 8
+    EDITTEXT        IDC_FOLDER, 32, 254, 238, 12, ES_AUTOHSCROLL | ES_READONLY
+    PUSHBUTTON      "...", IDC_BROWSE_FOLDER, 272, 253, 16, 14
+    PUSHBUTTON      "Open", IDC_OPEN_FOLDER, 289, 253, 16, 14
+    PUSHBUTTON      "Refresh", IDC_REFRESH, 306, 253, 16, 14
 END
 
-IDD_PREFS_EMPTY DIALOGEX 0, 0, 332, 200
+IDD_PREFS_OPTIONS DIALOGEX 0, 0, 332, 119
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    LTEXT           "No options here yet.", IDC_STATIC, 7, 7, 319, 10
+    GROUPBOX        "General", IDC_STATIC, 0, 0, 332, 41
+    AUTOCHECKBOX    "Dim window titlebars when not in focus", IDC_DIM_TITLEBARS, 7, 12, 300, 10
+    LTEXT           "Apply double size:", IDC_STATIC, 7, 26, 62, 8
+    AUTORADIOBUTTON "to all windows", IDC_DSIZE_ALL, 71, 25, 66, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "individually", IDC_DSIZE_EACH, 143, 25, 60, 10
+    GROUPBOX        "Main window", IDC_STATIC, 0, 46, 164, 66
+    AUTOCHECKBOX    "Always show Clutterbar", IDC_CLUTTERBAR, 7, 58, 145, 10, WS_GROUP | WS_TABSTOP
+    AUTOCHECKBOX    "Show Easter egg header", IDC_TITLE_EGG, 7, 71, 145, 10
+    AUTOCHECKBOX    "Use bitmap font", IDC_TITLE_BITMAP, 7, 84, 145, 10
+    AUTOCHECKBOX    "Alt. font style for double size", IDC_TITLE_ALT, 17, 97, 135, 10
+    GROUPBOX        "Playlist", IDC_STATIC, 168, 46, 164, 66
+    AUTOCHECKBOX    "Smooth resize", IDC_SMOOTH_RESIZE, 175, 58, 145, 10
+    AUTOCHECKBOX    "Oldschool buttons behavior", IDC_OLDSCHOOL_PL, 175, 71, 145, 10
+END
+
+IDD_PREFS_COMMON DIALOGEX 0, 0, 332, 202
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    GROUPBOX        "General", IDC_STATIC, 0, 0, 332, 67
+    AUTOCHECKBOX    "Enable balance DSP", IDC_BALANCE_DSP, 7, 12, 84, 10
+    LTEXT           "center snap:", IDC_BALANCE_SNAP_LABEL, 93, 13, 44, 8
+    EDITTEXT        IDC_BALANCE_SNAP, 139, 11, 22, 12, ES_NUMBER
+    LTEXT           "%", IDC_BALANCE_SNAP_PCT, 164, 13, 10, 8
+    AUTOCHECKBOX    "Dock skinned windows at", IDC_SNAP, 7, 25, 94, 10
+    EDITTEXT        IDC_SNAP_PX, 102, 24, 22, 12, ES_NUMBER
+    LTEXT           "pixels (hold Shift while dragging to invert)", IDC_STATIC, 128, 26, 180, 8
+    AUTOCHECKBOX    "Display tooltips in skinned windows", IDC_TOOLTIPS, 7, 38, 300, 10
+    AUTOCHECKBOX    "Use skinned mouse cursors", IDC_SKIN_CURSORS, 7, 51, 300, 10
+    GROUPBOX        "Title formatting", IDC_STATIC, 0, 72, 332, 59
+    LTEXT           "Main window title:", IDC_STATIC, 7, 86, 84, 8
+    EDITTEXT        IDC_FORMAT_MAIN, 93, 84, 232, 12, ES_AUTOHSCROLL
+    LTEXT           "Playlist entry:", IDC_STATIC, 7, 101, 84, 8
+    EDITTEXT        IDC_FORMAT_PL, 93, 99, 232, 12, ES_AUTOHSCROLL
+    LTEXT           "Playlist shade title:", IDC_STATIC, 7, 116, 84, 8
+    EDITTEXT        IDC_FORMAT_PL_SHADE, 93, 114, 232, 12, ES_AUTOHSCROLL
+    GROUPBOX        "Font", IDC_STATIC, 0, 136, 332, 59
+    LTEXT           "Playlist font size:", IDC_STATIC, 7, 150, 60, 8
+    EDITTEXT        IDC_PL_FONT_SIZE, 69, 148, 26, 12, ES_NUMBER
+    CONTROL         "", IDC_PL_FONT_SPIN, "msctls_updown32", UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_ARROWKEYS | UDS_NOTHOUSANDS, 95, 148, 10, 12
+    AUTOCHECKBOX    "Antialiased font", IDC_PL_FONT_SMOOTH, 113, 149, 100, 10
+    AUTOCHECKBOX    "Override skin font", IDC_PL_SKIN_FONT, 7, 165, 84, 10
+    LTEXT           "Font:", IDC_PL_FONT_LABEL, 93, 166, 20, 8
+    COMBOBOX        IDC_PL_FONT, 115, 164, 210, 150, CBS_DROPDOWNLIST | CBS_SORT | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX    "Set font settings to Default UI", IDC_PLVIEW_FONT, 7, 179, 300, 10
+END
+
+IDD_PREFS_EMPTY DIALOGEX 0, 0, 332, 193
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT           "No options here yet.", IDC_STATIC, 0, 0, 319, 10
 END
 
 IDD_PREFS_VIS DIALOGEX 0, 0, 332, 193

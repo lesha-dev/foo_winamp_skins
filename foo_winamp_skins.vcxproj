@@ -120,6 +120,7 @@ exit /b 0</Command>
     <ClInclude Include="src\classic\gen_frame.h" />
     <ClInclude Include="src\classic\visualizer.h" />
     <ClInclude Include="src\modern\archive.h" />
+    <ClInclude Include="src\modern\ui\modern_ui.h" />
     <ClInclude Include="src\modern\ui\playlist_list.h" />
     <ClInclude Include="src\modern\engine.h" />
     <ClInclude Include="src\modern\gui.h" />

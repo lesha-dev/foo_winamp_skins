@@ -21,6 +21,7 @@
       - font size
       - Check bold font on bigger sizes
       - Check W's
+      - Selected skin options
 - Take border color from theme
 - Click on Time Menu (elapsed/remaining)
 - Sync with classic features

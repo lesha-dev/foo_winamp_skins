@@ -6,6 +6,8 @@
 #define IDD_RENAME          104
 #define IDD_PREFS_EMPTY     105
 #define IDD_PREFS_COMMON    106
+#define IDD_PREFS_CLASSIC_SKINS 107
+#define IDD_PREFS_MODERN_SKINS  108
 
 #define IDC_SKIN_LIST       1001
 #define IDC_PREVIEW         1002
@@ -36,6 +38,7 @@
 #define IDC_BROWSE_FOLDER   1030
 #define IDC_DSIZE_EACH      1031
 #define IDC_TITLE_EGG       1032
+#define IDC_SKIN_TABS       1033
 
 #define IDC_VIS_SPECTRUM    1101
 #define IDC_VIS_SCOPE       1102

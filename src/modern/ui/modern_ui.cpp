@@ -15,6 +15,7 @@
 
 #include "modern/engine.h"
 #include "modern/ui/playlist_list.h"
+#include "modern/ui/modern_ui.h"
 
 #include <shellapi.h>
 
@@ -408,6 +409,11 @@ private:
         return nullptr;
     }
 
+public:
+    // Preferences: the skin to use from now on (empty = none).
+    void select_skin(const std::wstring& path) { switch_skin(path); }
+
+private:
     void switch_skin(const std::wstring& path) {
         cfg_skin = pfc::stringcvt::string_utf8_from_wide(path.c_str()).get_ptr();
         m_store.save();
@@ -1241,7 +1247,7 @@ private:
             cfg_default_skin = pfc::stringcvt::string_utf8_from_wide(path.c_str()).get_ptr();
             fb2k::inMainThread([this] { load_skin(m_skin_path); });
         } else if (cmd == id_open_folder) {
-            skins_folder::open_in_explorer();
+            skins_folder::open_in_explorer(skins_folder::Kind::modern);
         } else if (cmd == id_autoscroll) {
             config::autoscroll = !config::autoscroll.get(); // shared with the classic skins
         } else if (cmd == id_reload) {
@@ -2004,4 +2010,13 @@ private:
 user_interface_factory<ModernUI> g_modern_ui_factory;
 
 } // namespace
+
+std::wstring skin_path() { return wide(cfg_skin.get()); }
+
+void set_skin(const std::wstring& path) {
+    if (g_ui) g_ui->select_skin(path);
+    else cfg_skin = pfc::stringcvt::string_utf8_from_wide(path.c_str()).get_ptr();
+}
+
+bool active() { return g_ui != nullptr; }
 } // namespace wsz::modern_ui
