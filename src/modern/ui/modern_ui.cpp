@@ -615,7 +615,7 @@ private:
                 } else {
                     e.list = std::make_unique<PlaylistList>();
                     e.list->set_colors(list_colors());
-                    e.list->on_menu = [this](POINT pt) { show_menu(pt, nullptr); };
+                    e.list->on_menu = [this, l](POINT pt) { show_menu(pt, l); };
                     if (!e.list->create(e.wnd)) e.list.reset();
                 }
                 e.bar = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP, 0, 0, 1, 1, w.wnd, nullptr,
@@ -1153,15 +1153,30 @@ private:
 
     void show_menu(POINT pt, Layout* from) {
         enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF, id_default_first = 0x400, id_default_last = 0x7FE,
-                      id_default_none = 0x7FF, id_open_folder = 0x800, id_reload, id_no_skin, id_prefs, id_autoscroll,
-                      id_view_first = 0x900, id_view_last = 0xFFF };
-        constexpr UINT stride = 0x1000;
+                      id_default_none = 0x7FF, id_open_folder = 0x800, id_reload, id_autoscroll,
+                      id_view_first = 0x900, id_view_last = 0xFFF, id_close = 0x1000, id_lock_ui, id_toggle_eq,
+                      id_toggle_pl, id_playlist_first = 0x1100, id_playlist_last = 0x1FFF };
+        constexpr UINT stride = 0x1000; // foobar2000's menus from 2 * stride
         static const std::pair<const GUID*, const wchar_t*> roots[] = {
             {&mainmenu_groups::file, L"&File"},         {&mainmenu_groups::edit, L"&Edit"},
             {&mainmenu_groups::view, L"&View"},         {&mainmenu_groups::playback, L"&Playback"},
             {&mainmenu_groups::library, L"&Library"},   {&mainmenu_groups::help, L"&Help"},
         };
         HMENU menu = CreatePopupMenu();
+        // As in the classic UI: the clicked window's own actions, then Winamp's, then foobar2000's menus.
+        Container* own = from && m_engine ? from->container : nullptr;
+        const std::string own_id = own ? own->id : std::string();
+        const bool own_main = own && iequals(own->id, "main");
+        if (own) {
+            AppendMenuW(menu, MF_STRING, id_close, L"&Close");
+            if (own_main)
+                AppendMenuW(menu, MF_STRING | (config::autoscroll.get() ? MF_CHECKED : 0), id_autoscroll, L"Autoscroll song &title");
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
+        Container* eq_c = find_toggle_target("eq");
+        Container* pl_c = find_toggle_target("pl");
+        AppendMenuW(menu, MF_STRING | (eq_c ? 0 : MF_GRAYED) | (eq_c && eq_c->visible ? MF_CHECKED : 0), id_toggle_eq, L"E&qualizer");
+        AppendMenuW(menu, MF_STRING | (pl_c ? 0 : MF_GRAYED) | (pl_c && pl_c->visible ? MF_CHECKED : 0), id_toggle_pl, L"Pla&ylist");
         const auto skins = skins_folder::list_modern();
         HMENU skins_menu = CreatePopupMenu();
         for (size_t i = 0; i < skins.size() && i <= id_skin_last - id_skin_first; ++i) {
@@ -1184,7 +1199,6 @@ private:
         AppendMenuW(skins_menu, MF_POPUP, reinterpret_cast<UINT_PTR>(def_menu), L"&Default skin");
         AppendMenuW(skins_menu, MF_STRING, id_open_folder, L"Open skins &folder");
         AppendMenuW(skins_menu, MF_STRING | (m_engine ? 0 : MF_GRAYED), id_reload, L"&Reload skin");
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(skins_menu), L"&Skins");
         // UI elements, in the classic UI's two lists: playlist views switch the playlist, others open in
         // their own windows.
         std::vector<ElementInfo> views = list_elements();
@@ -1218,6 +1232,20 @@ private:
             if (views.size() > dui_count) AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(cui_menu), L"Columns &UI Panels");
             else DestroyMenu(cui_menu);
         }
+        AppendMenuW(menu, MF_STRING | (config::lock_ui.get() ? MF_CHECKED : 0), id_lock_ui, L"Loc&k UI");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(skins_menu), L"&Skins");
+        // fb2k's playlists; picking one makes it active
+        auto pm = playlist_manager::get();
+        HMENU playlists = CreatePopupMenu();
+        const size_t pl_count = std::min<size_t>(pm->get_playlist_count(), id_playlist_last - id_playlist_first + 1);
+        const size_t pl_active = pm->get_active_playlist();
+        for (size_t i = 0; i < pl_count; ++i) {
+            pfc::string8 name;
+            pm->playlist_get_name(i, name);
+            AppendMenuW(playlists, MF_STRING | (i == pl_active ? MF_CHECKED : 0), id_playlist_first + UINT(i), wide(name).c_str());
+        }
+        if (!pl_count) AppendMenuW(playlists, MF_STRING | MF_GRAYED, 0, L"(no playlists)");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(playlists), L"Pl&aylists");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         const bool shortcuts = standard_config_objects::query_show_keyboard_shortcuts_in_menus();
         std::vector<mainmenu_manager::ptr> managers;
@@ -1225,19 +1253,15 @@ private:
             auto mgr = mainmenu_manager::get();
             mgr->instantiate(*roots[i].first);
             HMENU sub = CreatePopupMenu();
-            mgr->generate_menu_win32(sub, UINT((i + 1) * stride), stride - 1, shortcuts ? mainmenu_manager::flag_show_shortcuts : 0);
+            mgr->generate_menu_win32(sub, UINT((i + 2) * stride), stride - 1, shortcuts ? mainmenu_manager::flag_show_shortcuts : 0);
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), roots[i].second);
             managers.push_back(std::move(mgr));
         }
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING | (config::autoscroll.get() ? MF_CHECKED : 0), id_autoscroll, L"Autoscroll song &title");
-        AppendMenuW(menu, MF_STRING, id_prefs, L"P&references...");
         HWND owner = main_window();
         if (!owner) owner = m_app;
         SetForegroundWindow(owner);
         const UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, owner, nullptr);
         DestroyMenu(menu);
-        (void)from;
         if (cmd >= id_skin_first && cmd <= id_skin_last && cmd - id_skin_first < skins.size()) {
             const std::wstring path = skins[cmd - id_skin_first].path;
             fb2k::inMainThread([this, path] { switch_skin(path); });
@@ -1256,11 +1280,25 @@ private:
             const GUID g = views[cmd - id_view_first].guid;
             if (views[cmd - id_view_first].playlist) fb2k::inMainThread([this, g] { toggle_view(g); });
             else fb2k::inMainThread([this, g] { toggle_element(g); });
-        } else if (cmd == id_prefs) {
-            standard_commands::main_preferences();
-        } else if (cmd >= stride) {
-            const size_t idx = cmd / stride - 1;
-            if (idx < managers.size()) managers[idx]->execute_command(cmd - UINT((idx + 1) * stride));
+        } else if (cmd == id_close) {
+            // looked up again: the menu ran a message loop
+            Container* c = m_engine ? m_engine->find_container(own_id) : nullptr;
+            if (!c) return;
+            if (own_main) standard_commands::main_exit();
+            else c->hide();
+            sync_toggle_buttons();
+        } else if (cmd == id_lock_ui) {
+            config::lock_ui = !config::lock_ui.get(); // shared with the classic skins
+        } else if (cmd == id_toggle_eq) {
+            toggle_container("eq");
+        } else if (cmd == id_toggle_pl) {
+            toggle_container("pl");
+        } else if (cmd >= id_playlist_first && cmd <= id_playlist_last) {
+            const size_t i = cmd - id_playlist_first;
+            if (i < pm->get_playlist_count()) pm->set_active_playlist(i);
+        } else if (cmd >= 2 * stride) {
+            const size_t idx = cmd / stride - 2;
+            if (idx < managers.size()) managers[idx]->execute_command(cmd - UINT((idx + 2) * stride));
         }
     }
 
