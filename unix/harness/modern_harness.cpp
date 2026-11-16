@@ -44,6 +44,9 @@ public:
     int samplerate() override { return 44100; }
     int channels() override { return 2; }
     int volume() override { return 200; }
+    std::vector<BucketItem> bucket_items() override {
+        return {{"pledit", L"Playlist Editor", true}, {"library", L"Album List", false}, {"vis", L"Spectrum", false}};
+    }
     bool vis_data(float* spec, float* wave) override {
         for (int i = 0; i < 75; ++i) spec[i] = 0.9f * (1.0f - i / 90.0f) * (0.6f + 0.4f * ((i * 7) % 5) / 4.0f);
         for (int i = 0; i < 576; ++i) wave[i] = 0.6f * float(std::sin(i / 20.0));

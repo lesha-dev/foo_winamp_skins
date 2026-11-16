@@ -1,6 +1,7 @@
 #include <winres.h>
 #include "version.h"
 #include "resource.h"
+#include "../modern/thinger_icons.rc"
 
 IDD_RENAME DIALOGEX 0, 0, 220, 62
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU

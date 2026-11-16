@@ -491,7 +491,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     } else if (tag == "windowholder" || tag == "component") {
         o = new Placeholder(this, cls::WindowHolder, parent);
     } else if (tag == "componentbucket") {
-        o = new Placeholder(this, cls::ComponentBucket, parent);
+        o = new ComponentBucket(this, parent);
     } else if (tag == "groupxfade" || tag == "rect" || tag == "wasabi:frame" || tag == "frame") {
         o = new Placeholder(this, cls::GuiObject, parent);
     } else if (tag == "colorthemes:list") {
@@ -661,6 +661,8 @@ void Engine::tick_object(GuiObject& o, double t) {
         if (v->is_visible()) invalidate(v);
     } else if (auto* s = dynamic_cast<Slider*>(&o)) {
         if (!s->dragging) s->sync_from_player();
+    } else if (auto* cb = dynamic_cast<ComponentBucket*>(&o)) {
+        if (cb->is_visible() && cb->tick(t)) invalidate(cb);
     }
     if (auto* g = dynamic_cast<Group*>(&o)) {
         // children may change while iterating

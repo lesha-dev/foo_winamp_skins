@@ -352,6 +352,7 @@ std::wstring Text::shown_text() const {
             if (show_len && h.length_ms() > 0) t += L" (" + format_time(h.length_ms(), false) + L")";
             return t;
         }
+        if (display == "componentbucket") return ComponentBucket::hover_text_in(layout());
         if (display == "songartist") return h.metadata(L"artist");
         if (display == "songalbum") return h.metadata(L"album");
         if (display == "songlength") return h.length_ms() > 0 ? format_time(h.length_ms(), true) : std::wstring();

@@ -1,7 +1,9 @@
 #pragma once
 // Skin GUI objects (XML-instantiated, scriptable).
 
+#include "modern/host.h"
 #include "modern/maki_classes.h"
+#include "modern/thinger_icons.h"
 #include "modern/surface.h"
 
 #include <map>
@@ -390,6 +392,65 @@ public:
 
 private:
     RECT link_rect() const; // Browser: where its url is drawn as a link (layout coordinates)
+};
+
+// ComponentBucket (Winamp's Thinger): a scrollable row of buttons for the host's windows. Drawn with the
+// skin's winamp.thinger.* bitmaps when it has them (Winamp took them from its own files), else with our
+// own icons (thinger_icons.h). CB_PREV/CB_NEXT buttons scroll it while held, CB_PREVPAGE/CB_NEXTPAGE by
+// a page.
+class ComponentBucket : public GuiObject {
+public:
+    ComponentBucket(Engine* e, Group* parent);
+    void paint(Surface& s, int alpha) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+    void on_mouse_up(POINT p, MouseButton b) override;
+    void on_mouse_move(POINT p) override;
+    void on_mouse_leave() override;
+    bool wants_capture() const override { return true; }
+
+    bool tick(double now);     // scrolling and item state; true when it needs repainting
+    void scroll_hold(int dir); // a CB_PREV/CB_NEXT button pressed (-1/+1) or released (0)
+    void scroll_page(int dir); // CB_PREVPAGE/CB_NEXTPAGE
+    int max_extent() const;    // all items plus margins (getMaxWidth/getMaxHeight)
+    int scroll() const { return m_scroll; }
+    bool is_vertical() const { return m_vertical; }
+    void set_scroll(int v);
+    int count() const { return int(m_items.size()); }
+    std::wstring hover_text() const; // the hovered item's name, for display="componentbucket"
+    // What a CB_* button drives: the bucket named by its cbtarget, else every bucket in its container.
+    static std::vector<ComponentBucket*> targets(GuiObject& button);
+    // A layout's bucket hover text (empty when none is hovered).
+    static std::wstring hover_text_in(Layout* l);
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    struct Slot {
+        RECT r;
+        int index;
+    };
+    std::vector<Slot> slots() const;
+    int item_at(POINT p) const;
+    SIZE item_size(const Host::BucketItem& it) const;
+    int view() const { return m_vertical ? height() : width(); }
+    void clamp_scroll();
+    void refresh_items();
+    BitmapRef skin_bitmap(const Host::BucketItem& it, const char* suffix) const;
+    BitmapRef own_icon(const Host::BucketItem& it, IconState st) const;
+
+    std::vector<Host::BucketItem> m_items;
+    int m_lmargin = 2, m_rmargin = 2, m_spacing = 2;
+    bool m_vertical = false;
+    int m_scroll = 0;
+    int m_dir = 0;
+    double m_last = 0;
+    double m_page_t0 = -1;
+    int m_page_from = 0, m_page_to = 0;
+    int m_hover = -1, m_pressed = -1;
+    // Our icons through the color theme, for m_themed_set.
+    mutable std::map<std::pair<std::string, int>, BitmapRef> m_themed;
+    mutable std::string m_themed_set;
 };
 
 // ColorThemes:List: the skin's color themes (gamma sets), sorted; the current one bold. Double-click or

@@ -1,0 +1,10 @@
+// Our Thinger (ComponentBucket) icons, 44x34 (res/thinger, found through the repository root include path).
+THINGER_PLEDIT RCDATA "res/thinger/pledit.png"
+THINGER_PLEDIT_HILITED RCDATA "res/thinger/pledit.hilited.png"
+THINGER_PLEDIT_SELECTED RCDATA "res/thinger/pledit.selected.png"
+THINGER_LIBRARY RCDATA "res/thinger/library.png"
+THINGER_LIBRARY_HILITED RCDATA "res/thinger/library.hilited.png"
+THINGER_LIBRARY_SELECTED RCDATA "res/thinger/library.selected.png"
+THINGER_VIS RCDATA "res/thinger/vis.png"
+THINGER_VIS_HILITED RCDATA "res/thinger/vis.hilited.png"
+THINGER_VIS_SELECTED RCDATA "res/thinger/vis.selected.png"

@@ -625,6 +625,8 @@ bool Button::on_mouse_down(POINT p, MouseButton b) {
     if (b == MouseButton::left) {
         pressed = true;
         invalidate();
+        if (action == "cb_prev" || action == "cb_next")
+            for (ComponentBucket* cb : ComponentBucket::targets(*this)) cb->scroll_hold(action == "cb_next" ? 1 : -1);
     }
     return true;
 }
@@ -633,6 +635,8 @@ void Button::on_mouse_up(POINT p, MouseButton b) {
     const bool was = pressed;
     pressed = false;
     invalidate();
+    if (was && (action == "cb_prev" || action == "cb_next"))
+        for (ComponentBucket* cb : ComponentBucket::targets(*this)) cb->scroll_hold(0);
     GuiObject::on_mouse_up(p, b);
     if (b == MouseButton::left && was && hit(p)) click();
     if (b == MouseButton::right && hit(p)) fire("onrightclick");
@@ -658,6 +662,11 @@ void Button::click() {
     }
     fire("onleftclick");
     if (!alive()) return;
+    if (action.rfind("cb_", 0) == 0) { // the component bucket's (CB_PREV/CB_NEXT scroll while held)
+        if (action == "cb_prevpage" || action == "cb_nextpage")
+            for (ComponentBucket* cb : ComponentBucket::targets(*this)) cb->scroll_page(action == "cb_nextpage" ? 1 : -1);
+        return;
+    }
     if (!action.empty() && m_engine) m_engine->run_action(*this, action, param);
 }
 
@@ -931,6 +940,256 @@ void Placeholder::paint(Surface& s, int a) {
         }
     }
     s.fill(m_rect, premul(uint8_t(a), 64, 64, 64));
+}
+
+// --- ComponentBucket ---------------------------------------------------------------------------
+
+namespace {
+
+template <class T, class F> void for_each_of(Group& g, F&& f) {
+    for (const auto& c : g.children) {
+        if (auto* t = dynamic_cast<T*>(c.get())) f(*t);
+        if (auto* sub = dynamic_cast<Group*>(c.get())) for_each_of<T>(*sub, f);
+    }
+}
+
+bool same_items(const std::vector<Host::BucketItem>& a, const std::vector<Host::BucketItem>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (a[i].id != b[i].id || a[i].name != b[i].name || a[i].active != b[i].active) return false;
+    return true;
+}
+
+} // namespace
+
+ComponentBucket::ComponentBucket(Engine* e, Group* parent) : GuiObject(e, cls::ComponentBucket, parent) {
+    refresh_items();
+}
+
+bool ComponentBucket::apply_param(const std::string& n, const std::string& v) {
+    if (n == "leftmargin") m_lmargin = parse_int(v);
+    else if (n == "rightmargin") m_rmargin = parse_int(v);
+    else if (n == "spacing") m_spacing = parse_int(v);
+    else if (n == "vertical") m_vertical = parse_bool(v);
+    else if (n == "wndtype") return true; // only Winamp's own bucket items exist here
+    else return GuiObject::apply_param(n, v);
+    invalidate();
+    return true;
+}
+
+void ComponentBucket::refresh_items() {
+    if (m_engine) m_items = m_engine->host().bucket_items();
+}
+
+BitmapRef ComponentBucket::skin_bitmap(const Host::BucketItem& it, const char* suffix) const {
+    if (!m_engine || it.id.empty()) return {};
+    return m_engine->skin().bitmap("winamp.thinger." + it.id + suffix);
+}
+
+// Ours are tinted by the color theme's "Thinger icons" group, as Winamp tinted its own.
+BitmapRef ComponentBucket::own_icon(const Host::BucketItem& it, IconState st) const {
+    if (!m_engine) return thinger_icon(it.id, st);
+    const std::string& set = m_engine->skin().gamma_set();
+    if (set != m_themed_set) {
+        m_themed.clear();
+        m_themed_set = set;
+    }
+    BitmapRef& ref = m_themed[{it.id, int(st)}];
+    if (!ref) {
+        const BitmapRef base = thinger_icon(it.id, st);
+        if (!base) return {};
+        auto img = std::make_shared<Bitmap>(*base.img);
+        m_engine->skin().apply_theme(*img, "Thinger icons");
+        ref = BitmapRef{std::move(img), base.src};
+    }
+    return ref;
+}
+
+// The icon's size (the skin's, else ours); as Winamp, scaled to the bucket's thickness when more than
+// 10% off.
+SIZE ComponentBucket::item_size(const Host::BucketItem& it) const {
+    SIZE sz{44, 34};
+    if (BitmapRef b = skin_bitmap(it, "")) sz = {b.width(), b.height()};
+    else if (BitmapRef o = thinger_icon(it.id, IconState::normal)) sz = {o.width(), o.height()};
+    const int across = m_vertical ? sz.cx : sz.cy, room = m_vertical ? width() : height();
+    const double r = across > 0 && room > 0 ? double(room) / across : 1.0;
+    if (std::abs(r - 1.0) > 0.1) sz = {LONG(sz.cx * r), LONG(sz.cy * r)};
+    return sz;
+}
+
+std::vector<ComponentBucket::Slot> ComponentBucket::slots() const {
+    std::vector<Slot> out;
+    int p = m_lmargin - m_scroll;
+    for (int i = 0; i < int(m_items.size()); ++i) {
+        const SIZE sz = item_size(m_items[i]);
+        RECT r;
+        if (!m_vertical) {
+            const int y0 = m_rect.top + (height() - sz.cy) / 2;
+            r = {m_rect.left + p, y0, m_rect.left + p + sz.cx, y0 + sz.cy};
+            p += sz.cx + m_spacing;
+        } else {
+            const int x0 = m_rect.left + (width() - sz.cx) / 2;
+            r = {x0, m_rect.top + p, x0 + sz.cx, m_rect.top + p + sz.cy};
+            p += sz.cy + m_spacing;
+        }
+        out.push_back({r, i});
+    }
+    return out;
+}
+
+int ComponentBucket::max_extent() const {
+    int p = m_lmargin;
+    for (const auto& it : m_items) {
+        const SIZE sz = item_size(it);
+        p += (m_vertical ? sz.cy : sz.cx) + m_spacing;
+    }
+    return p + m_rmargin;
+}
+
+void ComponentBucket::clamp_scroll() {
+    m_scroll = std::clamp(m_scroll, 0, std::max(0, max_extent() - view()));
+}
+
+void ComponentBucket::set_scroll(int v) {
+    m_scroll = v;
+    m_page_t0 = -1;
+    clamp_scroll();
+    invalidate();
+}
+
+int ComponentBucket::item_at(POINT p) const {
+    if (!PtInRect(&m_rect, p)) return -1;
+    for (const Slot& sl : slots())
+        if (PtInRect(&sl.r, p)) return sl.index;
+    return -1;
+}
+
+std::wstring ComponentBucket::hover_text() const {
+    return m_hover >= 0 && m_hover < int(m_items.size()) ? m_items[m_hover].name : std::wstring();
+}
+
+void ComponentBucket::paint(Surface& s, int a) {
+    if (!m_engine || m_items.empty()) return;
+    s.push_clip(m_rect);
+    for (const Slot& sl : slots()) {
+        if (sl.r.right <= m_rect.left || sl.r.left >= m_rect.right || sl.r.bottom <= m_rect.top || sl.r.top >= m_rect.bottom) continue;
+        const Host::BucketItem& it = m_items[sl.index];
+        const bool hover = sl.index == m_hover, down = hover && sl.index == m_pressed;
+        const IconState st = it.active || down ? IconState::selected : hover ? IconState::hover : IconState::normal;
+        BitmapRef pick;
+        if (BitmapRef b = skin_bitmap(it, "")) {
+            pick = b;
+            if (st == IconState::selected) {
+                if (BitmapRef x = skin_bitmap(it, ".selected")) pick = x;
+            } else if (st == IconState::hover) {
+                if (BitmapRef x = skin_bitmap(it, ".hilited")) pick = x;
+            }
+        } else {
+            pick = own_icon(it, st);
+        }
+        if (pick) s.draw(pick, sl.r, a);
+    }
+    s.pop_clip();
+}
+
+bool ComponentBucket::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    if (b != MouseButton::left) return false;
+    m_pressed = item_at(p);
+    invalidate();
+    return m_pressed >= 0; // elsewhere: the window drags as usual
+}
+
+void ComponentBucket::on_mouse_up(POINT p, MouseButton b) {
+    const int was = m_pressed;
+    m_pressed = -1;
+    GuiObject::on_mouse_up(p, b);
+    if (b == MouseButton::left && was >= 0 && was == item_at(p) && was < int(m_items.size()) && m_engine) {
+        const std::string id = m_items[was].id;
+        m_engine->host().bucket_click(id);
+        refresh_items();
+    }
+    invalidate();
+}
+
+void ComponentBucket::on_mouse_move(POINT p) {
+    GuiObject::on_mouse_move(p);
+    const int h = item_at(p);
+    if (h == m_hover) return;
+    m_hover = h;
+    invalidate();
+}
+
+void ComponentBucket::on_mouse_leave() {
+    GuiObject::on_mouse_leave();
+    m_hover = -1;
+    invalidate();
+}
+
+bool ComponentBucket::tick(double now) {
+    bool dirty = false;
+    if (m_engine) {
+        auto items = m_engine->host().bucket_items();
+        if (!same_items(items, m_items)) {
+            m_items = std::move(items);
+            if (m_hover >= int(m_items.size())) m_hover = -1;
+            dirty = true;
+        }
+    }
+    if (m_dir) { // Winamp's speed: 2 px per 10 ms while held
+        const int steps = int((now - m_last) / 0.010);
+        if (steps > 0) {
+            m_last += steps * 0.010;
+            const int before = m_scroll;
+            m_scroll += m_dir * 2 * steps;
+            clamp_scroll();
+            dirty |= m_scroll != before;
+        }
+    }
+    if (m_page_t0 >= 0) { // a page in 250 ms, eased like Winamp
+        const double n = std::clamp((now - m_page_t0) / 0.25, 0.0, 1.0);
+        const double k = std::sin(n * 3.14159265358979 - 3.14159265358979 / 2) / 2 + 0.5;
+        m_scroll = m_page_from + int(std::lround((m_page_to - m_page_from) * k));
+        if (n >= 1.0) m_page_t0 = -1;
+        dirty = true;
+    }
+    return dirty;
+}
+
+void ComponentBucket::scroll_hold(int dir) {
+    m_dir = dir;
+    if (dir && m_engine) m_last = m_engine->now();
+}
+
+void ComponentBucket::scroll_page(int dir) {
+    if (!m_engine) return;
+    m_page_from = m_scroll;
+    m_page_to = std::clamp(m_scroll + dir * view(), 0, std::max(0, max_extent() - view()));
+    m_page_t0 = m_engine->now();
+}
+
+std::vector<ComponentBucket*> ComponentBucket::targets(GuiObject& button) {
+    std::vector<ComponentBucket*> out;
+    Engine* e = button.engine();
+    if (!e) return out;
+    const std::string target = button.get_param("cbtarget");
+    for (const auto& c : e->containers()) {
+        if (target.empty() && (!button.layout() || button.layout()->container != c.get())) continue;
+        for (const auto& l : c->layouts)
+            for_each_of<ComponentBucket>(*l, [&](ComponentBucket& b) {
+                if (target.empty() || iequals(b.id, target)) out.push_back(&b);
+            });
+    }
+    return out;
+}
+
+std::wstring ComponentBucket::hover_text_in(Layout* l) {
+    std::wstring t;
+    if (l)
+        for_each_of<ComponentBucket>(*l, [&](ComponentBucket& b) {
+            if (t.empty()) t = b.hover_text();
+        });
+    return t;
 }
 
 // --- ThemesList --------------------------------------------------------------------------------

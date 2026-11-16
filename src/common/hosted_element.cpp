@@ -57,6 +57,22 @@ GUID find_element(const char* wanted) {
     return pfc::guid_null;
 }
 
+GUID find_element_of(const GUID& subclass, const char* preferred) {
+    GUID best = pfc::guid_null;
+    pfc::string8 best_name;
+    for (auto e : ui_element::enumerate()) {
+        if (!e->is_user_addable() || e->get_subclass() != subclass) continue;
+        pfc::string8 name;
+        e->get_name(name);
+        if (strcmp(name, preferred) == 0) return e->get_guid();
+        if (best == pfc::guid_null || pfc::stricmp_ascii(name, best_name) < 0) {
+            best = e->get_guid();
+            best_name = name;
+        }
+    }
+    return best;
+}
+
 bool element_name(const GUID& guid, pfc::string8& out) {
     if (ui_element::g_get_name(out, guid)) return true;
     cui::PanelInfo info;

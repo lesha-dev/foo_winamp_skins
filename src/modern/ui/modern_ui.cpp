@@ -757,6 +757,49 @@ private:
         if (url.rfind(L"http://", 0) == 0 || url.rfind(L"https://", 0) == 0)
             ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
+    // --- Thinger (ComponentBucket) ----------------------------------------------------------------
+    // Winamp's Playlist Editor, Library and Visualizations buttons (no video window in foobar2000):
+    // the skin's playlist window, and foobar2000's Album List and Spectrum (else the first library
+    // viewer / visualization) in element windows.
+    struct BucketElement {
+        GUID guid = pfc::guid_null;
+        std::wstring name;
+    };
+    static BucketElement bucket_element(const GUID& subclass, const char* preferred) {
+        BucketElement e{find_element_of(subclass, preferred), {}};
+        pfc::string8 name;
+        if (e.guid != pfc::guid_null && element_name(e.guid, name)) e.name = wide(name);
+        else e.guid = pfc::guid_null;
+        return e;
+    }
+    // Looked up once: components don't come and go while foobar2000 runs.
+    static const BucketElement& library_element() {
+        static const BucketElement e = bucket_element(ui_element_subclass_media_library_viewers, "Album List");
+        return e;
+    }
+    static const BucketElement& vis_element() {
+        static const BucketElement e = bucket_element(ui_element_subclass_playback_visualisation, "Spectrum");
+        return e;
+    }
+    bool element_open(const GUID& g) const {
+        const Container* c = m_engine ? m_engine->find_container(element_container_id(g)) : nullptr;
+        return c && c->visible;
+    }
+    std::vector<BucketItem> bucket_items() override {
+        std::vector<BucketItem> v;
+        if (Container* pl = find_toggle_target("pl")) v.push_back({"pledit", L"Playlist Editor", pl->visible});
+        if (const auto& e = library_element(); e.guid != pfc::guid_null) v.push_back({"library", e.name, element_open(e.guid)});
+        if (const auto& e = vis_element(); e.guid != pfc::guid_null) v.push_back({"vis", e.name, element_open(e.guid)});
+        return v;
+    }
+    void bucket_click(const std::string& id) override {
+        if (id == "pledit") toggle_container("pl");
+        else if (id == "library" || id == "vis") {
+            const GUID g = (id == "library" ? library_element() : vis_element()).guid;
+            fb2k::inMainThread([this, g] { toggle_element(g); }); // opens windows: not from inside a mouse handler
+        }
+    }
+
     void message_box(const std::wstring& text, const std::wstring& title) override {
         FB2K_console_formatter() << "foo_winamp_skins (modern) message: "
                                  << pfc::stringcvt::string_utf8_from_wide(title.c_str()).get_ptr() << ": "

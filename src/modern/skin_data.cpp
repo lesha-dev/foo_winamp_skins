@@ -339,6 +339,10 @@ GammaGroup SkinData::gamma_for(const std::string& gammagroup) const {
     return g;
 }
 
+void SkinData::apply_theme(Bitmap& b, const std::string& gammagroup) const {
+    apply_gamma(b, gamma_for(gammagroup));
+}
+
 COLORREF SkinData::filter_color(COLORREF c, const std::string& gammagroup) const {
     Bitmap b;
     b.w = b.h = 1;

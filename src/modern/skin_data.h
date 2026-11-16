@@ -78,6 +78,8 @@ public:
     // A color through the active color theme's gamma group (plus its general group), as Winamp filters colors.
     COLORREF filter_color(COLORREF c, const std::string& gammagroup) const;
     GammaGroup gamma_for(const std::string& gammagroup) const;
+    // Applies the active color theme's gamma group to an image of our own (as to the skin's bitmaps).
+    void apply_theme(Bitmap& b, const std::string& gammagroup) const;
     // A skin color through the color theme: the color's own gammagroup, else default_group.
     bool themed_color(const std::string& id, COLORREF& out, const std::string& default_group) const;
     // A list's background through the color theme: an explicit list color, else the average of the

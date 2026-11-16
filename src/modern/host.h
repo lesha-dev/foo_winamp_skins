@@ -3,6 +3,7 @@
 // windows. The foobar2000 UI and the test harness implement it.
 
 #include <string>
+#include <vector>
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -70,6 +71,17 @@ public:
     virtual void navigate_url(const std::wstring&) {}
     virtual void message_box(const std::wstring& /*text*/, const std::wstring& /*title*/) {}
     virtual bool is_minimized() { return false; }
+
+    // ComponentBucket (Winamp's Thinger): the windows it offers. id names the icon (the skin's
+    // winamp.thinger.<id>[.hilited/.selected] bitmaps, else our own); name is the hover text;
+    // active = the window is open.
+    struct BucketItem {
+        std::string id;
+        std::wstring name;
+        bool active = false;
+    };
+    virtual std::vector<BucketItem> bucket_items() { return {}; }
+    virtual void bucket_click(const std::string& /*id*/) {}
 
     virtual void log(const std::string&) {}
 };

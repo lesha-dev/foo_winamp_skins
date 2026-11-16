@@ -68,6 +68,9 @@ bool element_name(const GUID& guid, pfc::string8& out);
 // Default UI elements found by name (no private GUIDs assumed); guid_null if missing.
 GUID find_element(const char* name);
 inline GUID playlist_view_guid() { return find_element("Playlist View"); }
+// A user-addable Default UI element of a subclass (ui_element_subclass_*): the one named `preferred` if
+// present, else the first by name; guid_null if none.
+GUID find_element_of(const GUID& subclass, const char* preferred);
 
 // A hosted element's scrollable list: the first child window of `parent` with a vertical scrollbar.
 HWND find_vscroll_window(HWND parent);

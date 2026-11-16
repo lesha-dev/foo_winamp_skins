@@ -5,11 +5,7 @@
 - Main Window
       - visualization differs
       - shortcuts
-
-- Check Equalizer
 - Lock UI
-- Thinger
-- cursors
 - Settings
       - Chose skin
             - About section
@@ -18,7 +14,6 @@
       - Check bold font on bigger sizes
       - Check W's
       - Selected skin options
-- Take border color from theme
 - Click on Time Menu (elapsed/remaining)
 - Sync with classic features
 - Sync with W sources
@@ -69,6 +64,7 @@
       - [ ] Pick up current Playlist layout for Default UI's Playlist
       - [ ] Force fonts and colors to Columns UI
 - [ ] When there are too many skins, there's no way to fit them into menu
+- [ ] Show any visualization in its panel
 
 ## Low priority
 - [ ] EQ: AUTO button is a toggle only (no per-track presets, keyed by file path, applied on track start). Preset load/save is via .feq files.

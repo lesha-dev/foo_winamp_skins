@@ -300,6 +300,26 @@ void register_object() {
     });
     register_method(cls::GuiObject, "getleft", FN { UNUSED; return num(rel_left(gui(self))); });
     register_method(cls::GuiObject, "gettop", FN { UNUSED; return num(rel_top(gui(self))); });
+    {
+        register_method(cls::ComponentBucket, "getmaxwidth", FN {
+            UNUSED;
+            auto* b = dynamic_cast<ComponentBucket*>(&self);
+            return num(!b ? 0 : b->is_vertical() ? b->width() : b->max_extent());
+        });
+        register_method(cls::ComponentBucket, "getmaxheight", FN {
+            UNUSED;
+            auto* b = dynamic_cast<ComponentBucket*>(&self);
+            return num(!b ? 0 : b->is_vertical() ? b->max_extent() : b->height());
+        });
+        register_method(cls::ComponentBucket, "getscroll", FN { UNUSED; auto* b = dynamic_cast<ComponentBucket*>(&self); return num(b ? b->scroll() : 0); });
+        register_method(cls::ComponentBucket, "setscroll", FN {
+            UNUSED;
+            if (auto* b = dynamic_cast<ComponentBucket*>(&self)) b->set_scroll(A(0).to_int());
+            return none();
+        });
+        register_method(cls::ComponentBucket, "getnumchildren", FN { UNUSED; auto* b = dynamic_cast<ComponentBucket*>(&self); return num(b ? b->count() : 0); });
+        register_method(cls::ComponentBucket, "enumchildren", FN { UNUSED; return obj(nullptr); }); // items aren't skin objects
+    }
     register_method(cls::GuiObject, "getwidth", FN { UNUSED; return num(gui(self).width()); });
     register_method(cls::GuiObject, "getheight", FN { UNUSED; return num(gui(self).height()); });
     register_method(cls::GuiObject, "getguix", FN { UNUSED; return num(gui(self).x); });

@@ -120,6 +120,7 @@ exit /b 0</Command>
     <ClInclude Include="src\classic\gen_frame.h" />
     <ClInclude Include="src\classic\visualizer.h" />
     <ClInclude Include="src\modern\archive.h" />
+    <ClInclude Include="src\modern\thinger_icons.h" />
     <ClInclude Include="src\modern\ui\modern_ui.h" />
     <ClInclude Include="src\modern\ui\playlist_list.h" />
     <ClInclude Include="src\modern\engine.h" />
@@ -176,6 +177,7 @@ exit /b 0</Command>
     <ClCompile Include="src\modern\skin_data.cpp" />
     <ClCompile Include="src\modern\surface.cpp" />
     <ClCompile Include="src\modern\text.cpp" />
+    <ClCompile Include="src\modern\thinger_icons.cpp" />
     <ClCompile Include="src\modern\xml.cpp" />
     <ClCompile Include="src\modern\ui\modern_ui.cpp" />
     <ClCompile Include="src\modern\ui\playlist_list.cpp" />
@@ -190,7 +192,9 @@ exit /b 0</Command>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="src\common\foo_winamp_skins.rc" />
+    <ResourceCompile Include="src\common\foo_winamp_skins.rc">
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="3rdParty\foobar2000_sdk\pfc\pfc.vcxproj">

@@ -18,6 +18,7 @@
     <ClCompile Include="src\modern\skin_data.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\surface.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\text.cpp"><Filter>Source Files\modern</Filter></ClCompile>
+    <ClCompile Include="src\modern\thinger_icons.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\xml.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\ui\modern_ui.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\modern\ui\playlist_list.cpp"><Filter>Source Files</Filter></ClCompile>
@@ -56,6 +57,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\modern\archive.h"><Filter>Source Files\modern</Filter></ClInclude>
+    <ClInclude Include="src\modern\thinger_icons.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\ui\modern_ui.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\ui\playlist_list.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\engine.h"><Filter>Source Files\modern</Filter></ClInclude>
