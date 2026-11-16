@@ -905,6 +905,15 @@ private:
         } else if (a == "toggle") toggle_container(p);
         else if (a == "switch") {
             if (from && from->container) from->container->switch_to(from->container->get_layout(param));
+        } else if (a == "menu" && p == "presets") {
+            const POINT pt = cursor_pos();
+            const auto it = from ? m_windows.find(from) : m_windows.end();
+            HWND owner = it != m_windows.end() ? it->second->wnd : main_window();
+            if (!owner) owner = m_app;
+            eq::presets_menu(owner, [&](HMENU menu) {
+                SetForegroundWindow(owner);
+                return UINT(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, owner, nullptr));
+            });
         } else if (a == "menu" || a == "sysmenu" || a == "windowmenu" || a == "controlmenu" || a == "main_menu") {
             show_menu(cursor_pos(), from);
         } else if (a == "prefs" || a == "preferences") standard_commands::main_preferences();
