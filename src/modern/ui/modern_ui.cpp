@@ -841,6 +841,9 @@ private:
     void seek_ms(int ms) override { playback_control::get()->playback_seek(ms / 1000.0); }
     bool shuffle() override { return player::order_state().shuffle; }
     int repeat() override { return player::order_state().repeat ? 1 : 0; }
+    // As classic: while a slider (ours or a script's) is dragged, the EQ is edited live and pushes
+    // are coalesced; ended on mouse up / lost capture.
+    static void begin_eq_drag() { if (GetKeyState(VK_LBUTTON) < 0) eq::begin_edit(); }
     bool eq_enabled() override { return eq::enabled(); }
     void set_eq_enabled(bool on) override { eq::set_enabled(on); }
     // Winamp scripts use -127..127 for bands; ours are 0..100.
@@ -852,12 +855,14 @@ private:
         if (band < 0 || band >= eq::band_count) return;
         auto v = eq::get();
         v.bands[band] = std::clamp(50 + value * 50 / 127, 0, 100);
+        begin_eq_drag();
         eq::set(v);
     }
     int eq_preamp() override { return (eq::get().preamp - 50) * 127 / 50; }
     void set_eq_preamp(int value) override {
         auto v = eq::get();
         v.preamp = std::clamp(50 + value * 50 / 127, 0, 100);
+        begin_eq_drag();
         eq::set(v);
     }
     int playlist_index() override {
@@ -1930,6 +1935,7 @@ private:
                 c->on_mouse_up(p, b);
                 script_handled = m_engine && m_engine->last_fire_handled;
             }
+            if (b == MouseButton::left) eq::end_edit();
             if (b == MouseButton::right && !script_handled && !w.down_handled) {
                 POINT s = p;
                 ClientToScreen(w.wnd, &s);
@@ -1951,6 +1957,9 @@ private:
             if (GuiObject* o = hit(w, p)) o->on_dblclick(p);
             return 0;
         }
+        case WM_CAPTURECHANGED:
+            eq::end_edit();
+            break;
         case WM_SIZE:
             if (wp == SIZE_RESTORED) {
                 w.dirty = true;
