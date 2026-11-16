@@ -162,6 +162,15 @@ int Engine::measure_text(const std::wstring& text, const Text& st) {
     return sz.cx + (faux_bold ? 1 : 0);
 }
 
+int Engine::ticker_gap(const Text& st) {
+    if (st.is_song_title()) return 0; // the title format brings its own separator, as in the classic title
+    if (!m_fonts) m_fonts.reset(new FontCache());
+    bool bitmap = false;
+    const FontDef* def = nullptr;
+    face_for(*this, *m_fonts, st.font, bitmap, def);
+    return bitmap ? 3 * (def->charwidth + def->hspacing) : 30;
+}
+
 void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& st, int alpha, int scroll) {
     if (text.empty() || r.right <= r.left || r.bottom <= r.top) return;
     if (!m_fonts) m_fonts.reset(new FontCache());
@@ -226,7 +235,7 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
             }
         };
         draw_run(x);
-        if (st.ticker && tw > rw) draw_run(x + tw + 3 * (cw + def->hspacing));
+        if (st.ticker && tw > rw) draw_run(x + tw + ticker_gap(st));
         return;
     }
 
@@ -291,7 +300,7 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
         s.blend_mask(cov, bw, bh, x0, y, st.color, alpha);
     };
     blit(x);
-    if (st.ticker && tw > rw) blit(x + tw + 30);
+    if (st.ticker && tw > rw) blit(x + tw + ticker_gap(st));
 }
 
 // --- Text --------------------------------------------------------------------------------------
@@ -443,7 +452,7 @@ bool Text::tick(double now) {
         ticker_next = now + 0.05;
         const int tw = text_width();
         if (tw > width()) {
-            ticker_offset = (ticker_offset + 1) % (tw + 30);
+            ticker_offset = (ticker_offset + 1) % (tw + m_engine->ticker_gap(*this));
             dirty = true;
         } else if (ticker_offset) {
             ticker_offset = 0;

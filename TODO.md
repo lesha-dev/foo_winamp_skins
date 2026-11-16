@@ -6,7 +6,6 @@
       - visualization differs
       - shortcuts
       - common menu
-      - header jumps
 
 - Check Equalizer
       - RMB

@@ -97,6 +97,8 @@ public:
     // Text rendering helpers (fonts.cpp).
     void draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& style, int alpha, int offset_x);
     int measure_text(const std::wstring& text, const Text& style);
+    // Space between the end of a scrolling text and its repeat (none for the song title).
+    int ticker_gap(const Text& style);
 
     // Mouse state for the window being handled.
     GuiObject* captured = nullptr;
