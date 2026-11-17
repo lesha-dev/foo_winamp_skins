@@ -520,6 +520,8 @@ private:
                     y = sy;
                     // Size only when the user resized it (saved as -1 otherwise).
                     if (sw > 0 && sh > 0) {
+                        if (l->width() <= 0) l->layout_now();
+                        l->clamp_size(sw, sh, true);
                         l->set_size(sw, sh);
                         w->user_sized = true;
                     }
@@ -2074,10 +2076,10 @@ private:
             w.down_handled = m_engine && m_engine->last_fire_handled;
             // move="1" drags the window even from objects that take clicks (e.g. an invisible titlebar button).
             if (b == MouseButton::left && ((!handled && !(o && o->no_move)) || (o && o->move)) && w.captured == o) {
-                if (o && !o->resize_mode.empty() && l->resizable) {
+                if (o && !l->user_resize_mode(o->resize_mode).empty()) {
                     w.drag = LayoutWindow::Drag::resize;
                     w.user_sized = true;
-                    w.resize_mode = o->resize_mode;
+                    w.resize_mode = l->user_resize_mode(o->resize_mode);
                 } else {
                     w.drag = LayoutWindow::Drag::move;
                     // Snapping and docking as in the classic UI: windows docked to the main window move with it.
@@ -2114,7 +2116,7 @@ private:
                     else if (has("left")) nw -= dx;
                     if (has("bottom")) nh += dy;
                     else if (has("top")) nh -= dy;
-                    l->clamp_size(nw, nh);
+                    l->clamp_size(nw, nh, true);
                     // Dragged edges snap like moves do.
                     const docking::Edges edges{has("left"), has("top"), has("right"), has("bottom")};
                     RECT r{edges.left ? w.drag_rect.right - nw : w.drag_rect.left,
@@ -2124,7 +2126,7 @@ private:
                     docking::snap_resize(w.wnd, r, edges);
                     nw = r.right - r.left;
                     nh = r.bottom - r.top;
-                    l->clamp_size(nw, nh);
+                    l->clamp_size(nw, nh, true);
                     if (has("left")) l->screen_x = w.drag_rect.right - nw;
                     if (has("top")) l->screen_y = w.drag_rect.bottom - nh;
                     l->set_size(nw, nh);
@@ -2228,8 +2230,8 @@ private:
                             SetCursor(c);
                             return TRUE;
                         }
-                    if (!o->resize_mode.empty() && l->resizable)
-                        if (LPCWSTR c = resize_cursor(o->resize_mode)) {
+                    if (!o->resize_mode.empty())
+                        if (LPCWSTR c = resize_cursor(l->user_resize_mode(o->resize_mode))) {
                             SetCursor(LoadCursorW(nullptr, c));
                             return TRUE;
                         }

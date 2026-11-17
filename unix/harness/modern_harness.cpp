@@ -158,6 +158,8 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
             printf("container %s (%s) layout %s: %dx%d%s\n", c->id.c_str(), c->visible ? "visible" : "hidden", l->id.c_str(),
                    l->width(), l->height(), l->shown ? " shown" : "");
             if (!l->shown) continue;
+            if (int a, bb, cc, d; l->size_limits(a, bb, cc, d), a | bb | cc | d) // the user's resize limits
+                printf("  limits min %dx%d max %dx%d, resize bottomright -> \"%s\"\n", a, bb, cc, d, l->user_resize_mode("bottomright").c_str());
             // HIT=x,y[;x,y...]: clicks in order (the last one is reported in full); "w<seconds>" waits between.
             if (const char* hp_all = getenv("HIT")) for (const std::string& hs : split(hp_all, ';')) {
                 if (!hs.empty() && hs[0] == 'e') { // e<band>=<value>: sets an EQ band (10: preamp)

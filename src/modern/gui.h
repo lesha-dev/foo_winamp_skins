@@ -140,6 +140,7 @@ public:
     std::string background; // image id
     BitmapRef background_bmp;
     int default_w = 0, default_h = 0; // from groupdef w/h
+    int min_w = 0, min_h = 0, max_w = 0, max_h = 0; // minimum_w/h, maximum_w/h (0: none)
     std::map<std::string, std::string> xui_params; // params passed to a custom XUI object
 
     int auto_width() const override { return default_w; }
@@ -168,7 +169,6 @@ public:
     Layout(Engine* e, Container* c);
     Container* container = nullptr;
 
-    int min_w = 0, min_h = 0, max_w = 0, max_h = 0;
     bool resizable = true;
     bool scalable = false;
     int desktop_alpha = 255;
@@ -184,7 +184,12 @@ public:
     void* window = nullptr; // platform window, owned by the host
 
     void set_size(int nw, int nh);
-    void clamp_size(int& nw, int& nh) const; // minimum/maximum size limits
+    // minimum/maximum size limits; user: also the inner groups' limits (plus what's around them), as
+    // Wasabi's min/max enforcers, for resizing by the user
+    void clamp_size(int& nw, int& nh, bool user = false) const;
+    void size_limits(int& mnw, int& mnh, int& mxw, int& mxh) const; // the user limits (0: none)
+    // The resize= mode left once axes the user can't resize (not resizable, or min >= max) are dropped.
+    std::string user_resize_mode(const std::string& mode) const;
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;

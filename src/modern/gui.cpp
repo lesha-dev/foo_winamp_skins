@@ -314,6 +314,10 @@ bool Group::apply_param(const std::string& n, const std::string& v) {
         default_h = parse_int(v);
         return true;
     }
+    if (n == "minimum_w") { min_w = parse_int(v); return true; }
+    if (n == "minimum_h") { min_h = parse_int(v); return true; }
+    if (n == "maximum_w") { max_w = parse_int(v); return true; }
+    if (n == "maximum_h") { max_h = parse_int(v); return true; }
     // read by the engine when it builds the group
     if (n == "inherit_group" || n == "inherit_content" || n == "instance_id" || n == "xuitag" || n == "name" || n == "embed_xui")
         return true;
@@ -404,11 +408,7 @@ GuiObject* Group::find_object(const std::string& oid) const {
 Layout::Layout(Engine* e, Container* c) : Group(e, cls::Layout, nullptr), container(c) {}
 
 bool Layout::apply_param(const std::string& n, const std::string& v) {
-    if (n == "minimum_w") min_w = parse_int(v);
-    else if (n == "minimum_h") min_h = parse_int(v);
-    else if (n == "maximum_w") max_w = parse_int(v);
-    else if (n == "maximum_h") max_h = parse_int(v);
-    else if (n == "resizable") resizable = parse_bool(v, true);
+    if (n == "resizable") resizable = parse_bool(v, true);
     else if (n == "scalable") scalable = parse_bool(v);
     else if (n == "desktopalpha") desktop_alpha = parse_bool(v) ? 255 : 0;
     else if (n == "lockto") lock_to_main = true;
@@ -421,13 +421,56 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
     return true;
 }
 
-void Layout::clamp_size(int& nw, int& nh) const {
-    if (min_w > 0) nw = std::max(nw, min_w);
-    if (min_h > 0) nh = std::max(nh, min_h);
-    if (max_w > 0) nw = std::min(nw, max_w);
-    if (max_h > 0) nh = std::min(nh, max_h);
+void Layout::size_limits(int& mnw, int& mnh, int& mxw, int& mxh) const {
+    mnw = min_w, mnh = min_h, mxw = max_w, mxh = max_h;
+    // As BaseWnd::getPreferences with min/max enforcers: an inner group's limits plus the layout's
+    // size around it; mins and maxes each take the largest.
+    const auto merge = [](int& acc, int v) { if (v > 0) acc = acc > 0 ? std::max(acc, v) : v; };
+    std::function<void(const Group&)> walk = [&](const Group& g) {
+        for (const auto& c : g.children) {
+            auto* sg = dynamic_cast<const Group*>(c.get());
+            if (!sg) continue;
+            if ((sg->min_w | sg->min_h | sg->max_w | sg->max_h) && sg->width() > 0 && sg->height() > 0) {
+                const int dx = width() - sg->width(), dy = height() - sg->height();
+                if (sg->min_w > 0) merge(mnw, sg->min_w + dx);
+                if (sg->min_h > 0) merge(mnh, sg->min_h + dy);
+                if (sg->max_w > 0) merge(mxw, sg->max_w + dx);
+                if (sg->max_h > 0) merge(mxh, sg->max_h + dy);
+            }
+            walk(*sg);
+        }
+    };
+    walk(*this);
+}
+
+void Layout::clamp_size(int& nw, int& nh, bool user) const {
+    int mnw = min_w, mnh = min_h, mxw = max_w, mxh = max_h;
+    if (user) {
+        size_limits(mnw, mnh, mxw, mxh);
+        // An axis that can't be resized keeps its size (inner groups may be squeezed below their limits).
+        if (mnw > 0 && mxw > 0 && mnw >= mxw) mnw = mxw = std::max(w_set ? w : default_w, 1);
+        if (mnh > 0 && mxh > 0 && mnh >= mxh) mnh = mxh = std::max(h_set ? h : default_h, 1);
+    }
+    if (mnw > 0) nw = std::max(nw, mnw);
+    if (mnh > 0) nh = std::max(nh, mnh);
+    if (mxw > 0) nw = std::min(nw, mxw);
+    if (mxh > 0) nh = std::min(nh, mxh);
     nw = std::max(nw, 1);
     nh = std::max(nh, 1);
+}
+
+std::string Layout::user_resize_mode(const std::string& mode) const {
+    if (!resizable || mode.empty()) return {};
+    int mnw, mnh, mxw, mxh;
+    size_limits(mnw, mnh, mxw, mxh);
+    const bool fixed_w = mnw > 0 && mxw > 0 && mnw >= mxw, fixed_h = mnh > 0 && mxh > 0 && mnh >= mxh;
+    std::string m = to_lower(mode);
+    const auto drop = [&](const char* s) {
+        if (auto p = m.find(s); p != std::string::npos) m.erase(p, strlen(s));
+    };
+    if (fixed_w) { drop("left"); drop("right"); }
+    if (fixed_h) { drop("top"); drop("bottom"); }
+    return m;
 }
 
 void Layout::set_size(int nw, int nh) {
