@@ -213,6 +213,10 @@ GUID element_of(const Container* c) {
     return pfc::GUID_from_text(c->id.c_str() + strlen(element_prefix));
 }
 
+// The playlist editor of skins without one (e.g. Flo): like Winamp, the playlist in the skin's generic
+// component frame.
+constexpr char fallback_playlist_id[] = "fb2k.playlist";
+
 // Component placeholders that ask for the playlist editor.
 void find_playlist_holders(Group& g, std::vector<GuiObject*>& out) {
     for (const auto& c : g.children) {
@@ -307,6 +311,8 @@ private:
                 for (const auto& w : m_engine->skin().warnings()) FB2K_console_formatter() << "foo_winamp_skins (modern): " << w.c_str();
                 m_engine->start();
                 restore_elements();
+                if (m_store.get(open_key(fallback_playlist_id), L"") == L"1")
+                    if (Container* c = open_fallback_playlist()) c->show();
                 remember_skin(m_engine->skin().file_name());
             } catch (const std::exception& e) {
                 FB2K_console_formatter() << "foo_winamp_skins: cannot load modern skin: " << e.what();
@@ -463,6 +469,8 @@ private:
     void save_open_windows() {
         for (const auto& c : m_engine->containers())
             if (keeps_open_state(*c)) m_store.set(open_key(c->id), c->visible ? L"1" : L"0");
+        if (const Container* c = m_engine->find_container(fallback_playlist_id))
+            m_store.set(open_key(fallback_playlist_id), c->visible ? L"1" : L"0");
     }
 
     // Window state (positions, sizes, open flags) is kept for the last few skins used; older skins'
@@ -744,10 +752,11 @@ private:
         }
     }
 
-    // The frame's status bar (LayoutStatus) in the layout, if any.
+    // The frame's status bar (LayoutStatus) in the layout, if any; not one for the system buttons only
+    // (includeonly="{system}", e.g. a frame's sysmenu).
     static GuiObject* find_layout_status(Group& g) {
         for (const auto& c : g.children) {
-            if (c->is_a(cls::LayoutStatus)) return c.get();
+            if (c->is_a(cls::LayoutStatus) && to_lower(c->get_param("includeonly")).find("{system}") == std::string::npos) return c.get();
             if (auto* sub = dynamic_cast<Group*>(c.get()))
                 if (GuiObject* o = find_layout_status(*sub)) return o;
         }
@@ -1037,15 +1046,38 @@ private:
         for (const auto& [from, to] : aliases)
             if (id == from) {
                 if (Container* c = m_engine->find_container(to)) return c;
-                if (std::string(to) == "pledit")
+                if (std::string(to) == "pledit") {
                     for (const char* alt : {"pl", "playlist", "playlisteditor"})
                         if (Container* c = m_engine->find_container(alt)) return c;
+                    return m_engine->find_container(fallback_playlist_id);
+                }
             }
         return m_engine->find_container(id);
     }
 
+    static bool is_playlist_ref(std::string p) {
+        if (p.rfind("guid:", 0) == 0) p = p.substr(5);
+        return p == "pl" || p == "pledit" || p == playlist_component_guid;
+    }
+
+    // The skin's playlist window, else the generic frame holding the playlist (created on demand).
+    Container* open_fallback_playlist() {
+        if (!m_engine) return nullptr;
+        if (Container* c = find_toggle_target("pl")) return c;
+        Container* c = m_engine->open_component(fallback_playlist_id, L"Playlist Editor");
+        if (c)
+            for (const auto& l : c->layouts)
+                if (GuiObject* h = find_window_holder(*l)) {
+                    h->set_param("param", "guid:pl");
+                    h->set_param("noshowcmdbar", "1"); // Winamp moves the command bar into the frame's status bar
+                }
+        return c;
+    }
+
     void toggle_container(const std::string& p) {
-        if (Container* c = find_toggle_target(p)) {
+        Container* c = find_toggle_target(p);
+        if (!c && is_playlist_ref(to_lower(p))) c = open_fallback_playlist();
+        if (c) {
             if (c->visible) c->hide();
             else c->show();
             sync_toggle_buttons();
@@ -1287,7 +1319,7 @@ private:
         Container* eq_c = find_toggle_target("eq");
         Container* pl_c = find_toggle_target("pl");
         AppendMenuW(menu, MF_STRING | (eq_c ? 0 : MF_GRAYED) | (eq_c && eq_c->visible ? MF_CHECKED : 0), id_toggle_eq, L"E&qualizer");
-        AppendMenuW(menu, MF_STRING | (pl_c ? 0 : MF_GRAYED) | (pl_c && pl_c->visible ? MF_CHECKED : 0), id_toggle_pl, L"Pla&ylist");
+        AppendMenuW(menu, MF_STRING | (pl_c && pl_c->visible ? MF_CHECKED : 0), id_toggle_pl, L"Pla&ylist"); // no skin playlist: the generic frame
         // The skin's other windows (User Guide, Color Themes...), as Winamp's Windows menu: not the main
         // window, the two above, the generic component frame or our UI element windows.
         std::vector<std::string> windows;
@@ -1629,6 +1661,7 @@ private:
         bool skinned = false;
         int width = 8, gap = 5, margin = 1; // gap: between list and bar; margin: right of the bar
         BitmapRef up[3], down[3], thumb[3]; // normal, hover, pressed
+        BitmapRef thumb_top[3], thumb_bot[3]; // a three-part thumb (button.top/middle/bottom): thumb is the middle
         BitmapRef bg_top, bg_mid, bg_bot;
     };
 
@@ -1638,6 +1671,11 @@ private:
         SkinData& skin = g_ui->m_engine->skin();
         auto get = [&](const std::string& id) { return skin.bitmap("wasabi.scrollbar.vertical." + id); };
         a.thumb[0] = get("button");
+        if (!a.thumb[0]) {
+            a.thumb[0] = get("button.middle");
+            a.thumb_top[0] = get("button.top");
+            a.thumb_bot[0] = get("button.bottom");
+        }
         if (!a.thumb[0]) return a;
         a.skinned = true;
         a.width = a.thumb[0].width();
@@ -1648,10 +1686,14 @@ private:
         for (int i = 1; i < 3; ++i) {
             a.up[i] = get(std::string("left") + states[i]);
             a.down[i] = get(std::string("right") + states[i]);
-            a.thumb[i] = get(std::string("button") + states[i]);
+            a.thumb[i] = get(std::string(a.thumb_top[0] ? "button.middle" : "button") + states[i]);
+            a.thumb_top[i] = get(std::string("button.top") + states[i]);
+            a.thumb_bot[i] = get(std::string("button.bottom") + states[i]);
             if (!a.up[i]) a.up[i] = a.up[0];
             if (!a.down[i]) a.down[i] = a.down[0];
             if (!a.thumb[i]) a.thumb[i] = a.thumb[0];
+            if (!a.thumb_top[i]) a.thumb_top[i] = a.thumb_top[0];
+            if (!a.thumb_bot[i]) a.thumb_bot[i] = a.thumb_bot[0];
         }
         a.bg_top = get("background.top");
         a.bg_mid = get("background.middle");
@@ -1670,7 +1712,8 @@ private:
         g.up_h = a.up[0] ? a.up[0].height() : 0;
         g.down_h = a.down[0] ? a.down[0].height() : 0;
         if (g.up_h + g.down_h > ch) g.up_h = g.down_h = ch / 2;
-        g.thumb_h = std::clamp(a.skinned ? a.thumb[0].height() : 18, 0, ch - g.up_h - g.down_h);
+        const int th = a.skinned ? a.thumb[0].height() + (a.thumb_top[0] ? a.thumb_top[0].height() : 0) + (a.thumb_bot[0] ? a.thumb_bot[0].height() : 0) : 18;
+        g.thumb_h = std::clamp(th, 0, ch - g.up_h - g.down_h);
         g.travel = ch - g.up_h - g.down_h - g.thumb_h;
         if (get_vscroll(list, g.si)) g.range = std::max(0, g.si.nMax + 1 - g.si.nMin - int(g.si.nPage));
         g.thumb_y = g.up_h + (g.range > 0 && g.travel > 0 ? int(std::lround(g.travel * double(g.si.nPos - g.si.nMin) / g.range)) : 0);
@@ -1709,7 +1752,14 @@ private:
                 if (a.bg_mid) sf.draw(a.bg_mid, RECT{0, top_h, cw, ch - bot_h});
                 if (g.up_h) sf.draw(a.up[state(sb_up)], RECT{0, 0, cw, g.up_h});
                 if (g.down_h) sf.draw(a.down[state(sb_down)], RECT{0, ch - g.down_h, cw, ch});
-                if (g.thumb_h) sf.draw(a.thumb[state(sb_thumb)], thumb);
+                if (g.thumb_h) {
+                    const int k = state(sb_thumb);
+                    const int tt = a.thumb_top[k] ? std::min(a.thumb_top[k].height(), g.thumb_h / 2) : 0;
+                    const int tb = a.thumb_bot[k] ? std::min(a.thumb_bot[k].height(), g.thumb_h / 2) : 0;
+                    if (tt) sf.draw(a.thumb_top[k], RECT{0, thumb.top, cw, thumb.top + tt});
+                    sf.draw(a.thumb[k], RECT{0, thumb.top + tt, cw, thumb.bottom - tb});
+                    if (tb) sf.draw(a.thumb_bot[k], RECT{0, thumb.bottom - tb, cw, thumb.bottom});
+                }
             } else {
                 // light rails, dark track; raised thumb with grip lines
                 sf.fill(RECT{0, 0, cw, ch}, themed(200, 200, 212, "scrollbar backgrounds"));
