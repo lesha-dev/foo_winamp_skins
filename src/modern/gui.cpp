@@ -824,8 +824,8 @@ void Slider::set_position(int pos, bool from_user) {
         }
         h.set_balance(pos);
     }
+    else if (action == "eq_preamp" || (action == "eq_band" && to_lower(param) == "preamp")) h.set_eq_preamp(pos);
     else if (action == "eq_band") h.set_eq_band(parse_int(param, 1) - 1, pos);
-    else if (action == "eq_preamp") h.set_eq_preamp(pos);
 }
 
 void Slider::sync_from_player() {
@@ -841,8 +841,8 @@ void Slider::sync_from_player() {
         if (seekable != visible) set_visible(seekable);
         if (!seekable) return;
         v = int(int64_t(h.position_ms()) * 255 / len);
-    } else if (action == "eq_band") v = h.eq_band(parse_int(param, 1) - 1);
-    else if (action == "eq_preamp") v = h.eq_preamp();
+    } else if (action == "eq_preamp" || (action == "eq_band" && to_lower(param) == "preamp")) v = h.eq_preamp(); // as Wasabi
+    else if (action == "eq_band") v = h.eq_band(parse_int(param, 1) - 1);
     else return;
     if (v != position) {
         position = std::clamp(v, std::min(low, high), std::max(low, high));

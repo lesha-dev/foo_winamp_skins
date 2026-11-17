@@ -148,6 +148,10 @@ private:
     LARGE_INTEGER m_freq{}, m_t0{};
     std::set<std::string> m_unknown_logged;
     std::set<std::string> m_param_gaps;
+    // Last EQ values seen, for onEqBandChanged / onEqPreAmpChanged / onEqChanged (bands 0..9, then preamp).
+    int m_eq_seen[11] = {};
+    int m_eq_on_seen = -1;
+    void poll_eq();
     bool m_started = false;
     int m_last_status = 0;
 

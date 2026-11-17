@@ -58,6 +58,11 @@ public:
     int channels() override { return idle ? 0 : 2; }
     int volume() override { return 200; }
     void set_volume(int v) override { printf("set_volume %d\n", v); }
+    int eq[11] = {}; // bands 0..9, preamp
+    int eq_band(int b) override { return b >= 0 && b < 10 ? eq[b] : 0; }
+    void set_eq_band(int b, int v) override { if (b >= 0 && b < 10) eq[b] = v; }
+    int eq_preamp() override { return eq[10]; }
+    void set_eq_preamp(int v) override { eq[10] = v; }
     std::vector<BucketItem> bucket_items() override {
         return {{"pledit", L"Playlist Editor", true}, {"library", L"Album List", false}, {"vis", L"Spectrum", false}};
     }
@@ -155,6 +160,11 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
             if (!l->shown) continue;
             // HIT=x,y[;x,y...]: clicks in order (the last one is reported in full); "w<seconds>" waits between.
             if (const char* hp_all = getenv("HIT")) for (const std::string& hs : split(hp_all, ';')) {
+                if (!hs.empty() && hs[0] == 'e') { // e<band>=<value>: sets an EQ band (10: preamp)
+                    const int band = atoi(hs.c_str() + 1);
+                    if (band >= 0 && band < 11) host.eq[band] = atoi(strchr(hs.c_str(), '=') ? strchr(hs.c_str(), '=') + 1 : "0");
+                    continue;
+                }
                 if (!hs.empty() && hs[0] == 'w') {
                     run_for(*e, atof(hs.c_str() + 1), false);
                     continue;

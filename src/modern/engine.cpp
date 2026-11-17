@@ -767,6 +767,7 @@ void Engine::tick_object(GuiObject& o, double t) {
 
 void Engine::tick() {
     const double t = now();
+    poll_eq();
     // Timers
     std::vector<Ref<ScriptObject>> due;
     for (Timer* tm : m_timers)
@@ -855,6 +856,24 @@ void Engine::on_volume_changed() { fire_system("onvolumechanged", {Value::of_int
 
 void Engine::on_seek() { fire_system("onseek", {Value::of_int(m_host.position_ms())}); }
 
-void Engine::on_eq_changed() { fire_system("oneqchanged", {Value::of_int(m_host.eq_enabled() ? 1 : 0)}); }
+void Engine::on_eq_changed() { poll_eq(); }
+
+// As Winamp's core callbacks: one event per band / preamp that changed, and on/off on its own.
+void Engine::poll_eq() {
+    const bool first = m_eq_on_seen < 0;
+    const int on = m_host.eq_enabled() ? 1 : 0;
+    if (on != m_eq_on_seen) {
+        m_eq_on_seen = on;
+        if (!first) fire_system("oneqchanged", {Value::of_int(on)});
+    }
+    for (int b = 0; b < 11; ++b) {
+        const int v = b < 10 ? m_host.eq_band(b) : m_host.eq_preamp();
+        if (v == m_eq_seen[b] && !first) continue;
+        m_eq_seen[b] = v;
+        if (first) continue;
+        if (b < 10) fire_system("oneqbandchanged", {Value::of_int(b), Value::of_int(v)});
+        else fire_system("oneqpreampchanged", {Value::of_int(v)});
+    }
+}
 
 } // namespace wsz::modern
