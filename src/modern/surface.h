@@ -73,7 +73,8 @@ inline uint32_t premul(uint8_t a, uint8_t r, uint8_t g, uint8_t b) {
     return (uint32_t(a) << 24) | (uint32_t(r * a / 255) << 16) | (uint32_t(g * a / 255) << 8) | uint32_t(b * a / 255);
 }
 
-// src over dst, both premultiplied; alpha multiplies src.
+// src over dst, both premultiplied; alpha multiplies src. A color channel may exceed its alpha (Winamp's
+// color themes brighten premultiplied pixels, e.g. a glow): that light is added, saturating at 255.
 inline uint32_t over(uint32_t dst, uint32_t src, int alpha = 255) {
     uint32_t sa = src >> 24;
     if (alpha != 255) {
@@ -83,11 +84,14 @@ inline uint32_t over(uint32_t dst, uint32_t src, int alpha = 255) {
         sa = src >> 24;
     }
     if (sa == 255) return src;
-    if (sa == 0) return dst;
+    if (src == 0) return dst;
     const uint32_t ia = 255 - sa;
     const uint32_t rb = (((dst & 0x00FF00FF) * ia) >> 8) & 0x00FF00FF;
     const uint32_t ag = ((((dst >> 8) & 0x00FF00FF) * ia) >> 8) & 0x00FF00FF;
-    return src + (rb | (ag << 8));
+    const uint32_t d = rb | (ag << 8);
+    uint32_t out = 0;
+    for (int sh = 0; sh < 32; sh += 8) out |= std::min<uint32_t>(((src >> sh) & 0xFF) + ((d >> sh) & 0xFF), 255) << sh;
+    return out;
 }
 
 } // namespace wsz::modern

@@ -23,7 +23,7 @@ bool parse_rgb(const std::string& s, COLORREF& out) {
 }
 
 // Multiplier for a theme value (-4095..4095): 1.0 at 0, ~2.0 at 4095, 0 at -4095.
-int gamma_mul(int v) { return 65536 + v * 16; }
+int gamma_mul(int v) { return 65535 + v * 16; } // as Winamp's
 
 void apply_gamma(Bitmap& b, const GammaGroup& g) {
     if (!g.r && !g.g && !g.b && !g.gray && !g.boost) return;
@@ -40,9 +40,11 @@ void apply_gamma(Bitmap& b, const GammaGroup& g) {
             gg = (gg >> 1) + (a >> 1);
             bb = (bb >> 1) + (a >> 1);
         }
-        r = std::clamp(int((int64_t(r) * rm) >> 16), 0, a);
-        gg = std::clamp(int((int64_t(gg) * gm) >> 16), 0, a);
-        bb = std::clamp(int((int64_t(bb) * bm) >> 16), 0, a);
+        // on premultiplied pixels and clamped at 255, not at alpha, as Winamp's filter: brightened
+        // semi-transparent pixels (glows) add light
+        r = std::clamp(int((int64_t(r) * rm) >> 16), 0, 255);
+        gg = std::clamp(int((int64_t(gg) * gm) >> 16), 0, 255);
+        bb = std::clamp(int((int64_t(bb) * bm) >> 16), 0, 255);
         p = (uint32_t(a) << 24) | (uint32_t(r) << 16) | (uint32_t(gg) << 8) | uint32_t(bb);
     }
 }
