@@ -817,29 +817,21 @@ private:
             ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
     // --- Thinger (ComponentBucket) ----------------------------------------------------------------
-    // Winamp's Playlist Editor, Library and Visualizations buttons (no video window in foobar2000):
-    // the skin's playlist window, and foobar2000's Album List and Spectrum (else the first library
-    // viewer / visualization) in element windows.
+    // Winamp's Playlist Editor, Library and Visualizations buttons: the skin's playlist window, and the
+    // elements chosen in Options for Winamp's library and visualization windows (window_element).
     struct BucketElement {
         GUID guid = pfc::guid_null;
         std::wstring name;
     };
-    static BucketElement bucket_element(const GUID& subclass, const char* preferred) {
-        BucketElement e{find_element_of(subclass, preferred), {}};
+    static BucketElement bucket_element(const char* which) {
+        BucketElement e{window_element(which), {}};
         pfc::string8 name;
         if (e.guid != pfc::guid_null && element_name(e.guid, name)) e.name = wide(name);
         else e.guid = pfc::guid_null;
         return e;
     }
-    // Looked up once: components don't come and go while foobar2000 runs.
-    static const BucketElement& library_element() {
-        static const BucketElement e = bucket_element(ui_element_subclass_media_library_viewers, "Album List");
-        return e;
-    }
-    static const BucketElement& vis_element() {
-        static const BucketElement e = bucket_element(ui_element_subclass_playback_visualisation, "Spectrum");
-        return e;
-    }
+    static BucketElement library_element() { return bucket_element("library"); }
+    static BucketElement vis_element() { return bucket_element("vis"); }
     bool element_open(const GUID& g) const {
         const Container* c = m_engine ? m_engine->find_container(element_container_id(g)) : nullptr;
         return c && c->visible;
@@ -847,15 +839,19 @@ private:
     std::vector<BucketItem> bucket_items() override {
         std::vector<BucketItem> v;
         if (Container* pl = find_toggle_target("pl")) v.push_back({"pledit", L"Playlist Editor", pl->visible});
-        if (const auto& e = library_element(); e.guid != pfc::guid_null) v.push_back({"library", e.name, element_open(e.guid)});
-        if (const auto& e = vis_element(); e.guid != pfc::guid_null) v.push_back({"vis", e.name, element_open(e.guid)});
+        if (const auto e = library_element(); e.guid != pfc::guid_null) v.push_back({"library", e.name, element_open(e.guid)});
+        if (const auto e = vis_element(); e.guid != pfc::guid_null) v.push_back({"vis", e.name, element_open(e.guid)});
         return v;
     }
     void bucket_click(const std::string& id) override {
         if (id == "pledit") toggle_container("pl");
-        else if (id == "library" || id == "vis") {
-            const GUID g = (id == "library" ? library_element() : vis_element()).guid;
-            fb2k::inMainThread([this, g] { toggle_element(g); }); // opens windows: not from inside a mouse handler
+        else if (id == "library" || id == "vis" || id == "video") {
+            const GUID g = bucket_element(id.c_str()).guid;
+            if (g == pfc::guid_null) return;
+            fb2k::inMainThread([this, g] { // opens windows: not from inside a mouse handler
+                toggle_element(g);
+                sync_toggle_buttons(); // e.g. a skin's TOGGLE guid:ml button
+            });
         }
     }
 
@@ -1034,30 +1030,28 @@ private:
         else if (a == "repeat") player::set_order(player::order_state().repeat ? "Default" : "Repeat (playlist)");
     }
 
+    // The window a TOGGLE parameter names: the skin's container, else our stand-in for Winamp's window
+    // (window_alias) when it's open or exists.
     Container* find_toggle_target(const std::string& p) const {
         if (!m_engine) return nullptr;
-        std::string id = p;
-        if (id.rfind("guid:", 0) == 0) id = id.substr(5);
-        static const std::pair<const char*, const char*> aliases[] = {
-            {"pl", "pledit"}, {"{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}", "pledit"},
-            {"eq", "eq"}, {"{6b0edf80-c9a5-11d3-9f26-00c04f39ffc6}", "ml"},
-            {"vid", "video"}, {"{f0816d7b-fffc-4343-80f2-e8199aa15cc3}", "video"},
-        };
-        for (const auto& [from, to] : aliases)
-            if (id == from) {
-                if (Container* c = m_engine->find_container(to)) return c;
-                if (std::string(to) == "pledit") {
-                    for (const char* alt : {"pl", "playlist", "playlisteditor"})
-                        if (Container* c = m_engine->find_container(alt)) return c;
-                    return m_engine->find_container(fallback_playlist_id);
-                }
-            }
+        const std::string alias = window_alias(p);
+        if (alias == "pledit") {
+            for (const char* id : {"pledit", "pl", "playlist", "playlisteditor", fallback_playlist_id})
+                if (Container* c = m_engine->find_container(id)) return c;
+            return nullptr;
+        }
+        if (alias == "library" || alias == "vis" || alias == "video") {
+            for (const char* id : alias == "library" ? std::initializer_list<const char*>{"ml", "library"}
+                                  : alias == "vis"   ? std::initializer_list<const char*>{"avs", "vis"}
+                                                     : std::initializer_list<const char*>{"video"})
+                if (Container* c = m_engine->find_container(id)) return c;
+            const GUID g = bucket_element(alias.c_str()).guid;
+            return g == pfc::guid_null ? nullptr : m_engine->find_container(element_container_id(g));
+        }
+        if (alias == "eq") return m_engine->find_container("eq");
+        std::string id = trim(p);
+        if (to_lower(id).rfind("guid:", 0) == 0) id = id.substr(5);
         return m_engine->find_container(id);
-    }
-
-    static bool is_playlist_ref(std::string p) {
-        if (p.rfind("guid:", 0) == 0) p = p.substr(5);
-        return p == "pl" || p == "pledit" || p == playlist_component_guid;
     }
 
     // The skin's playlist window, else the generic frame holding the playlist (created on demand).
@@ -1075,8 +1069,22 @@ private:
     }
 
     void toggle_container(const std::string& p) {
+        const std::string alias = window_alias(p);
         Container* c = find_toggle_target(p);
-        if (!c && is_playlist_ref(to_lower(p))) c = open_fallback_playlist();
+        if (alias == "library" || alias == "vis" || alias == "video") {
+            // no window of the skin's: the element chosen in Options in a generic window
+            if (!c || element_of(c) != pfc::guid_null) {
+                bucket_click(alias);
+                return;
+            }
+        } else if (!c && alias == "preferences") {
+            standard_commands::main_preferences();
+            return;
+        } else if (!c && alias == "about") {
+            standard_commands::main_about();
+            return;
+        }
+        if (!c && alias == "pledit") c = open_fallback_playlist();
         if (c) {
             if (c->visible) c->hide();
             else c->show();
@@ -2241,6 +2249,24 @@ void set_skin(const std::wstring& path) {
 }
 
 bool active() { return g_ui != nullptr; }
+
+GUID window_default(const char* which) {
+    const std::string w = which;
+    if (w == "library") return find_element_of(ui_element_subclass_media_library_viewers, "Album List");
+    if (w == "vis") return find_element_of(ui_element_subclass_playback_visualisation, "Spectrum");
+    return pfc::guid_null;
+}
+
+GUID window_element(const char* which) {
+    const std::string w = which;
+    cfg_string& cfg = w == "library" ? config::modern_window_library : w == "vis" ? config::modern_window_vis : config::modern_window_video;
+    const pfc::string8 v = cfg.get();
+    if (v.is_empty()) return pfc::guid_null;
+    if (v == "default") return window_default(which);
+    const GUID g = pfc::GUID_from_text(v.c_str());
+    pfc::string8 name;
+    return g != pfc::guid_null && element_name(g, name) ? g : pfc::guid_null; // its component is gone: none
+}
 
 bool render_about(int w, int h, modern::Surface& out) {
     Engine* e = g_ui ? g_ui->engine() : nullptr;

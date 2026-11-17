@@ -13,6 +13,11 @@ extern cfg_bool random_skin;          // load a random skin from the skins folde
 extern cfg_bool random_skin_on_play;  // ...on each new track (else on startup)
 extern cfg_string skins_folder;        // custom classic skins folder; empty = <profile>\winamp-skins
 extern cfg_string modern_skins_folder; // custom modern skins folder; empty = <profile>\winamp-modern-skins
+// Modern skins: what opens for Winamp's own Media Library, Video and AVS windows (skin buttons, Thinger):
+// a UI element / Columns UI panel GUID, "" for nothing, or "default" (Album List, nothing, Spectrum).
+extern cfg_string modern_window_library;
+extern cfg_string modern_window_video;
+extern cfg_string modern_window_vis;
 extern cfg_bool time_remaining;
 extern cfg_bool autoscroll;           // main window song title scrolls by itself
 extern cfg_bool double_size;

@@ -28,4 +28,10 @@ void set_color_theme(const std::wstring& id);
 // The running skin declares its own options (Winamp's skin options menu).
 bool skin_has_options();
 
+// What opens for Winamp's own "library", "video" or "vis" window (skin TOGGLE buttons, the Thinger): the UI
+// element or Columns UI panel chosen in Options (config::modern_window_*), else guid_null for none.
+GUID window_element(const char* which);
+// The "default" choice: Album List / Spectrum (else the first library viewer / visualization); none for video.
+GUID window_default(const char* which);
+
 } // namespace wsz::modern_ui

@@ -18,6 +18,10 @@ namespace wsz::modern {
 
 class Timer;
 
+// Winamp's own windows as TOGGLE parameters ("pl", "guid:ml", "{6B0EDF80-...}", ...): "pledit", "eq",
+// "library", "vis", "video", "preferences" or "about"; empty for anything else (a container id).
+std::string window_alias(std::string param);
+
 class Engine {
 public:
     Engine(Host& host, std::unique_ptr<SkinData> skin);
@@ -85,6 +89,9 @@ public:
     void note_param_gap(const char* kind, const GuiObject& o, const std::string& name, const std::string& value = {},
                         const char* reason = nullptr);
     const std::set<std::string>& param_gaps() const { return m_param_gaps; }
+    // Toggle buttons (action="TOGGLE") whose window doesn't exist here: neither a container of the skin
+    // nor one of Winamp's own windows we stand in for (window_alias). Reported as param value gaps.
+    void note_toggle_gaps();
 
     // Builds an object (and its subtree) from XML into `parent`. Null for unknown tags.
     GuiObject* create_object(const XmlNode& node, Group* parent);

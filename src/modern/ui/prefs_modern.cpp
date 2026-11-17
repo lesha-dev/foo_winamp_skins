@@ -1,5 +1,8 @@
 #include "common/stdafx.h"
+#include "common/config.h"
+#include "common/cui_panels.h"
 #include "common/guids.h"
+#include "common/hosted_element.h"
 #include "common/prefs_simple.h"
 #include "common/resource.h"
 #include "modern/surface.h"
@@ -7,7 +10,7 @@
 
 #include <foobar2000/SDK/coreDarkMode.h>
 
-// Display > Winamp Skins > Modern > Options (nothing yet); > Current Skin: the skin's own about page (as
+// Display > Winamp Skins > Modern > Options (Default windows); > Current Skin: the skin's own about page (as
 // Winamp's), > Themes: its color themes (as Winamp's Color Themes tab), > Options: the skin's own options
 // (not supported yet).
 namespace wsz {
@@ -208,6 +211,124 @@ private:
     fb2k::CCoreDarkModeHooks m_dark;
 };
 
+// Options (IDD_PREFS_MODERN_GENERAL): Default windows, what opens for Winamp's own Media Library, Video
+// and AVS windows (config::modern_window_*): any Default UI element or Columns UI panel, or nothing.
+class OptionsInstance : public preferences_page_instance {
+public:
+    explicit OptionsInstance(preferences_page_callback::ptr cb) : m_cb(std::move(cb)) {}
+    void create(HWND parent) {
+        CreateDialogParamW(core_api::get_my_instance(), MAKEINTRESOURCEW(IDD_PREFS_MODERN_GENERAL), parent, &s_dlgproc, reinterpret_cast<LPARAM>(this));
+    }
+    t_uint32 get_state() override {
+        t_uint32 s = preferences_state::dark_mode_supported | preferences_state::resettable;
+        for (const auto& slot : slots())
+            if (chosen(slot) != slot.cfg->get().c_str()) s |= preferences_state::changed;
+        return s;
+    }
+    fb2k::hwnd_t get_wnd() override { return m_wnd; }
+    void apply() override {
+        for (const auto& slot : slots()) *slot.cfg = chosen(slot).c_str();
+        m_cb->on_state_changed();
+    }
+    void reset() override {
+        for (const auto& slot : slots()) select(slot, slot.def);
+        m_cb->on_state_changed();
+    }
+
+private:
+    struct Slot {
+        int id;
+        const char* which; // modern_ui::window_element's name
+        cfg_string* cfg;
+        const char* def;   // the setting's default
+    };
+    static const std::vector<Slot>& slots() {
+        static const std::vector<Slot> s = {{IDC_WINDOW_LIBRARY, "library", &config::modern_window_library, "default"},
+                                            {IDC_WINDOW_VIDEO, "video", &config::modern_window_video, ""},
+                                            {IDC_WINDOW_VIS, "vis", &config::modern_window_vis, "default"}};
+        return s;
+    }
+    struct Item {
+        GUID guid;
+        std::wstring label;
+    };
+
+    static INT_PTR CALLBACK s_dlgproc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
+        if (msg == WM_INITDIALOG) {
+            auto* self = reinterpret_cast<OptionsInstance*>(lp);
+            self->m_wnd = wnd;
+            SetWindowLongPtrW(wnd, DWLP_USER, lp);
+            self->on_init();
+            return TRUE;
+        }
+        auto* self = reinterpret_cast<OptionsInstance*>(GetWindowLongPtrW(wnd, DWLP_USER));
+        if (!self) return FALSE;
+        if (msg == WM_COMMAND && HIWORD(wp) == CBN_SELCHANGE) {
+            self->m_cb->on_state_changed();
+            return TRUE;
+        }
+        if (msg == WM_DESTROY) {
+            SetWindowLongPtrW(wnd, DWLP_USER, 0);
+            self->m_wnd = nullptr;
+        }
+        return FALSE;
+    }
+
+    void on_init() {
+        // "(none)", then every element and panel as "<UI> - <name>", whatever its kind
+        m_items.push_back({pfc::guid_null, L"(none)"});
+        std::vector<Item> found;
+        for (const auto& e : list_elements()) found.push_back({e.guid, L"Default UI - " + wide(e.name)});
+        for (const auto& p : cui::list_panels()) found.push_back({p.guid, L"Columns UI - " + wide(p.name)});
+        std::stable_sort(found.begin(), found.end(), [](const Item& a, const Item& b) { return _wcsicmp(a.label.c_str(), b.label.c_str()) < 0; });
+        m_items.insert(m_items.end(), found.begin(), found.end());
+        for (const auto& slot : slots()) {
+            HWND combo = GetDlgItem(m_wnd, slot.id);
+            for (size_t i = 0; i < m_items.size(); ++i) {
+                const LRESULT at = SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m_items[i].label.c_str()));
+                if (at >= 0) SendMessageW(combo, CB_SETITEMDATA, WPARAM(at), LPARAM(i));
+            }
+            select(slot, slot.cfg->get().c_str());
+        }
+        m_dark.AddDialogWithControls(m_wnd);
+    }
+
+    static std::wstring wide(const char* s) { return pfc::stringcvt::string_wide_from_utf8(s).get_ptr(); }
+
+    // A setting's value shown: "default" as the element it stands for; a missing component as none.
+    void select(const Slot& slot, const pfc::string8& value) {
+        GUID g = pfc::guid_null;
+        if (value == "default") g = modern_ui::window_default(slot.which);
+        else if (!value.is_empty()) g = pfc::GUID_from_text(value.c_str());
+        HWND combo = GetDlgItem(m_wnd, slot.id);
+        const LRESULT n = SendMessageW(combo, CB_GETCOUNT, 0, 0);
+        WPARAM pick = 0;
+        for (LRESULT i = 0; i < n; ++i)
+            if (m_items[size_t(SendMessageW(combo, CB_GETITEMDATA, WPARAM(i), 0))].guid == g) {
+                pick = WPARAM(i);
+                break;
+            }
+        SendMessageW(combo, CB_SETCURSEL, pick, 0);
+    }
+
+    // The value for the selection: "" for none, "default" for the default's element, else its GUID.
+    pfc::string8 chosen(const Slot& slot) const {
+        if (!m_wnd) return slot.cfg->get();
+        HWND combo = GetDlgItem(m_wnd, slot.id);
+        const LRESULT sel = SendMessageW(combo, CB_GETCURSEL, 0, 0);
+        if (sel < 0) return slot.cfg->get();
+        const GUID g = m_items[size_t(SendMessageW(combo, CB_GETITEMDATA, WPARAM(sel), 0))].guid;
+        if (g == pfc::guid_null) return "";
+        if (g == modern_ui::window_default(slot.which)) return "default";
+        return pfc::print_guid(g).get_ptr();
+    }
+
+    preferences_page_callback::ptr m_cb;
+    HWND m_wnd = nullptr;
+    std::vector<Item> m_items;
+    fb2k::CCoreDarkModeHooks m_dark;
+};
+
 template <const GUID& Guid, const GUID& Parent, int Dialog>
 class ModernPage : public preferences_page_v3 {
 public:
@@ -233,6 +354,12 @@ private:
 class OptionsPage : public ModernPage<guids::prefs_modern_page, guids::prefs_modern_skins_page, IDD_PREFS_MODERN_GENERAL> {
 public:
     OptionsPage() : ModernPage("Options", 0.0, true) {}
+    preferences_page_instance::ptr instantiate(fb2k::hwnd_t parent, preferences_page_callback::ptr cb) override {
+        auto obj = fb2k::service_new<OptionsInstance>(cb);
+        obj->create(parent);
+        if (!obj->get_wnd()) throw exception_win32(GetLastError());
+        return obj;
+    }
 };
 class CurrentSkinPage : public ModernPage<guids::prefs_modern_skin_page, guids::prefs_modern_skins_page, IDD_PREFS_MODERN_ABOUT> {
 public:

@@ -135,7 +135,14 @@ IDD_PREFS_MODERN_GENERAL DIALOGEX 0, 0, 332, 264
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    LTEXT           "No options here yet.", IDC_STATIC, 0, 0, 332, 10
+    GROUPBOX        "Default windows", IDC_STATIC, 0, 0, 332, 80
+    LTEXT           "Opened for Winamp's own windows when a skin's buttons (or its Thinger) ask for one the skin doesn't have.", IDC_STATIC, 7, 12, 318, 16
+    LTEXT           "Media Library:", IDC_STATIC, 7, 32, 60, 8
+    COMBOBOX        IDC_WINDOW_LIBRARY, 70, 30, 255, 200, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Video:", IDC_STATIC, 7, 48, 60, 8
+    COMBOBOX        IDC_WINDOW_VIDEO, 70, 46, 255, 200, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "AVS:", IDC_STATIC, 7, 64, 60, 8
+    COMBOBOX        IDC_WINDOW_VIS, 70, 62, 255, 200, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
 END
 
 IDD_PREFS_VIS DIALOGEX 0, 0, 332, 193

@@ -234,6 +234,7 @@ int batch(const std::wstring& dir, const std::wstring& report) {
                 rep << "  " << l << "\n";
                 counts[l.substr(0, l.find(':') == std::string::npos ? l.size() : std::min(l.size(), size_t(80)))]++;
             }
+            e.note_toggle_gaps();
             e.stop(); // scripts' last setXmlParam calls count too
             for (const auto& g : e.param_gaps()) {
                 rep << "  " << g << "\n";

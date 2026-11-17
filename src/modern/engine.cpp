@@ -295,6 +295,41 @@ void Engine::set_color_theme(const std::string& id) {
     fire_system("oncolorthemechanged", {Value::of_string(widen(id))});
 }
 
+std::string window_alias(std::string p) {
+    p = to_lower(trim(p));
+    if (const size_t semi = p.find(';'); semi != std::string::npos) p = trim(p.substr(0, semi)); // "guid:{...};name"
+    if (p.rfind("guid:", 0) == 0) p = p.substr(5);
+    static const std::pair<const char*, const char*> aliases[] = {
+        {"pl", "pledit"}, {"pledit", "pledit"}, {"{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}", "pledit"},
+        {"eq", "eq"},
+        {"ml", "library"}, {"{6b0edf80-c9a5-11d3-9f26-00c04f39ffc6}", "library"},
+        {"avs", "vis"}, {"vis", "vis"}, {"{0000000a-000c-0010-ff7b-01014263450c}", "vis"},
+        {"vid", "video"}, {"video", "video"}, {"{f0816d7b-fffc-4343-80f2-e8199aa15cc3}", "video"},
+        {"{b397a4ce-455a-4d62-8bf6-d0f91acb70e6}", "preferences"},
+        {"{8dda9d48-b915-4320-a888-831a1d837516}", "about"},
+    };
+    for (const auto& [from, to] : aliases)
+        if (p == from) return to;
+    return {};
+}
+
+void Engine::note_toggle_gaps() {
+    std::function<void(Group&)> walk = [&](Group& g) {
+        for (const auto& c : g.children) {
+            if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+            auto* b = dynamic_cast<Button*>(c.get());
+            if (!b || b->action != "toggle") continue;
+            const std::string alias = window_alias(b->param);
+            // the playlist, library, video and visualization have stand-ins (generic windows, chosen in
+            // Options), preferences and about foobar2000's; the EQ only the skin's
+            if ((alias == "eq" && !find_container("eq")) || (alias.empty() && !find_container(trim(b->param))))
+                note_param_gap("value", *b, "param", "toggle:" + to_lower(b->param));
+        }
+    };
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts) walk(*l);
+}
+
 bool is_supported_button_action(const std::string& a) {
     static const char* const known[] = {
         // the UI (ModernUI::action)
@@ -739,7 +774,7 @@ void Engine::note_param_gap(const char* kind, const GuiObject& o, const std::str
                             const char* reason) {
     std::string tag = to_lower(o.tag.empty() ? std::string(o.class_name()) : o.tag);
     std::string line = std::string("param ") + kind + ": " + tag + "." + name;
-    if (std::string(kind) == "value") line += "=" + value.substr(0, 40);
+    if (std::string(kind) == "value") line += "=" + value.substr(0, 60);
     if (reason) line += std::string(" (") + reason + ")";
     m_param_gaps.insert(std::move(line));
 }
