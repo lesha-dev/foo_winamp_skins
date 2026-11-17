@@ -1,14 +1,11 @@
 # TODO
 
 ## Now
-- MiniMe
 - Main Window
       - visualization differs
       - shortcuts
 - Lock UI
 - Settings
-      - Chose skin
-            - About section
       - Set default skin
       - font size
       - Check bold font on bigger sizes
