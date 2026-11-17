@@ -760,15 +760,19 @@ RECT Slider::thumb_rect() const {
     const BitmapRef& t = thumb;
     const int tw = t ? t.width() : 0, th = t ? t.height() : 0;
     const int range = std::max(1, high - low);
-    const double f = std::clamp(double(position - low) / range, 0.0, 1.0);
+    const int pos = std::clamp(position - low, 0, range);
+    // As Wasabi's slider: the travel rounds down; across, the thumb is centred and stretched over the
+    // rest ((size - thumb) / 2 off each side, so an odd difference makes it 1 px taller/wider).
     if (vertical) {
         const int span = std::max(0, height() - th);
-        const int ty = m_rect.top + int(std::lround((1.0 - f) * span));
-        return {m_rect.left, ty, m_rect.left + std::max(tw, width()), ty + th};
+        const int ty = m_rect.top + (range - pos) * span / range;
+        const int m = (width() - tw) / 2; // negative: a thumb wider than the slider overflows both sides (clipped)
+        return {m_rect.left + m, ty, m_rect.right - m, ty + th};
     }
     const int span = std::max(0, width() - tw);
-    const int tx = m_rect.left + int(std::lround(f * span));
-    return {tx, m_rect.top, tx + tw, m_rect.top + std::max(th, 0)};
+    const int tx = m_rect.left + pos * span / range;
+    const int m = (height() - th) / 2;
+    return {tx, m_rect.top + m, tx + tw, m_rect.bottom - m};
 }
 
 int Slider::pos_from_point(POINT p) const {
@@ -800,12 +804,7 @@ void Slider::paint(Surface& s, int a) {
     const BitmapRef* t = &thumb;
     if (dragging && thumb_down) t = &thumb_down;
     else if (hovered && thumb_hover) t = &thumb_hover;
-    if (*t) {
-        RECT r = thumb_rect();
-        r.right = r.left + t->width();
-        r.bottom = r.top + t->height();
-        s.draw(*t, r, a);
-    }
+    if (*t) s.draw(*t, thumb_rect(), a);
 }
 
 void Slider::set_position(int pos, bool from_user) {
@@ -855,7 +854,7 @@ bool Slider::on_mouse_down(POINT p, MouseButton b) {
     GuiObject::on_mouse_down(p, b);
     if (b != MouseButton::left) return true;
     const RECT t = thumb_rect();
-    if (p.x >= t.left && p.x < t.right && p.y >= t.top && p.y < t.bottom)
+    if (vertical ? p.y >= t.top && p.y < t.bottom : p.x >= t.left && p.x < t.right) // grabbed: along the travel only
         drag_offset = vertical ? p.y - t.top : p.x - t.left;
     else
         drag_offset = vertical ? (t.bottom - t.top) / 2 : (t.right - t.left) / 2;

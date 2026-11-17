@@ -883,7 +883,15 @@ private:
         if (!pc->is_playing()) return 0;
         return pc->is_paused() ? -1 : 1;
     }
-    int position_ms() override { return int(playback_control::get()->playback_get_position() * 1000); }
+    // foobar2000's position settles back a little on pause (and resumes from there): the time and seek
+    // thumb don't step back by less than a second; seeks and new tracks start over.
+    int position_ms() override {
+        const int pos = int(playback_control::get()->playback_get_position() * 1000);
+        if (m_shown_pos >= pos && m_shown_pos - pos < 1000) return m_shown_pos;
+        m_shown_pos = pos;
+        return pos;
+    }
+    int m_shown_pos = -1;
     int length_ms() override {
         const double len = playback_control::get()->playback_get_length();
         return len > 0 ? int(len * 1000) : -1;
@@ -1139,6 +1147,7 @@ private:
     };
 
     void on_playback_new_track(metadb_handle_ptr) {
+        m_shown_pos = -1;
         if (!m_engine) return;
         m_engine->on_play_status_changed();
         m_engine->on_title_changed();
@@ -1150,6 +1159,7 @@ private:
         if (m_engine) m_engine->on_play_status_changed();
     }
     void on_playback_seek(double) {
+        m_shown_pos = -1;
         if (m_engine) m_engine->on_seek();
     }
     void on_playback_dynamic_info_track(const file_info&) {
