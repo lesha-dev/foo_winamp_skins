@@ -113,8 +113,8 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
     return c;
 }
 
-const XmlNode& Engine::generic_container() {
-    if (m_generic) return *m_generic;
+const XmlNode& Engine::generic_container(bool status) {
+    if (m_generic[status]) return *m_generic[status];
     auto node = [](const char* tag, std::initializer_list<std::pair<const char*, const char*>> attrs) {
         auto n = std::make_unique<XmlNode>();
         n->tag = tag;
@@ -123,43 +123,58 @@ const XmlNode& Engine::generic_container() {
     };
     auto holder = node("windowholder", {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"}, {"hold", "@ALL@"}});
     auto layout = node("layout", {{"id", "normal"}, {"minimum_w", "150"}, {"minimum_h", "100"}, {"default_w", "300"}, {"default_h", "300"}});
-    const char* frame = m_skin->groupdef("wasabi.standardframe.statusbar")     ? "wasabi:standardframe:status"
-                        : m_skin->groupdef("wasabi.standardframe.nostatusbar") ? "wasabi:standardframe:nostatus"
-                                                                               : nullptr;
+    const bool has_status = m_skin->groupdef("wasabi.standardframe.statusbar") != nullptr;
+    const bool has_plain = m_skin->groupdef("wasabi.standardframe.nostatusbar") != nullptr;
+    const char* frame = (status ? has_status : !has_plain && has_status) ? "wasabi:standardframe:status"
+                        : has_plain                                     ? "wasabi:standardframe:nostatus"
+                                                                        : nullptr;
     if (frame) {
         // the skin's frame, the element as its content
-        auto content = node("groupdef", {{"id", "fb2k.component.content"}});
+        const std::string content_id = std::string("fb2k.component.content") + (status ? ".status" : "");
+        auto content = node("groupdef", {{"id", content_id.c_str()}});
         content->children.push_back(std::move(holder));
         m_skin->add_groupdef(std::move(content));
         layout->children.push_back(node(frame, {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"},
-                                                {"content", "fb2k.component.content"}}));
+                                                {"content", content_id.c_str()}}));
     } else {
         layout->children.push_back(std::move(holder));
     }
-    m_generic = node("container", {{"id", "fb2k.component"}, {"dynamic", "1"}});
-    m_generic->children.push_back(std::move(layout));
-    return *m_generic;
+    m_generic[status] = node("container", {{"id", "fb2k.component"}, {"dynamic", "1"}});
+    m_generic[status]->children.push_back(std::move(layout));
+    return *m_generic[status];
 }
 
-Container* Engine::open_component(const std::string& id, const std::wstring& name) {
+Container* Engine::open_component(const std::string& id, const std::wstring& name, bool status) {
     if (Container* c = find_container(id)) return c;
     auto holds_all = [](const XmlNode& n) {
         return to_lower(n.get("hold")).find("@all@") != std::string::npos ||
                to_lower(n.get("component")).find("@all@") != std::string::npos;
     };
-    // Like Winamp: the last generic container, unless one is "resizable_status".
+    // Like Winamp: the skin's last generic container, unless one is "resizable_status" (or, without a
+    // status bar, "resizable_nostatus").
+    const char* preferred = status ? "resizable_status" : "resizable_nostatus";
     const XmlNode* tmpl = nullptr;
     const auto& all = m_skin->containers();
     for (auto it = all.rbegin(); it != all.rend(); ++it) {
         if (!holds_all(**it)) continue;
         if (!tmpl) tmpl = *it;
-        if (iequals((*it)->get("id"), "resizable_status")) {
+        if (iequals((*it)->get("id"), preferred)) {
             tmpl = *it;
             break;
         }
     }
-    if (!tmpl) tmpl = &generic_container();
+    if (!tmpl) tmpl = &generic_container(status);
     Ref<Container> c = build_container(*tmpl);
+    if (!status) { // a skin template with a status bar anyway: hide it (not a frame's system-buttons one)
+        std::function<void(Group&)> hide = [&](Group& g) {
+            for (const auto& o : g.children) {
+                if (auto* sub = dynamic_cast<Group*>(o.get())) hide(*sub);
+                else if (o->is_a(cls::LayoutStatus) && to_lower(o->get_param("includeonly")).find("{system}") == std::string::npos)
+                    o->set_visible(false);
+            }
+        };
+        for (const auto& l : c->layouts) hide(*l);
+    }
     c->id = id;
     c->name = name;
     c->dynamic = true;

@@ -42,7 +42,9 @@ public:
     // A window for a host component (a foobar2000 UI element): a new copy of the skin's generic container
     // (hold="@all@", "resizable_status" preferred, as Winamp picks it), or else a standard frame around a
     // WindowHolder built here. Hidden; an existing one with that id is returned as is.
-    Container* open_component(const std::string& id, const std::wstring& name);
+    // status: with the frame's status bar (Winamp's "resizable_status", e.g. for the playlist's buttons),
+    // else without one.
+    Container* open_component(const std::string& id, const std::wstring& name, bool status = false);
 
     // Seconds since start (monotonic).
     double now() const;
@@ -130,8 +132,8 @@ private:
     void start_script(Script& s);
     void collect_scripts(Group& g, std::vector<Script*>& out);
     Ref<Container> build_container(const XmlNode& cn);
-    const XmlNode& generic_container();
-    std::unique_ptr<XmlNode> m_generic; // open_component's own container
+    const XmlNode& generic_container(bool status);
+    std::unique_ptr<XmlNode> m_generic[2]; // open_component's own containers: without, with a status bar
     void tick_object(GuiObject& o, double now);
 
     Host& m_host;

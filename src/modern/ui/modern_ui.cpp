@@ -1066,7 +1066,7 @@ private:
     Container* open_fallback_playlist() {
         if (!m_engine) return nullptr;
         if (Container* c = find_toggle_target("pl")) return c;
-        Container* c = m_engine->open_component(fallback_playlist_id, L"Playlist Editor");
+        Container* c = m_engine->open_component(fallback_playlist_id, L"Playlist Editor", true);
         if (c)
             for (const auto& l : c->layouts)
                 if (GuiObject* h = find_window_holder(*l)) {
@@ -1535,6 +1535,34 @@ private:
         return g_ui && g_ui->m_engine ? g_ui->m_engine->skin().filter_color(c, group) : c;
     }
 
+    // A text button from the skin's nine-part button art (wasabi.button.top.left ... bottom.right, and
+    // .pressed.*; or the older studio.button.upperLeft ... lowerRight): corners as they are, edges and
+    // center stretched, as Winamp's Wasabi buttons. False when the skin has no such art.
+    static bool draw_skin_button(const SkinData& skin, Surface& s, const RECT& r, bool down) {
+        static const char* const wasabi[9] = {"top.left", "top", "top.right", "left", "center", "right", "bottom.left", "bottom", "bottom.right"};
+        static const char* const studio[9] = {"upperLeft", "top", "upperRight", "left", "middle", "right", "lowerLeft", "bottom", "lowerRight"};
+        BitmapRef p[9];
+        auto load = [&](const char* prefix, const char* const* names) {
+            for (int i = 0; i < 9; ++i) {
+                p[i] = down ? skin.bitmap(std::string(prefix) + "pressed." + names[i]) : BitmapRef{};
+                if (!p[i]) p[i] = skin.bitmap(std::string(prefix) + names[i]);
+            }
+            return bool(p[4]);
+        };
+        if (!load("wasabi.button.", wasabi) && !load("studio.button.", studio)) return false;
+        auto wd = [&](int i) { return p[i] ? p[i].width() : 0; };
+        auto ht = [&](int i) { return p[i] ? p[i].height() : 0; };
+        const int lw = std::max({wd(0), wd(3), wd(6)}), rw = std::max({wd(2), wd(5), wd(8)});
+        const int th = std::max({ht(0), ht(1), ht(2)}), bh = std::max({ht(6), ht(7), ht(8)});
+        const int x0 = r.left, x1 = r.left + lw, x2 = r.right - rw, x3 = r.right;
+        const int y0 = r.top, y1 = r.top + th, y2 = r.bottom - bh, y3 = r.bottom;
+        const RECT cells[9] = {{x0, y0, x1, y1}, {x1, y0, x2, y1}, {x2, y0, x3, y1}, {x0, y1, x1, y2}, {x1, y1, x2, y2},
+                               {x2, y1, x3, y2}, {x0, y2, x1, y3}, {x1, y2, x2, y3}, {x2, y2, x3, y3}};
+        for (int i = 0; i < 9; ++i)
+            if (p[i] && cells[i].right > cells[i].left && cells[i].bottom > cells[i].top) s.draw(p[i], cells[i]);
+        return true;
+    }
+
     static void paint_bar(HWND wnd) {
         PAINTSTRUCT ps;
         HDC wdc = BeginPaint(wnd, &ps);
@@ -1549,11 +1577,16 @@ private:
         Surface bg;
         auto [w, e] = embedded_of(wnd);
         copy_layout(w, e ? e->bar_layout : RECT{}, cw, ch, bg);
+        // The skin's button art (Winamp's Wasabi buttons) when it has it, drawn over the background.
+        const SkinData* skin = g_ui && g_ui->m_engine ? &g_ui->m_engine->skin() : nullptr;
+        bool skinned = skin != nullptr;
+        for (int i = 0; i < 5 && skinned; ++i)
+            skinned = draw_skin_button(*skin, bg, bar_button(wnd, dc, i), e && e->bar_pressed == i);
+        if (!skinned) copy_layout(w, e ? e->bar_layout : RECT{}, cw, ch, bg); // part drawn: start over
         blit(dc, bg);
         HGDIOBJ old_font = SelectObject(dc, bar_font());
         SetBkMode(dc, TRANSPARENT);
         // Colors through the color theme: faces from the skin's button art ("Buttons"), text in "Text".
-        const SkinData* skin = g_ui && g_ui->m_engine ? &g_ui->m_engine->skin() : nullptr;
         const COLORREF shade = themed_ref(GetSysColor(COLOR_BTNSHADOW), "buttons");
         const COLORREF hilite = themed_ref(RGB(255, 255, 255), "buttons");
         for (int i = 0; i < 5; ++i) {
@@ -1561,6 +1594,11 @@ private:
             const bool down = e && e->bar_pressed == i;
             const COLORREF face = skin ? skin->button_face(GetSysColor(COLOR_BTNFACE), down) : GetSysColor(down ? COLOR_BTNSHADOW : COLOR_BTNFACE);
             SetTextColor(dc, skin ? skin->button_text(face) : RGB(0, 0, 0));
+            if (skinned) {
+                if (down) OffsetRect(&r, 1, 1);
+                DrawTextW(dc, bar_label(i), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                continue;
+            }
             HBRUSH face_brush = CreateSolidBrush(face);
             FillRect(dc, &r, face_brush);
             DeleteObject(face_brush);
