@@ -8,7 +8,7 @@
 #include <commctrl.h>
 #include <foobar2000/SDK/coreDarkMode.h>
 
-// Display > Winamp Skins > Visualization: Winamp's classic vis options.
+// Display > Winamp Skins > Classic > Visualization: Winamp's classic vis options.
 namespace wsz {
 namespace {
 
@@ -150,7 +150,8 @@ class VisPrefsPage : public preferences_page_v3 {
 public:
     const char* get_name() override { return "Visualization"; }
     GUID get_guid() override { return guids::prefs_vis_page; }
-    GUID get_parent_guid() override { return guids::prefs_page; }
+    GUID get_parent_guid() override { return guids::prefs_classic_skins_page; }
+    double get_sort_priority() override { return 1.0; }
     preferences_page_instance::ptr instantiate(fb2k::hwnd_t parent, preferences_page_callback::ptr callback) override {
         auto obj = fb2k::service_new<VisPrefsInstance>(callback);
         obj->create(parent);

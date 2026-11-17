@@ -1,5 +1,6 @@
 #include "common/stdafx.h"
 #include "common/guids.h"
+#include "common/prefs_simple.h"
 #include "common/resource.h"
 #include "modern/surface.h"
 #include "modern/ui/modern_ui.h"
@@ -8,8 +9,8 @@
 
 #include <commctrl.h>
 
-// Display > Winamp Skins > Modern Options: General (nothing yet), About Current Skin (the skin's own about
-// page, as Winamp's), Current Skin Options (not supported yet).
+// Display > Winamp Skins > Modern > Options (nothing yet); > Current Skin: About (the skin's own about page,
+// as Winamp's), Options (not supported yet).
 namespace wsz {
 namespace {
 
@@ -24,7 +25,7 @@ public:
     void reset() override {}
 
 private:
-    static constexpr int tab_count = 3;
+    static constexpr int tab_count = 2;
 
     static INT_PTR CALLBACK s_dlgproc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == WM_INITDIALOG) {
@@ -76,8 +77,8 @@ private:
     void on_init() {
         m_dark.AddDialogWithControls(m_wnd);
         HWND tabs = GetDlgItem(m_wnd, IDC_SKIN_TABS);
-        const wchar_t* names[tab_count] = { L"General", L"About Current Skin", L"Current Skin Options" };
-        const int ids[tab_count] = { IDD_PREFS_MODERN_GENERAL, IDD_PREFS_MODERN_ABOUT, IDD_PREFS_MODERN_SKIN_OPTIONS };
+        const wchar_t* names[tab_count] = { L"About", L"Options" };
+        const int ids[tab_count] = { IDD_PREFS_MODERN_ABOUT, IDD_PREFS_MODERN_SKIN_OPTIONS };
         for (int i = 0; i < tab_count; ++i) {
             TCITEMW item = {};
             item.mask = TCIF_TEXT;
@@ -167,12 +168,23 @@ private:
     fb2k::CCoreDarkModeHooks m_dark;
 };
 
-class ModernPrefsPage : public preferences_page_v3 {
+class ModernOptionsPage : public preferences_page_v3 {
 public:
-    const char* get_name() override { return "Modern Options"; }
+    const char* get_name() override { return "Options"; }
     GUID get_guid() override { return guids::prefs_modern_page; }
-    GUID get_parent_guid() override { return guids::prefs_page; }
+    GUID get_parent_guid() override { return guids::prefs_modern_skins_page; }
     double get_sort_priority() override { return 0.0; }
+    preferences_page_instance::ptr instantiate(fb2k::hwnd_t parent, preferences_page_callback::ptr) override {
+        return make_simple_prefs(IDD_PREFS_MODERN_GENERAL, parent);
+    }
+};
+
+class CurrentSkinPage : public preferences_page_v3 {
+public:
+    const char* get_name() override { return "Current Skin"; }
+    GUID get_guid() override { return guids::prefs_modern_skin_page; }
+    GUID get_parent_guid() override { return guids::prefs_modern_skins_page; }
+    double get_sort_priority() override { return 1.0; }
     preferences_page_instance::ptr instantiate(fb2k::hwnd_t parent, preferences_page_callback::ptr) override {
         auto obj = fb2k::service_new<ModernPrefsInstance>();
         obj->create(parent);
@@ -181,7 +193,8 @@ public:
     }
 };
 
-preferences_page_factory_t<ModernPrefsPage> g_modern_prefs_page;
+preferences_page_factory_t<ModernOptionsPage> g_modern_options_page;
+preferences_page_factory_t<CurrentSkinPage> g_current_skin_page;
 
 } // namespace
 } // namespace wsz

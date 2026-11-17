@@ -121,6 +121,7 @@ exit /b 0</Command>
     <ClInclude Include="src\classic\visualizer.h" />
     <ClInclude Include="src\modern\archive.h" />
     <ClInclude Include="src\modern\thinger_icons.h" />
+    <ClInclude Include="src\common\prefs_simple.h" />
     <ClInclude Include="src\modern\ui\modern_ui.h" />
     <ClInclude Include="src\modern\ui\playlist_list.h" />
     <ClInclude Include="src\modern\engine.h" />

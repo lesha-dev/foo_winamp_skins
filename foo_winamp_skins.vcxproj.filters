@@ -59,6 +59,7 @@
   <ItemGroup>
     <ClInclude Include="src\modern\archive.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\thinger_icons.h"><Filter>Source Files\modern</Filter></ClInclude>
+    <ClInclude Include="src\common\prefs_simple.h"><Filter>Source Files</Filter></ClInclude>
     <ClInclude Include="src\modern\ui\modern_ui.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\ui\playlist_list.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\engine.h"><Filter>Source Files\modern</Filter></ClInclude>

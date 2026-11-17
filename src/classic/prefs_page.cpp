@@ -6,7 +6,6 @@
 #include "common/player.h"
 #include "common/resource.h"
 #include "common/skins_folder.h"
-#include "common/version.h"
 #include "modern/skin_data.h"
 #include "modern/ui/modern_ui.h"
 
@@ -77,8 +76,8 @@ const FolderButton folder_buttons[] = {
     { IDC_REFRESH, L"\xE72C", L"\x21BB", L"R", L"Refresh skin list" },
 };
 
-// Skin selection is edited here and only takes effect on Apply. Two tabs, one per user interface:
-// classic (.wsz) and modern (.wal) skins, each with its own folder.
+// Display > Winamp Skins > Classic / Modern: the skin of one user interface, from its own folder.
+// The selection is edited here and only takes effect on Apply.
 class PrefsInstance : public preferences_page_instance {
     using Kind = skins_folder::Kind;
 
@@ -97,12 +96,13 @@ class PrefsInstance : public preferences_page_instance {
     };
 
 public:
-    explicit PrefsInstance(preferences_page_callback::ptr callback) : m_callback(callback) {}
+    PrefsInstance(Kind kind, preferences_page_callback::ptr callback) : m_callback(callback), m_tab(kind) {}
 
     // Separate from the constructor: the dialog proc takes references, which must not happen before
     // the object is owned by a service_ptr.
     void create(HWND parent) {
-        CreateDialogParamW(core_api::get_my_instance(), MAKEINTRESOURCEW(IDD_PREFS), parent, &s_dlgproc, reinterpret_cast<LPARAM>(this));
+        const int id = m_tab.kind == Kind::classic ? IDD_PREFS_CLASSIC_SKINS : IDD_PREFS_MODERN_SKINS;
+        CreateDialogParamW(core_api::get_my_instance(), MAKEINTRESOURCEW(id), parent, &s_dlgproc, reinterpret_cast<LPARAM>(this));
     }
 
     t_uint32 get_state() override {
@@ -113,23 +113,24 @@ public:
     fb2k::hwnd_t get_wnd() override { return m_wnd; }
 
     void apply() override {
-        Tab& c = m_tabs[0];
-        config::random_skin = random_checked();
-        config::random_skin_on_play = random_on_play();
-        for (Tab& t : m_tabs)
-            if (folder_changed(t)) skins_folder::set_path(t.kind, t.folder);
-        if (_wcsicmp(c.pending.c_str(), wide(config::skin_path.get()).c_str()) != 0) {
-            MainWindow* w = MainWindow::instance();
-            if (c.pending.empty()) {
-                if (w) w->unload_skin();
-                else config::skin_path = "";
-            } else {
-                if (w) w->load_skin(utf8(c.pending), true);
-                else config::skin_path = utf8(c.pending);
+        Tab& t = m_tab;
+        if (folder_changed(t)) skins_folder::set_path(t.kind, t.folder);
+        if (t.kind == Kind::classic) {
+            config::random_skin = random_checked();
+            config::random_skin_on_play = random_on_play();
+            if (_wcsicmp(t.pending.c_str(), wide(config::skin_path.get()).c_str()) != 0) {
+                MainWindow* w = MainWindow::instance();
+                if (t.pending.empty()) {
+                    if (w) w->unload_skin();
+                    else config::skin_path = "";
+                } else {
+                    if (w) w->load_skin(utf8(t.pending), true);
+                    else config::skin_path = utf8(t.pending);
+                }
             }
+        } else if (_wcsicmp(t.pending.c_str(), modern_ui::skin_path().c_str()) != 0) {
+            modern_ui::set_skin(t.pending);
         }
-        const Tab& m = m_tabs[1];
-        if (_wcsicmp(m.pending.c_str(), modern_ui::skin_path().c_str()) != 0) modern_ui::set_skin(m.pending);
         changed();
     }
 
@@ -139,7 +140,7 @@ private:
     static INT_PTR CALLBACK s_dlgproc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == WM_INITDIALOG) {
             auto* self = reinterpret_cast<PrefsInstance*>(lp);
-            self->m_wnd = wnd;
+            self->m_wnd = self->m_tab.wnd = wnd;
             SetWindowLongPtrW(wnd, DWLP_USER, lp);
         }
         auto* self = reinterpret_cast<PrefsInstance*>(GetWindowLongPtrW(wnd, DWLP_USER));
@@ -149,54 +150,25 @@ private:
         const INT_PTR ret = self->dlgproc(msg, wp, lp);
         if (msg == WM_DESTROY) {
             SetWindowLongPtrW(wnd, DWLP_USER, 0);
-            self->m_wnd = nullptr;
-            for (Tab& t : self->m_tabs) t.wnd = nullptr;
+            self->m_wnd = self->m_tab.wnd = nullptr;
             if (self->m_icon_font) { DeleteObject(self->m_icon_font); self->m_icon_font = nullptr; }
             if (self->m_folder_icon) { DestroyIcon(self->m_folder_icon); self->m_folder_icon = nullptr; }
         }
         return ret;
     }
 
-    // Tab pages: child dialogs of the page, their messages handled here too.
-    static INT_PTR CALLBACK s_tabproc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
-        if (msg == WM_INITDIALOG) {
-            SetWindowLongPtrW(wnd, DWLP_USER, lp);
-            return FALSE;
-        }
-        auto* self = reinterpret_cast<PrefsInstance*>(GetWindowLongPtrW(wnd, DWLP_USER));
-        if (!self) return FALSE;
-        for (Tab& t : self->m_tabs)
-            if (t.wnd == wnd) {
-                service_ptr_t<PrefsInstance> keep(self);
-                return self->tabproc(t, msg, wp, lp);
-            }
-        return FALSE;
-    }
-
-    INT_PTR dlgproc(UINT msg, WPARAM, LPARAM lp) {
+    INT_PTR dlgproc(UINT msg, WPARAM wp, LPARAM lp) {
         switch (msg) {
         case WM_INITDIALOG:
             on_init();
             return TRUE;
-        case WM_NOTIFY: {
-            const auto* nm = reinterpret_cast<const NMHDR*>(lp);
-            if (nm->idFrom == IDC_SKIN_TABS && nm->code == TCN_SELCHANGE)
-                show_tab(static_cast<int>(SendDlgItemMessageW(m_wnd, IDC_SKIN_TABS, TCM_GETCURSEL, 0, 0)));
-            return FALSE;
-        }
-        }
-        return FALSE;
-    }
-
-    INT_PTR tabproc(Tab& t, UINT msg, WPARAM wp, LPARAM lp) {
-        switch (msg) {
         case WM_COMMAND:
-            on_command(t, LOWORD(wp), HIWORD(wp));
+            on_command(m_tab, LOWORD(wp), HIWORD(wp));
             return TRUE;
         case WM_DRAWITEM: {
             auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
             if (dis->CtlID != IDC_PREVIEW) return FALSE;
-            draw_preview(t, dis->hDC, dis->rcItem);
+            draw_preview(m_tab, dis->hDC, dis->rcItem);
             return TRUE;
         }
         }
@@ -205,51 +177,19 @@ private:
 
     void on_init() {
         m_dark.AddDialogWithControls(m_wnd);
-        HWND tabs = GetDlgItem(m_wnd, IDC_SKIN_TABS);
-        const wchar_t* names[] = { L"Classic", L"Modern" };
-        for (int i = 0; i < 2; ++i) {
-            TCITEMW item = {};
-            item.mask = TCIF_TEXT;
-            item.pszText = const_cast<wchar_t*>(names[i]);
-            SendMessageW(tabs, TCM_INSERTITEMW, i, reinterpret_cast<LPARAM>(&item));
-        }
-        RECT area;
-        GetWindowRect(tabs, &area);
-        MapWindowPoints(nullptr, m_wnd, reinterpret_cast<POINT*>(&area), 2);
-        SendMessageW(tabs, TCM_ADJUSTRECT, FALSE, reinterpret_cast<LPARAM>(&area));
         init_icon_font();
-
-        m_tabs[0].pending = wide(config::skin_path.get());
-        m_tabs[1].pending = modern_ui::skin_path();
-        const int ids[] = { IDD_PREFS_CLASSIC_SKINS, IDD_PREFS_MODERN_SKINS };
-        for (int i = 0; i < 2; ++i) {
-            Tab& t = m_tabs[i];
-            t.folder = skins_folder::path(t.kind);
-            t.wnd = CreateDialogParamW(core_api::get_my_instance(), MAKEINTRESOURCEW(ids[i]), m_wnd, &s_tabproc, reinterpret_cast<LPARAM>(this));
-            if (!t.wnd) continue;
-            SetWindowLongPtrW(t.wnd, GWL_EXSTYLE, GetWindowLongPtrW(t.wnd, GWL_EXSTYLE) | WS_EX_CONTROLPARENT);
-            SetWindowPos(t.wnd, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOACTIVATE);
-            m_dark.AddDialogWithControls(t.wnd);
-            uSetDlgItemText(t.wnd, IDC_FOLDER, utf8(t.folder));
-            init_folder_buttons(t);
-            refresh_list(t, true);
-            load_preview(t);
+        Tab& t = m_tab;
+        t.pending = t.kind == Kind::classic ? wide(config::skin_path.get()) : modern_ui::skin_path();
+        t.folder = skins_folder::path(t.kind);
+        uSetDlgItemText(t.wnd, IDC_FOLDER, utf8(t.folder));
+        init_folder_buttons(t);
+        refresh_list(t, true);
+        load_preview(t);
+        if (t.kind == Kind::classic) {
+            CheckDlgButton(t.wnd, IDC_RANDOM_SKIN, config::random_skin.get() ? BST_CHECKED : BST_UNCHECKED);
+            CheckRadioButton(t.wnd, IDC_RANDOM_STARTUP, IDC_RANDOM_PLAY, config::random_skin_on_play.get() ? IDC_RANDOM_PLAY : IDC_RANDOM_STARTUP);
+            update_random_enabled();
         }
-        HWND c = m_tabs[0].wnd;
-        CheckDlgButton(c, IDC_RANDOM_SKIN, config::random_skin.get() ? BST_CHECKED : BST_UNCHECKED);
-        CheckRadioButton(c, IDC_RANDOM_STARTUP, IDC_RANDOM_PLAY, config::random_skin_on_play.get() ? IDC_RANDOM_PLAY : IDC_RANDOM_STARTUP);
-        update_random_enabled();
-        // The tab last looked at, else the running interface's.
-        if (s_last_tab < 0) s_last_tab = modern_ui::active() ? 1 : 0;
-        SendMessageW(tabs, TCM_SETCURSEL, s_last_tab, 0);
-        show_tab(s_last_tab);
-    }
-
-    void show_tab(int index) {
-        if (index < 0 || index > 1) return;
-        s_last_tab = index;
-        for (int i = 0; i < 2; ++i)
-            if (m_tabs[i].wnd) ShowWindow(m_tabs[i].wnd, i == index ? SW_SHOWNA : SW_HIDE);
     }
 
     void on_command(Tab& t, UINT id, UINT code) {
@@ -508,25 +448,23 @@ private:
     }
 
     bool has_changed() const {
-        if (!m_wnd || !m_tabs[0].wnd) return false;
-        for (const Tab& t : m_tabs)
-            if (folder_changed(t)) return true;
+        const Tab& t = m_tab;
+        if (!m_wnd) return false;
+        if (folder_changed(t)) return true;
+        if (t.kind == Kind::modern) return _wcsicmp(t.pending.c_str(), modern_ui::skin_path().c_str()) != 0;
         return random_checked() != config::random_skin.get() || random_on_play() != config::random_skin_on_play.get()
-            || _wcsicmp(m_tabs[0].pending.c_str(), wide(config::skin_path.get()).c_str()) != 0
-            || _wcsicmp(m_tabs[1].pending.c_str(), modern_ui::skin_path().c_str()) != 0;
+            || _wcsicmp(t.pending.c_str(), wide(config::skin_path.get()).c_str()) != 0;
     }
 
-    bool random_checked() const { return IsDlgButtonChecked(m_tabs[0].wnd, IDC_RANDOM_SKIN) == BST_CHECKED; }
-    bool random_on_play() const { return IsDlgButtonChecked(m_tabs[0].wnd, IDC_RANDOM_PLAY) == BST_CHECKED; }
+    bool random_checked() const { return IsDlgButtonChecked(m_tab.wnd, IDC_RANDOM_SKIN) == BST_CHECKED; }
+    bool random_on_play() const { return IsDlgButtonChecked(m_tab.wnd, IDC_RANDOM_PLAY) == BST_CHECKED; }
     void update_random_enabled() {
-        for (int id : { IDC_RANDOM_STARTUP, IDC_RANDOM_PLAY }) EnableWindow(GetDlgItem(m_tabs[0].wnd, id), random_checked());
+        for (int id : { IDC_RANDOM_STARTUP, IDC_RANDOM_PLAY }) EnableWindow(GetDlgItem(m_tab.wnd, id), random_checked());
     }
 
     static bool folder_changed(const Tab& t) { return _wcsicmp(t.folder.c_str(), skins_folder::path(t.kind).c_str()) != 0; }
 
     void changed() { m_callback->on_state_changed(); }
-
-    static inline int s_last_tab = -1; // for this session
 
     HWND m_wnd = nullptr;
     preferences_page_callback::ptr m_callback;
@@ -535,23 +473,26 @@ private:
     bool m_fluent = false;
     HFONT m_icon_font = nullptr;
     HICON m_folder_icon = nullptr;
-    Tab m_tabs[2] = { Tab(Kind::classic), Tab(Kind::modern) };
+    Tab m_tab;
 };
 
-class PrefsPage : public preferences_page_v3 {
+template <skins_folder::Kind K>
+class SkinsPage : public preferences_page_v3 {
 public:
-    const char* get_name() override { return COMPONENT_NAME; }
-    GUID get_guid() override { return guids::prefs_page; }
-    GUID get_parent_guid() override { return preferences_page::guid_display; }
+    const char* get_name() override { return K == skins_folder::Kind::classic ? "Classic" : "Modern"; }
+    GUID get_guid() override { return K == skins_folder::Kind::classic ? guids::prefs_classic_skins_page : guids::prefs_modern_skins_page; }
+    GUID get_parent_guid() override { return guids::prefs_page; }
+    double get_sort_priority() override { return K == skins_folder::Kind::classic ? 1.0 : 2.0; }
     preferences_page_instance::ptr instantiate(fb2k::hwnd_t parent, preferences_page_callback::ptr callback) override {
-        auto obj = fb2k::service_new<PrefsInstance>(callback);
+        auto obj = fb2k::service_new<PrefsInstance>(K, callback);
         obj->create(parent);
         if (!obj->get_wnd()) throw exception_win32(GetLastError());
         return obj;
     }
 };
 
-preferences_page_factory_t<PrefsPage> g_prefs_page;
+preferences_page_factory_t<SkinsPage<skins_folder::Kind::classic>> g_classic_skins_page;
+preferences_page_factory_t<SkinsPage<skins_folder::Kind::modern>> g_modern_skins_page;
 
 } // namespace
 } // namespace wsz

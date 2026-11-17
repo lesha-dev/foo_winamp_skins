@@ -8,7 +8,7 @@
 
 #include <commctrl.h>
 
-// Display > Winamp Skins > Classic Options: the classic skins' behaviour and display options.
+// Display > Winamp Skins > Classic > Options: the classic skins' behaviour and display options.
 namespace wsz {
 namespace {
 
@@ -126,9 +126,10 @@ private:
 
 class OptionsPrefsPage : public preferences_page_v3 {
 public:
-    const char* get_name() override { return "Classic Options"; }
+    const char* get_name() override { return "Options"; }
     GUID get_guid() override { return guids::prefs_options_page; }
-    GUID get_parent_guid() override { return guids::prefs_page; }
+    GUID get_parent_guid() override { return guids::prefs_classic_skins_page; }
+    double get_sort_priority() override { return 0.0; }
     preferences_page_instance::ptr instantiate(fb2k::hwnd_t parent, preferences_page_callback::ptr callback) override {
         auto obj = fb2k::service_new<OptionsPrefsInstance>(callback);
         obj->create(parent);
