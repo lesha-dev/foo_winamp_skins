@@ -3,6 +3,8 @@
 //
 //   modern_harness.exe <skin.wal|folder> <out_dir> [seconds]
 //   modern_harness.exe --batch <skins_dir> <report.txt>
+//     per skin: warnings, log lines and "param unknown/value/ignored" lines (Engine::note_param_gap);
+//     then everything counted over all skins, most common first.
 //   modern_harness.exe --compare <skins_dir> <captures_dir> <out_dir>
 //     captures_dir: winamp_capture's output (<skin>\windows.txt + PNGs). For each captured skin, opens the
 //     windows Winamp had open, renders them idle (nothing playing, like the captures) and writes
@@ -219,7 +221,7 @@ int batch(const std::wstring& dir, const std::wstring& report) {
                     e.render(*l, s);
                 }
             rep << narrow(fd.cFileName) << ": shown=" << shown << " warnings=" << e.skin().warnings().size()
-                << " log=" << host.log_lines.size() << "\n";
+                << " log=" << host.log_lines.size() << "\n"; // then warnings, log lines, unsupported parameters
             for (const auto& w : e.skin().warnings()) {
                 rep << "  warn: " << w << "\n";
                 counts["warn: " + w.substr(0, std::min(w.size(), size_t(80)))]++;
@@ -228,7 +230,11 @@ int batch(const std::wstring& dir, const std::wstring& report) {
                 rep << "  " << l << "\n";
                 counts[l.substr(0, l.find(':') == std::string::npos ? l.size() : std::min(l.size(), size_t(80)))]++;
             }
-            e.stop();
+            e.stop(); // scripts' last setXmlParam calls count too
+            for (const auto& g : e.param_gaps()) {
+                rep << "  " << g << "\n";
+                counts[g]++;
+            }
         } catch (const std::exception& ex) {
             ++failed;
             rep << narrow(fd.cFileName) << ": FAILED " << ex.what() << "\n";

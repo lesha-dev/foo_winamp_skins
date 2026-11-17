@@ -113,7 +113,15 @@ public:
     Value fire(std::string_view lname, std::initializer_list<Value> args = {});
 
 protected:
+    // Applies a parameter; false when the object doesn't know it (reported as unknown, see Engine::note_param_gap).
     virtual bool apply_param(const std::string& name, const std::string& value);
+    // Whether unknown parameters are reported: not for stand-ins whose whole object is already reported
+    // as unsupported (Placeholder) or groups whose parameters go to the skin's own XUI scripts.
+    virtual bool reports_params() const { return true; }
+    // A parameter skipped by decision: recorded with the reason, and accepted.
+    bool ignored(const std::string& name, const char* reason);
+    // A known parameter with a value the engine doesn't handle.
+    void unsupported_value(const std::string& name, const std::string& value);
 
     Group* m_parent;
     RECT m_rect{};
@@ -152,6 +160,7 @@ public:
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;
+    bool reports_params() const override { return xui_params.empty(); }
 };
 
 class Layout : public Group {
@@ -238,6 +247,9 @@ public:
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;
 };
+
+// Button actions the engine and the UI handle (keep in step with ModernUI::action and Button's own).
+bool is_supported_button_action(const std::string& lower_action);
 
 class Button : public GuiObject {
 public:
@@ -387,6 +399,7 @@ protected:
 class Placeholder : public GuiObject {
 public:
     using GuiObject::GuiObject;
+    bool reports_params() const override { return false; } // the object itself is reported as a stub
     std::wstring text; // Edit
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;

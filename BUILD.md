@@ -9,6 +9,7 @@
 - `unix/harness/` — development harness for the modern engine (renders skins to PNG; not shipped)
   - `winamp_capture.exe <winamp_dir> <out_dir> [--wait secs] [--list file] [skin.wal ...]` runs a portable Winamp (one with `paths.ini`) per skin and saves its skin windows as PNGs plus `windows.txt`. Keep captures outside the repo (they contain skin and Winamp art), e.g. `winamp_captures/` next to it.
   - `modern_harness.exe --compare <skins_dir> <captures_dir> <out_dir>` renders the captured windows idle and writes Winamp | ours | diff images and `report.txt`, worst skins first.
+  - `modern_harness.exe --batch <skins_dir> <report.txt>` loads every skin and reports warnings, script errors and unsupported XML attributes and values. `python3 unix/harness/skins_report.py <report.txt> [winamp_src]`, run in the workspace root, turns that into `SKINS.txt` (per skin) and `UNSUPPORTED.txt` (every gap, most used first). The Winamp source is only read for its XML attribute names, to tell skin typos apart.
 - `3rdParty/` — all dependencies (not in git; copy manually):
   - `foobar2000_sdk/` — foobar2000 SDK 2026-10-01 (unmodified)
   - `columns_ui-sdk/` — Columns UI SDK 8.1.0 (unmodified; only `ui_extension.cpp` is compiled)

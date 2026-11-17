@@ -52,7 +52,18 @@ bool GuiObject::set_param(const std::string& name_in, const std::string& value) 
         }
     }
     if (!found) m_params.emplace_back(name, value);
-    return apply_param(name, value);
+    const bool known = apply_param(name, value);
+    if (!known && m_engine && reports_params()) m_engine->note_param_gap("unknown", *this, name);
+    return known;
+}
+
+bool GuiObject::ignored(const std::string& name, const char* reason) {
+    if (m_engine) m_engine->note_param_gap("ignored", *this, name, {}, reason);
+    return true;
+}
+
+void GuiObject::unsupported_value(const std::string& name, const std::string& value) {
+    if (m_engine) m_engine->note_param_gap("value", *this, name, to_lower(value));
 }
 
 std::string GuiObject::get_param(const std::string& name) const {
@@ -86,6 +97,7 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
         const int r = parse_int(v, 1);
         sysregion_off = r == 0;
         region_subtract = r < 0;
+        if (r > 1) unsupported_value(n, v); // 2: intersect with the window's region
     }
     else if (n == "dblclickaction") dblclick_action = v;
     else if (n == "dblclickparam") dblclick_param = v;
@@ -302,9 +314,13 @@ bool Group::apply_param(const std::string& n, const std::string& v) {
         default_h = parse_int(v);
         return true;
     }
-    if (n == "inherit_group" || n == "inherit_content" || n == "instance_id" || n == "xuitag" || n == "name" ||
-        n == "embed_xui" || n == "lockminmax" || n == "drawbackground")
+    // read by the engine when it builds the group
+    if (n == "inherit_group" || n == "inherit_content" || n == "instance_id" || n == "xuitag" || n == "name" || n == "embed_xui")
         return true;
+    if (n == "notify") { // Winamp3 frames: notify="content,<groupdef>" (Engine::build_object)
+        if (to_lower(v).rfind("content,", 0) != 0) unsupported_value(n, v);
+        return true;
+    }
     return GuiObject::apply_param(n, v);
 }
 
@@ -400,9 +416,7 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
     else if (n == "linkheight") link_height = v;
     else if (n == "w") { w = default_w = parse_int(v); w_set = true; }
     else if (n == "h") { h = default_h = parse_int(v); h_set = true; }
-    else if (n == "x" || n == "y" || n == "taskbar" || n == "ownerresize" || n == "unlinked" || n == "nodock" ||
-             n == "noparent" || n == "nooffscreencheck" || n == "appbar" || n == "droptarget" || n == "indesktop")
-        return true;
+    else if (n == "x" || n == "y") return ignored(n, "windows open at the container's or the saved position");
     else return Group::apply_param(n, v);
     return true;
 }
@@ -496,9 +510,13 @@ bool Layer::apply_param(const std::string& n, const std::string& v) {
     if (n == "resize" || n == "scale") {
         resize_mode = to_lower(v);
         if (resize_mode == "0" || resize_mode == "1") resize_mode.clear(); // not a direction
+        static const char* const dirs[] = {"left", "right", "top", "bottom", "topleft", "topright", "bottomleft", "bottomright"};
+        // scale="<dir>": Wasabi scales the window (Alt+drag); here it resizes like resize="<dir>"
+        if (!resize_mode.empty() && (n == "scale" || std::none_of(std::begin(dirs), std::end(dirs), [&](const char* d) { return resize_mode == d; })))
+            unsupported_value(n, v);
         return true;
     }
-    if (n == "region" || n == "quality") return true;
+    if (n == "region") return ignored(n, "window shapes come from per-pixel alpha");
     return GuiObject::apply_param(n, v);
 }
 
@@ -618,8 +636,12 @@ bool Button::apply_param(const std::string& n, const std::string& v) {
     else if (n == "hoverimage") hover = load_bmp(m_engine, v);
     else if (n == "downimage") down = load_bmp(m_engine, v);
     else if (n == "activeimage") active = load_bmp(m_engine, v);
-    else if (n == "action") action = to_lower(v);
+    else if (n == "action") {
+        action = to_lower(v);
+        if (!action.empty() && !is_supported_button_action(action)) unsupported_value(n, v);
+    }
     else if (n == "param") param = v;
+    else if (n == "action_target" || n == "cbtarget") return true; // read when clicked
     else if (n == "text") text = widen(v);
     else if (n == "cfgattrib") cfgattrib = v;
     else if (n == "activated") activated = parse_bool(v);
@@ -711,10 +733,12 @@ bool Slider::apply_param(const std::string& n, const std::string& v) {
     else if (n == "high") high = parse_int(v, 255);
     else if (n == "action") {
         action = to_lower(v);
+        static const char* const known[] = {"volume", "pan", "seek", "eq_band", "eq_preamp"};
+        if (!action.empty() && std::none_of(std::begin(known), std::end(known), [&](const char* k) { return action == k; }))
+            unsupported_value(n, v);
         if (action == "pan") { low = -127; high = 127; }
         if (action == "eq_band" || action == "eq_preamp") { low = -127; high = 127; vertical = true; }
     } else if (n == "param") param = v;
-    else if (n == "hotpos" || n == "hotrange" || n == "stretchthumb") return true;
     else return GuiObject::apply_param(n, v);
     invalidate();
     return true;
@@ -1027,7 +1051,7 @@ bool ComponentBucket::apply_param(const std::string& n, const std::string& v) {
     else if (n == "rightmargin") m_rmargin = parse_int(v);
     else if (n == "spacing") m_spacing = parse_int(v);
     else if (n == "vertical") m_vertical = parse_bool(v);
-    else if (n == "wndtype") return true; // only Winamp's own bucket items exist here
+    else if (n == "wndtype") return ignored(n, "only Winamp's own bucket items exist here");
     else return GuiObject::apply_param(n, v);
     invalidate();
     return true;

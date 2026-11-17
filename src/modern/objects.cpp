@@ -133,6 +133,7 @@ bool WasabiObject::apply_param(const std::string& n, const std::string& v) {
     if (n == "text" || n == "label") text = widen(v);
     else if (n == "action") action = to_lower(v);
     else if (n == "param") param = v;
+    else if (n == "action_target") return true; // read when clicked (Engine::run_action)
     else if (n == "checked") checked = parse_bool(v);
     else return GuiObject::apply_param(n, v);
     invalidate();

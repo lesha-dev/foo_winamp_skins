@@ -1,0 +1,114 @@
+# Writes SKINS.txt (per skin: Manual/Shot marks kept, API gaps) and UNSUPPORTED.txt (every gap over
+# all skins, most used first) into the current directory (the workspace root, next to skins_modern/).
+#   python3 foo_winamp_skins/unix/harness/skins_report.py <modern_harness --batch report> [winamp_src]
+# winamp_src (default winamp/Src): only read for the names of Winamp's XML attributes, to tell the
+# skins' own typos (ignored by Winamp too) from attributes we lack.
+import sys,re,zipfile,collections,os,glob
+wa_src=sys.argv[2] if len(sys.argv)>2 else 'winamp/Src'
+wa_attrs=set()
+for d in ('Wasabi','Plugins/General/gen_ff'):
+    for f in glob.glob(os.path.join(wa_src,d,'**','*.cpp'),recursive=True):
+        for m in re.finditer(r'\{\s*[A-Z_0-9]+\s*,\s*L"([A-Za-z_0-9]+)"',open(f,encoding='latin1').read()):
+            wa_attrs.add(m.group(1).lower())
+def typo(item):
+    # tag.attr[=value]: a plain tag's attribute Winamp doesn't know either (wasabi:* objects come from
+    # Winamp's XML and scripts, which take more)
+    tag,_,rest=item.partition('.')
+    return bool(wa_attrs) and ':' not in tag and rest.split('=')[0] not in wa_attrs
+skins={};cur=None
+for l in open(sys.argv[1],encoding='utf-8',errors='replace'):
+    m=re.match(r'^(\S.*?\.wal): (shown=|FAILED)',l,re.I)
+    if m:
+        cur=m.group(1); skins[cur]=[]
+        if m.group(2)=='FAILED': skins[cur].append('load failed')
+        continue
+    if cur and l.startswith('  '): skins[cur].append(l.strip())
+stubs={'eqvis':'eqvis','albumart':'albumart','edit':r'(?:wasabi:)?edit(?:box)?','list':r'(?:wasabi:)?list|tree|guilist','frame':r'wasabi:frame|frame|groupxfade','mouseredir':'mouseredir','nstatesbutton':'nstatesbutton'}
+rx={k:re.compile(r'<\s*(?:'+v+r')[\s/>]',re.I) for k,v in stubs.items()}
+# keep the Manual/Shot marks of an existing SKINS.txt (columns located by its header line)
+manual=set();shot=set()
+try:
+    lines=open('SKINS.txt',encoding='utf-8').read().splitlines()
+    hi=next(i for i,l in enumerate(lines) if l.startswith('Skin ') and 'Manual' in l)
+    cm=lines[hi].index('Manual');cs=lines[hi].index('Shot')
+    for l in lines[hi+2:]:
+        n=l[:cm].rstrip()
+        if l[cm:cm+3]=='yes': manual.add(n)
+        if l[cs:cs+3]=='yes': shot.add(n)
+except (FileNotFoundError,StopIteration,ValueError): pass
+rows=[]
+for s in sorted(skins,key=str.lower):
+    items=[];seen=set()
+    def add(x):
+        if x not in seen: seen.add(x); items.append(x)
+    for e in skins[s]:
+        if e.startswith('warn: unsupported object'): add(e[len('warn: unsupported object '):])
+        elif e.startswith('not implemented: '): add(e[len('not implemented: '):])
+        elif 'called on a null object' in e: add('script errors')
+        elif 'unsupported MAKI version' in e: add('old MAKI')
+        elif e.startswith('switchSkin()'): add('switchSkin')
+        elif e=='load failed': add('load failed')
+        elif e.startswith('param unknown: ') and not typo(e[len('param unknown: '):]): add(e[len('param unknown: '):])
+        elif e.startswith('param value: '): add(e[len('param value: '):])
+    try:
+        z=zipfile.ZipFile('skins_modern/'+s);found=set()
+        for n in z.namelist():
+            if n.lower().endswith('.xml'):
+                t=z.read(n).decode('latin1')
+                for k,r in rx.items():
+                    if r.search(t): found.add(k)
+        for k in stubs:
+            if k in found: add(k+' (stub)')
+    except Exception: pass
+    rows.append((s[:-4],', '.join(items) or 'ok'))
+w=max(len(r[0]) for r in rows)
+ok=sum(1 for r in rows if r[1]=='ok')
+hdr=["Modern skin status","",
+f"All {len(rows)} sample skins from skins_modern/, checked with modern_harness --batch",
+"and a scan of their XML.",
+f"{ok} have API ok.","",
+"Manual   clicked through in foobar2000 (yes/blank)",
+"Shot     compared with Winamp captures: winamp_capture, then",
+"         modern_harness --compare (see foo_winamp_skins/BUILD.md) (yes/blank)",
+"API      ok, or what the skin uses that isn't implemented:",
+"           <tag>          unsupported XML object",
+"           Class.method   script function not implemented",
+"           name (stub)    object accepted but drawn as an empty placeholder",
+"           script errors  the skin's scripts call methods on missing objects",
+"           switchSkin     the skin's scripts switch skins (ignored)",
+"           old MAKI       a script in a MAKI version we can't run",
+"           tag.attribute  XML attribute not implemented",
+"           tag.attr=value attribute value not handled",
+"         UNSUPPORTED.txt lists all of these by how many skins use them.",
+"         Browser counts as supported (address only, by decision).","",
+f"{'Skin':<{w}}  Manual  Shot  API",
+f"{'-'*w}  ------  ----  ---"]
+out=hdr+[f"{n:<{w}}  {'yes' if n in manual else '':<6}  {'yes' if n in shot else '':<4}  {a}" for n,a in rows]
+open('SKINS.txt','w',newline='\r\n').write('\n'.join(out)+'\n')
+print(len(rows),ok)
+
+# UNSUPPORTED.txt: each gap with the number of skins using it.
+kinds=collections.OrderedDict([('unknown','attribute'),('value','value'),('ignored','ignored')])
+use=collections.defaultdict(set)
+for s,es in skins.items():
+    for e in es:
+        m=re.match(r'param (unknown|value|ignored): (.*)$',e)
+        if m: use[('typo' if m.group(1)=='unknown' and typo(m.group(2)) else m.group(1),m.group(2))].add(s)
+        elif e.startswith('warn: unsupported object'): use[('object',e[len('warn: unsupported object '):])].add(s)
+        elif e.startswith('not implemented: '): use[('method',e[len('not implemented: '):])].add(s)
+labels={'object':'object','method':'method','unknown':'attribute','value':'value','ignored':'ignored','typo':'typo'}
+items=sorted(use.items(),key=lambda kv:(kv[0][0] in ('ignored','typo'),kv[0][0]=='typo',-len(kv[1]),kv[0][1].lower()))
+u=["Unsupported in modern skins","",
+f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (regenerate with",
+"foo_winamp_skins/unix/harness/skins_report.py). Most used first; ignored ones and typos last.","",
+"object     XML object not supported",
+"method     script function not implemented",
+"attribute  XML attribute not implemented (set in XML or by setXmlParam)",
+"value      attribute known, this value not handled",
+"ignored    attribute skipped by decision (reason in parentheses)",
+"typo       attribute Winamp doesn't know either (a skin's mistake; not counted in SKINS.txt)","",
+"Skins  Kind       Item",
+"-----  ---------  ----"]
+u+=[f"{len(v):>5}  {labels[k]:<9}  {i}" for (k,i),v in items]
+open('UNSUPPORTED.txt','w',newline='\r\n').write('\n'.join(u)+'\n')
+print(len(items),'gaps')

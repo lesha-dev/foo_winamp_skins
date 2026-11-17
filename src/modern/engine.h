@@ -79,6 +79,13 @@ public:
     void run_action(GuiObject& from, const std::string& action, const std::string& param);
     Script* current_script() const { return m_current; }
 
+    // Coverage: XML parameters the skin uses that the engine doesn't support, for the harness's report.
+    // One line each: "param unknown: <tag>.<name>", "param value: <tag>.<name>=<value>" (a value not
+    // handled) or "param ignored: <tag>.<name> (<reason>)" (skipped by decision).
+    void note_param_gap(const char* kind, const GuiObject& o, const std::string& name, const std::string& value = {},
+                        const char* reason = nullptr);
+    const std::set<std::string>& param_gaps() const { return m_param_gaps; }
+
     // Builds an object (and its subtree) from XML into `parent`. Null for unknown tags.
     GuiObject* create_object(const XmlNode& node, Group* parent);
     // Fills a group from a groupdef (children + scripts). Scripts are loaded but not started.
@@ -130,6 +137,7 @@ private:
     Script* m_current = nullptr;
     LARGE_INTEGER m_freq{}, m_t0{};
     std::set<std::string> m_unknown_logged;
+    std::set<std::string> m_param_gaps;
     bool m_started = false;
     int m_last_status = 0;
 

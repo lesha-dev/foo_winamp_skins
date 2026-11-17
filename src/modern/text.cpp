@@ -326,14 +326,24 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "display") {
         display = to_lower(v);
         if (display == "timeremaining") time_remaining = true;
+        static const char* const known[] = {"songname", "songtitle", "componentbucket", "songartist", "songalbum", "songlength", "songinfo",
+                                            "songinfo_localise", "songbitrate", "songsamplerate", "time", "timeelapsed", "timeremaining"};
+        if (!display.empty() && std::none_of(std::begin(known), std::end(known), [&](const char* k) { return display == k; }))
+            unsupported_value(n, v);
     } else if (n == "font") font = v;
     else if (n == "fontsize") font_size = std::max(1, parse_int(v, 14));
     else if (n == "color") m_engine->skin().color(v, color);
     else if (n == "shadowcolor") { m_engine->skin().color(v, shadow_color); shadow = true; }
     else if (n == "shadowx") { shadow_x = parse_int(v); shadow = true; }
     else if (n == "shadowy") { shadow_y = parse_int(v); shadow = true; }
-    else if (n == "align") align = to_lower(v);
-    else if (n == "valign") valign = to_lower(v);
+    else if (n == "align") {
+        align = to_lower(v);
+        if (!align.empty() && align != "left" && align != "center" && align != "right") unsupported_value(n, v);
+    }
+    else if (n == "valign") {
+        valign = to_lower(v);
+        if (!valign.empty() && valign != "top" && valign != "center" && valign != "bottom") unsupported_value(n, v);
+    }
     else if (n == "bold") bold = parse_bool(v);
     else if (n == "italic") italic = parse_bool(v);
     else if (n == "antialias") antialias = parse_bool(v, true);
@@ -342,13 +352,11 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "offsetx") offset_x = parse_int(v);
     else if (n == "offsety") offset_y = parse_int(v);
     else if (n == "showlen") show_len = parse_bool(v);
-    else if (n == "timeroffstyle") timer_off_style = v;
+    else if (n == "timeroffstyle") {
+        timer_off_style = v;
+        if (const int s = parse_int(v, 0); s < 0 || s > 3) unsupported_value(n, v);
+    }
     else if (n == "nograb") nograb = parse_bool(v);
-    else if (n == "forceupcase" || n == "forceuppercase" || n == "forcelocase" || n == "forcelowercase" ||
-             n == "forcefixed" || n == "timecolonwidth" || n == "tickerstep" || n == "cbsource" ||
-             n == "altshadowcolor" || n == "altshadowx" || n == "altshadowy" || n == "altvalign" || n == "timerhours" ||
-             n == "timerhoursrollover" || n == "underline")
-        return true;
     else return GuiObject::apply_param(n, v);
     invalidate();
     return true;
@@ -496,13 +504,21 @@ bool Vis::apply_param(const std::string& n, const std::string& v) {
         COLORREF c;
         if (m_engine->skin().color(v, c))
             for (auto& o : osc) o = c;
-    } else if (n == "mode") mode = parse_int(v, 1);
+    } else if (n == "mode") {
+        mode = parse_int(v, 1);
+        if (mode < 0 || mode > 2) unsupported_value(n, v);
+    }
     else if (n == "peaks") peaks = parse_bool(v, true);
     else if (n == "falloff") falloff = parse_int(v, 2);
     else if (n == "peakfalloff") peak_falloff = parse_int(v, 2);
-    else if (n == "oscstyle") osc_style = to_lower(v);
-    else if (n == "bandwidth") bandwidth = to_lower(v);
-    else if (n == "gammagroup" || n == "fps" || n == "coloring" || n == "channel" || n == "fliph" || n == "flipv") return true;
+    else if (n == "oscstyle") {
+        osc_style = to_lower(v);
+        if (osc_style != "dots" && osc_style != "lines") unsupported_value(n, v);
+    }
+    else if (n == "bandwidth") {
+        bandwidth = to_lower(v);
+        if (bandwidth != "thin" && bandwidth != "wide") unsupported_value(n, v);
+    }
     else return GuiObject::apply_param(n, v);
     return true;
 }

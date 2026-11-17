@@ -295,6 +295,17 @@ void Engine::set_color_theme(const std::string& id) {
     fire_system("oncolorthemechanged", {Value::of_string(widen(id))});
 }
 
+bool is_supported_button_action(const std::string& a) {
+    static const char* const known[] = {
+        // the UI (ModernUI::action)
+        "play", "pause", "stop", "prev", "next", "eject", "close", "close_window", "minimize", "toggle", "switch", "menu",
+        "sysmenu", "windowmenu", "controlmenu", "main_menu", "prefs", "preferences", "about", "eq_toggle", "eq_auto",
+        "view_file_info", "toggle_always_on_top", "volume_up", "volume_down", "reload_skin", "repeat", "shuffle",
+        // Button itself (ComponentBucket scrolling) and action_target objects (color themes list)
+        "cb_prev", "cb_next", "cb_prevpage", "cb_nextpage", "colorthemes_switch", "colorthemes_next", "colorthemes_previous"};
+    return std::any_of(std::begin(known), std::end(known), [&](const char* k) { return a == k; });
+}
+
 void Engine::run_action(GuiObject& from, const std::string& action, const std::string& param) {
     const std::string target = from.get_param("action_target");
     if (!target.empty())
@@ -722,6 +733,15 @@ void Engine::tick() {
         for (const auto& l : c->layouts)
             if (l->shown) layouts.push_back(l);
     for (const auto& l : layouts) tick_object(*l, t);
+}
+
+void Engine::note_param_gap(const char* kind, const GuiObject& o, const std::string& name, const std::string& value,
+                            const char* reason) {
+    std::string tag = to_lower(o.tag.empty() ? std::string(o.class_name()) : o.tag);
+    std::string line = std::string("param ") + kind + ": " + tag + "." + name;
+    if (std::string(kind) == "value") line += "=" + value.substr(0, 40);
+    if (reason) line += std::string(" (") + reason + ")";
+    m_param_gaps.insert(std::move(line));
 }
 
 void Engine::render(Layout& l, Surface& s) {
