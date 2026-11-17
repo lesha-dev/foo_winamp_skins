@@ -339,6 +339,21 @@ GammaGroup SkinData::gamma_for(const std::string& gammagroup) const {
     return g;
 }
 
+std::string SkinInfo::text() const {
+    std::string out;
+    auto line = [&](const std::string& s, const char* prefix = "") {
+        if (s.empty()) return;
+        if (!out.empty()) out += "\n";
+        out += prefix + s;
+    };
+    line(version.empty() ? name : name + " " + version);
+    line(author, "by ");
+    line(email);
+    line(homepage);
+    if (!comment.empty()) out += (out.empty() ? "" : "\n\n") + comment;
+    return out;
+}
+
 void SkinData::apply_theme(Bitmap& b, const std::string& gammagroup) const {
     apply_gamma(b, gamma_for(gammagroup));
 }

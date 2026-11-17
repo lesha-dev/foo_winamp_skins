@@ -49,6 +49,8 @@ struct GammaSet {
 
 struct SkinInfo {
     std::string name, version, comment, author, email, homepage, screenshot;
+    // Name and version, "by" author, e-mail, homepage, then the comment; \n line breaks.
+    std::string text() const;
 };
 
 class SkinData {

@@ -2,6 +2,10 @@
 
 #include <string>
 
+namespace wsz::modern {
+class Surface;
+}
+
 // The modern UI as seen from the Preferences page.
 namespace wsz::modern_ui {
 
@@ -11,5 +15,10 @@ std::wstring skin_path();
 void set_skin(const std::wstring& path);
 // The modern UI is the running user interface.
 bool active();
+// The running skin's About page (Winamp's skin.about.group) drawn at w x h; false when the modern UI
+// isn't running or the skin has none.
+bool render_about(int w, int h, modern::Surface& out);
+// The running skin's <skininfo> (name, author, comment...), empty when none.
+std::wstring skin_info_text();
 
 } // namespace wsz::modern_ui

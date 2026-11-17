@@ -394,6 +394,22 @@ private:
     RECT link_rect() const; // Browser: where its url is drawn as a link (layout coordinates)
 };
 
+// Wasabi's Rect: a rectangle in a color, filled or as its edges.
+class RectObject : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    void paint(Surface& s, int alpha) override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    COLORREF m_color = 0;
+    bool m_filled = false;
+    int m_edges = 15; // left 1, right 2, top 4, bottom 8
+    int m_thickness = 1;
+};
+
 // ComponentBucket (Winamp's Thinger): a scrollable row of buttons for the host's windows. Drawn with the
 // skin's winamp.thinger.* bitmaps when it has them (Winamp took them from its own files), else with our
 // own icons (thinger_icons.h). CB_PREV/CB_NEXT buttons scroll it while held, CB_PREVPAGE/CB_NEXTPAGE by

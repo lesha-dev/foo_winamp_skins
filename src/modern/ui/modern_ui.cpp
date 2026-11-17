@@ -412,6 +412,7 @@ private:
 public:
     // Preferences: the skin to use from now on (empty = none).
     void select_skin(const std::wstring& path) { switch_skin(path); }
+    Engine* engine() const { return m_engine.get(); }
 
 private:
     void switch_skin(const std::wstring& path) {
@@ -2122,4 +2123,14 @@ void set_skin(const std::wstring& path) {
 }
 
 bool active() { return g_ui != nullptr; }
+
+bool render_about(int w, int h, modern::Surface& out) {
+    Engine* e = g_ui ? g_ui->engine() : nullptr;
+    return e && e->render_group("skin.about.group", w, h, out);
+}
+
+std::wstring skin_info_text() {
+    Engine* e = g_ui ? g_ui->engine() : nullptr;
+    return e ? wide(e->skin().info().text().c_str()) : std::wstring();
+}
 } // namespace wsz::modern_ui

@@ -942,6 +942,35 @@ void Placeholder::paint(Surface& s, int a) {
     s.fill(m_rect, premul(uint8_t(a), 64, 64, 64));
 }
 
+// --- Rect --------------------------------------------------------------------------------------
+
+bool RectObject::apply_param(const std::string& n, const std::string& v) {
+    if (n == "color") m_engine->skin().color(v, m_color);
+    else if (n == "filled") m_filled = parse_int(v) != 0;
+    else if (n == "thickness") m_thickness = std::max(1, parse_int(v, 1));
+    else if (n == "edges") {
+        const std::string e = to_lower(v);
+        m_edges = (e.find("left") != std::string::npos ? 1 : 0) | (e.find("right") != std::string::npos ? 2 : 0) |
+                  (e.find("top") != std::string::npos ? 4 : 0) | (e.find("bottom") != std::string::npos ? 8 : 0);
+    } else return GuiObject::apply_param(n, v);
+    invalidate();
+    return true;
+}
+
+void RectObject::paint(Surface& s, int a) {
+    const uint32_t c = premul(uint8_t(a), GetRValue(m_color), GetGValue(m_color), GetBValue(m_color));
+    const RECT& r = m_rect;
+    if (m_filled) {
+        s.fill(r, c);
+        return;
+    }
+    const int t = m_thickness;
+    if (m_edges & 4) s.fill(RECT{r.left, r.top, r.right, r.top + t}, c);
+    if (m_edges & 8) s.fill(RECT{r.left, r.bottom - t, r.right, r.bottom}, c);
+    if (m_edges & 2) s.fill(RECT{r.right - t, r.top + 1, r.right, r.bottom - 1}, c);
+    if (m_edges & 1) s.fill(RECT{r.left, r.top, r.left + t, r.bottom}, c);
+}
+
 // --- ComponentBucket ---------------------------------------------------------------------------
 
 namespace {

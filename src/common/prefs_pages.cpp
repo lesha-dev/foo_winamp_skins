@@ -9,55 +9,9 @@
 
 #include <commctrl.h>
 
-// Display > Winamp Skins > Common: options of both the classic and the modern skins; > Modern Options
-// (no settings yet).
+// Display > Winamp Skins > Common: options of both the classic and the modern skins.
 namespace wsz {
 namespace {
-
-class EmptyPrefsInstance : public preferences_page_instance {
-public:
-    void create(HWND parent) {
-        CreateDialogParamW(core_api::get_my_instance(), MAKEINTRESOURCEW(IDD_PREFS_EMPTY), parent, &s_dlgproc, reinterpret_cast<LPARAM>(this));
-    }
-    t_uint32 get_state() override { return preferences_state::dark_mode_supported; }
-    fb2k::hwnd_t get_wnd() override { return m_wnd; }
-    void apply() override {}
-    void reset() override {}
-
-private:
-    static INT_PTR CALLBACK s_dlgproc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
-        if (msg == WM_INITDIALOG) {
-            auto* self = reinterpret_cast<EmptyPrefsInstance*>(lp);
-            self->m_wnd = wnd;
-            SetWindowLongPtrW(wnd, DWLP_USER, lp);
-            self->m_dark.AddDialogWithControls(wnd);
-            return TRUE;
-        }
-        if (msg == WM_DESTROY)
-            if (auto* self = reinterpret_cast<EmptyPrefsInstance*>(GetWindowLongPtrW(wnd, DWLP_USER))) {
-                SetWindowLongPtrW(wnd, DWLP_USER, 0);
-                self->m_wnd = nullptr;
-            }
-        return FALSE;
-    }
-
-    HWND m_wnd = nullptr;
-    fb2k::CCoreDarkModeHooks m_dark;
-};
-
-template <const GUID& Guid, double Priority>
-class EmptyPrefsPage : public preferences_page_v3 {
-public:
-    GUID get_guid() override { return Guid; }
-    GUID get_parent_guid() override { return guids::prefs_page; }
-    double get_sort_priority() override { return Priority; }
-    preferences_page_instance::ptr instantiate(fb2k::hwnd_t parent, preferences_page_callback::ptr) override {
-        auto obj = fb2k::service_new<EmptyPrefsInstance>();
-        obj->create(parent);
-        if (!obj->get_wnd()) throw exception_win32(GetLastError());
-        return obj;
-    }
-};
 
 constexpr int default_snap = 25;
 constexpr int default_dock = 10;
@@ -262,13 +216,7 @@ public:
     }
 };
 
-class ModernPrefsPage : public EmptyPrefsPage<guids::prefs_modern_page, 0.0> {
-public:
-    const char* get_name() override { return "Modern Options"; }
-};
-
 preferences_page_factory_t<CommonPrefsPage> g_common_prefs_page;
-preferences_page_factory_t<ModernPrefsPage> g_modern_prefs_page;
 
 } // namespace
 } // namespace wsz

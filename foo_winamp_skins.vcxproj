@@ -178,6 +178,7 @@ exit /b 0</Command>
     <ClCompile Include="src\modern\surface.cpp" />
     <ClCompile Include="src\modern\text.cpp" />
     <ClCompile Include="src\modern\thinger_icons.cpp" />
+    <ClCompile Include="src\modern\ui\prefs_modern.cpp" />
     <ClCompile Include="src\modern\xml.cpp" />
     <ClCompile Include="src\modern\ui\modern_ui.cpp" />
     <ClCompile Include="src\modern\ui\playlist_list.cpp" />

@@ -412,7 +412,7 @@ private:
         } else {
             try {
                 const auto skin = modern::SkinData::load(t.pending);
-                info = modern_info(skin->info());
+                info = skin->info().text().c_str();
                 if (!skin->info().screenshot.empty()) t.shot = skin->bitmap(skin->info().screenshot);
             } catch (const std::exception& e) {
                 info = pfc::format("Cannot load skin:\n", e.what());
@@ -420,22 +420,6 @@ private:
         }
         uSetDlgItemText(t.wnd, IDC_SKIN_INFO, to_crlf(info));
         InvalidateRect(GetDlgItem(t.wnd, IDC_PREVIEW), nullptr, FALSE);
-    }
-
-    // skin.xml's <skininfo>: name, version, author, e-mail, homepage, comment.
-    static pfc::string8 modern_info(const modern::SkinInfo& i) {
-        pfc::string8 out;
-        auto line = [&](const std::string& s, const char* prefix = "") {
-            if (s.empty()) return;
-            if (!out.is_empty()) out << "\n";
-            out << prefix << s.c_str();
-        };
-        line(i.version.empty() ? i.name : i.name + " " + i.version);
-        line(i.author, "by ");
-        line(i.email);
-        line(i.homepage);
-        if (!i.comment.empty()) out << (out.is_empty() ? "" : "\n\n") << i.comment.c_str();
-        return out;
     }
 
     void draw_preview(Tab& t, HDC dc, const RECT& rc) {

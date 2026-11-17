@@ -250,7 +250,20 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     TEXTMETRICW tm{};
     GetTextMetricsW(fc.dc, &tm);
     const int th = tm.tmHeight;
-    const int bw = st.wrap ? std::max(1, rw) : std::min(tw + 4, 8192), bh = st.wrap ? std::max(1, rh) : std::max(th, 1);
+    // Wrapped text, as Winamp's Text: drawn into a buffer as wide as its longest line (+4) when that's wider
+    // than the box, so only explicit line breaks break it; a line wider than the box is cut off at the box's
+    // edge. Its lines are always left-aligned, whatever align says (as Winamp shows them).
+    int longest = 0;
+    if (st.wrap)
+        for (size_t i = 0; i <= text.size();) {
+            const size_t e = std::min(text.find(L'\n', i), text.size());
+            SIZE sz{};
+            GetTextExtentPoint32W(fc.dc, text.c_str() + i, int(e - i), &sz);
+            longest = std::max<int>(longest, sz.cx);
+            i = e + 1;
+        }
+    const bool too_wide = st.wrap && longest + 4 > rw - 2;
+    const int bw = st.wrap ? std::max({1, rw, longest + 4}) : std::min(tw + 4, 8192), bh = st.wrap ? std::max(1, rh) : std::max(th, 1);
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
     bi.bmiHeader.biWidth = bw;
@@ -269,7 +282,7 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     SetTextColor(fc.dc, RGB(255, 255, 255));
     if (st.wrap) {
         RECT tr{0, 0, bw, bh};
-        const UINT fmt = DT_WORDBREAK | DT_NOPREFIX | (st.align == "center" ? DT_CENTER : st.align == "right" ? DT_RIGHT : DT_LEFT);
+        const UINT fmt = DT_WORDBREAK | DT_NOPREFIX | DT_LEFT;
         DrawTextW(fc.dc, text.c_str(), int(text.size()), &tr, fmt);
     } else {
         TextOutW(fc.dc, 0, 0, text.c_str(), int(text.size()));
@@ -299,7 +312,9 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
         if (st.shadow) s.blend_mask(cov, bw, bh, x0 + st.shadow_x, y + st.shadow_y, st.shadow_color, alpha);
         s.blend_mask(cov, bw, bh, x0, y, st.color, alpha);
     };
+    if (too_wide) s.push_clip(r); // the rest of the line stays hidden, as in Winamp
     blit(x);
+    if (too_wide) s.pop_clip();
     if (st.ticker && tw > rw) blit(x + tw + ticker_gap(st));
 }
 

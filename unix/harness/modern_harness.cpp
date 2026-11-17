@@ -170,6 +170,10 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
             write_png(s, out + L"\\" + sanitize(c->id + "_" + l->id) + L".png");
         }
     }
+    { // the skin's about page, at the Preferences tab's size
+        Surface s;
+        if (e->render_group("skin.about.group", 480, 390, s)) write_png(s, out + L"\\skin.about.group.png");
+    }
     e->stop();
     return 0;
 }
@@ -203,6 +207,10 @@ int batch(const std::wstring& dir, const std::wstring& report) {
                 }
             rep << narrow(fd.cFileName) << ": shown=" << shown << " warnings=" << e.skin().warnings().size()
                 << " log=" << host.log_lines.size() << "\n";
+            for (const auto& w : e.skin().warnings()) {
+                rep << "  warn: " << w << "\n";
+                counts["warn: " + w.substr(0, std::min(w.size(), size_t(80)))]++;
+            }
             for (const auto& l : host.log_lines) {
                 rep << "  " << l << "\n";
                 counts[l.substr(0, l.find(':') == std::string::npos ? l.size() : std::min(l.size(), size_t(80)))]++;

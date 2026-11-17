@@ -21,6 +21,7 @@
     <ClCompile Include="src\modern\thinger_icons.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\xml.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\ui\modern_ui.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="src\modern\ui\prefs_modern.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\modern\ui\playlist_list.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\common\balance_dsp.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\canvas.cpp"><Filter>Source Files</Filter></ClCompile>

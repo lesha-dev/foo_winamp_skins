@@ -492,7 +492,9 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new Placeholder(this, cls::WindowHolder, parent);
     } else if (tag == "componentbucket") {
         o = new ComponentBucket(this, parent);
-    } else if (tag == "groupxfade" || tag == "rect" || tag == "wasabi:frame" || tag == "frame") {
+    } else if (tag == "rect") {
+        o = new RectObject(this, cls::GuiObject, parent);
+    } else if (tag == "groupxfade" || tag == "wasabi:frame" || tag == "frame") {
         o = new Placeholder(this, cls::GuiObject, parent);
     } else if (tag == "colorthemes:list") {
         o = new ThemesList(this, parent);
@@ -696,6 +698,20 @@ void Engine::render(Layout& l, Surface& s) {
     if (s.width() != w || s.height() != h) s.resize(w, h);
     else s.clear();
     l.paint(s, 255);
+}
+
+bool Engine::render_group(const std::string& id, int w, int h, Surface& s) {
+    const XmlNode* def = m_skin->groupdef(id);
+    if (!def || w <= 0 || h <= 0) return false;
+    Ref<Layout> l(new Layout(this, nullptr)); // detached: no window, no container
+    fill_group(*l, *def);
+    l->w = w;
+    l->h = h;
+    l->w_set = l->h_set = true;
+    l->layout_now();
+    render(*l, s);
+    l->kill();
+    return true;
 }
 
 void Engine::on_play_status_changed() {
