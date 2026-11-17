@@ -729,6 +729,29 @@ void Engine::render(Layout& l, Surface& s) {
     if (s.width() != w || s.height() != h) s.resize(w, h);
     else s.clear();
     l.paint(s, 255);
+    // Wasabi's subtracting region layers (sysregion -1/-2, e.g. a frame's rounded-corner masks): the
+    // window is transparent where their image is opaque.
+    std::function<void(Group&)> cut = [&](Group& g) {
+        for (const auto& c : g.children) {
+            if (!c->visible) continue;
+            if (auto* sub = dynamic_cast<Group*>(c.get())) {
+                cut(*sub);
+                continue;
+            }
+            auto* layer = dynamic_cast<Layer*>(c.get());
+            if (!layer || !layer->region_subtract || !layer->image) continue;
+            const RECT& r = layer->rect();
+            const int lw = r.right - r.left, lh = r.bottom - r.top;
+            const int iw = layer->image.width(), ih = layer->image.height();
+            for (int y = std::max<int>(r.top, 0); y < std::min<int>(r.bottom, s.height()); ++y)
+                for (int x = std::max<int>(r.left, 0); x < std::min<int>(r.right, s.width()); ++x) {
+                    const int ix = layer->tile ? (x - r.left) % iw : (x - r.left) * iw / std::max(1, lw);
+                    const int iy = layer->tile ? (y - r.top) % ih : (y - r.top) * ih / std::max(1, lh);
+                    if (layer->image.pixel(ix, iy) >> 24) s.data()[size_t(y) * s.width() + x] = 0;
+                }
+        }
+    };
+    cut(l);
 }
 
 bool Engine::render_group(const std::string& id, int w, int h, Surface& s) {

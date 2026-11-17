@@ -82,7 +82,11 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "tooltip") tooltip = widen(v);
     else if (n == "cursor") cursor = v;
     else if (n == "rectrgn") rectrgn = parse_bool(v);
-    else if (n == "sysregion") sysregion_off = parse_int(v, 1) == 0;
+    else if (n == "sysregion") {
+        const int r = parse_int(v, 1);
+        sysregion_off = r == 0;
+        region_subtract = r < 0;
+    }
     else if (n == "dblclickaction") dblclick_action = v;
     else if (n == "dblclickparam") dblclick_param = v;
     else if (n == "fitparent") {

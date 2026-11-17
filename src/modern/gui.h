@@ -64,6 +64,7 @@ public:
     std::string resize_mode; // layer resize="bottomright"...: drag resizes the layout
     bool rectrgn = false;
     bool sysregion_off = false;
+    bool region_subtract = false; // sysregion="-1"/"-2": its opaque pixels are cut out of the window
     std::string dblclick_action, dblclick_param;
     std::vector<uint8_t> region_mask; // per-pixel drawing clip (setRegion / setRegionFromMap), empty = none
 
