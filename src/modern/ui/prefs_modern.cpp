@@ -10,7 +10,7 @@
 #include <commctrl.h>
 
 // Display > Winamp Skins > Modern > Options (nothing yet); > Current Skin: About (the skin's own about page,
-// as Winamp's), Options (not supported yet).
+// as Winamp's), Themes (its color themes, as Winamp's Color Themes tab), Options (not supported yet).
 namespace wsz {
 namespace {
 
@@ -25,7 +25,7 @@ public:
     void reset() override {}
 
 private:
-    static constexpr int tab_count = 2;
+    static constexpr int tab_count = 3;
 
     static INT_PTR CALLBACK s_dlgproc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == WM_INITDIALOG) {
@@ -40,23 +40,81 @@ private:
         if (msg == WM_DESTROY) {
             SetWindowLongPtrW(wnd, DWLP_USER, 0);
             self->m_wnd = nullptr;
+            if (self->m_bold) {
+                DeleteObject(self->m_bold);
+                self->m_bold = nullptr;
+            }
             for (HWND& t : self->m_tabs) t = nullptr;
         }
         return ret;
     }
 
-    // Tab pages: child dialogs; the About page draws the skin.
-    static INT_PTR CALLBACK s_tabproc(HWND wnd, UINT msg, WPARAM, LPARAM lp) {
+    // Tab pages: child dialogs; the About page draws the skin, the Themes page switches color themes.
+    static INT_PTR CALLBACK s_tabproc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == WM_INITDIALOG) {
             SetWindowLongPtrW(wnd, DWLP_USER, lp);
             return FALSE;
         }
         auto* self = reinterpret_cast<ModernPrefsInstance*>(GetWindowLongPtrW(wnd, DWLP_USER));
-        if (!self || msg != WM_DRAWITEM) return FALSE;
-        auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
-        if (dis->CtlID != IDC_SKIN_ABOUT) return FALSE;
-        self->draw_about(wnd, dis->hDC, dis->rcItem);
-        return TRUE;
+        if (!self) return FALSE;
+        if (msg == WM_DRAWITEM) {
+            auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+            if (dis->CtlID == IDC_SKIN_ABOUT) self->draw_about(wnd, dis->hDC, dis->rcItem);
+            else if (dis->CtlID == IDC_THEME_LIST) self->draw_theme(wnd, *dis);
+            else return FALSE;
+            return TRUE;
+        }
+        if (msg == WM_COMMAND) {
+            const UINT id = LOWORD(wp), code = HIWORD(wp);
+            if ((id == IDC_THEME_LIST && code == LBN_DBLCLK) || (id == IDC_SET_THEME && code == BN_CLICKED)) {
+                self->set_theme(wnd);
+                return TRUE;
+            }
+        }
+        return FALSE;
+    }
+
+    // Winamp's Color Themes tab: the skin's themes, sorted; the active one selected. Applied at once.
+    void fill_themes(HWND page) {
+        HWND list = GetDlgItem(page, IDC_THEME_LIST);
+        HFONT font = reinterpret_cast<HFONT>(SendMessageW(list, WM_GETFONT, 0, 0));
+        if (!m_bold && font) {
+            LOGFONTW lf{};
+            GetObjectW(font, sizeof(lf), &lf);
+            lf.lfWeight = FW_BOLD;
+            m_bold = CreateFontIndirectW(&lf);
+        }
+        { // owner-drawn rows: as tall as the font's
+            HDC dc = GetDC(list);
+            HGDIOBJ old = SelectObject(dc, m_bold ? m_bold : font);
+            TEXTMETRICW tm{};
+            GetTextMetricsW(dc, &tm);
+            SelectObject(dc, old);
+            ReleaseDC(list, dc);
+            SendMessageW(list, LB_SETITEMHEIGHT, 0, tm.tmHeight + 2);
+        }
+        std::wstring& current = m_current_theme;
+        const auto themes = modern_ui::color_themes(current);
+        SendMessageW(list, LB_RESETCONTENT, 0, 0);
+        for (const auto& t : themes) SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.c_str()));
+        const LRESULT cur = SendMessageW(list, LB_FINDSTRINGEXACT, WPARAM(-1), reinterpret_cast<LPARAM>(current.c_str()));
+        SendMessageW(list, LB_SETCURSEL, cur == LB_ERR ? WPARAM(-1) : WPARAM(cur), 0);
+        EnableWindow(list, !themes.empty());
+        EnableWindow(GetDlgItem(page, IDC_SET_THEME), !themes.empty());
+    }
+
+    void set_theme(HWND page) {
+        HWND list = GetDlgItem(page, IDC_THEME_LIST);
+        const LRESULT sel = SendMessageW(list, LB_GETCURSEL, 0, 0);
+        if (sel == LB_ERR) return;
+        const LRESULT len = SendMessageW(list, LB_GETTEXTLEN, WPARAM(sel), 0);
+        if (len <= 0) return;
+        std::wstring id(size_t(len), L'\0');
+        SendMessageW(list, LB_GETTEXT, WPARAM(sel), reinterpret_cast<LPARAM>(id.data()));
+        modern_ui::set_color_theme(id);
+        m_current_theme = id;
+        InvalidateRect(list, nullptr, FALSE);
+        if (m_tabs[0]) InvalidateRect(GetDlgItem(m_tabs[0], IDC_SKIN_ABOUT), nullptr, FALSE); // drawn in the new colors
     }
 
     INT_PTR dlgproc(UINT msg, WPARAM, LPARAM lp) {
@@ -77,8 +135,8 @@ private:
     void on_init() {
         m_dark.AddDialogWithControls(m_wnd);
         HWND tabs = GetDlgItem(m_wnd, IDC_SKIN_TABS);
-        const wchar_t* names[tab_count] = { L"About", L"Options" };
-        const int ids[tab_count] = { IDD_PREFS_MODERN_ABOUT, IDD_PREFS_MODERN_SKIN_OPTIONS };
+        const wchar_t* names[tab_count] = { L"About", L"Themes", L"Options" };
+        const int ids[tab_count] = { IDD_PREFS_MODERN_ABOUT, IDD_PREFS_MODERN_THEMES, IDD_PREFS_MODERN_SKIN_OPTIONS };
         for (int i = 0; i < tab_count; ++i) {
             TCITEMW item = {};
             item.mask = TCIF_TEXT;
@@ -96,6 +154,7 @@ private:
             SetWindowLongPtrW(t, GWL_EXSTYLE, GetWindowLongPtrW(t, GWL_EXSTYLE) | WS_EX_CONTROLPARENT);
             SetWindowPos(t, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOACTIVATE);
             m_dark.AddDialogWithControls(t);
+            if (GetDlgItem(t, IDC_THEME_LIST)) fill_themes(t);
             if (HWND about = GetDlgItem(t, IDC_SKIN_ABOUT)) { // Winamp's frame size, centered on the page
                 RECT page, fr;
                 GetClientRect(t, &page);
@@ -164,7 +223,33 @@ private:
     static inline int s_last_tab = 0; // for this session
 
     HWND m_wnd = nullptr;
+    // A theme row: the active theme in bold. Colors as the page's lists (dark mode aware).
+    void draw_theme(HWND page, const DRAWITEMSTRUCT& dis) {
+        if (dis.itemID == UINT(-1)) return;
+        HWND list = dis.hwndItem;
+        const LRESULT len = SendMessageW(list, LB_GETTEXTLEN, dis.itemID, 0);
+        std::wstring text(size_t(std::max<LRESULT>(len, 0)), L'\0');
+        if (len > 0) SendMessageW(list, LB_GETTEXT, dis.itemID, reinterpret_cast<LPARAM>(text.data()));
+        HDC dc = dis.hDC;
+        const int saved = SaveDC(dc);
+        HBRUSH bg = reinterpret_cast<HBRUSH>(SendMessageW(page, WM_CTLCOLORLISTBOX, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(list)));
+        const COLORREF fg = GetTextColor(dc); // set by the WM_CTLCOLORLISTBOX answer
+        const bool sel = (dis.itemState & ODS_SELECTED) != 0;
+        FillRect(dc, &dis.rcItem, sel ? GetSysColorBrush(COLOR_HIGHLIGHT) : bg ? bg : GetSysColorBrush(COLOR_WINDOW));
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, sel ? GetSysColor(COLOR_HIGHLIGHTTEXT) : fg);
+        const bool active = _wcsicmp(text.c_str(), m_current_theme.c_str()) == 0;
+        SelectObject(dc, active && m_bold ? m_bold : reinterpret_cast<HFONT>(SendMessageW(list, WM_GETFONT, 0, 0)));
+        RECT r = dis.rcItem;
+        r.left += 2;
+        DrawTextW(dc, text.c_str(), -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        RestoreDC(dc, saved);
+        if (dis.itemState & ODS_FOCUS) DrawFocusRect(dc, &dis.rcItem);
+    }
+
     HWND m_tabs[tab_count] = {};
+    std::wstring m_current_theme;
+    HFONT m_bold = nullptr;
     fb2k::CCoreDarkModeHooks m_dark;
 };
 

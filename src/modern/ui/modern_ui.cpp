@@ -2129,6 +2129,23 @@ bool render_about(int w, int h, modern::Surface& out) {
     return e && e->render_group("skin.about.group", w, h, out);
 }
 
+std::vector<std::wstring> color_themes(std::wstring& current) {
+    std::vector<std::wstring> out;
+    current.clear();
+    Engine* e = g_ui ? g_ui->engine() : nullptr;
+    if (!e) return out;
+    for (const auto& s : e->skin().gamma_sets()) out.push_back(wide(s.id.c_str()));
+    const std::string& cur = e->skin().gamma_set();
+    if (!cur.empty()) current = wide(cur.c_str());
+    else if (!out.empty()) current = out.front(); // none chosen: the first set
+    return out;
+}
+
+void set_color_theme(const std::wstring& id) {
+    if (Engine* e = g_ui ? g_ui->engine() : nullptr)
+        e->set_color_theme(pfc::stringcvt::string_utf8_from_wide(id.c_str()).get_ptr());
+}
+
 std::wstring skin_info_text() {
     Engine* e = g_ui ? g_ui->engine() : nullptr;
     return e ? wide(e->skin().info().text().c_str()) : std::wstring();

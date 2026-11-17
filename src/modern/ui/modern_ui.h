@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace wsz::modern {
 class Surface;
@@ -20,5 +21,9 @@ bool active();
 bool render_about(int w, int h, modern::Surface& out);
 // The running skin's <skininfo> (name, author, comment...), empty when none.
 std::wstring skin_info_text();
+// The running skin's color themes (gamma sets) and the active one; empty when none is running.
+std::vector<std::wstring> color_themes(std::wstring& current);
+// Switches the running skin to a color theme (remembered for the skin).
+void set_color_theme(const std::wstring& id);
 
 } // namespace wsz::modern_ui
