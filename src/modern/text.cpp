@@ -171,7 +171,7 @@ int Engine::ticker_gap(const Text& st) {
     return bitmap ? 3 * (def->charwidth + def->hspacing) : 30;
 }
 
-void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& st, int alpha, int scroll) {
+void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& st, int alpha, int scroll, bool skin_text) {
     if (text.empty() || r.right <= r.left || r.bottom <= r.top) return;
     if (!m_fonts) m_fonts.reset(new FontCache());
     bool bitmap = false;
@@ -308,6 +308,9 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     if (st.wrap) x = r.left + st.offset_x;
     else if (st.valign == "center" || st.valign.empty()) y += (rh - th) / 2;
     else if (st.valign == "bottom") y = r.bottom - th;
+    // A skin's centred Text in Winamp (compared with its screenshots) centres the font's ascent, leaving the
+    // descent out: e.g. 2 px lower than the full height would put Flo's 20 px Bank Gothic.
+    if (skin_text && !st.wrap && (st.valign == "center" || st.valign.empty())) y = r.top + st.offset_y + (rh - int(tm.tmAscent)) / 2;
     auto blit = [&](int x0) {
         if (st.shadow) s.blend_mask(cov, bw, bh, x0 + st.shadow_x, y + st.shadow_y, st.shadow_color, alpha);
         s.blend_mask(cov, bw, bh, x0, y, st.color, alpha);
@@ -410,7 +413,7 @@ void Text::paint(Surface& s, int a) {
     RECT r = m_rect;
     if (display == "time" || display == "timeelapsed" || display == "timeremaining") r.right -= 2;
     else r.left += 2;
-    m_engine->draw_text(s, r, t, *this, a, ticker_offset);
+    m_engine->draw_text(s, r, t, *this, a, ticker_offset, true);
 }
 
 bool Text::on_mouse_down(POINT p, MouseButton b) {

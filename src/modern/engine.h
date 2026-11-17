@@ -112,7 +112,8 @@ public:
     void hide(Layout* l);
 
     // Text rendering helpers (fonts.cpp).
-    void draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& style, int alpha, int offset_x);
+    // skin_text: a skin's <text> object, placed as Winamp's Text places TrueType text (see draw_text).
+    void draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& style, int alpha, int offset_x, bool skin_text = false);
     int measure_text(const std::wstring& text, const Text& style);
     // Space between the end of a scrolling text and its repeat (none for the song title).
     int ticker_gap(const Text& style);

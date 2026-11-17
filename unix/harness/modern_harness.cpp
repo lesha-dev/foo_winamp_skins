@@ -49,7 +49,8 @@ public:
     void navigate_url(const std::wstring& url) override { printf("navigate: %s\n", narrow(url).c_str()); }
     int position_ms() override { return idle ? 0 : 83000; }
     int length_ms() override { return idle ? -1 : 241000; }
-    std::wstring title() override { return idle ? L"" : L"1. Artist - Song Title (harness)"; }
+    std::wstring title_text = L"1. Artist - Song Title (harness)";
+    std::wstring title() override { return idle ? L"" : title_text; }
     std::wstring song_info() override { return idle ? L"" : L"320kbps stereo 44.1kHz"; }
     int bitrate() override { return idle ? 0 : 320; }
     int samplerate() override { return idle ? 0 : 44100; }
@@ -117,6 +118,12 @@ std::wstring sanitize(std::string s) {
 
 int single(const std::wstring& skin, const std::wstring& out, double secs) {
     FakeHost host;
+    // TITLE=<text>: the playing title. WORKAREA=<w>x<h>: the primary work area (skins size to it).
+    if (const char* t = getenv("TITLE")) host.title_text = widen(t);
+    if (const char* wa = getenv("WORKAREA")) {
+        int ww = 0, wh = 0;
+        if (sscanf_s(wa, "%dx%d", &ww, &wh) == 2) host.work_area = RECT{0, 0, ww, wh};
+    }
     std::unique_ptr<Engine> e;
     try {
         e = std::make_unique<Engine>(host, SkinData::load(skin, default_skin()));
