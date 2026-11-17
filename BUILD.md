@@ -7,6 +7,8 @@
   - `classic/` — classic `.wsz` skins: skin loader, windows, renderer, preferences pages
   - `modern/` — modern `.wal` skins: the skin engine (XML, MAKI scripts, rendering; no foobar2000 code), `ui/` its foobar2000 user interface
 - `unix/harness/` — development harness for the modern engine (renders skins to PNG; not shipped)
+  - `winamp_capture.exe <winamp_dir> <out_dir> [--wait secs] [--list file] [skin.wal ...]` runs a portable Winamp (one with `paths.ini`) per skin and saves its skin windows as PNGs plus `windows.txt`. Keep captures outside the repo (they contain skin and Winamp art), e.g. `winamp_captures/` next to it.
+  - `modern_harness.exe --compare <skins_dir> <captures_dir> <out_dir>` renders the captured windows idle and writes Winamp | ours | diff images and `report.txt`, worst skins first.
 - `3rdParty/` — all dependencies (not in git; copy manually):
   - `foobar2000_sdk/` — foobar2000 SDK 2026-10-01 (unmodified)
   - `columns_ui-sdk/` — Columns UI SDK 8.1.0 (unmodified; only `ui_extension.cpp` is compiled)

@@ -3,6 +3,11 @@
 //
 //   modern_harness.exe <skin.wal|folder> <out_dir> [seconds]
 //   modern_harness.exe --batch <skins_dir> <report.txt>
+//   modern_harness.exe --compare <skins_dir> <captures_dir> <out_dir>
+//     captures_dir: winamp_capture's output (<skin>\windows.txt + PNGs). For each captured skin, opens the
+//     windows Winamp had open, renders them idle (nothing playing, like the captures) and writes
+//     <out_dir>\<skin>\<window>.png (Winamp | ours | differing pixels in red) and <out_dir>\report.txt,
+//     worst skins first.
 
 #include <functional>
 #include "modern/objects.h"
@@ -35,20 +40,22 @@ public:
     std::vector<std::string> log_lines;
     std::map<std::wstring, std::wstring> store;
     int status = 1;
-    int play_status() override { return status; }
+    bool idle = false; // nothing loaded, as in the Winamp captures
+    int play_status() override { return idle ? 0 : status; }
     void navigate_url(const std::wstring& url) override { printf("navigate: %s\n", narrow(url).c_str()); }
-    int position_ms() override { return 83000; }
-    int length_ms() override { return 241000; }
-    std::wstring title() override { return L"1. Artist - Song Title (harness)"; }
-    std::wstring song_info() override { return L"320kbps stereo 44.1kHz"; }
-    int bitrate() override { return 320; }
-    int samplerate() override { return 44100; }
-    int channels() override { return 2; }
+    int position_ms() override { return idle ? 0 : 83000; }
+    int length_ms() override { return idle ? -1 : 241000; }
+    std::wstring title() override { return idle ? L"" : L"1. Artist - Song Title (harness)"; }
+    std::wstring song_info() override { return idle ? L"" : L"320kbps stereo 44.1kHz"; }
+    int bitrate() override { return idle ? 0 : 320; }
+    int samplerate() override { return idle ? 0 : 44100; }
+    int channels() override { return idle ? 0 : 2; }
     int volume() override { return 200; }
     std::vector<BucketItem> bucket_items() override {
         return {{"pledit", L"Playlist Editor", true}, {"library", L"Album List", false}, {"vis", L"Spectrum", false}};
     }
     bool vis_data(float* spec, float* wave) override {
+        if (idle) return false;
         for (int i = 0; i < 75; ++i) spec[i] = 0.9f * (1.0f - i / 90.0f) * (0.6f + 0.4f * ((i * 7) % 5) / 4.0f);
         for (int i = 0; i < 576; ++i) wave[i] = 0.6f * float(std::sin(i / 20.0));
         return true;
@@ -280,6 +287,194 @@ int sheet(const std::wstring& dir, const std::wstring& out, int start, int count
     return write_png(sheet_s, out) ? 0 : 1;
 }
 
+// --- comparison with Winamp captures (--compare) ----------------------------------------------------
+
+bool read_png(const std::wstring& path, Surface& out) {
+    ComPtr<IWICImagingFactory> f;
+    ComPtr<IWICBitmapDecoder> dec;
+    ComPtr<IWICBitmapFrameDecode> fr;
+    ComPtr<IWICFormatConverter> conv;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return false;
+    if (FAILED(f->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec))) return false;
+    if (FAILED(dec->GetFrame(0, &fr)) || FAILED(f->CreateFormatConverter(&conv))) return false;
+    if (FAILED(conv->Initialize(fr.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) return false;
+    UINT w = 0, h = 0;
+    conv->GetSize(&w, &h);
+    out.resize(int(w), int(h));
+    return SUCCEEDED(conv->CopyPixels(nullptr, w * 4, w * h * 4, reinterpret_cast<BYTE*>(out.data())));
+}
+
+struct CapturedWindow {
+    std::string title;
+    int w = 0, h = 0;
+    std::wstring png;
+};
+
+// windows.txt: "NN<TAB>class<TAB>title<TAB>x,y WxH<TAB>..."; skin windows only (Wasabi's BaseWindow_RootWnd).
+std::vector<CapturedWindow> read_captures(const std::wstring& dir) {
+    std::vector<CapturedWindow> out;
+    std::ifstream in(dir + L"\\windows.txt");
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const std::vector<std::string> f = split(line, '\t');
+        if (f.size() < 4 || f[0].size() != 2 || !isdigit((unsigned char)f[0][0]) || f[1] != "BaseWindow_RootWnd") continue;
+        CapturedWindow c;
+        c.title = f[2];
+        const size_t sp = f[3].find(' ');
+        if (sp == std::string::npos || sscanf_s(f[3].c_str() + sp + 1, "%dx%d", &c.w, &c.h) != 2) continue;
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((dir + L"\\" + widen(f[0]) + L"_*.png").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        c.png = dir + L"\\" + fd.cFileName;
+        FindClose(h);
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+// Ours composited on black (what PrintWindow gives for a layered window's transparent parts).
+uint32_t opaque(uint32_t px) { return px | 0xFF000000u; }
+
+// Writes Winamp | ours | diff (differing pixels red over a faded Winamp) side by side; returns the share of
+// differing pixels over the union of both sizes.
+double compare_images(const Surface& wa, const Surface& ours, const std::wstring& out) {
+    const int w = std::max(wa.width(), ours.width()), h = std::max(wa.height(), ours.height()), gap = 4;
+    Surface s;
+    s.resize(w * 3 + gap * 2, h);
+    s.clear(0xFFFF00FFu);
+    int diff = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const bool in_a = x < wa.width() && y < wa.height(), in_b = x < ours.width() && y < ours.height();
+            const uint32_t a = in_a ? opaque(wa.at(x, y)) : 0xFFFF00FFu, b = in_b ? opaque(ours.at(x, y)) : 0xFFFF00FFu;
+            int d = 0;
+            for (int sh = 0; sh < 24; sh += 8) d = std::max(d, std::abs(int((a >> sh) & 255) - int((b >> sh) & 255)));
+            const bool differs = !in_a || !in_b || d > 24;
+            diff += differs;
+            uint32_t* row = s.data() + size_t(y) * s.width();
+            if (in_a) row[x] = a;
+            if (in_b) row[w + gap + x] = b;
+            uint32_t faded = 0xFF000000u;
+            for (int sh = 0; sh < 24; sh += 8) faded |= uint32_t(((a >> sh) & 255) / 3 + 120) << sh;
+            row[2 * (w + gap) + x] = differs ? 0xFFFF0000u : faded;
+        }
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < gap; ++x) {
+            s.data()[size_t(y) * s.width() + w + x] = 0xFFFFFFFFu;
+            s.data()[size_t(y) * s.width() + 2 * w + gap + x] = 0xFFFFFFFFu;
+        }
+    write_png(s, out);
+    return w && h ? double(diff) / (double(w) * h) : 0;
+}
+
+// The container for a captured window: same name, else Winamp's main window (titled with the
+// Winamp version or the song), else an unused one with a layout of that size.
+Container* match_container(Engine& e, const CapturedWindow& c, const std::vector<Container*>& used) {
+    auto free = [&](Container* x) { return std::find(used.begin(), used.end(), x) == used.end() && !x->dynamic; };
+    for (const auto& x : e.containers())
+        if (free(x.get()) && !x->name.empty() && narrow(x->name) == c.title) return x.get();
+    if (c.title.rfind("Winamp", 0) == 0)
+        if (Container* m = e.find_container("main"); m && free(m)) return m;
+    for (const auto& x : e.containers())
+        if (free(x.get()))
+            for (const auto& l : x->layouts)
+                if (l->width() == c.w && l->height() == c.h) return x.get();
+    return nullptr;
+}
+
+std::wstring find_skin(const std::wstring& dir, const std::wstring& name) {
+    for (const wchar_t* ext : {L".wal", L".wsz", L""}) {
+        const std::wstring p = dir + L"\\" + name + ext;
+        if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES) return p;
+    }
+    return {};
+}
+
+int compare(const std::wstring& skins, const std::wstring& captures, const std::wstring& out) {
+    CreateDirectoryW(out.c_str(), nullptr);
+    std::vector<std::pair<double, std::string>> results; // worst window share, report block
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((captures + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return 1;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.') continue;
+        const std::wstring name = fd.cFileName, cap_dir = captures + L"\\" + name;
+        const std::vector<CapturedWindow> caps = read_captures(cap_dir);
+        if (caps.empty()) continue;
+        const std::wstring skin = find_skin(skins, name);
+        std::string block = narrow(name);
+        if (skin.empty()) {
+            results.push_back({2.0, block + ": skin not found\n"});
+            continue;
+        }
+        printf("%s\n", narrow(name).c_str());
+        fflush(stdout);
+        FakeHost host;
+        host.idle = true;
+        try {
+            Engine e(host, SkinData::load(skin, default_skin()));
+            e.use_simulated_clock();
+            e.start();
+            // Winamp's windows only: close what the skin opened by default, open the captured ones.
+            std::vector<Container*> used;
+            std::vector<std::pair<const CapturedWindow*, Container*>> pairs;
+            for (const auto& c : caps) {
+                Container* m = match_container(e, c, used);
+                if (m) used.push_back(m);
+                pairs.push_back({&c, m});
+            }
+            for (const auto& c : e.containers())
+                if (c->visible && std::find(used.begin(), used.end(), c.get()) == used.end()) c->hide();
+            for (Container* c : used) {
+                if (!c->visible) c->show();
+            }
+            run_for(e, 0.5, true);
+            const std::wstring skin_out = out + L"\\" + name;
+            CreateDirectoryW(skin_out.c_str(), nullptr);
+            double worst = 0, total_diff = 0, total_px = 0;
+            std::string lines;
+            for (const auto& [c, m] : pairs) {
+                char buf[512];
+                if (!m) {
+                    snprintf(buf, sizeof buf, "  %-28s %dx%d  no matching window in the skin\n", c->title.c_str(), c->w, c->h);
+                    lines += buf;
+                    continue;
+                }
+                // the layout of the captured size if the container has one (e.g. a shaded state)
+                for (const auto& l : m->layouts)
+                    if (l.get() != m->current && l->width() == c->w && l->height() == c->h) m->switch_to(l.get());
+                // else the captured size, as the real UI restores a window the user resized (the layout's
+                // minimum/maximum still apply)
+                if (m->current && (m->current->width() != c->w || m->current->height() != c->h)) m->current->set_size(c->w, c->h);
+                run_for(e, 0.1, true);
+                Surface wa, ours;
+                if (!read_png(c->png, wa) || !m->current) continue;
+                e.render(*m->current, ours);
+                const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(m->id) + L".png");
+                worst = std::max(worst, share);
+                const double px = double(std::max(wa.width(), ours.width())) * std::max(wa.height(), ours.height());
+                total_diff += share * px;
+                total_px += px;
+                snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", c->title.c_str(), m->id.c_str(), wa.width(),
+                         wa.height(), ours.width(), ours.height(), share * 100);
+                lines += buf;
+            }
+            char head[256];
+            snprintf(head, sizeof head, ": %.1f%% of all pixels differ, worst window %.1f%%\n", total_px ? total_diff / total_px * 100 : 0.0, worst * 100);
+            results.push_back({worst, block + head + lines});
+            e.stop();
+        } catch (const std::exception& ex) {
+            results.push_back({2.0, block + ": load failed: " + ex.what() + "\n"});
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    std::sort(results.begin(), results.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::ofstream rep(out + L"\\report.txt");
+    for (const auto& [w, b] : results) rep << b;
+    for (const auto& [w, b] : results) printf("%s", b.c_str());
+    return 0;
+}
+
 LONG WINAPI crash_filter(EXCEPTION_POINTERS* ep) {
     const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     printf("CRASH code=%08lX at +0x%llX\n", ep->ExceptionRecord->ExceptionCode,
@@ -322,9 +517,9 @@ int wmain(int argc, wchar_t** argv) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (argc >= 4 && std::wstring(argv[1]) == L"--batch") return batch(argv[2], argv[3]);
     if (argc >= 6 && std::wstring(argv[1]) == L"--sheet") return sheet(argv[2], argv[3], _wtoi(argv[4]), _wtoi(argv[5]));
-    if (argc >= 6 && std::wstring(argv[1]) == L"--sheet") return sheet(argv[2], argv[3], _wtoi(argv[4]), _wtoi(argv[5]));
+    if (argc >= 5 && std::wstring(argv[1]) == L"--compare") return compare(argv[2], argv[3], argv[4]);
     if (argc < 3) {
-        printf("usage: modern_harness <skin> <outdir> [seconds] | --batch <dir> <report>\n");
+        printf("usage: modern_harness <skin> <outdir> [seconds] | --batch <dir> <report> | --compare <skins> <captures> <outdir>\n");
         return 2;
     }
     return single(argv[1], argv[2], argc > 3 ? _wtof(argv[3]) : 1.0);
