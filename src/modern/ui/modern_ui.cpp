@@ -84,6 +84,10 @@ public:
         return it == m_map.end() ? def : it->second;
     }
     void set(const std::wstring& k, const std::wstring& v) { m_map[k] = v; }
+    void erase_prefix(const std::wstring& prefix) {
+        for (auto it = m_map.lower_bound(prefix); it != m_map.end() && it->first.compare(0, prefix.size(), prefix) == 0;)
+            it = m_map.erase(it);
+    }
 
 private:
     std::map<std::wstring, std::wstring> m_map;
@@ -303,6 +307,7 @@ private:
                 for (const auto& w : m_engine->skin().warnings()) FB2K_console_formatter() << "foo_winamp_skins (modern): " << w.c_str();
                 m_engine->start();
                 restore_elements();
+                remember_skin(m_engine->skin().file_name());
             } catch (const std::exception& e) {
                 FB2K_console_formatter() << "foo_winamp_skins: cannot load modern skin: " << e.what();
                 m_engine.reset();
@@ -317,6 +322,7 @@ private:
             m_placeholder = nullptr;
         }
         if (!m_engine) return;
+        save_open_windows();
         m_unloading = true;
         for (auto& [l, w] : m_windows) destroy_embedded(*w);
         m_engine->stop();
@@ -438,6 +444,48 @@ private:
         for (const auto& [l, w] : m_windows)
             if (IsWindowVisible(w->wnd)) return w->wnd;
         return nullptr;
+    }
+
+    // The skin's own windows whose open state is kept per skin: not the main window (always open),
+    // the generic component frame or our UI element windows (those are kept by restore_elements).
+    static bool keeps_open_state(const Container& c) {
+        return !iequals(c.id, "main") && !c.dynamic && !c.layouts.empty() && c.id.rfind(element_prefix, 0) != 0;
+    }
+    std::wstring open_key(const std::string& id) const { return L"open:" + skin_key() + widen(id); }
+
+    bool initial_visible(const std::string& id, bool def) override {
+        const Container* c = m_engine ? m_engine->find_container(id) : nullptr;
+        if (!c || !keeps_open_state(*c)) return def;
+        const std::wstring saved = m_store.get(open_key(id), L"");
+        return saved.empty() ? def : saved == L"1";
+    }
+
+    void save_open_windows() {
+        for (const auto& c : m_engine->containers())
+            if (keeps_open_state(*c)) m_store.set(open_key(c->id), c->visible ? L"1" : L"0");
+    }
+
+    // Window state (positions, sizes, open flags) is kept for the last few skins used; older skins'
+    // entries are dropped. The skins' script settings stay.
+    static constexpr size_t remembered_skins = 10;
+    void remember_skin(const std::wstring& name) {
+        std::vector<std::wstring> recent{name};
+        const std::wstring list = m_store.get(L"recent_skins", L"");
+        for (size_t pos = 0; pos < list.size();) {
+            size_t end = list.find(L'|', pos);
+            if (end == std::wstring::npos) end = list.size();
+            std::wstring n = list.substr(pos, end - pos);
+            if (!n.empty() && _wcsicmp(n.c_str(), name.c_str()) != 0) recent.push_back(std::move(n));
+            pos = end + 1;
+        }
+        while (recent.size() > remembered_skins) {
+            m_store.erase_prefix(L"pos2:" + recent.back() + L":");
+            m_store.erase_prefix(L"open:" + recent.back() + L":");
+            recent.pop_back();
+        }
+        std::wstring out;
+        for (const auto& n : recent) out += (out.empty() ? L"" : L"|") + n;
+        m_store.set(L"recent_skins", out);
     }
 
     // Per skin; "pos2" so entries saved before positions were per skin are ignored.
@@ -1218,7 +1266,7 @@ private:
         enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF, id_default_first = 0x400, id_default_last = 0x7FE,
                       id_default_none = 0x7FF, id_open_folder = 0x800, id_reload, id_autoscroll,
                       id_view_first = 0x900, id_view_last = 0xFFF, id_close = 0x1000, id_lock_ui, id_toggle_eq,
-                      id_toggle_pl, id_playlist_first = 0x1100, id_playlist_last = 0x1FFF };
+                      id_toggle_pl, id_window_first = 0x1010, id_window_last = 0x10FF, id_playlist_first = 0x1100, id_playlist_last = 0x1FFF };
         constexpr UINT stride = 0x1000; // foobar2000's menus from 2 * stride
         static const std::pair<const GUID*, const wchar_t*> roots[] = {
             {&mainmenu_groups::file, L"&File"},         {&mainmenu_groups::edit, L"&Edit"},
@@ -1240,6 +1288,19 @@ private:
         Container* pl_c = find_toggle_target("pl");
         AppendMenuW(menu, MF_STRING | (eq_c ? 0 : MF_GRAYED) | (eq_c && eq_c->visible ? MF_CHECKED : 0), id_toggle_eq, L"E&qualizer");
         AppendMenuW(menu, MF_STRING | (pl_c ? 0 : MF_GRAYED) | (pl_c && pl_c->visible ? MF_CHECKED : 0), id_toggle_pl, L"Pla&ylist");
+        // The skin's other windows (User Guide, Color Themes...), as Winamp's Windows menu: not the main
+        // window, the two above, the generic component frame or our UI element windows.
+        std::vector<std::string> windows;
+        if (m_engine)
+            for (const auto& c : m_engine->containers()) {
+                if (c.get() == eq_c || c.get() == pl_c || iequals(c->id, "main") || c->dynamic || c->layouts.empty() ||
+                    c->id.rfind(element_prefix, 0) == 0 || windows.size() > id_window_last - id_window_first)
+                    continue;
+                std::wstring label = c->name.empty() || c->name[0] == L':' ? widen(c->id) : c->name;
+                for (size_t at = 0; (at = label.find(L'&', at)) != std::wstring::npos; at += 2) label.insert(at, 1, L'&');
+                AppendMenuW(menu, MF_STRING | (c->visible ? MF_CHECKED : 0), id_window_first + UINT(windows.size()), label.c_str());
+                windows.push_back(c->id);
+            }
         const auto skins = skins_folder::list_modern();
         HMENU skins_menu = CreatePopupMenu();
         for (size_t i = 0; i < skins.size() && i <= id_skin_last - id_skin_first; ++i) {
@@ -1356,6 +1417,12 @@ private:
             toggle_container("eq");
         } else if (cmd == id_toggle_pl) {
             toggle_container("pl");
+        } else if (cmd >= id_window_first && cmd <= id_window_last && cmd - id_window_first < windows.size()) {
+            if (Container* c = m_engine ? m_engine->find_container(windows[cmd - id_window_first]) : nullptr) {
+                if (c->visible) c->hide();
+                else c->show();
+                sync_toggle_buttons();
+            }
         } else if (cmd >= id_playlist_first && cmd <= id_playlist_last) {
             const size_t i = cmd - id_playlist_first;
             if (i < pm->get_playlist_count()) pm->set_active_playlist(i);

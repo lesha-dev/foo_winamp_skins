@@ -197,7 +197,7 @@ void Engine::start() {
         }
     }
     for (const auto& c : initial)
-        if (c->default_visible && !c->visible) c->show();
+        if (!c->visible && m_host.initial_visible(c->id, c->default_visible)) c->show();
 }
 
 void Engine::stop() {

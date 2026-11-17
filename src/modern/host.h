@@ -61,6 +61,8 @@ public:
     // Windows: one per visible layout.
     virtual void show_layout(Layout*) {}
     virtual void hide_layout(Layout*) {}
+    // Whether a container opens when the skin starts: its saved state, else the skin's default_visible.
+    virtual bool initial_visible(const std::string& /*container_id*/, bool def) { return def; }
     virtual void invalidate(Layout*) {}
     virtual void layout_geometry_changed(Layout*) {} // position or size changed by the skin
     virtual void color_theme_changed() {} // after the skin's windows were recolored
