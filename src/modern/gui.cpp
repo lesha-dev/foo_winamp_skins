@@ -75,7 +75,10 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "visible") visible = parse_bool(v, true);
     else if (n == "alpha") alpha = clamp255(parse_int(v, 255));
     else if (n == "ghost") ghost = parse_bool(v);
-    else if (n == "move") move = parse_bool(v);
+    else if (n == "move") {
+        move = parse_bool(v);
+        no_move = !move;
+    }
     else if (n == "tooltip") tooltip = widen(v);
     else if (n == "cursor") cursor = v;
     else if (n == "rectrgn") rectrgn = parse_bool(v);
@@ -172,14 +175,8 @@ int GuiObject::effective_alpha() const { return alpha; }
 
 bool GuiObject::hit(POINT p) const {
     if (ghost || !visible) return false;
-    if (p.x < m_rect.left || p.y < m_rect.top || p.x >= m_rect.right || p.y >= m_rect.bottom) return false;
-    if (!region_mask.empty()) {
-        const int lx = p.x - m_rect.left, ly = p.y - m_rect.top;
-        const int ww = width();
-        const size_t idx = size_t(ly) * ww + lx;
-        return idx < region_mask.size() && region_mask[idx];
-    }
-    return true;
+    // region_mask (setRegion) clips drawing only, as in Wasabi: clicks still reach the whole object.
+    return p.x >= m_rect.left && p.y >= m_rect.top && p.x < m_rect.right && p.y < m_rect.bottom;
 }
 
 Value GuiObject::fire(std::string_view lname, std::initializer_list<Value> args) {
@@ -523,7 +520,7 @@ void Layer::paint(Surface& s, int a) {
 
 bool Layer::hit(POINT p) const {
     if (!GuiObject::hit(p)) return false;
-    if (!region_mask.empty() || rectrgn || !resize_mode.empty() || move) return true;
+    if (rectrgn || !resize_mode.empty() || move) return true;
     if (!image) return true;
     // Transparent pixels let clicks through.
     const int iw = image.width(), ih = image.height();
@@ -640,7 +637,7 @@ void Button::paint(Surface& s, int a) {
 
 bool Button::hit(POINT p) const {
     if (!GuiObject::hit(p)) return false;
-    if (rectrgn || !region_mask.empty() || !image) return true;
+    if (rectrgn || !image) return true;
     const int lx = (p.x - m_rect.left) * image.width() / std::max(1, width());
     const int ly = (p.y - m_rect.top) * image.height() / std::max(1, height());
     return (image.pixel(lx, ly) >> 24) != 0;

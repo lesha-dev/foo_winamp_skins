@@ -2017,7 +2017,7 @@ private:
             }
             w.down_handled = m_engine && m_engine->last_fire_handled;
             // move="1" drags the window even from objects that take clicks (e.g. an invisible titlebar button).
-            if (b == MouseButton::left && (!handled || (o && o->move)) && w.captured == o) {
+            if (b == MouseButton::left && ((!handled && !(o && o->no_move)) || (o && o->move)) && w.captured == o) {
                 if (o && !o->resize_mode.empty() && l->resizable) {
                     w.drag = LayoutWindow::Drag::resize;
                     w.user_sized = true;

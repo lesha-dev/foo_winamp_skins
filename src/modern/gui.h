@@ -57,6 +57,7 @@ public:
     bool visible = true;
     bool ghost = false;  // ignores the mouse
     bool move = false;   // dragging moves the window
+    bool no_move = false; // move="0": never drags the window (Wasabi's layers otherwise do)
     int alpha = 255;
     std::wstring tooltip;
     std::string cursor; // cursor element id or a Windows IDC_* name
@@ -64,7 +65,7 @@ public:
     bool rectrgn = false;
     bool sysregion_off = false;
     std::string dblclick_action, dblclick_param;
-    std::vector<uint8_t> region_mask; // per-pixel hit mask (setRegion / map), empty = rectangle
+    std::vector<uint8_t> region_mask; // per-pixel drawing clip (setRegion / setRegionFromMap), empty = none
 
     bool is_visible() const; // this and every parent
     void set_visible(bool v);

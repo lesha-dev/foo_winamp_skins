@@ -37,9 +37,10 @@ std::wstring time_str(int secs, bool long_form) {
     return buf;
 }
 
-// Position relative to the parent group, as scripts see it.
-int rel_left(GuiObject& g) { return g.parent() ? g.rect().left - g.parent()->rect().left : g.rect().left; }
-int rel_top(GuiObject& g) { return g.parent() ? g.rect().top - g.parent()->rect().top : g.rect().top; }
+// Wasabi's getLeft/getTop: the position in the layout (its objects are virtual windows placed in the
+// layout window's coordinates), the same coordinates as mouse events, also inside nested groups.
+int layout_left(GuiObject& g) { return g.rect().left; }
+int layout_top(GuiObject& g) { return g.rect().top; }
 
 GuiObject* find_in(GuiObject& g, const std::string& id) {
     if (auto* grp = dynamic_cast<Group*>(&g)) return grp->find_object(id);
@@ -298,8 +299,8 @@ void register_object() {
         const Layout* l = gui(self).layout();
         return num(gui(self).is_visible() && (!l || l->shown) ? 1 : 0);
     });
-    register_method(cls::GuiObject, "getleft", FN { UNUSED; return num(rel_left(gui(self))); });
-    register_method(cls::GuiObject, "gettop", FN { UNUSED; return num(rel_top(gui(self))); });
+    register_method(cls::GuiObject, "getleft", FN { UNUSED; return num(layout_left(gui(self))); });
+    register_method(cls::GuiObject, "gettop", FN { UNUSED; return num(layout_top(gui(self))); });
     {
         register_method(cls::ComponentBucket, "getmaxwidth", FN {
             UNUSED;

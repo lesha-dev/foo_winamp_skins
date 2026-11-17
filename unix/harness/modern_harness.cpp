@@ -53,6 +53,7 @@ public:
     int samplerate() override { return idle ? 0 : 44100; }
     int channels() override { return idle ? 0 : 2; }
     int volume() override { return 200; }
+    void set_volume(int v) override { printf("set_volume %d\n", v); }
     std::vector<BucketItem> bucket_items() override {
         return {{"pledit", L"Playlist Editor", true}, {"library", L"Album List", false}, {"vis", L"Spectrum", false}};
     }
