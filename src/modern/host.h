@@ -36,6 +36,9 @@ public:
     virtual void set_shuffle(bool) {}
     virtual int repeat() { return 0; } // 0 off, 1 all, -1 track
     virtual void set_repeat(int) {}
+    // Wasabi config items (cfgattrib="{guid};name", lowercase): false when not ours (cfg_attrib_supported).
+    virtual bool cfg_attrib(const std::string& /*key*/, int& /*value*/) { return false; }
+    virtual void set_cfg_attrib(const std::string& /*key*/, int /*value*/) {}
     virtual bool eq_enabled() { return false; }
     virtual void set_eq_enabled(bool) {}
     virtual int eq_band(int /*band 0..9*/) { return 0; } // -127..127

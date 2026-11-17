@@ -57,6 +57,7 @@ public:
     bool visible = true;
     bool ghost = false;  // ignores the mouse
     bool move = false;   // dragging moves the window
+    std::string cfgattrib; // Wasabi config item it shows/sets, lowercase "{guid};name"
     bool no_move = false; // move="0": never drags the window (Wasabi's layers otherwise do)
     int alpha = 255;
     std::wstring tooltip;
@@ -258,6 +259,9 @@ protected:
 
 // Button actions the engine and the UI handle (keep in step with ModernUI::action and Button's own).
 bool is_supported_button_action(const std::string& lower_action);
+// cfgattrib= items the UI maps to foobar2000 (Host::cfg_attrib).
+bool cfg_attrib_supported(const std::string& lower_key);
+constexpr char cfg_always_on_top[] = "{280876cf-48c0-40bc-8e86-73ce6bb462e5};always on top";
 
 class Button : public GuiObject {
 public:
@@ -267,7 +271,7 @@ public:
     std::wstring text;
     bool activated = false;
     bool toggle = false; // ToggleButton
-    std::string cfgattrib;
+    int cfgval = 1;      // ToggleButton: the cfgattrib value when on
     int auto_width() const override { return image.width(); }
     int auto_height() const override { return image.height(); }
     void paint(Surface& s, int alpha) override;

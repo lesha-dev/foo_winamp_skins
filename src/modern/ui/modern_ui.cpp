@@ -543,6 +543,7 @@ private:
         present(*w);
         ShowWindow(w->wnd, SW_SHOWNOACTIVATE);
         update_owners();
+        apply_always_on_top();
         sync_embedded(*w);
         sync_toggle_buttons();
     }
@@ -947,6 +948,31 @@ private:
         if (v) balance::ensure_dsp();
     }
     void seek_ms(int ms) override { playback_control::get()->playback_seek(ms / 1000.0); }
+    // cfgattrib items, as foobar2000's own options (View > Always on top).
+    bool cfg_attrib(const std::string& key, int& value) override {
+        if (key != cfg_always_on_top) return false;
+        value = always_on_top() ? 1 : 0;
+        return true;
+    }
+    void set_cfg_attrib(const std::string& key, int value) override {
+        if (key == cfg_always_on_top && (value != 0) != always_on_top())
+            config_object::g_set_data_bool(standard_config_objects::bool_ui_always_on_top, value != 0);
+    }
+    static bool always_on_top() {
+        return config_object::g_get_data_bool_simple(standard_config_objects::bool_ui_always_on_top, false);
+    }
+    // The skin's windows follow View > Always on top (applied on show and on change).
+    void apply_always_on_top() {
+        const HWND after = always_on_top() ? HWND_TOPMOST : HWND_NOTOPMOST;
+        for (const auto& [l, w] : m_windows)
+            if (w->wnd) SetWindowPos(w->wnd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+public:
+    void on_always_on_top_changed() {
+        apply_always_on_top();
+        sync_toggle_buttons();
+    }
+private:
     bool shuffle() override { return player::order_state().shuffle; }
     int repeat() override { return player::order_state().repeat ? 1 : 0; }
     // As classic: while a slider (ours or a script's) is dragged, the EQ is edited live and pushes
@@ -1111,7 +1137,13 @@ private:
     void sync_toggle_buttons(Group& g) {
         for (const auto& o : g.children) {
             if (auto* b = dynamic_cast<Button*>(o.get())) {
-                if (b->action == "toggle") {
+                int v = 0;
+                if (b->toggle && !b->cfgattrib.empty() && m_engine->host().cfg_attrib(b->cfgattrib, v)) {
+                    if (b->activated != (v != 0)) { // as Wasabi's ToggleButton::onReloadConfig
+                        b->activated = v != 0;
+                        b->invalidate();
+                    }
+                } else if (b->action == "toggle") {
                     Container* t = find_toggle_target(to_lower(b->param));
                     const bool on = t && t->visible;
                     if (b->activated != on) {
@@ -2299,6 +2331,16 @@ private:
 };
 
 user_interface_factory<ModernUI> g_modern_ui_factory;
+
+class always_on_top_notify : public config_object_notify {
+public:
+    t_size get_watched_object_count() override { return 1; }
+    GUID get_watched_object(t_size) override { return standard_config_objects::bool_ui_always_on_top; }
+    void on_watched_object_changed(const service_ptr_t<config_object>&) override {
+        if (g_ui) g_ui->on_always_on_top_changed();
+    }
+};
+FB2K_SERVICE_FACTORY(always_on_top_notify);
 
 } // namespace
 

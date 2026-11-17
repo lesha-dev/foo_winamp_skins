@@ -86,6 +86,12 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "visible") visible = parse_bool(v, true);
     else if (n == "alpha") alpha = clamp255(parse_int(v, 255));
     else if (n == "ghost") ghost = parse_bool(v);
+    else if (n == "cfgattrib") {
+        // Shown and set by toggle buttons (Button::click, the UI's toggle sync); elsewhere not yet.
+        cfgattrib = to_lower(trim(v));
+        if (!cfg_attrib_supported(cfgattrib) || !dynamic_cast<Button*>(this) || !static_cast<Button*>(this)->toggle)
+            unsupported_value(n, v);
+    }
     else if (n == "move") {
         move = parse_bool(v);
         no_move = !move;
@@ -698,7 +704,7 @@ bool Button::apply_param(const std::string& n, const std::string& v) {
     else if (n == "param") param = v;
     else if (n == "action_target" || n == "cbtarget") return true; // read when clicked
     else if (n == "text") text = widen(v);
-    else if (n == "cfgattrib") cfgattrib = v;
+    else if (n == "cfgval") cfgval = parse_int(v, 1);
     else if (n == "activated") activated = parse_bool(v);
     else return GuiObject::apply_param(n, v);
     if (n != "action" && n != "param") {
@@ -761,6 +767,8 @@ void Button::click() {
     if (toggle) {
         activated = !activated;
         invalidate();
+        if (!cfgattrib.empty() && m_engine && cfg_attrib_supported(cfgattrib))
+            m_engine->host().set_cfg_attrib(cfgattrib, activated ? cfgval : 0);
         fire("ontoggle", {Value::of_bool(activated)});
         fire("onactivate", {Value::of_int(activated ? 1 : 0)});
     }
