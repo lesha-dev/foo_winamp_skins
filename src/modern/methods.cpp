@@ -552,6 +552,7 @@ void register_widgets() {
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x) g.region_mask[size_t(y) * w + x] = r->contains(x, y) ? 1 : 0;
         }
+        g.invalidate();
         return none();
     });
     register_method(cls::Layer, "setregionfrommap", FN {
@@ -570,6 +571,7 @@ void register_widgets() {
                     g.region_mask[size_t(y) * w + x] = (in != rev) ? 1 : 0;
                 }
         }
+        g.invalidate();
         return none();
     });
     register_method(cls::Layer, "isinvalid", FN { UNUSED; return num(static_cast<Layer&>(self).image ? 0 : 1); });

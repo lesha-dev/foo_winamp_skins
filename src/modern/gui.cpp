@@ -320,10 +320,30 @@ void Group::update_rect(const RECT& p) {
 void Group::paint_children(Surface& s, int a) {
     for (auto& c : children) {
         if (!c->visible || c->alpha <= 0) continue;
+        if (auto* g = dynamic_cast<Group*>(c.get()); g && g->unsized()) {
+            g->paint(s, a * c->alpha / 255);
+            continue;
+        }
         const RECT& r = c->rect();
         if (r.right <= r.left || r.bottom <= r.top) continue;
         s.push_clip(r);
-        c->paint(s, a * c->alpha / 255);
+        if (c->region_mask.empty()) {
+            c->paint(s, a * c->alpha / 255);
+        } else {
+            // setRegion clips the drawing too: put back what was under the pixels outside the region.
+            const RECT k = s.clip();
+            const int mw = r.right - r.left;
+            std::vector<uint32_t> under;
+            for (int y = k.top; y < k.bottom; ++y)
+                for (int x = k.left; x < k.right; ++x) under.push_back(s.at(x, y));
+            c->paint(s, a * c->alpha / 255);
+            size_t i = 0;
+            for (int y = k.top; y < k.bottom; ++y)
+                for (int x = k.left; x < k.right; ++x, ++i) {
+                    const size_t m = size_t(y - r.top) * mw + (x - r.left);
+                    if (m >= c->region_mask.size() || !c->region_mask[m]) s.data()[size_t(y) * s.width() + x] = under[i];
+                }
+        }
         s.pop_clip();
     }
 }
@@ -335,7 +355,7 @@ void Group::paint(Surface& s, int a) {
 
 GuiObject* Group::hit_child(POINT p) {
     if (!visible) return nullptr;
-    if (p.x < m_rect.left || p.y < m_rect.top || p.x >= m_rect.right || p.y >= m_rect.bottom) return nullptr;
+    if (!unsized() && (p.x < m_rect.left || p.y < m_rect.top || p.x >= m_rect.right || p.y >= m_rect.bottom)) return nullptr;
     for (auto it = children.rbegin(); it != children.rend(); ++it) {
         if (!(*it)->visible) continue;
         if (GuiObject* h = (*it)->hit_child(p)) return h;
@@ -543,6 +563,12 @@ int AnimatedLayer::auto_height() const {
 }
 
 void AnimatedLayer::on_init() {
+    // Like Wasabi: without frameheight/framewidth the frame is the object's XML size; the strip runs
+    // horizontally when the bitmap is wider than that, else vertically.
+    if (frame_w <= 0 && frame_h <= 0 && image && w_set && h_set && rw == 0 && rh == 0 && w > 0 && h > 0) {
+        if (image.width() != w) frame_w = w;
+        else if (image.height() != h) frame_h = h;
+    }
     if (autoplay) {
         playing = true;
         next_tick = 0;
@@ -1248,10 +1274,64 @@ int ThemesList::row_h() const { return 14; }
 
 int ThemesList::items_top() const { return m_rect.top + list_header_h + list_y_shift; }
 
+int ThemesList::rows_visible() const { return std::max(1, int(m_rect.bottom - items_top()) / row_h()); }
+
+int ThemesList::max_top(int count) const { return std::max(0, count - rows_visible()); }
+
+ThemesList::Scrollbar ThemesList::scrollbar(int count) const {
+    Scrollbar sb;
+    if (!m_engine || max_top(count) == 0) return sb;
+    const SkinData& skin = m_engine->skin();
+    auto get = [&](const std::string& id) { return skin.bitmap("wasabi.scrollbar.vertical." + id); };
+    static const char* const states[3] = {"", ".hover", ".pressed"};
+    for (int i = 0; i < 3; ++i) {
+        sb.up[i] = get(std::string("left") + states[i]);
+        sb.down[i] = get(std::string("right") + states[i]);
+        sb.thumb_top[i] = get(std::string("button.top") + states[i]);
+        sb.thumb_mid[i] = get(std::string("button.middle") + states[i]);
+        sb.thumb_bot[i] = get(std::string("button.bottom") + states[i]);
+        if (!sb.thumb_mid[i]) sb.thumb_mid[i] = get(std::string("button") + states[i]);
+        if (i > 0) {
+            if (!sb.up[i]) sb.up[i] = sb.up[0];
+            if (!sb.down[i]) sb.down[i] = sb.down[0];
+            if (!sb.thumb_top[i]) sb.thumb_top[i] = sb.thumb_top[0];
+            if (!sb.thumb_mid[i]) sb.thumb_mid[i] = sb.thumb_mid[0];
+            if (!sb.thumb_bot[i]) sb.thumb_bot[i] = sb.thumb_bot[0];
+        }
+    }
+    sb.background = get("background");
+    // No skin art: none (Wasabi's own would be Winamp's system skin).
+    if (!sb.thumb_mid[0] || !sb.up[0] || !sb.down[0]) return sb;
+    sb.width = sb.thumb_mid[0].width();
+    sb.rect = RECT{m_rect.right - sb.width, m_rect.top, m_rect.right, m_rect.bottom};
+    const int ch = sb.rect.bottom - sb.rect.top;
+    sb.up_h = sb.up[0].height();
+    sb.down_h = sb.down[0].height();
+    if (sb.up_h + sb.down_h > ch) sb.up_h = sb.down_h = ch / 2;
+    const int th = sb.thumb_top[0].height() + sb.thumb_mid[0].height() + sb.thumb_bot[0].height();
+    sb.thumb_h = std::clamp(th, 0, ch - sb.up_h - sb.down_h);
+    sb.travel = ch - sb.up_h - sb.down_h - sb.thumb_h;
+    const int mt = max_top(count);
+    sb.thumb_y = sb.up_h + (sb.travel > 0 ? int(std::lround(sb.travel * double(std::clamp(m_top, 0, mt)) / mt)) : 0);
+    return sb;
+}
+
+int ThemesList::sb_part(const Scrollbar& sb, POINT p) const {
+    if (!sb.width || !PtInRect(&sb.rect, p)) return sb_none;
+    const int y = p.y - sb.rect.top, ch = sb.rect.bottom - sb.rect.top;
+    if (y < sb.up_h) return sb_up;
+    if (y >= ch - sb.down_h) return sb_down;
+    if (y < sb.thumb_y) return sb_page_up;
+    if (y >= sb.thumb_y + sb.thumb_h) return sb_page_down;
+    return sb_thumb;
+}
+
 int ThemesList::item_at(POINT p) const {
     if (!PtInRect(&m_rect, p) || p.y < items_top()) return -1;
+    const auto v = items();
+    if (const Scrollbar sb = scrollbar(int(v.size())); sb.width && p.x >= sb.rect.left) return -1;
     const int i = m_top + (p.y - items_top()) / row_h();
-    return i < int(items().size()) ? i : -1;
+    return i < int(v.size()) ? i : -1;
 }
 
 void ThemesList::paint(Surface& s, int a) {
@@ -1269,7 +1349,11 @@ void ThemesList::paint(Surface& s, int a) {
     // selection of most skins, which define only the older names.
     constexpr COLORREF missing = RGB(255, 0, 255);
     const bool v1 = m_engine->skin().format_version() >= 1;
-    const COLORREF bg = m_engine->skin().list_background(RGB(255, 255, 255));
+    // Wasabi's list draws the wasabi.list.background bitmap (or the older studio.list.background; its
+    // own fallback tile is plain black), never the color of that name.
+    COLORREF bg;
+    if (!m_engine->skin().bitmap_average("wasabi.list.background", bg) && !m_engine->skin().bitmap_average("studio.list.background", bg))
+        bg = m_engine->skin().filter_color(RGB(0, 0, 0), "display backgrounds");
     const COLORREF fg = col({"wasabi.list.text", "studio.list.text"}, RGB(0, 0, 0), "text");
     const COLORREF sel_bg = v1 ? col({"wasabi.list.text.selected.background"}, missing, "text backgrounds")
                                : col({"studio.list.item.selected"}, RGB(0, 0, 128), "text backgrounds");
@@ -1279,9 +1363,12 @@ void ThemesList::paint(Surface& s, int a) {
     const COLORREF head_sep = v1 ? col({"wasabi.list.column.frame.bottom"}, missing, "backgrounds")
                                  : col({"studio.list.column.separator"}, RGB(128, 128, 128), "backgrounds");
     fill(m_rect, bg);
-    s.push_clip(m_rect);
+    const auto v = items();
+    const Scrollbar sb = scrollbar(int(v.size()));
+    const LONG right = m_rect.right - sb.width;
+    s.push_clip(RECT{m_rect.left, m_rect.top, right, m_rect.bottom});
     // the column header
-    const RECT hr{m_rect.left, m_rect.top, m_rect.right, m_rect.top + list_header_h};
+    const RECT hr{m_rect.left, m_rect.top, right, m_rect.top + list_header_h};
     fill(hr, head_bg);
     const int sep_x = m_rect.left + list_x_shift + list_column_w;
     fill(RECT{sep_x, hr.top, sep_x + 1, hr.bottom}, head_sep);
@@ -1293,7 +1380,6 @@ void ThemesList::paint(Surface& s, int a) {
     m_engine->draw_text(s, RECT{hr.left + 2, text_y, sep_x - 2, hr.bottom}, L"Theme", *m_style, a, 0);
     m_style->font_size = 14;
     // the items
-    const auto v = items();
     const std::string& cur = m_engine->skin().gamma_set();
     int sel = m_sel;
     if (sel < 0)
@@ -1301,26 +1387,78 @@ void ThemesList::paint(Surface& s, int a) {
             if (iequals(v[i], cur)) sel = i;
     const int rh = row_h();
     const int top = items_top();
-    m_top = std::clamp(m_top, 0, std::max(0, int(v.size()) - std::max<int>(1, (m_rect.bottom - top) / rh)));
-    s.push_clip(RECT{m_rect.left, hr.bottom, m_rect.right, m_rect.bottom});
+    m_top = std::clamp(m_top, 0, max_top(int(v.size())));
+    s.push_clip(RECT{m_rect.left, hr.bottom, right, m_rect.bottom});
     for (int i = m_top, y = top; i < int(v.size()) && y < m_rect.bottom; ++i, y += rh) {
-        const RECT r{m_rect.left + list_x_shift, y, m_rect.right - list_x_shift, y + rh};
+        // Wasabi fills the selection across the columns only; the current theme is bold.
+        const RECT r{m_rect.left + list_x_shift, y, std::min<int>(sep_x - 1, right - list_x_shift), y + rh};
         if (i == sel) fill(r, sel_bg);
         m_style->color = i == sel ? sel_fg : fg;
+        m_style->bold = iequals(v[i], cur);
         const RECT tr{r.left + 2, r.top, r.right - 4, r.bottom};
         m_engine->draw_text(s, tr, widen(v[i]), *m_style, a, 0);
     }
     s.pop_clip();
     s.pop_clip();
+    if (sb.width) {
+        const RECT& b = sb.rect;
+        auto st = [&](int part) { return m_sb_pressed == part ? 2 : 0; };
+        if (sb.background) s.draw(sb.background, RECT{b.left, b.top + sb.up_h, b.right, b.bottom - sb.down_h}, a);
+        s.draw(sb.up[st(sb_up)], RECT{b.left, b.top, b.right, b.top + sb.up_h}, a);
+        s.draw(sb.down[st(sb_down)], RECT{b.left, b.bottom - sb.down_h, b.right, b.bottom}, a);
+        const int k = st(sb_thumb);
+        const int t0 = b.top + sb.thumb_y, t1 = t0 + sb.thumb_h;
+        const int th = std::min<int>(sb.thumb_top[k] ? sb.thumb_top[k].height() : 0, sb.thumb_h / 2);
+        const int bh = std::min<int>(sb.thumb_bot[k] ? sb.thumb_bot[k].height() : 0, sb.thumb_h / 2);
+        if (th) s.draw(sb.thumb_top[k], RECT{b.left, t0, b.right, t0 + th}, a);
+        s.draw(sb.thumb_mid[k], RECT{b.left, t0 + th, b.right, t1 - bh}, a);
+        if (bh) s.draw(sb.thumb_bot[k], RECT{b.left, t1 - bh, b.right, t1}, a);
+    }
 }
 
 bool ThemesList::on_mouse_down(POINT p, MouseButton b) {
     GuiObject::on_mouse_down(p, b);
+    const int count = int(items().size());
+    const Scrollbar sb = scrollbar(count);
+    if (const int part = b == MouseButton::left ? sb_part(sb, p) : sb_none; part != sb_none) {
+        const int rows = rows_visible();
+        if (part == sb_up) m_top -= 1;
+        else if (part == sb_down) m_top += 1;
+        else if (part == sb_page_up) m_top -= rows;
+        else if (part == sb_page_down) m_top += rows;
+        else m_drag_dy = p.y - (sb.rect.top + sb.thumb_y);
+        m_top = std::clamp(m_top, 0, max_top(count));
+        m_sb_pressed = part;
+        invalidate();
+        return true;
+    }
     if (const int i = item_at(p); i >= 0) {
         m_sel = i;
         invalidate();
     }
     return true;
+}
+
+void ThemesList::on_mouse_move(POINT p) {
+    GuiObject::on_mouse_move(p);
+    if (m_sb_pressed != sb_thumb) return;
+    const int count = int(items().size());
+    const Scrollbar sb = scrollbar(count);
+    if (!sb.width || sb.travel <= 0) return;
+    const int y = p.y - sb.rect.top - sb.up_h - m_drag_dy;
+    const int t = std::clamp(int(std::lround(double(y) * max_top(count) / sb.travel)), 0, max_top(count));
+    if (t != m_top) {
+        m_top = t;
+        invalidate();
+    }
+}
+
+void ThemesList::on_mouse_up(POINT p, MouseButton b) {
+    GuiObject::on_mouse_up(p, b);
+    if (m_sb_pressed != sb_none) {
+        m_sb_pressed = sb_none;
+        invalidate();
+    }
 }
 
 void ThemesList::on_dblclick(POINT p) {

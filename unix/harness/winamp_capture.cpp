@@ -6,7 +6,8 @@
 // <winamp_dir> must be a portable copy (paths.ini with inidir=<winamp_dir>\Settings). On first use
 // the current Settings folder is saved as Settings.clean; before each skin Settings is restored
 // from it, so every skin starts with its defaults. Output: <out_dir>\<skin>\NN_<title>_WxH.png and
-// windows.txt (one line per window: index, class, title, rect, ex-style, child texts).
+// windows.txt (first line "#workarea<TAB>l,t,r,b": the primary work area, which skin scripts read as the
+// viewport; then one line per window: index, class, title, rect, ex-style, child texts).
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -193,6 +194,11 @@ static void run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
 
     std::ofstream log(out / L"windows.txt", std::ios::binary | std::ios::trunc);
+    RECT wa{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    char wa_line[96];
+    snprintf(wa_line, sizeof wa_line, "#workarea\t%ld,%ld,%ld,%ld\r\n", wa.left, wa.top, wa.right, wa.bottom);
+    log << wa_line;
     int n = 0;
     for (const auto& f : wins) {
         wchar_t cls[256] = {};

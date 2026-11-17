@@ -134,6 +134,9 @@ public:
 
     int auto_width() const override { return default_w; }
     int auto_height() const override { return default_h; }
+    // No w/h anywhere (XML, groupdef, background): Wasabi leaves the size unset and still draws and hits
+    // the children, so the empty rect doesn't clip them.
+    bool unsized() const { return !w_set && !h_set && default_w <= 0 && default_h <= 0 && !background_bmp; }
     void update_rect(const RECT& parent) override;
     void paint(Surface& s, int alpha) override;
     GuiObject* hit_child(POINT p) override;
@@ -476,19 +479,37 @@ public:
     ThemesList(Engine* e, Group* parent);
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
+    void on_mouse_up(POINT p, MouseButton b) override;
+    void on_mouse_move(POINT p) override;
+    bool wants_capture() const override { return true; }
     void on_dblclick(POINT p) override;
     bool on_wheel(POINT p, int delta) override;
     bool on_action(const std::string& action, const std::string& param) override;
 
 private:
+    // Wasabi's vertical list scrollbar from the skin's wasabi.scrollbar.vertical.* bitmaps; shown when
+    // the items overflow and the skin has them.
+    struct Scrollbar {
+        BitmapRef up[3], down[3], thumb_top[3], thumb_mid[3], thumb_bot[3], background; // normal, hover, pressed
+        int width = 0;
+        RECT rect{};
+        int up_h = 0, down_h = 0, thumb_y = 0, thumb_h = 0, travel = 0;
+    };
+    enum SbPart { sb_none, sb_up, sb_down, sb_thumb, sb_page_up, sb_page_down };
     std::vector<std::string> items() const;
     int row_h() const;
     int items_top() const;
+    int rows_visible() const;
+    int max_top(int count) const;
+    Scrollbar scrollbar(int count) const; // width 0: none
+    int sb_part(const Scrollbar& sb, POINT p) const;
     int item_at(POINT p) const;
     void advance(int n);
     Ref<Text> m_style;
     int m_sel = -1; // -1: the current theme
     int m_top = 0;
+    int m_sb_pressed = sb_none;
+    int m_drag_dy = 0; // thumb drag: mouse offset in the thumb
 };
 
 // Native stand-ins for Winamp's wasabi:* objects when a skin doesn't define them.

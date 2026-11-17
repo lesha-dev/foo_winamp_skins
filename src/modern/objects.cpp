@@ -294,7 +294,34 @@ void WasabiContainer::paint(Surface& s, int a) {
     style.font_size = 13;
     style.color = RGB(0, 0, 0);
     style.valign = "center";
-    if (kind == "titlebox") {
+    if (kind == "titlebox" && m_engine && m_engine->skin().bitmap("wasabi.groupbox.top.left")) {
+        // Winamp's TitleBox from the skin's wasabi.groupbox.* bitmaps: 3 px corners, sides from 9 px down,
+        // the top line 6 px down, broken by the title (Tahoma 14, wasabi.text.color) 6 px from the left.
+        const SkinData& skin = m_engine->skin();
+        auto bmp = [&](const char* id) { return skin.bitmap(std::string("wasabi.groupbox.") + id); };
+        auto put = [&](const char* id, RECT d) {
+            if (BitmapRef b = bmp(id); b && d.right > d.left && d.bottom > d.top) s.draw(b, d, a);
+        };
+        const BitmapRef tl = bmp("top.left"), tr = bmp("top.right"), bl = bmp("bottom.left"), br = bmp("bottom.right");
+        const BitmapRef lt = bmp("left"), rt = bmp("right"), bt = bmp("bottom"), tp = bmp("top");
+        put("bottom", RECT{r.left + 3, r.bottom - 3, r.right - 3, r.bottom - 3 + bt.height()});
+        put("left", RECT{r.left, r.top + 9, r.left + lt.width(), r.bottom - 3});
+        put("right", RECT{r.right - 3, r.top + 9, r.right - 3 + rt.width(), r.bottom - 3});
+        put("bottom.left", RECT{r.left, r.bottom - 3, r.left + bl.width(), r.bottom - 3 + bl.height()});
+        put("bottom.right", RECT{r.right - 3, r.bottom - 3, r.right - 3 + br.width(), r.bottom - 3 + br.height()});
+        style.font = "Tahoma";
+        style.font_size = 14;
+        COLORREF tc = RGB(0, 0, 0);
+        if (!skin.themed_color("wasabi.text.color", tc, "text")) tc = skin.filter_color(tc, "text");
+        style.color = tc;
+        const int tw = title.empty() ? 0 : m_engine->measure_text(title, style);
+        const int title_l = r.left + 6, title_r = title_l + tw;
+        put("top.left", RECT{r.left, r.top + 6, r.left + tl.width(), r.top + 6 + tl.height()});
+        put("top", RECT{r.left + 3, r.top + 6, r.left + 6, r.top + 6 + tp.height()});
+        put("top", RECT{title_r, r.top + 6, r.right - 3, r.top + 6 + tp.height()});
+        put("top.right", RECT{r.right - 3, r.top + 6, r.right - 3 + tr.width(), r.top + 6 + tr.height()});
+        if (tw > 0) m_engine->draw_text(s, RECT{title_l, r.top - 1, title_r, r.top + 12}, title, style, a, 0);
+    } else if (kind == "titlebox") {
         // No background behind the title, as in Winamp: the top line stops around it.
         const RECT f{r.left, r.top + title_h / 2, r.right, r.bottom};
         const uint32_t line = premul(al, 90, 90, 90);

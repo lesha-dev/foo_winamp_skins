@@ -438,23 +438,51 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
             }
     }
 
+    // A groupdef's attributes (background, sizes, ...), its inherit_group's first.
+    auto groupdef_attrs = [this](Group& g, const XmlNode& def) {
+        std::vector<const XmlNode*> chain{&def};
+        for (int i = 0; i < 8; ++i) {
+            const std::string base = chain.back()->get("inherit_group");
+            const XmlNode* b = base.empty() ? nullptr : m_skin->groupdef(base);
+            if (!b || std::find(chain.begin(), chain.end(), b) != chain.end()) break;
+            chain.push_back(b);
+        }
+        for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+            for (const auto& [k, v] : (*it)->attrs)
+                if (k != "id" && k != "xuitag" && k != "inherit_group") g.set_param(k, v);
+    };
+    // Winamp's own TitleBar group draws its title streaks from Winamp's system skin (not ours to
+    // reproduce); keep it transparent, but with its full-size "mousetrap" layer, which frame scripts
+    // look up (e.g. for shade="...") and which drags the window.
+    auto titlebar_mousetrap = [this](Group& g) {
+        Ref<Layer> trap(new Layer(this, cls::Layer, &g));
+        trap->tag = "layer";
+        trap->id = "mousetrap";
+        for (const auto& [k, v] : std::initializer_list<std::pair<const char*, const char*>>{
+                 {"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"}, {"move", "1"}})
+            trap->set_param(k, v);
+        g.children.push_back(trap);
+    };
     if (tag == "group") {
         Ref<Group> g(new Group(this, cls::Group, parent));
         content = m_skin->groupdef(n.get("id"));
         if (content) {
             g->groupdef_id = to_lower(n.get("id"));
-            for (const auto& [k, v] : content->attrs)
-                if (k != "id" && k != "xuitag") g->set_param(k, v);
+            groupdef_attrs(*g, *content);
+        } else if (iequals(n.get("id"), "wasabi.titlebar")) {
+            titlebar_mousetrap(*g);
         }
         o = g;
     } else if (!xui_group.empty()) {
         Ref<Group> g(new Group(this, cls::Group, parent));
         content = m_skin->groupdef(xui_group);
         g->groupdef_id = xui_group;
-        if (content)
-            for (const auto& [k, v] : content->attrs)
-                if (k != "id" && k != "xuitag") g->set_param(k, v);
+        if (content) groupdef_attrs(*g, *content);
         for (const auto& [k, v] : n.attrs) g->xui_params[k] = v;
+        o = g;
+    } else if (tag == "wasabi:titlebar") {
+        Ref<Group> g(new Group(this, cls::Group, parent));
+        titlebar_mousetrap(*g);
         o = g;
     } else if (tag == "layer") {
         o = new Layer(this, cls::Layer, parent);
@@ -504,8 +532,11 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new Placeholder(this, cls::MouseRedir, parent);
     } else if (tag == "wasabi:text") {
         auto* t = new Text(this, cls::Text, parent);
-        t->font_size = 13;
-        t->color = RGB(0, 0, 0);
+        // Winamp's Wasabi:Text: Tahoma 14, white, wrapped, top-aligned.
+        t->font = "Tahoma";
+        t->font_size = 14;
+        t->color = RGB(255, 255, 255);
+        t->wrap = true;
         t->valign = "top";
         o = t;
     } else if (tag == "wasabi:titlebox" || tag == "wasabi:tabsheet") {

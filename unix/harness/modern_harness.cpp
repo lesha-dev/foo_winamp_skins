@@ -41,6 +41,8 @@ public:
     std::map<std::wstring, std::wstring> store;
     int status = 1;
     bool idle = false; // nothing loaded, as in the Winamp captures
+    RECT work_area{0, 0, 1920, 1080};
+    RECT viewport() override { return work_area; }
     int play_status() override { return idle ? 0 : status; }
     void navigate_url(const std::wstring& url) override { printf("navigate: %s\n", narrow(url).c_str()); }
     int position_ms() override { return idle ? 0 : 83000; }
@@ -310,13 +312,19 @@ struct CapturedWindow {
     std::wstring png;
 };
 
-// windows.txt: "NN<TAB>class<TAB>title<TAB>x,y WxH<TAB>..."; skin windows only (Wasabi's BaseWindow_RootWnd).
-std::vector<CapturedWindow> read_captures(const std::wstring& dir) {
+// windows.txt: "#workarea<TAB>l,t,r,b", then "NN<TAB>class<TAB>title<TAB>x,y WxH<TAB>..."; skin windows only
+// (Wasabi's BaseWindow_RootWnd).
+std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_area) {
     std::vector<CapturedWindow> out;
     std::ifstream in(dir + L"\\windows.txt");
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         const std::vector<std::string> f = split(line, '\t');
+        if (f.size() >= 2 && f[0] == "#workarea") {
+            RECT r{};
+            if (sscanf_s(f[1].c_str(), "%ld,%ld,%ld,%ld", &r.left, &r.top, &r.right, &r.bottom) == 4) work_area = r;
+            continue;
+        }
         if (f.size() < 4 || f[0].size() != 2 || !isdigit((unsigned char)f[0][0]) || f[1] != "BaseWindow_RootWnd") continue;
         CapturedWindow c;
         c.title = f[2];
@@ -399,7 +407,8 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
     do {
         if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.') continue;
         const std::wstring name = fd.cFileName, cap_dir = captures + L"\\" + name;
-        const std::vector<CapturedWindow> caps = read_captures(cap_dir);
+        RECT work_area{0, 0, 1920, 1080};
+        const std::vector<CapturedWindow> caps = read_captures(cap_dir, work_area);
         if (caps.empty()) continue;
         const std::wstring skin = find_skin(skins, name);
         std::string block = narrow(name);
@@ -411,6 +420,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
         fflush(stdout);
         FakeHost host;
         host.idle = true;
+        host.work_area = work_area;
         try {
             Engine e(host, SkinData::load(skin, default_skin()));
             e.use_simulated_clock();
