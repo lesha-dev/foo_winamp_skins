@@ -925,14 +925,9 @@ bool Grid::apply_param(const std::string& n, const std::string& v) {
     return GuiObject::apply_param(n, v);
 }
 
-void Grid::paint(Surface& s, int a) {
-    RECT r = m_rect;
-    if (progress && m_engine) {
-        const int len = m_engine->host().length_ms();
-        const double f = len > 0 ? std::clamp(double(m_engine->host().position_ms()) / len, 0.0, 1.0) : 0.0;
-        if (vertical) r.top = r.bottom - int((r.bottom - r.top) * f);
-        else r.right = r.left + int((r.right - r.left) * f);
-    }
+namespace {
+// Nine parts (top-left .. bottom-right) over r as Wasabi's grid: corners as they are, edges and middle tiled.
+void paint_grid(Surface& s, const RECT& r, const BitmapRef* parts, int a) {
     const int lw = std::max({parts[0].width(), parts[3].width(), parts[6].width()});
     const int rw2 = std::max({parts[2].width(), parts[5].width(), parts[8].width()});
     const int th = std::max({parts[0].height(), parts[1].height(), parts[2].height()});
@@ -948,6 +943,18 @@ void Grid::paint(Surface& s, int a) {
             if (row == 1 || col == 1) s.tile(b, d, a);
             else s.draw(b, d, a);
         }
+}
+} // namespace
+
+void Grid::paint(Surface& s, int a) {
+    RECT r = m_rect;
+    if (progress && m_engine) {
+        const int len = m_engine->host().length_ms();
+        const double f = len > 0 ? std::clamp(double(m_engine->host().position_ms()) / len, 0.0, 1.0) : 0.0;
+        if (vertical) r.top = r.bottom - int((r.bottom - r.top) * f);
+        else r.right = r.left + int((r.right - r.left) * f);
+    }
+    paint_grid(s, r, parts, a);
 }
 
 RECT Placeholder::link_rect() const {
@@ -994,7 +1001,17 @@ void Placeholder::paint(Surface& s, int a) {
         return;
     }
     if (class_id() != cls::LayoutStatus || !m_engine) return;
-    // Winamp drew its status bar from its own files: use the skin's frame texture instead.
+    // Winamp's status bar (its wasabi.statusbar group) is a grid of the skin's wasabi.objectframe.* parts.
+    {
+        static const char* const names[9] = {"top.left", "top", "top.right", "left", "center", "right", "bottom.left", "bottom", "bottom.right"};
+        BitmapRef parts[9];
+        for (int i = 0; i < 9; ++i) parts[i] = m_engine->skin().bitmap(std::string("wasabi.objectframe.") + names[i]);
+        if (parts[4]) {
+            paint_grid(s, m_rect, parts, a);
+            return;
+        }
+    }
+    // The skin has none (Winamp then used its own files): the skin's frame texture instead.
     for (const char* id : {"wasabi.frame.basetexture", "component.basetexture", "wasabi.list.background"}) {
         if (BitmapRef b = m_engine->skin().bitmap(id)) {
             s.tile(b, m_rect, a);
