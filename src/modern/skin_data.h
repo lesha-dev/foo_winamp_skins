@@ -63,6 +63,8 @@ public:
     const SkinInfo& info() const { return m_info; }
     // Skin file/folder name without extension (Winamp's getSkinName()).
     const std::wstring& file_name() const { return m_file_name; }
+    // <WinampAbstractionLayer version=...> of skin.xml (Winamp's skin_getVersion()); 0 when absent.
+    double format_version() const { return m_format_version; }
     const std::vector<std::string>& warnings() const { return m_warnings; }
     void warn(std::string w);
 
@@ -133,6 +135,7 @@ private:
     std::map<std::string, ColorDef> m_colors;
     std::map<std::string, CursorDef> m_cursors;
     std::map<std::string, std::string> m_aliases;
+    double m_format_version = 0;
     std::map<std::string, const XmlNode*> m_groupdefs;
     std::vector<std::unique_ptr<XmlNode>> m_added; // add_groupdef
     std::map<std::string, std::string> m_xuitags;

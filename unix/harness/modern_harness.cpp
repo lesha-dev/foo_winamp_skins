@@ -117,9 +117,10 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
     if (const char* cn = getenv("COMPONENT"))
         if (Container* c = e->open_component("fb2k.element.test", widen(cn))) c->show();
     // SHOW=<container id>: shows that container. THEME=<gamma set>: applies a color theme.
-    if (const char* sc = getenv("SHOW"))
-        for (const auto& c : e->containers())
-            if (_stricmp(c->id.c_str(), sc) == 0) c->show();
+    if (const char* sc = getenv("SHOW")) // SHOW=id[,id...]: also open these containers
+        for (const std::string& id : split(sc, ','))
+            for (const auto& c : e->containers())
+                if (_stricmp(c->id.c_str(), id.c_str()) == 0) c->show();
     if (const char* th = getenv("THEME")) e->set_color_theme(th);
     run_for(*e, secs);
     for (const auto& w : e->skin().warnings()) printf("warn: %s\n", w.c_str());

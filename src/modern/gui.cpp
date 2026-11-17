@@ -1225,8 +1225,8 @@ std::wstring ComponentBucket::hover_text_in(Layout* l) {
 
 ThemesList::ThemesList(Engine* e, Group* parent) : GuiObject(e, cls::GuiList, parent), m_style(new Text(e, cls::Text, nullptr)) {
     m_style->font = "Arial";
-    m_style->font_size = 13;
-    m_style->valign = "center";
+    m_style->font_size = 14; // Wasabi's list default
+    m_style->valign = "top";
     m_style->antialias = true;
 }
 
@@ -1238,11 +1238,19 @@ std::vector<std::string> ThemesList::items() const {
     return v;
 }
 
-int ThemesList::row_h() const { return 16; }
+// Wasabi's ListWnd as Winamp's color themes list uses it: one "Theme" column with a 12 px header, items
+// from 2 px below it, each the text height + 2 (14 px for its default size 14), inset 2 px at the sides.
+namespace {
+constexpr int list_header_h = 12, list_y_shift = 2, list_x_shift = 2, list_column_w = 250;
+}
+
+int ThemesList::row_h() const { return 14; }
+
+int ThemesList::items_top() const { return m_rect.top + list_header_h + list_y_shift; }
 
 int ThemesList::item_at(POINT p) const {
-    if (!PtInRect(&m_rect, p)) return -1;
-    const int i = m_top + (p.y - m_rect.top) / row_h();
+    if (!PtInRect(&m_rect, p) || p.y < items_top()) return -1;
+    const int i = m_top + (p.y - items_top()) / row_h();
     return i < int(items().size()) ? i : -1;
 }
 
@@ -1256,13 +1264,35 @@ void ThemesList::paint(Surface& s, int a) {
         return m_engine->skin().filter_color(def, group);
     };
     auto fill = [&](const RECT& r, COLORREF c) { s.fill(r, premul(uint8_t(a), GetRValue(c), GetGValue(c), GetBValue(c))); };
+    // Skins of format version 1+ get Wasabi's wasabi.list.* names, older ones studio.list.*. A color
+    // nothing defines comes back as magenta (Wasabi's "missing" value): what Winamp shows for the
+    // selection of most skins, which define only the older names.
+    constexpr COLORREF missing = RGB(255, 0, 255);
+    const bool v1 = m_engine->skin().format_version() >= 1;
     const COLORREF bg = m_engine->skin().list_background(RGB(255, 255, 255));
     const COLORREF fg = col({"wasabi.list.text", "studio.list.text"}, RGB(0, 0, 0), "text");
-    const COLORREF sel_bg = col({"wasabi.list.item.selected", "wasabi.list.text.selected.background", "studio.list.item.selected"}, RGB(0, 0, 128), "text backgrounds");
-    // Winamp's list reads wasabi.list.text.selected for skins of version 1+; an undefined color comes back
-    // as magenta (its palette's "missing" value), which is what Winamp shows for most skins.
-    const COLORREF sel_fg = col({"wasabi.list.text.selected"}, RGB(255, 0, 255), "text");
+    const COLORREF sel_bg = v1 ? col({"wasabi.list.text.selected.background"}, missing, "text backgrounds")
+                               : col({"studio.list.item.selected"}, RGB(0, 0, 128), "text backgrounds");
+    const COLORREF sel_fg = v1 ? col({"wasabi.list.text.selected"}, missing, "text") : col({"studio.list.item.selected.fg"}, RGB(255, 255, 255), "text");
+    const COLORREF head_bg = col({"wasabi.list.column.background", "studio.list.column.background"}, RGB(102, 102, 102), "text backgrounds");
+    const COLORREF head_fg = col({"wasabi.list.column.text", "studio.list.column.text"}, RGB(255, 255, 255), "text");
+    const COLORREF head_sep = v1 ? col({"wasabi.list.column.frame.bottom"}, missing, "backgrounds")
+                                 : col({"studio.list.column.separator"}, RGB(128, 128, 128), "backgrounds");
     fill(m_rect, bg);
+    s.push_clip(m_rect);
+    // the column header
+    const RECT hr{m_rect.left, m_rect.top, m_rect.right, m_rect.top + list_header_h};
+    fill(hr, head_bg);
+    const int sep_x = m_rect.left + list_x_shift + list_column_w;
+    fill(RECT{sep_x, hr.top, sep_x + 1, hr.bottom}, head_sep);
+    m_style->font_size = list_header_h; // Wasabi sizes the header text by the header height
+    m_style->color = head_fg;
+    m_style->bold = false;
+    // Wasabi centers the text's cell (as tall as the font) in the header less its last row.
+    const int text_y = hr.top + (list_header_h - 1 - MulDiv(list_header_h, 72, 96)) / 2;
+    m_engine->draw_text(s, RECT{hr.left + 2, text_y, sep_x - 2, hr.bottom}, L"Theme", *m_style, a, 0);
+    m_style->font_size = 14;
+    // the items
     const auto v = items();
     const std::string& cur = m_engine->skin().gamma_set();
     int sel = m_sel;
@@ -1270,16 +1300,17 @@ void ThemesList::paint(Surface& s, int a) {
         for (int i = 0; i < int(v.size()); ++i)
             if (iequals(v[i], cur)) sel = i;
     const int rh = row_h();
-    m_top = std::clamp(m_top, 0, std::max(0, int(v.size()) - std::max(1, height() / rh)));
-    s.push_clip(m_rect);
-    for (int i = m_top, y = m_rect.top; i < int(v.size()) && y < m_rect.bottom; ++i, y += rh) {
-        const RECT r{m_rect.left, y, m_rect.right, y + rh};
+    const int top = items_top();
+    m_top = std::clamp(m_top, 0, std::max(0, int(v.size()) - std::max<int>(1, (m_rect.bottom - top) / rh)));
+    s.push_clip(RECT{m_rect.left, hr.bottom, m_rect.right, m_rect.bottom});
+    for (int i = m_top, y = top; i < int(v.size()) && y < m_rect.bottom; ++i, y += rh) {
+        const RECT r{m_rect.left + list_x_shift, y, m_rect.right - list_x_shift, y + rh};
         if (i == sel) fill(r, sel_bg);
         m_style->color = i == sel ? sel_fg : fg;
-        m_style->bold = iequals(v[i], cur);
-        const RECT tr{r.left + 3, r.top, r.right - 2, r.bottom};
+        const RECT tr{r.left + 2, r.top, r.right - 4, r.bottom};
         m_engine->draw_text(s, tr, widen(v[i]), *m_style, a, 0);
     }
+    s.pop_clip();
     s.pop_clip();
 }
 

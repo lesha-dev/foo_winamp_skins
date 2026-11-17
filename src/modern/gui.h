@@ -483,6 +483,7 @@ public:
 private:
     std::vector<std::string> items() const;
     int row_h() const;
+    int items_top() const;
     int item_at(POINT p) const;
     void advance(int n);
     Ref<Text> m_style;

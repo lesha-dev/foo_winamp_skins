@@ -82,6 +82,13 @@ std::unique_ptr<SkinData> SkinData::load(const std::wstring& path, const std::ws
     const auto* xml = s->m_archive->find("skin.xml");
     if (!xml) throw std::runtime_error("skin.xml not found");
     s->m_doc = parse_xml(*xml, "");
+    {
+        const XmlNode* root = s->m_doc.get();
+        if (root->tag != "winampabstractionlayer" && root->tag != "wasabixml")
+            for (const auto& c : root->children)
+                if (c->tag == "winampabstractionlayer" || c->tag == "wasabixml") root = c.get();
+        s->m_format_version = atof(root->get("version").c_str());
+    }
     s->expand(*s->m_doc, 0);
     s->collect(*s->m_doc, true);
     if (!s->m_gamma_sets.empty()) s->m_gamma = s->m_gamma_sets.front().id;
