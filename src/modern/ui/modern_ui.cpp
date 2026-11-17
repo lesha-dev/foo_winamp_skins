@@ -14,6 +14,7 @@
 #include "common/version.h"
 
 #include "modern/engine.h"
+#include "modern/objects.h"
 #include "modern/ui/playlist_list.h"
 #include "modern/ui/modern_ui.h"
 
@@ -2144,6 +2145,11 @@ std::vector<std::wstring> color_themes(std::wstring& current) {
 void set_color_theme(const std::wstring& id) {
     if (Engine* e = g_ui ? g_ui->engine() : nullptr)
         e->set_color_theme(pfc::stringcvt::string_utf8_from_wide(id.c_str()).get_ptr());
+}
+
+bool skin_has_options() {
+    Engine* e = g_ui ? g_ui->engine() : nullptr;
+    return e && modern::skin_declares_options(*e);
 }
 
 std::wstring skin_info_text() {

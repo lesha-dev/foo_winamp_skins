@@ -8,7 +8,8 @@
 #include <foobar2000/SDK/coreDarkMode.h>
 
 // Display > Winamp Skins > Modern > Options (nothing yet); > Current Skin: the skin's own about page (as
-// Winamp's), > Themes: its color themes (as Winamp's Color Themes tab), > Options (not supported yet).
+// Winamp's), > Themes: its color themes (as Winamp's Color Themes tab), > Options: the skin's own options
+// (not supported yet).
 namespace wsz {
 namespace {
 
@@ -81,6 +82,12 @@ private:
             SetWindowPos(about, nullptr, (page.right - fw) / 2, (page.bottom - fh) / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         if (GetDlgItem(m_wnd, IDC_THEME_LIST)) fill_themes();
+        if (GetDlgItem(m_wnd, IDC_SKIN_OPTIONS_TEXT)) {
+            const wchar_t* text = !modern_ui::active() ? L"The modern interface isn't running."
+                                : modern_ui::skin_has_options() ? L"WIP"
+                                : L"No options available for this skin.";
+            SetDlgItemTextW(m_wnd, IDC_SKIN_OPTIONS_TEXT, text);
+        }
     }
 
     // Winamp's Color Themes tab: the skin's themes, sorted; the active one selected and in bold.
@@ -237,7 +244,7 @@ public:
 };
 class SkinOptionsPage : public ModernPage<guids::prefs_modern_skin_options_page, guids::prefs_modern_skin_page, IDD_PREFS_MODERN_SKIN_OPTIONS> {
 public:
-    SkinOptionsPage() : ModernPage("Options", 1.0, true) {}
+    SkinOptionsPage() : ModernPage("Options", 1.0, false) {}
 };
 
 preferences_page_factory_t<OptionsPage> g_options_page;

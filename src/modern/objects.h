@@ -82,6 +82,7 @@ public:
     ConfigItemObject* item;
     std::wstring name;
     std::wstring data;
+    bool declared = false; // made by newAttribute (getAttribute also creates one, to read)
     void set(const std::wstring& v, bool notify);
 };
 
@@ -92,6 +93,10 @@ public:
     std::vector<Ref<ConfigAttributeObject>> attrs;
     ConfigAttributeObject* find(const std::wstring& n) const;
 };
+
+// The skin added options to Winamp's Options menu: attributes of the "Custom OptionsMenu Items" item
+// ({1828D28F-78DD-4647-8532-EBA504B8FC04}), each an option or a submenu page.
+bool skin_declares_options(Engine& e);
 
 class ConfigObject : public ScriptObject {
 public:

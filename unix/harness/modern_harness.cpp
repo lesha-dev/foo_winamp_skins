@@ -5,6 +5,7 @@
 //   modern_harness.exe --batch <skins_dir> <report.txt>
 
 #include <functional>
+#include "modern/objects.h"
 #include "modern/engine.h"
 
 #include <wincodec.h>
@@ -170,6 +171,7 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
             write_png(s, out + L"\\" + sanitize(c->id + "_" + l->id) + L".png");
         }
     }
+    printf("skin options: %s\n", skin_declares_options(*e) ? "yes" : "no");
     { // the skin's about page, at the Preferences tab's size
         Surface s;
         if (e->render_group("skin.about.group", 480, 390, s)) write_png(s, out + L"\\skin.about.group.png");

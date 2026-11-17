@@ -25,5 +25,7 @@ std::wstring skin_info_text();
 std::vector<std::wstring> color_themes(std::wstring& current);
 // Switches the running skin to a color theme (remembered for the skin).
 void set_color_theme(const std::wstring& id);
+// The running skin declares its own options (Winamp's skin options menu).
+bool skin_has_options();
 
 } // namespace wsz::modern_ui

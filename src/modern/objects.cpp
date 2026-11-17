@@ -119,6 +119,14 @@ ConfigItemObject* config_item(Engine& e, const std::wstring& name, bool create) 
     return item;
 }
 
+bool skin_declares_options(Engine& e) {
+    const ConfigItemObject* item = config_item(e, L"{1828d28f-78dd-4647-8532-eba504b8fc04}", false);
+    if (!item) return false;
+    for (const auto& a : item->attrs)
+        if (a->declared) return true;
+    return false;
+}
+
 // --- Wasabi stand-ins --------------------------------------------------------------------------
 
 bool WasabiObject::apply_param(const std::string& n, const std::string& v) {

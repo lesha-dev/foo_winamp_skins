@@ -72,3 +72,4 @@
 #define IDC_SKIN_ABOUT      1128
 #define IDC_THEME_LIST      1129
 #define IDC_SET_THEME       1130
+#define IDC_SKIN_OPTIONS_TEXT 1131

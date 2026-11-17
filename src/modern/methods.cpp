@@ -872,9 +872,13 @@ void register_utility() {
     register_method(cls::ConfigItem, "newattribute", FN {
         UNUSED;
         auto& item = static_cast<ConfigItemObject&>(self);
-        if (ConfigAttributeObject* a0 = item.find(A(0).s)) return obj(a0);
+        if (ConfigAttributeObject* a0 = item.find(A(0).s)) {
+            a0->declared = true;
+            return obj(a0);
+        }
         Ref<ConfigAttributeObject> at(new ConfigAttributeObject(&e, &item, A(0).s));
         if (at->data.empty()) at->data = A(1).s;
+        at->declared = true;
         item.attrs.push_back(at);
         return obj(at.get());
     });
