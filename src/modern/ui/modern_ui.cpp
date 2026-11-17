@@ -950,13 +950,23 @@ private:
     void seek_ms(int ms) override { playback_control::get()->playback_seek(ms / 1000.0); }
     // cfgattrib items, as foobar2000's own options (View > Always on top).
     bool cfg_attrib(const std::string& key, int& value) override {
-        if (key != cfg_always_on_top) return false;
-        value = always_on_top() ? 1 : 0;
+        if (key == cfg_always_on_top) value = always_on_top() ? 1 : 0;
+        else if (key == cfg_shuffle) value = player::order_state().shuffle ? 1 : 0;
+        else if (key == cfg_repeat) {
+            const pfc::string8 o = player::active_order();
+            value = !player::order_state().repeat ? 0 : strstr(o.c_str(), "track") ? -1 : 1;
+        } else return false;
         return true;
     }
+    // Repeat/shuffle as foobar2000's playback order (as the repeat/shuffle actions): off goes back to
+    // Default only from an order of that kind.
     void set_cfg_attrib(const std::string& key, int value) override {
-        if (key == cfg_always_on_top && (value != 0) != always_on_top())
+        int cur = 0;
+        if (!cfg_attrib(key, cur) || cur == value) return;
+        if (key == cfg_always_on_top)
             config_object::g_set_data_bool(standard_config_objects::bool_ui_always_on_top, value != 0);
+        else if (key == cfg_shuffle) player::set_order(value ? "Shuffle (tracks)" : "Default");
+        else if (key == cfg_repeat) player::set_order(value == 0 ? "Default" : value < 0 ? "Repeat (track)" : "Repeat (playlist)");
     }
     static bool always_on_top() {
         return config_object::g_get_data_bool_simple(standard_config_objects::bool_ui_always_on_top, false);
@@ -1139,10 +1149,7 @@ private:
             if (auto* b = dynamic_cast<Button*>(o.get())) {
                 int v = 0;
                 if (b->toggle && !b->cfgattrib.empty() && m_engine->host().cfg_attrib(b->cfgattrib, v)) {
-                    if (b->activated != (v != 0)) { // as Wasabi's ToggleButton::onReloadConfig
-                        b->activated = v != 0;
-                        b->invalidate();
-                    }
+                    b->set_cfg_value(v); // as Wasabi's ToggleButton::onReloadConfig
                 } else if (b->action == "toggle") {
                     Container* t = find_toggle_target(to_lower(b->param));
                     const bool on = t && t->visible;
@@ -1166,9 +1173,12 @@ private:
     // --- playback callbacks ----------------------------------------------------------------------
 
     // Playback notifications, registered from init() (a callback object can't exist before fb2k services do).
-    class Callbacks : public play_callback_impl_base {
+    class Callbacks : public play_callback_impl_base, public playlist_callback_single_impl_base {
     public:
-        explicit Callbacks(ModernUI& ui) : play_callback_impl_base(flag_on_playback_all | flag_on_volume_change), m_ui(ui) {}
+        explicit Callbacks(ModernUI& ui)
+            : play_callback_impl_base(flag_on_playback_all | flag_on_volume_change),
+              playlist_callback_single_impl_base(flag_on_playback_order_changed), m_ui(ui) {}
+        void on_playback_order_changed(t_size) override { m_ui.sync_toggle_buttons(); } // cfgattrib repeat/shuffle
         void on_playback_new_track(metadb_handle_ptr t) override { m_ui.on_playback_new_track(t); }
         void on_playback_stop(play_control::t_stop_reason r) override { m_ui.on_playback_stop(r); }
         void on_playback_pause(bool p) override { m_ui.on_playback_pause(p); }

@@ -693,9 +693,9 @@ bool AnimatedLayer::tick(double now) {
 // --- Button ------------------------------------------------------------------------------------
 
 bool Button::apply_param(const std::string& n, const std::string& v) {
-    if (n == "image") image = load_bmp(m_engine, v);
-    else if (n == "hoverimage") hover = load_bmp(m_engine, v);
-    else if (n == "downimage") down = load_bmp(m_engine, v);
+    if (n == "image") image = load_bmp(m_engine, image_id = v);
+    else if (n == "hoverimage") hover = load_bmp(m_engine, hover_id = v);
+    else if (n == "downimage") down = load_bmp(m_engine, down_id = v);
     else if (n == "activeimage") active = load_bmp(m_engine, v);
     else if (n == "action") {
         action = to_lower(v);
@@ -705,6 +705,9 @@ bool Button::apply_param(const std::string& n, const std::string& v) {
     else if (n == "action_target" || n == "cbtarget") return true; // read when clicked
     else if (n == "text") text = widen(v);
     else if (n == "cfgval") cfgval = parse_int(v, 1);
+    else if (toggle && n == "nstates") nstates = parse_int(v);
+    else if (toggle && n == "cfgvals") cfgvals = v;
+    else if (toggle && n == "autoelements") one_visual_state = !parse_bool(v, true);
     else if (n == "activated") activated = parse_bool(v);
     else return GuiObject::apply_param(n, v);
     if (n != "action" && n != "param") {
@@ -762,9 +765,60 @@ void Button::on_mouse_leave() {
     invalidate();
 }
 
+void Button::on_init() {
+    if (nstates > 1) set_state(0);
+}
+
+void Button::set_state(int n) {
+    if (nstates <= 1) return;
+    state = n;
+    activated = state != 0;
+    if (!one_visual_state) {
+        const std::string s = std::to_string(state);
+        image = load_bmp(m_engine, image_id + s);
+        down = load_bmp(m_engine, down_id + s);
+        hover = load_bmp(m_engine, hover_id + s);
+        active = {};
+    }
+    cfgval = state_cfgval();
+    invalidate();
+}
+
+int Button::state_cfgval() const {
+    if (cfgvals.empty()) return state;
+    const auto vals = split(cfgvals, ';');
+    return state < int(vals.size()) ? parse_int(trim(vals[state])) : 0;
+}
+
+void Button::set_cfg_value(int v) {
+    if (nstates <= 1) {
+        if (activated != (v != 0)) {
+            activated = v != 0;
+            invalidate();
+        }
+        return;
+    }
+    if (!cfgvals.empty()) {
+        const auto vals = split(cfgvals, ';');
+        for (int i = 0; i < int(vals.size()); ++i)
+            if (parse_int(trim(vals[i])) == v) {
+                if (i != state) set_state(i);
+                return;
+            }
+    } else if (v >= 0 && v < nstates && v != state) {
+        set_state(v);
+    }
+}
+
 void Button::click() {
     Ref<ScriptObject> keep(this);
-    if (toggle) {
+    if (toggle && nstates > 1) {
+        set_state((state + 1) % nstates);
+        if (!cfgattrib.empty() && m_engine && cfg_attrib_supported(cfgattrib))
+            m_engine->host().set_cfg_attrib(cfgattrib, activated ? cfgval : 0);
+        fire("ontoggle", {Value::of_bool(activated)});
+        fire("onactivate", {Value::of_int(activated ? 1 : 0)});
+    } else if (toggle) {
         activated = !activated;
         invalidate();
         if (!cfgattrib.empty() && m_engine && cfg_attrib_supported(cfgattrib))

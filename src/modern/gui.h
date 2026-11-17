@@ -262,6 +262,8 @@ bool is_supported_button_action(const std::string& lower_action);
 // cfgattrib= items the UI maps to foobar2000 (Host::cfg_attrib).
 bool cfg_attrib_supported(const std::string& lower_key);
 constexpr char cfg_always_on_top[] = "{280876cf-48c0-40bc-8e86-73ce6bb462e5};always on top";
+constexpr char cfg_repeat[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};repeat";   // 0 off, 1 all, -1 track
+constexpr char cfg_shuffle[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};shuffle"; // 0/1
 
 class Button : public GuiObject {
 public:
@@ -272,6 +274,15 @@ public:
     bool activated = false;
     bool toggle = false; // ToggleButton
     int cfgval = 1;      // ToggleButton: the cfgattrib value when on
+    // NStatesButton (nstates > 1): clicks cycle the states; state N shows <image>N, <downimage>N and
+    // <hoverimage>N unless autoelements="0"; cfgvals="a;b;..." are the states' cfgattrib values (else N).
+    int nstates = 0, state = 0;
+    bool one_visual_state = false;
+    std::string cfgvals, image_id, down_id, hover_id;
+    void set_state(int n);
+    int state_cfgval() const;
+    void set_cfg_value(int v); // shows a cfgattrib value (Wasabi's setActivatedButton)
+    void on_init() override;
     int auto_width() const override { return image.width(); }
     int auto_height() const override { return image.height(); }
     void paint(Surface& s, int alpha) override;

@@ -345,7 +345,9 @@ void Engine::note_toggle_gaps() {
         for (const auto& l : c->layouts) walk(*l);
 }
 
-bool cfg_attrib_supported(const std::string& key) { return key == cfg_always_on_top; }
+bool cfg_attrib_supported(const std::string& key) {
+    return key == cfg_always_on_top || key == cfg_repeat || key == cfg_shuffle;
+}
 
 bool is_supported_button_action(const std::string& a) {
     static const char* const known[] = {
