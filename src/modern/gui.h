@@ -223,6 +223,8 @@ public:
     void paint(Surface& s, int alpha) override;
     void on_init() override;
     bool hit(POINT p) const override;
+    // The image pixel under a layout point (premultiplied ARGB).
+    virtual uint32_t pixel_at(POINT p) const;
     void set_image(const std::string& id);
     void reload_images() override;
 
@@ -238,6 +240,7 @@ public:
     bool playing = false, autoreplay = true, autoplay = false;
     double next_tick = 0;
     int frame_count() const;
+    uint32_t pixel_at(POINT p) const override;
     int auto_width() const override;
     int auto_height() const override;
     void paint(Surface& s, int alpha) override;

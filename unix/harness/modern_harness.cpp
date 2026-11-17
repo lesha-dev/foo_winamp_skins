@@ -143,8 +143,12 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
             printf("container %s (%s) layout %s: %dx%d%s\n", c->id.c_str(), c->visible ? "visible" : "hidden", l->id.c_str(),
                    l->width(), l->height(), l->shown ? " shown" : "");
             if (!l->shown) continue;
-            // HIT=x,y[;x,y...]: clicks in order (the last one is reported in full).
+            // HIT=x,y[;x,y...]: clicks in order (the last one is reported in full); "w<seconds>" waits between.
             if (const char* hp_all = getenv("HIT")) for (const std::string& hs : split(hp_all, ';')) {
+                if (!hs.empty() && hs[0] == 'w') {
+                    run_for(*e, atof(hs.c_str() + 1), false);
+                    continue;
+                }
                 const char* hp = hs.c_str();
                 POINT pt{atoi(hp), atoi(strchr(hp, ',') ? strchr(hp, ',') + 1 : hp)};
                 for (GuiObject* o = l->hit_child(pt); o; o = o->parent()) {

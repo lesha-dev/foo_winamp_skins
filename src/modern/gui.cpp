@@ -542,13 +542,25 @@ void Layer::paint(Surface& s, int a) {
 
 bool Layer::hit(POINT p) const {
     if (!GuiObject::hit(p)) return false;
-    if (rectrgn || !resize_mode.empty() || move) return true;
-    if (!image) return true;
-    // Transparent pixels let clicks through.
+    // move="1" doesn't make transparent pixels solid: as in Wasabi, the image's shape takes the click.
+    if (rectrgn || !resize_mode.empty() || !image) return true;
+    return (pixel_at(p) >> 24) != 0;
+}
+
+uint32_t Layer::pixel_at(POINT p) const {
     const int iw = image.width(), ih = image.height();
     const int lx = (p.x - m_rect.left) * iw / std::max(1, width());
     const int ly = (p.y - m_rect.top) * ih / std::max(1, height());
-    return (image.pixel(tile ? (p.x - m_rect.left) % std::max(1, iw) : lx, tile ? (p.y - m_rect.top) % std::max(1, ih) : ly) >> 24) != 0;
+    return image.pixel(tile ? (p.x - m_rect.left) % std::max(1, iw) : lx, tile ? (p.y - m_rect.top) % std::max(1, ih) : ly);
+}
+
+// The current frame's pixel: a played-out animation that ends transparent lets clicks through.
+uint32_t AnimatedLayer::pixel_at(POINT p) const {
+    const int f = std::clamp(frame, 0, std::max(0, frame_count() - 1));
+    const int lx = p.x - m_rect.left, ly = p.y - m_rect.top;
+    if (frame_w > 0 && frame_h <= 0) return image.pixel(f * frame_w + lx * frame_w / std::max(1, width()), ly * image.height() / std::max(1, height()));
+    const int fh = auto_height();
+    return image.pixel(lx * image.width() / std::max(1, width()), f * fh + ly * fh / std::max(1, height()));
 }
 
 // --- AnimatedLayer -----------------------------------------------------------------------------
