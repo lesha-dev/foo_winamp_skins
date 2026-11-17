@@ -2137,9 +2137,20 @@ private:
             return 0;
         }
         case WM_LBUTTONDBLCLK: {
-            if (GuiObject* o = hit(w, p)) o->on_dblclick(p);
+            // As Wasabi: the second press of a double click is a press too (fast clicks on buttons all
+            // count), then the double click.
+            layout_proc(wnd, w, WM_LBUTTONDOWN, wp, lp);
+            if (GuiObject* o = hit(w, p)) {
+                // a double-click action (e.g. a titlebar's switch to shade) replaces the drag the press began
+                if (!o->dblclick_action.empty() && w.drag == LayoutWindow::Drag::move) {
+                    w.drag = LayoutWindow::Drag::none;
+                    docking::end_move(w.wnd);
+                }
+                o->on_dblclick(p);
+            }
             return 0;
         }
+        case WM_RBUTTONDBLCLK: return layout_proc(wnd, w, WM_RBUTTONDOWN, wp, lp);
         case WM_CAPTURECHANGED:
             eq::end_edit();
             break;
