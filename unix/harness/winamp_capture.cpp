@@ -1,11 +1,12 @@
 // Development tool (not shipped): runs a portable Winamp once per skin and saves every visible
 // top-level window of its process as a PNG, for side-by-side comparison with modern_harness.
 //
-//   winamp_capture.exe <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [skin.wal ...]
+//   winamp_capture.exe <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--close-running] [skin.wal ...]
 //
 // <winamp_dir> must be a portable copy (paths.ini with inidir=<winamp_dir>\Settings). On first use
 // the current Settings folder is saved as Settings.clean; before each skin Settings is restored
-// from it, so every skin starts with its defaults. Output: <out_dir>\<skin>\NN_<title>_WxH.png and
+// from it, so every skin starts with its defaults; the Settings found at the start are put back at the
+// end. A running Winamp is waited for (single instance), or closed with --close-running. Output: <out_dir>\<skin>\NN_<title>_WxH.png and
 // windows.txt (first line "#workarea<TAB>l,t,r,b": the primary work area, which skin scripts read as the
 // viewport; then one line per window: index, class, title, rect, ex-style, child texts). A skin that
 // declares skin.about.group also gets about_WxH.png: that group as Preferences > Skins > Modern Skins >
@@ -143,22 +144,57 @@ struct Found { HWND hwnd; RECT rect; };
 
 // Any winamp.exe running (the user's, or ours still shutting down). Winamp is single-instance: a second
 // one hands its start-up to the running one and quits, which would leave nothing to capture.
-static bool winamp_running() {
+static bool g_close_running = false; // --close-running: ask a running Winamp to close instead of waiting
+
+// which: the running one's PID and path, for the message; pid: its PID.
+static bool winamp_running(std::wstring* which = nullptr, DWORD* pid = nullptr) {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return FindWindowW(L"Winamp v1.x", nullptr) != nullptr;
     PROCESSENTRY32W pe{};
     pe.dwSize = sizeof(pe);
     bool found = false;
-    for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe))
+    for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe)) {
         found = _wcsicmp(pe.szExeFile, L"winamp.exe") == 0;
+        if (found && pid) *pid = pe.th32ProcessID;
+        if (found && which) {
+            wchar_t path[MAX_PATH] = L"?";
+            DWORD n = MAX_PATH;
+            if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID)) {
+                QueryFullProcessImageNameW(h, 0, path, &n);
+                CloseHandle(h);
+            }
+            *which = L"PID " + std::to_wstring(pe.th32ProcessID) + L", " + path;
+        }
+    }
     CloseHandle(snap);
     return found || FindWindowW(L"Winamp v1.x", nullptr) != nullptr || FindWindowW(L"WinampPortable", nullptr) != nullptr;
 }
 
-// Waits (up to 10 minutes) for a running Winamp to be closed; false if it stays.
+// Asks a Winamp to close as its own Close does (WM_CLOSE to its main window, so it saves its settings).
+static void close_winamp(DWORD pid) {
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        DWORD p = 0;
+        GetWindowThreadProcessId(h, &p);
+        wchar_t cls[64] = {};
+        GetClassNameW(h, cls, 64);
+        if (p == static_cast<DWORD>(lp) && (wcscmp(cls, L"Winamp v1.x") == 0 || wcscmp(cls, L"WinampPortable") == 0))
+            PostMessageW(h, WM_CLOSE, 0, 0);
+        return TRUE;
+    }, static_cast<LPARAM>(pid));
+}
+
+// Waits (up to 10 minutes) for a running Winamp to be closed (with --close-running, asks it to close
+// first); false if it stays.
 static bool wait_for_no_winamp() {
-    if (!winamp_running()) return true;
-    fwprintf(stderr, L"Winamp is running: close it to continue (waiting)...\n");
+    std::wstring which;
+    DWORD pid = 0;
+    if (!winamp_running(&which, &pid)) return true;
+    if (g_close_running) {
+        fwprintf(stderr, L"Winamp is running (%ls): closing it...\n", which.c_str());
+        close_winamp(pid);
+    } else {
+        fwprintf(stderr, L"Winamp is running (%ls): close it to continue (waiting)...\n", which.c_str());
+    }
     for (int i = 0; i < 600; ++i) {
         Sleep(1000);
         if (!winamp_running()) {
@@ -491,7 +527,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) {
-        fwprintf(stderr, L"usage: winamp_capture <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [skin.wal ...]\n");
+        fwprintf(stderr, L"usage: winamp_capture <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--close-running] [skin.wal ...]\n");
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -514,6 +550,8 @@ int wmain(int argc, wchar_t** argv) {
                 if (f.size() < 8) continue;
                 g_plan[f[0]].push_back({f[1], f[2], f[4], f[5] == L"dblclick", _wtoi(f[6].c_str()), _wtoi(f[7].c_str())});
             }
+        } else if (a == L"--close-running") {
+            g_close_running = true;
         } else if (a == L"--list" && i + 1 < argc) {
             std::wifstream l{fs::path(argv[++i])};
             for (std::wstring s; std::getline(l, s);) {
@@ -529,6 +567,12 @@ int wmain(int argc, wchar_t** argv) {
         return 2;
     }
     std::error_code ec;
+    // The Settings as they are now (after a running Winamp has saved them), put back at the end.
+    if (!wait_for_no_winamp()) return 1;
+    const fs::path kept = winamp / L"Settings.before-capture";
+    fs::remove_all(kept, ec);
+    fs::copy(winamp / L"Settings", kept, fs::copy_options::recursive, ec);
+    if (ec) { fwprintf(stderr, L"can't save Settings.before-capture\n"); return 1; }
     if (!fs::exists(winamp / L"Settings.clean")) {
         fs::copy(winamp / L"Settings", winamp / L"Settings.clean", fs::copy_options::recursive, ec);
         if (ec) { fwprintf(stderr, L"can't save Settings.clean\n"); return 1; }
@@ -537,8 +581,9 @@ int wmain(int argc, wchar_t** argv) {
     fs::create_directories(out, ec);
     for (const auto& s : skins)
         if (!run_skin(winamp, fs::absolute(s), out, wait_ms)) break;
-    // Leave the last skin's state out of the user's next normal run.
+    // Leave the last skin's state out of the user's next normal run: the Settings found at the start.
     fs::remove_all(winamp / L"Settings", ec);
-    fs::copy(winamp / L"Settings.clean", winamp / L"Settings", fs::copy_options::recursive, ec);
+    fs::copy(kept, winamp / L"Settings", fs::copy_options::recursive, ec);
+    if (!ec) fs::remove_all(kept, ec);
     return 0;
 }

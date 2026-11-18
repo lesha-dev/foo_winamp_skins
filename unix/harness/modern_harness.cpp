@@ -126,6 +126,8 @@ std::wstring sanitize(std::string s) {
 int single(const std::wstring& skin, const std::wstring& out, double secs) {
     FakeHost host;
     // TITLE=<text>: the playing title. WORKAREA=<w>x<h>: the primary work area (skins size to it).
+    if (getenv("IDLE")) host.idle = true; // IDLE=1: nothing loaded, as in the Winamp captures
+    if (const char* st = getenv("STATUS")) host.status = atoi(st); // STATUS=0/1/3: stopped, playing, paused
     if (const char* t = getenv("TITLE")) host.title_text = widen(t);
     if (const char* ps = getenv("POS")) host.pos_ms = atoi(ps); // POS=<ms>, LEN=<ms>: playback position and length
     if (const char* ls = getenv("LEN")) host.len_ms = atoi(ls);
@@ -529,7 +531,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             for (const auto& c : caps)
                 if (std::string a = winamp_window_alias(c.title); !a.empty()) open_aliases.insert(a);
             sync_toggle_buttons(e, open_aliases);
-            run_for(e, 0.5, true);
+            run_for(e, 4.0, true); // as long as winamp_capture lets Winamp run before capturing (--wait 4)
             const std::wstring skin_out = out + L"\\" + name;
             CreateDirectoryW(skin_out.c_str(), nullptr);
             double worst = 0, total_diff = 0, total_px = 0;
@@ -541,9 +543,14 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     lines += buf;
                     continue;
                 }
-                // the layout of the captured size if the container has one (e.g. a shaded state)
-                for (const auto& l : m->layouts)
-                    if (l.get() != m->current && l->width() == c->w && l->height() == c->h) m->switch_to(l.get());
+                // the layout of the captured size if the container has one (e.g. a shaded state), unless the current
+                // one already has it (a skin's modes can share a size)
+                if (!m->current || m->current->width() != c->w || m->current->height() != c->h)
+                    for (const auto& l : m->layouts)
+                        if (l.get() != m->current && l->width() == c->w && l->height() == c->h) {
+                            m->switch_to(l.get());
+                            break;
+                        }
                 // else the captured size, as the real UI restores a window the user resized (the layout's
                 // minimum/maximum still apply)
                 if (m->current && (m->current->width() != c->w || m->current->height() != c->h)) m->current->set_size(c->w, c->h);
