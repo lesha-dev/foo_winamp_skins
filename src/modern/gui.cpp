@@ -86,6 +86,9 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "visible") visible = parse_bool(v, true);
     else if (n == "alpha") alpha = clamp255(parse_int(v, 255));
     else if (n == "ghost") ghost = parse_bool(v);
+    // Wasabi's drop type for drags between its own windows ("pldr": Winamp3's playlist); Winamp 5 registers
+    // no handler for any, so it does nothing there (file drops reach every window through gen_ff's default).
+    else if (n == "droptarget") return ignored(n, "no effect in Winamp 5");
     // Shown and set by toggle buttons, checkboxes and sliders (Engine::cfg_get/cfg_set); items we
     // don't have leave them as they are. Reported by Engine::note_cfg_gaps (scripts may declare them).
     else if (n == "cfgattrib") cfgattrib = to_lower(trim(v));

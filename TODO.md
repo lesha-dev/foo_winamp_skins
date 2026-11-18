@@ -50,8 +50,6 @@
       - differs in Flo
 
 - Flo Mode 2 is not stored between sessions
-- dots around focused item in playlist
-- text color of focused item
 
 ## Common features
 - [x] snap while resizing
