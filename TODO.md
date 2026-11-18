@@ -2,7 +2,6 @@
 
 ## Now
 - Main Window
-      - visualization differs
       - shortcuts
 - Lock UI
 - Settings
@@ -10,11 +9,6 @@
       - font size
       - Check bold font on bigger sizes
       - Check W's
-      - Selected skin options
-- Click on Time Menu (elapsed/remaining)
-- Sync with classic features
-- Sync with W sources
-- Window thumbnail: controls
 - window checklist:
       - all buttons
       - tooltips
@@ -30,22 +24,6 @@
       - themes
       - subskins
       - header reaction
-- Support actions:
-      - Window menus:
-            - SYSMENU is the main Winamp menu.
-            - CONTROLMENU is the window options menu.
-      - Winamp's menubar menus:
-            - WA5FILEMENU
-            - WA5PLAYMENU
-            - WA5OPTIONSMENU
-            - WA5WINDOWSMENU
-            - WA5HELPMENU
-            - WA5PEFILEMENU, WA5PEPLAYLISTMENU, WA5PESORTMENU, WA5PEHELPMENU (playlist editor)
-            - WA5MLFILEMENU, WA5MLVIEWMENU, WA5MLHELPMENU (media library)
-      - Others:
-            - VIS_Menu
-            - trackmenu
-            - ML_SendTo
 - Font smoothing
 
 ## Common features
