@@ -149,7 +149,9 @@ const XmlNode& Engine::generic_container(bool status) {
         return n;
     };
     auto holder = node("windowholder", {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"}, {"hold", "@ALL@"}});
-    auto layout = node("layout", {{"id", "normal"}, {"minimum_w", "150"}, {"minimum_h", "100"}, {"default_w", "300"}, {"default_h", "300"}});
+    // As Winamp's built-in resizable_status/nostatus containers (freeform/xml/wasabi/xml/components.xml):
+    // minimum 275x116 at 275,0; no size given, so BaseWnd's suggested 320x200.
+    auto layout = node("layout", {{"id", "normal"}, {"minimum_w", "275"}, {"minimum_h", "116"}, {"default_w", "320"}, {"default_h", "200"}});
     const bool has_status = m_skin->groupdef("wasabi.standardframe.statusbar") != nullptr;
     const bool has_plain = m_skin->groupdef("wasabi.standardframe.nostatusbar") != nullptr;
     const char* frame = (status ? has_status : !has_plain && has_status) ? "wasabi:standardframe:status"
@@ -166,7 +168,7 @@ const XmlNode& Engine::generic_container(bool status) {
     } else {
         layout->children.push_back(std::move(holder));
     }
-    m_generic[status] = node("container", {{"id", "fb2k.component"}, {"dynamic", "1"}});
+    m_generic[status] = node("container", {{"id", "fb2k.component"}, {"dynamic", "1"}, {"default_x", "275"}, {"default_y", "0"}});
     m_generic[status]->children.push_back(std::move(layout));
     return *m_generic[status];
 }

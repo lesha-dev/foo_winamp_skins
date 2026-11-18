@@ -847,6 +847,7 @@ private:
         Layout* l = w.layout;
         m_engine->render(*l, w.surface);
         w.dirty = false;
+        paint_playlist_area(w);
         const int sw = w.surface.width(), sh = w.surface.height();
         BITMAPINFO bi{};
         bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
@@ -873,6 +874,25 @@ private:
         }
         DeleteDC(mem);
         ReleaseDC(nullptr, screen);
+    }
+
+    // As Winamp's playlist, which fills its whole area: the window holder's rect, down to the frame's
+    // status bar, in the list's background, under our list, scrollbar and button bar (the gaps between
+    // them would otherwise show the desktop where the frame has no art).
+    void paint_playlist_area(LayoutWindow& w) {
+        bool any = false;
+        for (const auto& e : w.embedded) any |= e.playlist;
+        if (!any) return;
+        const COLORREF bg = list_colors().background;
+        const uint32_t fill = premul(255, GetRValue(bg), GetGValue(bg), GetBValue(bg));
+        for (const auto& e : w.embedded) {
+            GuiObject* h = e.holder.get();
+            if (!e.playlist || !h || !h->alive() || !h->is_visible()) continue;
+            RECT r = h->rect();
+            if (GuiObject* st = e.status.get(); st && st->alive() && st->is_visible() && st->width() > 0)
+                r.bottom = std::max(r.bottom, st->rect().top);
+            w.surface.fill(r, fill);
+        }
     }
 
     POINT cursor_pos() override {
@@ -1463,11 +1483,13 @@ private:
         uint32_t wb;
         if (uint32_t v; has("wasabi.window.background", v)) wb = swap(v);
         else if (const BitmapRef bt = skin.bitmap("wasabi.basetexture")) wb = bt.pixel(0, 0);
-        else wb = GetSysColor(COLOR_WINDOWFRAME);
+        else wb = 0xFF353535; // Winamp's own wasabi.basetexture (system-elements.xml): its first pixel
 
         const bool interpolate = skin.format_version() * 10 < 10;
         uint32_t text, cur, bg, selbg, v;
-        bg = (has("wasabi.list.background", v) ? v : swap(bitmap_color("wasabi.list.background"))) & 0xFFFFFF;
+        // Without the skin's wasabi.list.background: Winamp's own (system-elements.xml), black there.
+        bg = (has("wasabi.list.background", v) ? v
+              : skin.bitmap("wasabi.list.background") ? swap(bitmap_color("wasabi.list.background")) : 0xFF000000) & 0xFFFFFF;
         text = (has("wasabi.list.text", v) ? v : color("wasabi.edit.text")) & 0xFFFFFF;
         if (interpolate) {
             uint32_t t = text;

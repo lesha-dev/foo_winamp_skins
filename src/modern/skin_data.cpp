@@ -53,6 +53,46 @@ void apply_gamma(Bitmap& b, const GammaGroup& g) {
 
 std::unique_ptr<SkinData> SkinData::load(const std::wstring& path, const std::wstring& default_path) {
     std::unique_ptr<SkinData> s(new SkinData());
+    // Winamp loads its own system colors (Plugins/freeform/xml/wasabi/xml/system-colors.xml) before
+    // every skin: the values, under the default skin's and the skin's own definitions.
+    static const struct {
+        const char* id;
+        COLORREF color;
+        const char* gammagroup;
+    } system_colors[] = {
+        {"wasabi.tree.text", RGB(196, 255, 196), "text"},
+        {"wasabi.tree.selected", RGB(0, 0, 128), "text backgrounds"},
+        {"wasabi.tree.hiliteddrop", RGB(0, 64, 128), ""},
+        {"wasabi.list.text", RGB(196, 255, 196), "text"},
+        {"wasabi.list.item.selected", RGB(0, 0, 128), "text backgrounds"},
+        {"wasabi.list.item.focused", RGB(0, 0, 128), "text backgrounds"},
+        {"wasabi.list.column.background", RGB(102, 102, 102), "text backgrounds"},
+        {"wasabi.list.column.text", RGB(255, 255, 255), "text"},
+        {"wasabi.list.item.selected.fg", RGB(255, 255, 255), "text"},
+        {"wasabi.list.column.separator", RGB(128, 128, 128), ""},
+        {"wasabi.itemlist.outline.current", RGB(255, 255, 0), ""},
+        {"wasabi.itemlist.outline.focus", RGB(0, 128, 128), ""},
+        {"wasabi.itemlist.selborder", RGB(64, 64, 196), ""},
+        {"wasabi.msgbox.background", RGB(32, 32, 32), "backgrounds"},
+        {"wasabi.textbar.text", RGB(248, 248, 248), "text"},
+        {"wasabi.textbar.background", RGB(32, 32, 32), "text backgrounds"},
+        {"wasabi.button.text", RGB(0, 0, 0), "text"},
+        {"wasabi.button.hilitetext", RGB(0, 240, 0), "text"},
+        {"wasabi.button.dimmedtext", RGB(64, 64, 64), "text"},
+        {"wasabi.popup.text", RGB(0, 0, 0), "text"},
+        {"wasabi.popup.hilitetext", RGB(255, 255, 255), "text"},
+        {"wasabi.popup.dimmedtext", RGB(64, 64, 64), "text"},
+        {"wasabi.component.title.foreground", RGB(255, 255, 255), "text"},
+        {"wasabi.component.title.border", RGB(1, 1, 1), "text backgrounds"},
+        {"wasabi.labelwnd.foreground", RGB(220, 220, 220), "text"},
+        {"wasabi.labelwnd.background", RGB(0, 0, 0), "text backgrounds"},
+        {"wasabi.edit.selection", RGB(127, 127, 127), "text backgrounds"},
+        {"wasabi.edit.text", RGB(196, 255, 196), "text"},
+        {"wasabi.edit.background", RGB(0, 0, 0), "text backgrounds"},
+        {"wasabi.text.color", RGB(255, 255, 255), "text"},
+        {"wasabi.text.color.inverse", RGB(0, 0, 0), "text inverse"},
+    };
+    for (const auto& c : system_colors) s->m_colors[c.id] = ColorDef{c.color, c.gammagroup};
     s->m_archive = Archive::load(path);
     if (!default_path.empty() && _wcsicmp(default_path.c_str(), path.c_str()) != 0) {
         try {
@@ -175,6 +215,131 @@ void SkinData::expand(XmlNode& node, int depth) {
     }
 }
 
+namespace {
+// Winamp's system element aliases (Plugins/freeform/xml/wasabi/xml/system-element-aliases.xml, always
+// loaded): a skin's <bitmap>/<color> with an old id is stored under the new one (skinelem.cpp), so e.g.
+// a skin's studio.list.text replaces Winamp's wasabi.list.text.
+const std::pair<const char*, const char*> g_system_aliases[] = {
+    {"studio.basetexture", "wasabi.basetexture"},
+    {"studio.framewnd.verticaldivider", "wasabi.framewnd.verticaldivider"},
+    {"studio.framewnd.verticalgrabber", "wasabi.framewnd.verticalgrabber"},
+    {"studio.framewnd.horizontaldivider", "wasabi.framewnd.horizontaldivider"},
+    {"studio.framewnd.horizontalgrabber", "wasabi.framewnd.horizontalgrabber"},
+    {"studio.framewnd.windowshade", "wasabi.framewnd.windowshade"},
+    {"studio.list.background", "wasabi.list.background"},
+    {"sutdio.list.background", "wasabi.list.background"},
+    {"studio.tree.background", "wasabi.tree.background"},
+    {"studio.tree.tab.closed", "wasabi.tree.tab.closed"},
+    {"studio.tree.tab.open", "wasabi.tree.tab.open"},
+    {"studio.tree.link.top.bottom", "wasabi.tree.link.top.bottom"},
+    {"studio.tree.link.top.right", "wasabi.tree.link.top.right"},
+    {"studio.tree.link.top.rightbottom", "wasabi.tree.link.top.rightbottom"},
+    {"studio.tree.link.tab.top.bottom", "wasabi.tree.link.tab.top.bottom"},
+    {"studio.tree.link.tab.top.right", "wasabi.tree.link.tab.top.right"},
+    {"studio.tree.link.tab.top.rightbottom", "wasabi.tree.link.tab.top.rightbottom"},
+    {"studio.scrollbar.horizontal.left", "wasabi.scrollbar.horizontal.left"},
+    {"studio.scrollbar.horizontal.left.hilite", "wasabi.scrollbar.horizontal.left.hover"},
+    {"studio.scrollbar.horizontal.left.pressed", "wasabi.scrollbar.horizontal.left.pressed"},
+    {"studio.scrollbar.horizontal.right", "wasabi.scrollbar.horizontal.right"},
+    {"studio.scrollbar.horizontal.right.hilite", "wasabi.scrollbar.horizontal.right.hover"},
+    {"studio.scrollbar.horizontal.right.pressed", "wasabi.scrollbar.horizontal.right.pressed"},
+    {"studio.scrollbar.horizontal.button", "wasabi.scrollbar.horizontal.button"},
+    {"studio.scrollbar.horizontal.button.hilite", "wasabi.scrollbar.horizontal.button.hover"},
+    {"studio.scrollbar.horizontal.button.pressed", "wasabi.scrollbar.horizontal.button.pressed"},
+    {"studio.scrollbar.vertical.left", "wasabi.scrollbar.vertical.left"},
+    {"studio.scrollbar.vertical.left.hilite", "wasabi.scrollbar.vertical.left.hover"},
+    {"studio.scrollbar.vertical.left.pressed", "wasabi.scrollbar.vertical.left.pressed"},
+    {"studio.scrollbar.vertical.right", "wasabi.scrollbar.vertical.right"},
+    {"studio.scrollbar.vertical.right.hilite", "wasabi.scrollbar.vertical.right.hover"},
+    {"studio.scrollbar.vertical.right.pressed", "wasabi.scrollbar.vertical.right.pressed"},
+    {"studio.scrollbar.vertical.button", "wasabi.scrollbar.vertical.button"},
+    {"studio.scrollbar.vertical.button.hilite", "wasabi.scrollbar.vertical.button.hover"},
+    {"studio.scrollbar.vertical.button.pressed", "wasabi.scrollbar.vertical.button.pressed"},
+    {"studio.label.upperleft", "wasabi.label.top.left"},
+    {"studio.label.top", "wasabi.label.top"},
+    {"studio.label.upperright", "wasabi.label.top.right"},
+    {"studio.label.left", "wasabi.label.left"},
+    {"studio.label.middle", "wasabi.label.middle"},
+    {"studio.label.right", "wasabi.label.right"},
+    {"studio.label.lowerleft", "wasabi.label.bottom.left"},
+    {"studio.label.bottom", "wasabi.label.bottom"},
+    {"studio.label.lowerright", "wasabi.label.bottom.right"},
+    {"studio.button.upperleft", "wasabi.button.top.left"},
+    {"studio.button.top", "wasabi.button.top"},
+    {"studio.button.upperright", "wasabi.button.top.right"},
+    {"studio.button.left", "wasabi.button.left"},
+    {"studio.button.middle", "wasabi.button.middle"},
+    {"studio.button.right", "wasabi.button.right"},
+    {"studio.button.lowerleft", "wasabi.button.bottom.left"},
+    {"studio.button.bottom", "wasabi.button.bottom"},
+    {"studio.button.lowerright", "wasabi.button.bottom.right"},
+    {"studio.button.pressed.upperleft", "wasabi.button.pressed.top.left"},
+    {"studio.button.pressed.top", "wasabi.button.pressed.top"},
+    {"studio.button.pressed.upperright", "wasabi.button.pressed.top.right"},
+    {"studio.button.pressed.left", "wasabi.button.pressed.left"},
+    {"studio.button.pressed.middle", "wasabi.button.pressed.middle"},
+    {"studio.button.pressed.right", "wasabi.button.pressed.right"},
+    {"studio.button.pressed.lowerleft", "wasabi.button.pressed.bottom.left"},
+    {"studio.button.pressed.bottom", "wasabi.button.pressed.bottom"},
+    {"studio.button.pressed.lowerright", "wasabi.button.pressed.bottom.right"},
+    {"studio.button.checkmark", "wasabi.popup.menu.check"},
+    {"studio.popup.submenuicon", "wasabi.popup.menu.submenu"},
+    {"studio.popup.seperator", "wasabi.popup.menu.seperator"},
+    {"studio.popup.background", "wasabi.popup.menu.background"},
+    {"studio.popup.border.topleft", "wasabi.popup.menu.border.topleft"},
+    {"studio.popup.border.top", "wasabi.popup.menu.border.top"},
+    {"studio.popup.border.topright", "wasabi.popup.menu.border.topright"},
+    {"studio.popup.border.left", "wasabi.popup.menu.border.left"},
+    {"studio.popup.border.right", "wasabi.popup.menu.border.right"},
+    {"studio.popup.border.bottomleft", "wasabi.popup.menu.border.bottomleft"},
+    {"studio.popup.border.bottom", "wasabi.popup.menu.border.bottom"},
+    {"studio.popup.border.bottomright", "wasabi.popup.menu.border.bottomright"},
+    {"studio.popup.selection.left", "wasabi.popup.menu.selection.left"},
+    {"studio.popup.selection.right", "wasabi.popup.menu.selection.right"},
+    {"studio.popup.selection.center", "wasabi.popup.menu.selection.center"},
+    {"studio.seekbar.left", "wasabi.slider.horizontal.left"},
+    {"studio.seekbar.middle", "wasabi.slider.horizontal.middle"},
+    {"studio.seekbar.right", "wasabi.slider.horizontal.right"},
+    {"studio.seekbar.top", "wasabi.slider.vertical.top"},
+    {"studio.seekbar.middle", "wasabi.slider.horizontal.middle"},
+    {"studio.seekbar.bottom", "wasabi.slider.vertical.bottom"},
+    {"studio.seekbar.button.nonpressed", "wasabi.slider.horizontal.button"},
+    {"studio.seekbar.button.pressed", "wasabi.slider.horizontal.button.pressed"},
+    {"studio.tree.text", "wasabi.tree.text"},
+    {"studio.tree.selected", "wasabi.tree.selected"},
+    {"studio.tree.hiliteddrop", "wasabi.tree.hiliteddrop"},
+    {"studio.list.text", "wasabi.list.text"},
+    {"studio.list.item.selected", "wasabi.list.item.selected"},
+    {"studio.list.item.focused", "wasabi.list.item.focused"},
+    {"studio.list.column.background", "wasabi.list.column.background"},
+    {"studio.list.column.text", "wasabi.list.column.text"},
+    {"studio.list.item.selected.fg", "wasabi.list.item.selected.fg"},
+    {"studio.list.column.separator", "wasabi.list.column.separator"},
+    {"common.itemlist.outline.current", "wasabi.itemlist.outline.current"},
+    {"common.itemlist.outline.focus", "wasabi.itemlist.outline.focus"},
+    {"common.itemlist.selborder", "wasabi.itemlist.selborder"},
+    {"studio.msgbox.background", "wasabi.msgbox.background"},
+    {"studio.textbar.text", "wasabi.textbar.text"},
+    {"studio.textbar.background", "wasabi.textbar.background"},
+    {"studio.button.text", "wasabi.button.text"},
+    {"studio.button.hilitetext", "wasabi.button.hilitetext"},
+    {"studio.button.dimmedtext", "wasabi.button.dimmedtext"},
+    {"studio.popup.text", "wasabi.popup.text"},
+    {"studio.popup.hilitetext", "wasabi.popup.hilitetext"},
+    {"studio.popup.dimmedtext", "wasabi.popup.dimmedtext"},
+    {"studio.component.title.foreground", "wasabi.component.title.foreground"},
+    {"studio.component.title.border", "wasabi.component.title.border"},
+    {"common.labelwnd.foreground", "wasabi.labelwnd.foreground"},
+    {"common.labelwnd.background", "wasabi.labelwnd.background"},
+};
+
+const char* system_alias(const std::string& id) {
+    for (const auto& [from, to] : g_system_aliases)
+        if (id == from) return to;
+    return nullptr;
+}
+} // namespace
+
 void SkinData::read_elements(const XmlNode& elements) {
     for (const auto& cp : elements.children) {
         const XmlNode& c = *cp;
@@ -194,6 +359,10 @@ void SkinData::read_elements(const XmlNode& elements) {
             d.w = c.get_int("w", -1);
             d.h = c.get_int("h", -1);
             d.gammagroup = to_lower(c.get("gammagroup"));
+            if (const char* to = system_alias(id)) {
+                m_bitmaps[to] = d;
+                if (!m_base) m_aliases.erase(to);
+            }
             m_bitmaps[id] = std::move(d);
             if (!m_base) m_aliases.erase(id); // the skin's own bitmap beats a default-skin alias
         } else if (c.tag == "bitmapfont") {
@@ -220,6 +389,10 @@ void SkinData::read_elements(const XmlNode& elements) {
             ColorDef d;
             if (!parse_rgb(c.get("value"), d.color)) continue;
             d.gammagroup = to_lower(c.get("gammagroup"));
+            if (const char* to = system_alias(id)) {
+                m_colors[to] = d;
+                if (!m_base) m_aliases.erase(to);
+            }
             m_colors[id] = std::move(d);
             if (!m_base) m_aliases.erase(id);
         } else if (c.tag == "cursor") {
