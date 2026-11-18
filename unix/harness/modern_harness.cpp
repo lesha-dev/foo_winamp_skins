@@ -588,6 +588,28 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                          wa.width(), wa.height(), ours.width(), ours.height(), share * 100);
                 lines += buf;
             }
+            // The skin's About page (winamp_capture's about_WxH.png): skin.about.group drawn at that size.
+            WIN32_FIND_DATAW afd;
+            HANDLE ah = FindFirstFileW((cap_dir + L"\\about_*.png").c_str(), &afd);
+            if (ah != INVALID_HANDLE_VALUE) {
+                FindClose(ah);
+                Surface wa, ours;
+                if (read_png(cap_dir + L"\\" + afd.cFileName, wa)) {
+                    char buf[512];
+                    if (e.render_group("skin.about.group", wa.width(), wa.height(), ours)) {
+                        const double share = compare_images(wa, ours, skin_out + L"\\about.png");
+                        worst = std::max(worst, share);
+                        const double px = double(wa.width()) * wa.height();
+                        total_diff += share * px;
+                        total_px += px;
+                        snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", "[about]", "skin.about.group", wa.width(),
+                                 wa.height(), ours.width(), ours.height(), share * 100);
+                    } else {
+                        snprintf(buf, sizeof buf, "  %-28s skin.about.group not drawn\n", "[about]");
+                    }
+                    lines += buf;
+                }
+            }
             char head[256];
             snprintf(head, sizeof head, ": %.1f%% of all pixels differ, worst window %.1f%%\n", total_px ? total_diff / total_px * 100 : 0.0, worst * 100);
             results.push_back({worst, block + head + lines});

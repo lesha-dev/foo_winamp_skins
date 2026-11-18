@@ -7,10 +7,13 @@
 // the current Settings folder is saved as Settings.clean; before each skin Settings is restored
 // from it, so every skin starts with its defaults. Output: <out_dir>\<skin>\NN_<title>_WxH.png and
 // windows.txt (first line "#workarea<TAB>l,t,r,b": the primary work area, which skin scripts read as the
-// viewport; then one line per window: index, class, title, rect, ex-style, child texts).
+// viewport; then one line per window: index, class, title, rect, ex-style, child texts). A skin that
+// declares skin.about.group also gets about_WxH.png: that group as Preferences > Skins > Modern Skins >
+// Current skin shows it.
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <commctrl.h>
 #include <tlhelp32.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -149,7 +152,7 @@ static bool winamp_running() {
     for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe))
         found = _wcsicmp(pe.szExeFile, L"winamp.exe") == 0;
     CloseHandle(snap);
-    return found || FindWindowW(L"Winamp v1.x", nullptr) != nullptr;
+    return found || FindWindowW(L"Winamp v1.x", nullptr) != nullptr || FindWindowW(L"WinampPortable", nullptr) != nullptr;
 }
 
 // Waits (up to 10 minutes) for a running Winamp to be closed; false if it stays.
@@ -209,6 +212,22 @@ struct ModeClick {
 };
 static std::map<std::wstring, std::vector<ModeClick>> g_plan; // by skin file stem
 
+// Winamp's start-up prompts that would block it (e.g. ml_pmp asking whether a removable drive is a portable
+// player): answered No.
+static void dismiss_prompts(DWORD pid) {
+    std::vector<Found> wins;
+    std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
+    EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
+    for (const auto& f : wins) {
+        wchar_t cls[64] = {};
+        GetClassNameW(f.hwnd, cls, 64);
+        if (wcscmp(cls, L"#32770") != 0 || window_text(f.hwnd) != L"Winamp Portable Music Player Support") continue;
+        if (HWND no = GetDlgItem(f.hwnd, IDNO)) SendMessageW(no, BM_CLICK, 0, 0);
+        else PostMessageW(f.hwnd, WM_CLOSE, 0, 0);
+    }
+    if (!wins.empty()) Sleep(300);
+}
+
 // Settings restored, the skin selected, Winamp started and given wait_ms to show its windows.
 static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms, PROCESS_INFORMATION& pi) {
     if (!wait_for_no_winamp()) return false;
@@ -233,6 +252,7 @@ static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms
     }
     WaitForInputIdle(pi.hProcess, 10000);
     Sleep(static_cast<DWORD>(wait_ms));
+    dismiss_prompts(pi.dwProcessId);
     return true;
 }
 
@@ -295,6 +315,99 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
     printf("%s: %d modes\n", utf8(skin_src.filename().wstring()).c_str(), n);
 }
 
+// Descendants of a window, depth first.
+static void descendants(HWND parent, std::vector<HWND>& out) {
+    for (HWND c = GetWindow(parent, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) {
+        out.push_back(c);
+        descendants(c, out);
+    }
+}
+
+static std::wstring class_of(HWND h) {
+    wchar_t cls[64] = {};
+    GetClassNameW(h, cls, 64);
+    return cls;
+}
+
+// The skin's About page (gen_ff's "Current skin" tab, which hosts skin.about.group when the skin declares
+// it, else shows the skin info as text): Preferences opened, each tree item selected until gen_ff's page
+// (its 5-tab control) shows, its last tab picked, and the Wasabi window in it saved as about_WxH.png.
+static void capture_about(DWORD pid, const fs::path& out) {
+    // Winamp's main window (hidden while a modern skin runs)
+    std::pair<DWORD, HWND> m{pid, nullptr};
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto* mm = reinterpret_cast<std::pair<DWORD, HWND>*>(lp);
+        DWORD p = 0;
+        GetWindowThreadProcessId(h, &p);
+        const std::wstring c = class_of(h); // a portable build's is WinampPortable
+        if (p == mm->first && (c == L"Winamp v1.x" || c == L"WinampPortable")) { mm->second = h; return FALSE; }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&m));
+    HWND main = m.second;
+    if (!main) { fwprintf(stderr, L"  about: no Winamp main window\n"); return; }
+    PostMessageW(main, WM_COMMAND, 40012, 0); // WINAMP_OPTIONS_PREFS
+    HWND prefs = nullptr, tree = nullptr;
+    for (int i = 0; i < 50 && !tree; ++i) {
+        Sleep(100);
+        std::vector<Found> wins;
+        std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
+        EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
+        for (const auto& f : wins) {
+            if (class_of(f.hwnd) != L"#32770") continue; // the Preferences dialog, not the library's tree
+            std::vector<HWND> kids;
+            descendants(f.hwnd, kids);
+            for (HWND k : kids)
+                if (class_of(k) == L"SysTreeView32") { prefs = f.hwnd; tree = k; break; }
+            if (tree) break;
+        }
+    }
+    if (!tree) { fwprintf(stderr, L"  no Preferences window\n"); return; }
+    // every item, depth first (handles only: nothing to read from Winamp's memory)
+    std::vector<HTREEITEM> items;
+    std::vector<HTREEITEM> stack{reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, TVGN_ROOT, 0))};
+    while (!stack.empty() && items.size() < 300) {
+        HTREEITEM it = stack.back();
+        stack.pop_back();
+        for (; it; it = reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, TVGN_NEXT, reinterpret_cast<LPARAM>(it)))) {
+            items.push_back(it);
+            SendMessageW(tree, TVM_EXPAND, TVE_EXPAND, reinterpret_cast<LPARAM>(it));
+            if (auto child = reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CHILD, reinterpret_cast<LPARAM>(it))))
+                stack.push_back(child);
+        }
+    }
+    bool page = false, shown = false;
+    for (HTREEITEM it : items) {
+        SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, reinterpret_cast<LPARAM>(it));
+        Sleep(150);
+        std::vector<HWND> kids;
+        descendants(prefs, kids);
+        HWND tab = nullptr;
+        for (HWND k : kids)
+            if (IsWindowVisible(k) && class_of(k) == L"SysTabControl32" && SendMessageW(k, TCM_GETITEMCOUNT, 0, 0) == 5) tab = k;
+        if (!tab) continue;
+        page = true;
+        SendMessageW(tab, TCM_SETCURFOCUS, 4, 0); // "Current skin" (selects and notifies)
+        Sleep(1000);
+        kids.clear();
+        descendants(prefs, kids);
+        for (HWND k : kids)
+            if (IsWindowVisible(k) && class_of(k) == L"BaseWindow_RootWnd") {
+                RECT r;
+                GetWindowRect(k, &r);
+                wchar_t name[64];
+                swprintf(name, 64, L"about_%ldx%ld.png", r.right - r.left, r.bottom - r.top);
+                bool from_screen = false;
+                if (capture(k, r, (out / name).wstring(), from_screen)) printf("  about page %ldx%ld\n", r.right - r.left, r.bottom - r.top);
+                shown = true;
+                break;
+            }
+        break;
+    }
+    if (!page) fwprintf(stderr, L"  about: Modern Skins page not found among %zu Preferences pages\n", items.size());
+    else if (!shown) printf("  about: the skin has no about group\n");
+    PostMessageW(prefs, WM_CLOSE, 0, 0);
+}
+
 static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs::path& out_root, int wait_ms) {
     if (!wait_for_no_winamp()) return false;
     const fs::path settings = winamp / L"Settings", clean = winamp / L"Settings.clean";
@@ -323,6 +436,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     }
     WaitForInputIdle(pi.hProcess, 10000);
     Sleep(static_cast<DWORD>(wait_ms));
+    dismiss_prompts(pi.dwProcessId);
 
     std::vector<Found> wins;
     std::pair<DWORD, std::vector<Found>*> ctx{pi.dwProcessId, &wins};
@@ -365,6 +479,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         ++n;
     }
     printf("%s: %d windows\n", utf8(skin_src.filename().wstring()).c_str(), n);
+    capture_about(pi.dwProcessId, out);
 
     TerminateProcess(pi.hProcess, 0);
     WaitForSingleObject(pi.hProcess, 10000);
