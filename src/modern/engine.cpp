@@ -200,6 +200,9 @@ void Engine::start() {
 
     // Scripts: group scripts (inner groups first), then skin-level ones. Scripts may add containers.
     const std::vector<Ref<Container>> initial = m_containers;
+    // Each window in the layout it showed last time, before the scripts look at it.
+    for (const auto& c : initial)
+        if (Layout* l = c->get_layout(m_host.initial_layout(c->id)); l && !c->visible) c->current = l;
     for (const auto& c : initial) {
         const std::vector<Ref<Layout>> layouts = c->layouts;
         for (const auto& l : layouts) start_scripts(*l);

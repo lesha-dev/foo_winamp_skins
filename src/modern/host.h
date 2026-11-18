@@ -66,6 +66,8 @@ public:
     virtual void hide_layout(Layout*) {}
     // Whether a container opens when the skin starts: its saved state, else the skin's default_visible.
     virtual bool initial_visible(const std::string& /*container_id*/, bool def) { return def; }
+    // The layout a window showed last time (Wasabi keeps it per container); empty: the first one.
+    virtual std::string initial_layout(const std::string& /*container_id*/) { return {}; }
     virtual void invalidate(Layout*) {}
     virtual void layout_geometry_changed(Layout*) {} // position or size changed by the skin
     virtual void color_theme_changed() {} // after the skin's windows were recolored

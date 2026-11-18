@@ -466,6 +466,12 @@ private:
         return saved.empty() ? def : saved == L"1";
     }
 
+    std::wstring layout_key(const std::string& id) const { return L"layout:" + skin_key() + widen(id); }
+
+    std::string initial_layout(const std::string& id) override {
+        return pfc::stringcvt::string_utf8_from_wide(m_store.get(layout_key(id), L"").c_str()).get_ptr();
+    }
+
     void save_open_windows() {
         for (const auto& c : m_engine->containers())
             if (keeps_open_state(*c)) m_store.set(open_key(c->id), c->visible ? L"1" : L"0");
@@ -489,6 +495,7 @@ private:
         while (recent.size() > remembered_skins) {
             m_store.erase_prefix(L"pos2:" + recent.back() + L":");
             m_store.erase_prefix(L"open:" + recent.back() + L":");
+            m_store.erase_prefix(L"layout:" + recent.back() + L":");
             recent.pop_back();
         }
         std::wstring out;
@@ -504,6 +511,8 @@ private:
     // --- Host: windows ---------------------------------------------------------------------------
 
     void show_layout(Layout* l) override {
+        // As Wasabi (container_<name>|active): the shown layout is the one to open with next time.
+        if (l->container && !l->container->dynamic && !m_unloading) m_store.set(layout_key(l->container->id), widen(l->id));
         auto& w = m_windows[l];
         if (!w) {
             w = std::make_unique<LayoutWindow>();
