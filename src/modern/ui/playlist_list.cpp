@@ -212,10 +212,18 @@ void PlaylistList::paint() {
         RECT lr{tr.left, y, tr.right - (rs.cx ? rs.cx + 4 : 0), y + m_row_h};
         DrawTextW(dc, left.c_str(), int(left.size()), &lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         if (item == focus && has_focus) {
-            RECT fr{0, y, cw, y + m_row_h};
-            SetTextColor(dc, m_colors.text);
-            SetBkColor(dc, m_colors.background);
-            DrawFocusRect(dc, &fr);
+            // A dotted frame in the row's text color (DrawFocusRect XORs it with the row's background,
+            // which turns it e.g. green on a grey selection).
+            const COLORREF fc = selected ? m_colors.selected_text : m_colors.text;
+            const int bottom = y + m_row_h - 1;
+            for (int x = 0; x < cw; ++x) {
+                if ((x + y) & 1) SetPixelV(dc, x, y, fc);
+                if ((x + bottom) & 1) SetPixelV(dc, x, bottom, fc);
+            }
+            for (int yy = y + 1; yy < bottom; ++yy) {
+                if (yy & 1) SetPixelV(dc, 0, yy, fc);
+                if ((cw - 1 + yy) & 1) SetPixelV(dc, cw - 1, yy, fc);
+            }
         }
     }
     if (m_drop_at != SIZE_MAX && m_drop_at >= m_scroll && m_drop_at <= m_scroll + n) {
