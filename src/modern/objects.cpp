@@ -93,13 +93,32 @@ ConfigAttributeObject::ConfigAttributeObject(Engine* e, ConfigItemObject* i, std
     if (m_engine) data = m_engine->host().get_private(L"config:" + item->name, name, L"");
 }
 
+std::string ConfigAttributeObject::key() const { return cfg_key(narrow(item->name), narrow(name)); }
+
 void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
+    // foobar2000's own (Repeat, Shuffle, Always on top): set there, not stored with the skin's.
+    if (m_engine && cfg_attrib_supported(key())) {
+        int cur = 0;
+        const int nv = _wtoi(v.c_str());
+        if (m_engine->host().cfg_attrib(key(), cur) && cur == nv) return;
+        data = v;
+        m_engine->host().set_cfg_attrib(key(), nv);
+        if (notify) m_engine->fire(this, "ondatachanged", nullptr, 0);
+        return;
+    }
     if (v == data) return;
     data = v;
     if (m_engine) {
         m_engine->host().set_private(L"config:" + item->name, name, v);
         if (notify) m_engine->fire(this, "ondatachanged", nullptr, 0);
+        if (declared) m_engine->sync_cfg_objects(); // cfgattrib= buttons linked to it
     }
+}
+
+std::wstring ConfigAttributeObject::get() const {
+    int v = 0;
+    if (m_engine && cfg_attrib_supported(key()) && m_engine->host().cfg_attrib(key(), v)) return std::to_wstring(v);
+    return data;
 }
 
 ConfigAttributeObject* ConfigItemObject::find(const std::wstring& n) const {
@@ -224,8 +243,11 @@ void WasabiObject::on_mouse_up(POINT p, MouseButton b) {
     }
     pressed = false;
     if (kind == "checkbox") {
+        // Linked to a config item we don't have: stays as it is.
+        if (!cfgattrib.empty() && (!m_engine || !m_engine->cfg_known(cfgattrib))) return;
         checked = !checked;
         invalidate();
+        if (!cfgattrib.empty()) m_engine->cfg_set(cfgattrib, checked ? 1 : 0);
         fire("ontoggle", {Value::of_int(checked ? 1 : 0)});
     } else if (kind == "button") {
         fire("onleftclick");

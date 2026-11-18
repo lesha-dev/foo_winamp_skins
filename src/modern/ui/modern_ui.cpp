@@ -1141,16 +1141,15 @@ private:
     // Toggle buttons bound to a window ("action=TOGGLE param=pl") light up while it's open.
     void sync_toggle_buttons() {
         if (!m_engine) return;
+        m_engine->sync_cfg_objects(); // cfgattrib= (as Wasabi's onReloadConfig)
         for (const auto& c : m_engine->containers())
             for (const auto& l : c->layouts) sync_toggle_buttons(*l);
     }
     void sync_toggle_buttons(Group& g) {
         for (const auto& o : g.children) {
             if (auto* b = dynamic_cast<Button*>(o.get())) {
-                int v = 0;
-                if (b->toggle && !b->cfgattrib.empty() && m_engine->host().cfg_attrib(b->cfgattrib, v)) {
-                    b->set_cfg_value(v); // as Wasabi's ToggleButton::onReloadConfig
-                } else if (b->action == "toggle") {
+                if (!b->cfgattrib.empty()) continue; // Engine::sync_cfg_objects
+                if (b->action == "toggle") {
                     Container* t = find_toggle_target(to_lower(b->param));
                     const bool on = t && t->visible;
                     if (b->activated != on) {

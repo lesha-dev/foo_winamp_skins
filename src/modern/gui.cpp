@@ -86,12 +86,9 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "visible") visible = parse_bool(v, true);
     else if (n == "alpha") alpha = clamp255(parse_int(v, 255));
     else if (n == "ghost") ghost = parse_bool(v);
-    else if (n == "cfgattrib") {
-        // Shown and set by toggle buttons (Button::click, the UI's toggle sync); elsewhere not yet.
-        cfgattrib = to_lower(trim(v));
-        if (!cfg_attrib_supported(cfgattrib) || !dynamic_cast<Button*>(this) || !static_cast<Button*>(this)->toggle)
-            unsupported_value(n, v);
-    }
+    // Shown and set by toggle buttons, checkboxes and sliders (Engine::cfg_get/cfg_set); items we
+    // don't have leave them as they are. Reported by Engine::note_cfg_gaps (scripts may declare them).
+    else if (n == "cfgattrib") cfgattrib = to_lower(trim(v));
     else if (n == "move") {
         move = parse_bool(v);
         no_move = !move;
@@ -813,18 +810,16 @@ void Button::set_cfg_value(int v) {
 void Button::click() {
     Ref<ScriptObject> keep(this);
     // Linked to a config item we don't have (e.g. crossfading): the button stays as it is.
-    const bool stays = !cfgattrib.empty() && !cfg_attrib_supported(cfgattrib);
+    const bool stays = !cfgattrib.empty() && (!m_engine || !m_engine->cfg_known(cfgattrib));
     if (toggle && !stays && nstates > 1) {
         set_state((state + 1) % nstates);
-        if (!cfgattrib.empty() && m_engine && cfg_attrib_supported(cfgattrib))
-            m_engine->host().set_cfg_attrib(cfgattrib, activated ? cfgval : 0);
+        if (!cfgattrib.empty()) m_engine->cfg_set(cfgattrib, activated ? cfgval : 0);
         fire("ontoggle", {Value::of_bool(activated)});
         fire("onactivate", {Value::of_int(activated ? 1 : 0)});
     } else if (toggle && !stays) {
         activated = !activated;
         invalidate();
-        if (!cfgattrib.empty() && m_engine && cfg_attrib_supported(cfgattrib))
-            m_engine->host().set_cfg_attrib(cfgattrib, activated ? cfgval : 0);
+        if (!cfgattrib.empty()) m_engine->cfg_set(cfgattrib, activated ? cfgval : 0);
         fire("ontoggle", {Value::of_bool(activated)});
         fire("onactivate", {Value::of_int(activated ? 1 : 0)});
     }
@@ -921,6 +916,10 @@ void Slider::set_position(int pos, bool from_user) {
     invalidate();
     fire("onsetposition", {Value::of_int(pos)});
     if (!from_user || !m_engine) return;
+    if (!cfgattrib.empty()) {
+        m_engine->cfg_set(cfgattrib, pos);
+        return;
+    }
     Host& h = m_engine->host();
     if (action == "volume") h.set_volume(pos);
     else if (action == "pan") {
@@ -936,10 +935,12 @@ void Slider::set_position(int pos, bool from_user) {
 }
 
 void Slider::sync_from_player() {
-    if (!m_engine || action.empty()) return;
+    if (!m_engine || (action.empty() && cfgattrib.empty())) return;
     Host& h = m_engine->host();
     int v = position;
-    if (action == "volume") v = h.volume();
+    if (!cfgattrib.empty()) {
+        if (!m_engine->cfg_get(cfgattrib, v)) return;
+    } else if (action == "volume") v = h.volume();
     else if (action == "pan") v = h.balance();
     else if (action == "seek") {
         // As Winamp's seeker: hidden while there's nothing to seek (stopped, or no length).
@@ -960,6 +961,8 @@ void Slider::sync_from_player() {
 bool Slider::on_mouse_down(POINT p, MouseButton b) {
     GuiObject::on_mouse_down(p, b);
     if (b != MouseButton::left) return true;
+    // Linked to a config item we don't have (e.g. crossfade time): the thumb stays put.
+    if (!cfgattrib.empty() && (!m_engine || !m_engine->cfg_known(cfgattrib))) return true;
     const RECT t = thumb_rect();
     if (vertical ? p.y >= t.top && p.y < t.bottom : p.x >= t.left && p.x < t.right) // grabbed: along the travel only
         drag_offset = vertical ? p.y - t.top : p.x - t.left;

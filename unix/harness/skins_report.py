@@ -50,6 +50,8 @@ for s in sorted(skins,key=str.lower):
         elif e=='load failed': add('load failed')
         elif e.startswith('param unknown: ') and not typo(e[len('param unknown: '):]): add(e[len('param unknown: '):])
         elif e.startswith('param value: '): add(e[len('param value: '):])
+        elif e.startswith('param config: '): add('config '+e[len('param config: '):])
+        elif e.startswith('no-op: '): add(e[len('no-op: '):]+' (no-op)')
     try:
         z=zipfile.ZipFile('skins_modern/'+s);found=set()
         for n in z.namelist():
@@ -73,6 +75,8 @@ f"{ok} have API ok.","",
 "API      ok, or what the skin uses that isn't implemented:",
 "           <tag>          unsupported XML object",
 "           Class.method   script function not implemented",
+"           Class.method (no-op)  script function accepted but does nothing (or a made-up value)",
+"           config {guid};name    Winamp config item a script reads/sets (kept, not applied)",
 "           name (stub)    object accepted but drawn as an empty placeholder",
 "           script errors  the skin's scripts call methods on missing objects",
 "           switchSkin     the skin's scripts switch skins (ignored)",
@@ -92,19 +96,22 @@ kinds=collections.OrderedDict([('unknown','attribute'),('value','value'),('ignor
 use=collections.defaultdict(set)
 for s,es in skins.items():
     for e in es:
-        m=re.match(r'param (unknown|value|ignored): (.*)$',e)
+        m=re.match(r'param (unknown|value|ignored|config): (.*)$',e)
         if m: use[('typo' if m.group(1)=='unknown' and typo(m.group(2)) else m.group(1),m.group(2))].add(s)
         elif e.startswith('warn: unsupported object'): use[('object',e[len('warn: unsupported object '):])].add(s)
         elif e.startswith('not implemented: '): use[('method',e[len('not implemented: '):])].add(s)
-labels={'object':'object','method':'method','unknown':'attribute','value':'value','ignored':'ignored','typo':'typo'}
+        elif e.startswith('no-op: '): use[('noop',e[len('no-op: '):])].add(s)
+labels={'object':'object','method':'method','noop':'no-op','config':'config','unknown':'attribute','value':'value','ignored':'ignored','typo':'typo'}
 items=sorted(use.items(),key=lambda kv:(kv[0][0] in ('ignored','typo'),kv[0][0]=='typo',-len(kv[1]),kv[0][1].lower()))
 u=["Unsupported in modern skins","",
 f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (regenerate with",
 "foo_winamp_skins/unix/harness/skins_report.py). Most used first; ignored ones and typos last.","",
 "object     XML object not supported",
 "method     script function not implemented",
+"no-op      script function accepted but does nothing (or returns a made-up value)",
+"config     Winamp config item a script reads or sets ({guid};name): kept for the skin, not applied",
 "attribute  XML attribute not implemented (set in XML or by setXmlParam)",
-"value      attribute known, this value not handled",
+"value      attribute known, this value not handled (cfgattrib=: the control stays as it is)",
 "ignored    attribute skipped by decision (reason in parentheses)",
 "typo       attribute Winamp doesn't know either (a skin's mistake; not counted in SKINS.txt)","",
 "Skins  Kind       Item",

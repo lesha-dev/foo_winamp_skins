@@ -345,6 +345,81 @@ void Engine::note_toggle_gaps() {
         for (const auto& l : c->layouts) walk(*l);
 }
 
+namespace {
+ConfigAttributeObject* script_cfg_attr(Engine& e, const std::string& key) {
+    const auto sep = key.find(';');
+    if (sep == std::string::npos) return nullptr;
+    ConfigItemObject* item = config_item(e, widen(key.substr(0, sep)), false);
+    ConfigAttributeObject* a = item ? item->find(widen(key.substr(sep + 1))) : nullptr;
+    return a && a->declared ? a : nullptr;
+}
+constexpr wchar_t options_menu_item[] = L"{1828d28f-78dd-4647-8532-eba504b8fc04}"; // skin_declares_options
+} // namespace
+
+bool Engine::cfg_known(const std::string& key) { return cfg_attrib_supported(key) || script_cfg_attr(*this, key); }
+
+bool Engine::cfg_get(const std::string& key, int& value) {
+    if (cfg_attrib_supported(key)) return m_host.cfg_attrib(key, value);
+    ConfigAttributeObject* a = script_cfg_attr(*this, key);
+    if (!a) return false;
+    value = _wtoi(a->data.c_str());
+    return true;
+}
+
+void Engine::cfg_set(const std::string& key, int value) {
+    if (cfg_attrib_supported(key)) m_host.set_cfg_attrib(key, value);
+    else if (ConfigAttributeObject* a = script_cfg_attr(*this, key)) a->set(std::to_wstring(value), true);
+}
+
+void Engine::sync_cfg_objects() {
+    std::function<void(Group&)> walk = [&](Group& g) {
+        for (const auto& c : g.children) {
+            if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+            int v = 0;
+            if (c->cfgattrib.empty() || !cfg_get(c->cfgattrib, v)) continue;
+            if (auto* b = dynamic_cast<Button*>(c.get()); b && b->toggle) b->set_cfg_value(v);
+            else if (auto* w = dynamic_cast<WasabiObject*>(c.get()); w && w->checked != (v != 0)) {
+                w->checked = v != 0;
+                w->invalidate();
+            }
+        }
+    };
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts) walk(*l);
+}
+
+void Engine::note_cfg_gaps() {
+    std::function<void(Group&)> walk = [&](Group& g) {
+        for (const auto& c : g.children) {
+            if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+            if (!c->cfgattrib.empty() && !cfg_known(c->cfgattrib)) note_param_gap("value", *c, "cfgattrib", c->cfgattrib);
+        }
+    };
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts) walk(*l);
+    // Script config attributes read from Winamp's items (not declared by the skin, not ours).
+    for (const auto& [k, o] : config_items) {
+        auto* item = static_cast<ConfigItemObject*>(o.get());
+        if (_wcsicmp(item->name.c_str(), options_menu_item) == 0) continue;
+        for (const auto& a : item->attrs) {
+            const std::string key = a->key();
+            if (!a->declared && !cfg_attrib_supported(key)) m_param_gaps.insert("param config: " + key.substr(0, 80));
+        }
+    }
+}
+
+void Engine::note_noop(const ScriptObject& self, const char* lname) {
+    const std::string key = std::string(self.class_name()) + "." + lname;
+    if (m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 400) log("no-op: " + key);
+}
+
+std::string cfg_key(const std::string& item, const std::string& attr) {
+    std::string i = to_lower(trim(item));
+    if (i == "options") i = "{280876cf-48c0-40bc-8e86-73ce6bb462e5}";              // Wasabi's Options
+    else if (i == "playlist editor") i = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}"; // gen_ff's
+    return i + ";" + to_lower(trim(attr));
+}
+
 bool cfg_attrib_supported(const std::string& key) {
     return key == cfg_always_on_top || key == cfg_repeat || key == cfg_shuffle;
 }

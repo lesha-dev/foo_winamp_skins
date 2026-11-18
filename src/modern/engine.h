@@ -94,6 +94,17 @@ public:
     // Toggle buttons (action="TOGGLE") whose window doesn't exist here: neither a container of the skin
     // nor one of Winamp's own windows we stand in for (window_alias). Reported as param value gaps.
     void note_toggle_gaps();
+    // Batch report: cfgattrib= items and script config attributes (Config.getItem) of Winamp's that
+    // we don't have; call after the scripts ran.
+    void note_cfg_gaps();
+    // A stubbed script function was called (it does nothing, or returns a made-up value).
+    void note_noop(const ScriptObject& self, const char* lname);
+    // Config items ("{guid};name", lowercase) for cfgattrib= and the script config API: foobar2000's
+    // (Host::cfg_attrib) or ones the skin's scripts declared (newAttribute). Unknown: false / ignored.
+    bool cfg_known(const std::string& key);
+    bool cfg_get(const std::string& key, int& value);
+    void cfg_set(const std::string& key, int value);
+    void sync_cfg_objects(); // buttons and checkboxes show their cfgattrib values
 
     // Builds an object (and its subtree) from XML into `parent`. Null for unknown tags.
     GuiObject* create_object(const XmlNode& node, Group* parent);

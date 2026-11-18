@@ -84,6 +84,8 @@ public:
     std::wstring data;
     bool declared = false; // made by newAttribute (getAttribute also creates one, to read)
     void set(const std::wstring& v, bool notify);
+    std::wstring get() const; // foobar2000's value for the items we map, else data
+    std::string key() const;  // "{guid};name", lowercase
 };
 
 class ConfigItemObject : public ScriptObject {
