@@ -256,8 +256,9 @@ void register_system() {
     register_method(cls::System, "eject", FN { UNUSED; e.host().action("eject", "", nullptr); return none(); });
     register_method(cls::System, "getplaylistindex", FN { UNUSED; return num(e.host().playlist_index()); });
     register_method(cls::System, "getplaylistlength", FN { UNUSED; return num(e.host().playlist_length()); });
-    register_method(cls::System, "geteqband", FN { UNUSED; return num(e.host().eq_band(A(0).to_int())); });
-    register_method(cls::System, "seteqband", FN { UNUSED; e.host().set_eq_band(A(0).to_int(), A(1).to_int()); return none(); });
+    // As Wasabi: the band clamped to 0..9.
+    register_method(cls::System, "geteqband", FN { UNUSED; return num(e.host().eq_band(std::clamp(A(0).to_int(), 0, 9))); });
+    register_method(cls::System, "seteqband", FN { UNUSED; e.host().set_eq_band(std::clamp(A(0).to_int(), 0, 9), A(1).to_int()); return none(); });
     register_method(cls::System, "geteqpreamp", FN { UNUSED; return num(e.host().eq_preamp()); });
     register_method(cls::System, "seteqpreamp", FN { UNUSED; e.host().set_eq_preamp(A(0).to_int()); return none(); });
     register_method(cls::System, "geteq", FN { UNUSED; return num(e.host().eq_enabled() ? 1 : 0); });

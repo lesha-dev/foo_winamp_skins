@@ -854,9 +854,28 @@ bool Slider::apply_param(const std::string& n, const std::string& v) {
         if (action == "pan") { low = -127; high = 127; }
         if (action == "eq_band" || action == "eq_preamp") { low = -127; high = 127; vertical = true; }
     } else if (n == "param") param = v;
+    else if (n == "hotpos") { has_hot = true; hot_pos = parse_int(v); }
+    else if (n == "hotrange") hot_range = parse_int(v, -1);
     else return GuiObject::apply_param(n, v);
     invalidate();
     return true;
+}
+
+int Slider::snap_hot(int pos) const {
+    int hot = hot_pos;
+    bool on = has_hot;
+    // SEQBand / SEQPreamp: hot position 0, none while Shift is held.
+    if (action == "eq_band" || action == "eq_preamp") {
+        on = GetKeyState(VK_SHIFT) >= 0;
+        hot = 0;
+    }
+    if (!on) return pos;
+    int c = hot_range;
+    if (c == -1) {
+        const int a = std::max(1, vertical ? height() : width());
+        c = int(a * 0.075) * std::abs(high - low) / a;
+    }
+    return pos > hot - c && pos < hot + c ? hot : pos;
 }
 
 RECT Slider::thumb_rect() const {
@@ -970,14 +989,14 @@ bool Slider::on_mouse_down(POINT p, MouseButton b) {
     else
         drag_offset = vertical ? (t.bottom - t.top) / 2 : (t.right - t.left) / 2;
     dragging = true;
-    set_position(pos_from_point(p), action != "seek");
+    set_position(snap_hot(pos_from_point(p)), action != "seek");
     return true;
 }
 
 void Slider::on_mouse_move(POINT p) {
     GuiObject::on_mouse_move(p);
     if (dragging) {
-        set_position(pos_from_point(p), action != "seek");
+        set_position(snap_hot(pos_from_point(p)), action != "seek");
         fire("onpostedposition", {Value::of_int(position)});
     }
 }

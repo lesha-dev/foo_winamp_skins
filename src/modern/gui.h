@@ -319,6 +319,11 @@ public:
     int position = 0;
     std::string action, param;
     int drag_offset = 0;
+    // Wasabi's hot position: a drag that ends within hot_range of it snaps there (hotpos=/hotrange=;
+    // EQ sliders 0 unless Shift is held). hot_range -1: 7.5% of the slider's length.
+    bool has_hot = false;
+    int hot_pos = 0, hot_range = -1;
+    int snap_hot(int pos) const;
     bool dragging = false;
     void set_position(int pos, bool from_user);
     void paint(Surface& s, int alpha) override;
