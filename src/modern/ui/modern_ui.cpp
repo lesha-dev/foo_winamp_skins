@@ -32,8 +32,6 @@ namespace {
 
 cfg_string cfg_skin(guids::cfg_modern_skin_path, "");
 cfg_blob cfg_store(guids::cfg_modern_store);
-// Optional default skin (like Winamp Modern / Big Bento): fills @DEFAULTSKINPATH@ and missing definitions.
-cfg_string cfg_default_skin(guids::cfg_modern_default_skin, "");
 
 constexpr wchar_t app_class[] = L"foo_winamp_skins_modern_app";
 constexpr wchar_t layout_class[] = L"foo_winamp_skins_modern_layout";
@@ -328,7 +326,7 @@ private:
         m_skin_path = path;
         if (!path.empty()) {
             try {
-                m_engine = std::make_unique<Engine>(static_cast<Host&>(*this), SkinData::load(path, wide(cfg_default_skin.get())));
+                m_engine = std::make_unique<Engine>(static_cast<Host&>(*this), SkinData::load(path));
                 for (const auto& w : m_engine->skin().warnings()) FB2K_console_formatter() << "foo_winamp_skins (modern): " << w.c_str();
                 // As Wasabi: a skin whose main window has no saved position is moved onto the screen
                 // as a whole once loaded (SkinParser::centerSkin).
@@ -1573,8 +1571,8 @@ private:
     }
 
     void show_menu(POINT pt, Layout* from) {
-        enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF, id_default_first = 0x400, id_default_last = 0x7FE,
-                      id_default_none = 0x7FF, id_open_folder = 0x800, id_reload, id_autoscroll,
+        enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF,
+                      id_open_folder = 0x800, id_reload, id_autoscroll,
                       id_view_first = 0x900, id_view_last = 0xFFF, id_close = 0x1000, id_lock_ui, id_toggle_eq,
                       id_toggle_pl, id_window_first = 0x1010, id_window_last = 0x10FF, id_playlist_first = 0x1100, id_playlist_last = 0x1FFF };
         constexpr UINT stride = 0x1000; // foobar2000's menus from 2 * stride
@@ -1620,17 +1618,6 @@ private:
         }
         if (skins.empty()) AppendMenuW(skins_menu, MF_STRING | MF_GRAYED, 0, L"(no .wal skins in the skins folder)");
         AppendMenuW(skins_menu, MF_SEPARATOR, 0, nullptr);
-        // Default skin: provides what skins take from Winamp's own default skin.
-        const std::wstring def = wide(cfg_default_skin.get());
-        HMENU def_menu = CreatePopupMenu();
-        AppendMenuW(def_menu, MF_STRING | (def.empty() ? MF_CHECKED : 0), id_default_none, L"(none)");
-        AppendMenuW(def_menu, MF_SEPARATOR, 0, nullptr);
-        for (size_t i = 0; i < skins.size() && i <= id_default_last - id_default_first; ++i) {
-            const bool cur = _wcsicmp(skins[i].path.c_str(), def.c_str()) == 0;
-            AppendMenuW(def_menu, MF_STRING | (cur ? MF_CHECKED : 0) | ((i && (i + 2) % 40 == 0) ? MF_MENUBARBREAK : 0),
-                        id_default_first + UINT(i), skins[i].name.c_str());
-        }
-        AppendMenuW(skins_menu, MF_POPUP, reinterpret_cast<UINT_PTR>(def_menu), L"&Default skin");
         AppendMenuW(skins_menu, MF_STRING, id_open_folder, L"Open skins &folder");
         AppendMenuW(skins_menu, MF_STRING | (m_engine ? 0 : MF_GRAYED), id_reload, L"&Reload skin");
         // UI elements, in the classic UI's two lists: playlist views switch the playlist, others open in
@@ -1699,11 +1686,6 @@ private:
         if (cmd >= id_skin_first && cmd <= id_skin_last && cmd - id_skin_first < skins.size()) {
             const std::wstring path = skins[cmd - id_skin_first].path;
             fb2k::inMainThread([this, path] { switch_skin(path); });
-        } else if ((cmd >= id_default_first && cmd <= id_default_last && cmd - id_default_first < skins.size()) ||
-                   cmd == id_default_none) {
-            const std::wstring path = cmd == id_default_none ? std::wstring() : skins[cmd - id_default_first].path;
-            cfg_default_skin = pfc::stringcvt::string_utf8_from_wide(path.c_str()).get_ptr();
-            fb2k::inMainThread([this] { load_skin(m_skin_path); });
         } else if (cmd == id_open_folder) {
             skins_folder::open_in_explorer(skins_folder::Kind::modern);
         } else if (cmd == id_autoscroll) {

@@ -30,13 +30,6 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
-// DEFAULT=<path>: default skin for @DEFAULTSKINPATH@ and missing definitions.
-std::wstring default_skin() {
-    wchar_t buf[1024];
-    const DWORD n = GetEnvironmentVariableW(L"DEFAULT", buf, 1024);
-    return n && n < 1024 ? std::wstring(buf, n) : std::wstring();
-}
-
 class FakeHost : public Host {
 public:
     std::vector<std::string> log_lines;
@@ -136,7 +129,7 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
     }
     std::unique_ptr<Engine> e;
     try {
-        e = std::make_unique<Engine>(host, SkinData::load(skin, default_skin()));
+        e = std::make_unique<Engine>(host, SkinData::load(skin));
     } catch (const std::exception& ex) {
         printf("load failed: %s\n", ex.what());
         return 1;
@@ -241,7 +234,7 @@ int batch(const std::wstring& dir, const std::wstring& report) {
         FakeHost host;
         ++n;
         try {
-            Engine e(host, SkinData::load(path, default_skin()));
+            Engine e(host, SkinData::load(path));
             e.use_simulated_clock();
             e.start();
             run_for(e, 0.3, true);
@@ -303,7 +296,7 @@ int sheet(const std::wstring& dir, const std::wstring& out, int start, int count
         FakeHost host;
         const int cx = (i % cols) * cw, cy = (i / cols) * ch;
         try {
-            Engine e(host, SkinData::load(dir + L"\\" + files[start + i], default_skin()));
+            Engine e(host, SkinData::load(dir + L"\\" + files[start + i]));
             e.start();
             run_for(e, 0.4);
             Layout* main = nullptr;
@@ -464,7 +457,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
         host.idle = true;
         host.work_area = work_area;
         try {
-            Engine e(host, SkinData::load(skin, default_skin()));
+            Engine e(host, SkinData::load(skin));
             e.use_simulated_clock();
             e.start();
             // Winamp's windows only: close what the skin opened by default, open the captured ones.

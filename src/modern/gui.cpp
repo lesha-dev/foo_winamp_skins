@@ -1583,7 +1583,7 @@ void ThemesList::paint(Surface& s, int a) {
     COLORREF bg;
     if (!m_engine->skin().bitmap_average("wasabi.list.background", bg) && !m_engine->skin().bitmap_average("studio.list.background", bg))
         bg = m_engine->skin().filter_color(RGB(0, 0, 0), "display backgrounds");
-    // As ListWnd: one name per skin version, magenta when the skin (and default skin) lacks it.
+    // As ListWnd: one name per skin version, magenta when the skin (and Winamp's system colors) lack it.
     const COLORREF fg = col({v1 ? "wasabi.list.text" : "studio.list.text"}, missing, "text");
     const COLORREF sel_bg = col({v1 ? "wasabi.list.text.selected.background" : "studio.list.item.selected"}, missing, "text backgrounds");
     const COLORREF sel_fg = col({v1 ? "wasabi.list.text.selected" : "studio.list.item.selected.fg"}, missing, "text");

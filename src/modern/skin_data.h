@@ -57,9 +57,7 @@ struct SkinInfo {
 class SkinData {
 public:
     // Loads and parses the skin. Throws std::runtime_error when skin.xml is missing or unreadable.
-    // `default_path`: optional default skin (Winamp's role of Winamp Modern / Big Bento). Its element and
-    // group definitions back the skin's own, and @DEFAULTSKINPATH@ refers to it. Its windows aren't used.
-    static std::unique_ptr<SkinData> load(const std::wstring& path, const std::wstring& default_path = {});
+    static std::unique_ptr<SkinData> load(const std::wstring& path);
 
     const SkinInfo& info() const { return m_info; }
     // Skin file/folder name without extension (Winamp's getSkinName()).
@@ -69,7 +67,7 @@ public:
     const std::vector<std::string>& warnings() const { return m_warnings; }
     void warn(std::string w);
     // Definitions we don't apply ("param unknown: tag.attr", "param value: tag.attr=value"), merged into
-    // the engine's report. The default skin's own definitions are not reported.
+    // the engine's report.
     const std::set<std::string>& gaps() const { return m_gaps; }
 
     // File by path relative to an XML file's directory, falling back to the skin root.
@@ -119,7 +117,7 @@ private:
     SkinData() = default;
     void expand(XmlNode& node, int depth);
     void collect(const XmlNode& node, bool top);
-    // Files of the default skin are addressed as "@default/<path>".
+    // Winamp's own default skin is addressed as "@default/<path>" (@DEFAULTSKINPATH@, ../default/): not available.
     const std::vector<uint8_t>* raw(const std::string& path) const;
     void read_elements(const XmlNode& node);
     std::string substitute(const std::string& s) const;
@@ -127,11 +125,8 @@ private:
     const Bitmap* image(const std::string& path, const std::string& gammagroup) const;
 
     std::unique_ptr<Archive> m_archive;
-    std::unique_ptr<Archive> m_default;
-    std::unique_ptr<XmlNode> m_default_doc;
     std::set<std::string> m_gaps;
     std::set<std::string> m_unsupported_tags;
-    bool m_base = false; // collecting the default skin's definitions
     std::wstring m_file_name;
     std::unique_ptr<XmlNode> m_doc;
     SkinInfo m_info;

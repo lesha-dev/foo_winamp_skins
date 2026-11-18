@@ -51,10 +51,10 @@ void apply_gamma(Bitmap& b, const GammaGroup& g) {
 
 } // namespace
 
-std::unique_ptr<SkinData> SkinData::load(const std::wstring& path, const std::wstring& default_path) {
+std::unique_ptr<SkinData> SkinData::load(const std::wstring& path) {
     std::unique_ptr<SkinData> s(new SkinData());
     // Winamp loads its own system colors (Plugins/freeform/xml/wasabi/xml/system-colors.xml) before
-    // every skin: the values, under the default skin's and the skin's own definitions.
+    // every skin: the values, under the skin's own definitions.
     static const struct {
         const char* id;
         COLORREF color;
@@ -94,21 +94,6 @@ std::unique_ptr<SkinData> SkinData::load(const std::wstring& path, const std::ws
     };
     for (const auto& c : system_colors) s->m_colors[c.id] = ColorDef{c.color, c.gammagroup};
     s->m_archive = Archive::load(path);
-    if (!default_path.empty() && _wcsicmp(default_path.c_str(), path.c_str()) != 0) {
-        try {
-            s->m_default = Archive::load(default_path);
-            if (const auto* dx = s->m_default->find("skin.xml")) {
-                s->m_default_doc = parse_xml(*dx, "@default/");
-                s->expand(*s->m_default_doc, 0);
-                s->m_base = true;
-                s->collect(*s->m_default_doc, true);
-                s->m_base = false;
-            }
-        } catch (const std::exception& e) {
-            s->warn(std::string("default skin: ") + e.what());
-            s->m_default.reset();
-        }
-    }
     {
         std::wstring n = path;
         while (!n.empty() && (n.back() == L'\\' || n.back() == L'/')) n.pop_back();
@@ -152,7 +137,7 @@ std::string SkinData::substitute(const std::string& s) const {
 }
 
 const std::vector<uint8_t>* SkinData::raw(const std::string& path) const {
-    if (path.compare(0, 9, "@default/") == 0) return m_default ? m_default->find(path.substr(9)) : nullptr;
+    if (path.compare(0, 9, "@default/") == 0) return nullptr; // Winamp's default skin
     return m_archive->find(path);
 }
 
@@ -195,8 +180,8 @@ void SkinData::expand(XmlNode& node, int depth) {
         const std::string f = c.get("file");
         std::vector<std::unique_ptr<XmlNode>> repl;
         const std::string path = resolve(f, c.dir);
-        if (path.find('@') != std::string::npos && (path.compare(0, 9, "@default/") != 0 || !m_default)) {
-            // Winamp's own files (@WINAMPPATH@, color themes, no default skin set): not available.
+        if (path.find('@') != std::string::npos) {
+            // Winamp's own files (@WINAMPPATH@, its default skin, color themes): not available.
         } else if (depth >= max_include_depth) {
             warn("include nesting too deep: " + f);
         } else {
@@ -350,7 +335,7 @@ void SkinData::read_elements(const XmlNode& elements) {
             if (id.empty()) continue;
             // Wasabi's image generators (imgldr/imggen: $solid, $gradient, $polygon, ...) draw the bitmap
             // from color=/points=/mode=... attributes; we have none of them.
-            if (const std::string f = trim(c.get("file")); !m_base && !f.empty() && f[0] == '$')
+            if (const std::string f = trim(c.get("file")); !f.empty() && f[0] == '$')
                 m_gaps.insert("param value: bitmap.file=" + to_lower(f).substr(0, 40));
             BitmapDef d;
             d.file = resolve(c.get("file"), c.dir);
@@ -361,13 +346,13 @@ void SkinData::read_elements(const XmlNode& elements) {
             d.gammagroup = to_lower(c.get("gammagroup"));
             if (const char* to = system_alias(id)) {
                 m_bitmaps[to] = d;
-                if (!m_base) m_aliases.erase(to);
+                m_aliases.erase(to);
             }
             m_bitmaps[id] = std::move(d);
-            if (!m_base) m_aliases.erase(id); // the skin's own bitmap beats a default-skin alias
+            m_aliases.erase(id); // the skin's own bitmap beats an alias
         } else if (c.tag == "bitmapfont") {
             if (id.empty()) continue;
-            if (!m_base && c.has("gammagroup")) m_gaps.insert("param unknown: bitmapfont.gammagroup");
+            if (c.has("gammagroup")) m_gaps.insert("param unknown: bitmapfont.gammagroup");
             FontDef d;
             d.bitmap = true;
             d.file = resolve(c.get("file"), c.dir);
@@ -378,23 +363,23 @@ void SkinData::read_elements(const XmlNode& elements) {
             m_fonts[id] = std::move(d);
         } else if (c.tag == "truetypefont") {
             if (id.empty()) continue;
-            if (!m_base && c.has("gammagroup")) m_gaps.insert("param unknown: truetypefont.gammagroup");
-            if (!m_base && c.has("allowmapping")) m_gaps.insert("param unknown: truetypefont.allowmapping");
+            if (c.has("gammagroup")) m_gaps.insert("param unknown: truetypefont.gammagroup");
+            if (c.has("allowmapping")) m_gaps.insert("param unknown: truetypefont.allowmapping");
             FontDef d;
             d.file = resolve(c.get("file"), c.dir);
             m_fonts[id] = std::move(d);
         } else if (c.tag == "color") {
             if (id.empty()) continue;
-            if (!m_base && c.has("colorgroup")) m_gaps.insert("param unknown: color.colorgroup");
+            if (c.has("colorgroup")) m_gaps.insert("param unknown: color.colorgroup");
             ColorDef d;
             if (!parse_rgb(c.get("value"), d.color)) continue;
             d.gammagroup = to_lower(c.get("gammagroup"));
             if (const char* to = system_alias(id)) {
                 m_colors[to] = d;
-                if (!m_base) m_aliases.erase(to);
+                m_aliases.erase(to);
             }
             m_colors[id] = std::move(d);
-            if (!m_base) m_aliases.erase(id);
+            m_aliases.erase(id);
         } else if (c.tag == "cursor") {
             // Winamp reads only bitmap= (file="x.cur" does nothing there either).
             if (id.empty() || c.get("bitmap").empty()) continue;
@@ -413,9 +398,7 @@ void SkinData::read_elements(const XmlNode& elements) {
 void SkinData::collect(const XmlNode& node, bool top) {
     for (const auto& cp : node.children) {
         const XmlNode& c = *cp;
-        if (m_base && (c.tag == "skininfo" || c.tag == "script" || c.tag == "gammaset")) {
-            continue; // the default skin contributes definitions only
-        } else if (c.tag == "skininfo") {
+        if (c.tag == "skininfo") {
             for (const auto& f : c.children) {
                 const std::string v = trim(f->text);
                 if (f->tag == "name") m_info.name = v;
@@ -437,7 +420,7 @@ void SkinData::collect(const XmlNode& node, bool top) {
             for (const auto& g : c.children)
                 if (g->tag == "elements") read_elements(*g);
         } else if (c.tag == "container") {
-            if (!m_base) m_containers.push_back(&c);
+            m_containers.push_back(&c);
             collect(c, false); // nested groupdefs / elements
         } else if (c.tag == "script") {
             if (top) m_scripts.push_back(&c);
@@ -461,7 +444,7 @@ void SkinData::collect(const XmlNode& node, bool top) {
             collect(c, false);
         } else if (c.tag == "accelerators") {
             // the skin's keyboard shortcuts: not applied
-            if (!m_base && m_unsupported_tags.insert(c.tag).second) warn("unsupported object <" + c.tag + ">");
+            if (m_unsupported_tags.insert(c.tag).second) warn("unsupported object <" + c.tag + ">");
         } else {
             collect(c, top);
         }
