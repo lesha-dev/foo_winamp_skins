@@ -17,6 +17,7 @@
     <ClCompile Include="src\modern\script.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\skin_data.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\surface.cpp"><Filter>Source Files\modern</Filter></ClCompile>
+    <ClCompile Include="src\modern\freetype_text.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\text.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\thinger_icons.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\xml.cpp"><Filter>Source Files\modern</Filter></ClCompile>
@@ -55,6 +56,23 @@
     <ClCompile Include="src\classic\visualizer.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="3rdParty\columns_ui-sdk\ui_extension.cpp"><Filter>3rdParty</Filter></ClCompile>
     <ClCompile Include="3rdParty\miniz\miniz.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\base\ftbase.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\base\ftbitmap.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\base\ftglyph.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\base\ftmm.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\base\ftinit.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\builds\windows\ftsystem.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\builds\windows\ftdebug.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\autofit\autofit.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\truetype\truetype.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\sfnt\sfnt.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\cff\cff.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\psaux\psaux.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\pshinter\pshinter.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\psnames\psnames.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\smooth\smooth.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\raster\raster.c"><Filter>3rdParty</Filter></ClCompile>
+    <ClCompile Include="3rdParty\freetype\src\gzip\ftgzip.c"><Filter>3rdParty</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\modern\archive.h"><Filter>Source Files\modern</Filter></ClInclude>
@@ -105,6 +123,8 @@
     <ClInclude Include="src\classic\gen_frame.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="src\classic\visualizer.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="3rdParty\miniz\miniz.h"><Filter>3rdParty</Filter></ClInclude>
+    <ClInclude Include="src\modern\freetype_text.h"><Filter>Source Files\modern</Filter></ClInclude>
+    <ClInclude Include="src\modern\freetype_modules.h"><Filter>Source Files\modern</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="src\common\foo_winamp_skins.rc"><Filter>Resource Files</Filter></ResourceCompile>

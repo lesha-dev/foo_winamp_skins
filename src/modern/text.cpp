@@ -1,5 +1,6 @@
 // Text objects, fonts (skin TrueType files, system fonts, bitmap fonts) and the visualizer.
 #include "modern/engine.h"
+#include "modern/freetype_text.h"
 
 #include <algorithm>
 #include <cmath>
@@ -101,6 +102,8 @@ struct Engine::FontCache {
     std::vector<HANDLE> resources;
     std::map<std::wstring, HFONT> fonts;
     HDC dc = nullptr;
+    std::unique_ptr<ft::Renderer> ft;
+    std::map<std::string, int> ft_fonts; // font id -> FreeType font
     ~FontCache() {
         for (auto& [k, f] : fonts) DeleteObject(f);
         for (HANDLE h : resources) RemoveFontMemResourceEx(h);
@@ -133,6 +136,43 @@ std::wstring face_for(Engine& e, Engine::FontCache& fc, const std::string& font,
     return face;
 }
 
+// The FreeType font for a text's font id, as Winamp's FreeType renderer loads it, or -1 for GDI: skins of format
+// 1.3 and later get Wasabi's Win32 TextOut renderer instead, and bitmap fonts aren't TrueType.
+int ft_font_for(Engine& e, Engine::FontCache& fc, const std::string& font) {
+    if (e.skin().format_version() >= 1.3) return -1;
+    const std::string key = to_lower(font);
+    auto it = fc.ft_fonts.find(key);
+    if (it != fc.ft_fonts.end()) return it->second;
+    if (!fc.ft) fc.ft = std::make_unique<ft::Renderer>();
+    int f = -1;
+    const FontDef* def = e.skin().font(font);
+    if (def && def->bitmap) {
+        fc.ft_fonts[key] = -1;
+        return -1;
+    }
+    if (def)
+        if (const auto* data = e.skin().file(def->file)) {
+            // Its face name for the size tweaks: the file name up to its first dot.
+            std::wstring stem = widen(def->file);
+            if (const size_t slash = stem.find_last_of(L"/\\"); slash != std::wstring::npos) stem.erase(0, slash + 1);
+            if (const size_t dot = stem.find(L'.'); dot != std::wstring::npos) stem.erase(dot);
+            f = fc.ft->load(*data, stem);
+        }
+    // Not defined or not loadable: Windows' Fonts\<id>.ttf, else Arial (Font::requestSkinFont).
+    if (f < 0) f = fc.ft->load_system(widen(font));
+    fc.ft_fonts[key] = f;
+    return f;
+}
+
+ft::Style ft_style(const Text& st) {
+    ft::Style s;
+    s.size = st.font_size;
+    s.bold = st.bold ? 1 : 0;
+    s.italic = st.italic;
+    s.antialias = st.antialias;
+    return s;
+}
+
 HFONT get_font(Engine::FontCache& fc, const std::wstring& face, int size, bool bold, bool italic, bool aa) {
     const std::wstring key = face + L"|" + std::to_wstring(size) + (bold ? L"b" : L"") + (italic ? L"i" : L"") + (aa ? L"a" : L"");
     auto it = fc.fonts.find(key);
@@ -153,6 +193,7 @@ int Engine::measure_text(const std::wstring& text, const Text& st) {
     const FontDef* def = nullptr;
     const std::wstring face = face_for(*this, *m_fonts, st.font, bitmap, def);
     if (bitmap) return int(text.size()) * (def->charwidth + def->hspacing);
+    if (const int f = ft_font_for(*this, *m_fonts, st.font); f >= 0) return m_fonts->ft->width(f, ft_style(st), text);
     if (!m_fonts->dc) m_fonts->dc = CreateCompatibleDC(nullptr);
     const bool faux_bold = st.bold && MulDiv(st.font_size, 72, 96) <= 11; // as draw_text
     HGDIOBJ old = SelectObject(m_fonts->dc, get_font(*m_fonts, face, st.font_size, st.bold && !faux_bold, st.italic, st.antialias));
@@ -239,7 +280,60 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
         return;
     }
 
-    // TrueType: render white-on-black coverage, then tint.
+    // TrueType coverage (cov, bw x bh) at x/y, tinted; a scrolling ticker repeats it after a gap.
+    auto finish = [&](const std::vector<uint8_t>& cov, int bw, int bh, int bx, int by, bool clip) {
+        auto blit = [&](int x0) {
+            if (st.shadow) s.blend_mask(cov, bw, bh, x0 + st.shadow_x, by + st.shadow_y, st.shadow_color, alpha);
+            s.blend_mask(cov, bw, bh, x0, by, st.color, alpha);
+        };
+        if (clip) s.push_clip(r); // the rest of the line stays hidden, as in Winamp
+        blit(bx);
+        if (clip) s.pop_clip();
+        if (st.ticker && tw > rw) blit(bx + tw + ticker_gap(st));
+    };
+
+    if (const int ftf = ft_font_for(*this, *m_fonts, st.font); ftf >= 0) {
+        // Winamp's FreeType renderer: the text drawn into a bitmap with its baseline at the top of "M", the
+        // bitmap blitted 1 + 2 px below the y Text asks for (textOut's y++ and VERTICAL_TPADDING); x++ and
+        // HORIZONTAL_LPADDING (-1) cancel out.
+        ft::Renderer& fr = *m_fonts->ft;
+        const ft::Style fs = ft_style(st);
+        const int asc = fr.ascent(ftf, fs), lh = fr.height(ftf, fs);
+        if (st.wrap) {
+            // Explicit lines (see the GDI path below), ascent + descent apart.
+            std::vector<std::wstring> lines;
+            for (size_t i = 0; i <= text.size();) {
+                const size_t e = std::min(text.find(L'\n', i), text.size());
+                lines.push_back(text.substr(i, e - i));
+                i = e + 1;
+            }
+            int longest = 0;
+            for (const auto& l : lines) longest = std::max(longest, fr.width(ftf, fs, l));
+            const int bw = std::max({1, rw, longest + 4}), bh = std::max(1, rh);
+            std::vector<uint8_t> cov(size_t(bw) * bh);
+            for (size_t k = 0; k < lines.size() && int(k) * lh < bh; ++k) fr.draw(ftf, fs, lines[k], 0, asc + int(k) * lh, cov, bw, bh);
+            finish(cov, bw, bh, r.left + st.offset_x, r.top + st.offset_y + 3, longest + 4 > rw - 2);
+            return;
+        }
+        // Text::onPaint + textOut2: a bitmap the box's width (+1) and height, the text aligned in it unless it's
+        // wider than the box; centred vertically on its "Mg" height (integer division).
+        const bool scrolling = st.ticker && tw > rw;
+        int pen = 0;
+        if (!scrolling && tw <= rw) {
+            if (st.align == "center") pen = (rw - tw) / 2;
+            else if (st.align == "right") pen = rw - tw;
+        }
+        const int bw = std::min((scrolling ? tw : rw) + 1, 8192), bh = std::max(1, rh);
+        std::vector<uint8_t> cov(size_t(bw) * bh);
+        fr.draw(ftf, fs, text, pen, asc, cov, bw, bh);
+        int ty = r.top + st.offset_y;
+        if (st.valign == "bottom") ty = r.bottom - lh + st.offset_y;
+        else if (st.valign != "top") ty += (rh - lh) / 2;
+        finish(cov, bw, bh, (scrolling ? r.left - scroll : r.left) + st.offset_x, ty + 3, false);
+        return;
+    }
+
+    // TrueType through GDI: render white-on-black coverage, then tint.
     FontCache& fc = *m_fonts;
     if (!fc.dc) fc.dc = CreateCompatibleDC(nullptr);
     // Tiny bold: hinting gives Windows' bold the same 1 px stems as regular, so draw the regular font
@@ -308,32 +402,15 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     if (st.wrap) x = r.left + st.offset_x;
     else if (st.valign == "center" || st.valign.empty()) y += (rh - th) / 2;
     else if (st.valign == "bottom") y = r.bottom - th;
-    // A skin's TrueType text as Winamp's FreeType renderer places it (freetypefont.cpp): its height is the top
-    // of "M" to the bottom of "g" plus 2, centred as Wasabi's Text does (integer division: rounds towards 0
-    // when the text is taller than the box); textOut draws 1 px lower, and its bitmap, with the baseline at
-    // the top of "M", is blitted 2 px lower still (VERTICAL_TPADDING).
+    // A skin's text as Winamp's Win32 TextOut renderer places it (truetypefont_win32.cpp): its height is the
+    // cell plus 2 (VERTICAL_TPADDING + VERTICAL_BPADDING), centred as Wasabi's Text does (integer division),
+    // and drawn 1 px lower.
     if (skin_text && !st.wrap && (st.valign == "center" || st.valign.empty() || st.valign == "top")) {
-        SelectObject(fc.dc, font);
-        const MAT2 ident{{0, 1}, {0, 0}, {0, 0}, {0, 1}};
-        GLYPHMETRICS gm_m{}, gm_g{};
-        const bool ok = GetGlyphOutlineW(fc.dc, L'M', GGO_METRICS, &gm_m, 0, nullptr, &ident) != GDI_ERROR &&
-                        GetGlyphOutlineW(fc.dc, L'g', GGO_METRICS, &gm_g, 0, nullptr, &ident) != GDI_ERROR;
-        SelectObject(fc.dc, oldf);
-        const int m_top = ok ? int(gm_m.gmptGlyphOrigin.y) : int(tm.tmAscent);
-        const int g_bottom = ok ? int(gm_g.gmptGlyphOrigin.y) - int(gm_g.gmBlackBoxY) : -int(tm.tmDescent);
-        const int h = m_top - g_bottom + 2;
         int ty = r.top + st.offset_y;
-        if (st.valign != "top") ty += (rh - h) / 2;
-        y = ty + 1 + 2 + m_top - int(tm.tmAscent); // the cell's top for that baseline
+        if (st.valign != "top") ty += (rh - (th + 2)) / 2;
+        y = ty + 1;
     }
-    auto blit = [&](int x0) {
-        if (st.shadow) s.blend_mask(cov, bw, bh, x0 + st.shadow_x, y + st.shadow_y, st.shadow_color, alpha);
-        s.blend_mask(cov, bw, bh, x0, y, st.color, alpha);
-    };
-    if (too_wide) s.push_clip(r); // the rest of the line stays hidden, as in Winamp
-    blit(x);
-    if (too_wide) s.pop_clip();
-    if (st.ticker && tw > rw) blit(x + tw + ticker_gap(st));
+    finish(cov, bw, bh, x, y, too_wide);
 }
 
 // --- Text --------------------------------------------------------------------------------------

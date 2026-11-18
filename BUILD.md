@@ -15,6 +15,7 @@
   - `foobar2000_sdk/` — foobar2000 SDK 2026-10-01 (unmodified)
   - `columns_ui-sdk/` — Columns UI SDK 8.1.0 (unmodified; only `ui_extension.cpp` is compiled)
   - `miniz/` — miniz 11.0.2 amalgamated `miniz.c` / `miniz.h` + `LICENSE` (compiled into the component)
+  - `freetype/` — FreeType 2.15.0 (unmodified): `include/`, `src/`, `builds/windows/ftsystem.c` + `ftdebug.c`, `LICENSE.TXT`, `README`, `docs/FTL.TXT` + `GPLv2.TXT`. The projects compile only the files they list, with `FT2_BUILD_LIBRARY` and our module list (`src/modern/freetype_modules.h`, via `FT_CONFIG_MODULES_H`)
 - `msbuild/`, `Directory.Build.props` — forces toolset v145 (v143 under VS 2022) on all projects, SDK included
 - `unix/` — Linux cross-build (CMake + clang-cl + xwin) for compile checks, plus its package/deploy scripts
 - `scripts/` — Windows packaging
@@ -26,6 +27,7 @@
 | foobar2000 SDK | 2026-10-01 (`FOOBAR2000_SDK_VERSION 20261001`) | https://www.foobar2000.org/SDK |
 | Columns UI SDK | 8.1.0 (tag `v8.1.0`) | https://github.com/reupen/columns_ui-sdk |
 | miniz | 11.0.2 (amalgamated release) | https://github.com/richgel999/miniz/releases |
+| FreeType | 2.15.0 (`freetype-2.15.0.tar.xz`, signed by Werner Lemberg) | https://download.savannah.gnu.org/releases/freetype/ |
 | foobar2000 (test target) | 2.26.2, portable x64 + x86 | https://www.foobar2000.org/download |
 | Visual Studio | 2026 (18.x), toolset v145 | |
 | clang-cl / lld-link | 21.1.8 (Ubuntu 26.04 packages) | apt `clang lld llvm` |

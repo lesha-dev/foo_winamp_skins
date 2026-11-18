@@ -93,9 +93,7 @@ f"{ok} have API ok.","",
 "           tag.attr=value attribute value not handled",
 "         UNSUPPORTED.txt lists all of these by how many skins use them.",
 "         Browser counts as supported (address only, by decision).",
-"         Crossfading is declined (foobar2000 has none) and not listed.",
-"         All skins: TrueType skin fonts are drawn with Windows GDI, Winamp uses",
-"         FreeType (UNSUPPORTED.txt, \"Not per skin\").","",
+"         Crossfading is declined (foobar2000 has none) and not listed.","",
 f"{'Skin':<{w}}  Manual  Shot  API",
 f"{'-'*w}  ------  ----  ---"]
 out=hdr+[f"{n:<{w}}  {'yes' if n in manual else '':<6}  {'yes' if n in shot else '':<4}  {a}" for n,a in rows]
@@ -130,9 +128,10 @@ f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (rege
 "Declined (not listed here or in SKINS.txt; the controls stay as they are): crossfading -",
 "foobar2000 has none (declined_feature in src/modern/engine.cpp).","",
 "Not per skin (every skin with TrueType text; the batch can't see it):",
-"  font renderer  Winamp draws TrueType skin fonts with FreeType (gen_ff's default \"Font Renderer\");",
-"                 we use Windows GDI, which turns smoothing off for small sizes, so small text",
-"                 looks harder-edged and slightly different.","",
+"  font renderer  Skins older than format 1.3 get FreeType as in Winamp; right-to-left runs",
+"                 (Winamp reverses them) are drawn left to right. Format 1.3+ skins get GDI as",
+"                 Winamp's Win32 TextOut renderer, but greyscale where Winamp uses ClearType.",
+"                 Winamp's font options (renderer, character mapping, font mapper) aren't offered.","",
 "Skins  Kind       Item",
 "-----  ---------  ----"]
 u+=[f"{len(v):>5}  {labels[k]:<9}  {i}" for (k,i),v in items]

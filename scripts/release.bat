@@ -1,6 +1,6 @@
 @echo off
 rem Prepare out\foo_winamp_skins-<ver>.fb2k-component: x86 DLL at the root, x64 DLL in x64\;
-rem README.md, LICENSE and the miniz notice at the root only: foobar2000 installs root files
+rem README.md, LICENSE and the miniz and FreeType notices at the root only: foobar2000 installs root files
 rem for x64 too, and asks to accept every license.txt in the package.
 rem Rebuilds Release x86 and x64 with MSBuild first (found via vswhere), then packs
 rem out\Win32\Release and out\x64\Release.
@@ -59,11 +59,12 @@ copy /y "%DLL64%" "%PKG%\x64\" >nul || exit /b 1
 copy /y "%ROOT%\README.md" "%PKG%\" >nul || exit /b 1
 copy /y "%ROOT%\LICENSE" "%PKG%\LICENSE.txt" >nul || exit /b 1
 copy /y "%ROOT%\3rdParty\miniz\LICENSE" "%PKG%\LICENSE-miniz.txt" >nul || exit /b 1
+copy /y "%ROOT%\3rdParty\freetype\docs\FTL.TXT" "%PKG%\LICENSE-FreeType.txt" >nul || exit /b 1
 rem Windows tar (bsdtar) writes zip entries with "/" separators; Compress-Archive in
 rem PowerShell 5.1 uses "\", so foobar2000 would not see the x64 folder. Files go at the archive root.
 set "COMPONENT=%OUT%\foo_winamp_skins-%VER%.fb2k-component"
 if exist "%COMPONENT%" del /q "%COMPONENT%"
-tar -c --format zip -f "%COMPONENT%" -C "%PKG%" foo_winamp_skins.dll README.md LICENSE.txt LICENSE-miniz.txt x64 || exit /b 1
+tar -c --format zip -f "%COMPONENT%" -C "%PKG%" foo_winamp_skins.dll README.md LICENSE.txt LICENSE-miniz.txt LICENSE-FreeType.txt x64 || exit /b 1
 rmdir /s /q "%STAGE%"
 echo %COMPONENT%
 exit /b 0
