@@ -174,25 +174,50 @@ void WasabiObject::paint(Surface& s, int a) {
         const uint32_t black = premul(uint8_t(a), 0, 0, 0);
         const COLORREF face_c = m_engine ? m_engine->skin().button_face(GetSysColor(COLOR_BTNFACE), down) : GetSysColor(COLOR_BTNFACE);
         const uint32_t face = pm(a, face_c);
+        // Winamp's: the skin's button art (drawSysObject); our flat face only without it.
+        const bool art = m_engine && draw_button_art(m_engine->skin(), s, r, down, a);
         const uint32_t hilite = pm(a, themed(RGB(255, 255, 255), "buttons"));
         const uint32_t shade = pm(a, themed(GetSysColor(COLOR_BTNSHADOW), "buttons"));
         const uint32_t light = down ? shade : hilite, dark = down ? hilite : shade; // down: sunken
-        s.fill(r, black);
-        s.fill(RECT{r.left + 1, r.top + 1, r.right - 1, r.bottom - 1}, face);
-        s.fill(RECT{r.left + 1, r.top + 1, r.right - 1, r.top + 2}, light);    // top
-        s.fill(RECT{r.left + 1, r.top + 1, r.left + 2, r.bottom - 1}, light);  // left
-        s.fill(RECT{r.left + 1, r.bottom - 2, r.right - 1, r.bottom - 1}, dark); // bottom
-        s.fill(RECT{r.right - 2, r.top + 1, r.right - 1, r.bottom - 1}, dark);   // right
+        if (!art) {
+            s.fill(r, black);
+            s.fill(RECT{r.left + 1, r.top + 1, r.right - 1, r.bottom - 1}, face);
+            s.fill(RECT{r.left + 1, r.top + 1, r.right - 1, r.top + 2}, light);    // top
+            s.fill(RECT{r.left + 1, r.top + 1, r.left + 2, r.bottom - 1}, light);  // left
+            s.fill(RECT{r.left + 1, r.bottom - 2, r.right - 1, r.bottom - 1}, dark); // bottom
+            s.fill(RECT{r.right - 2, r.top + 1, r.right - 1, r.bottom - 1}, dark);   // right
+        }
         if (!text.empty() && m_engine) {
             Text style(m_engine, cls::Text, nullptr);
             style.font = "Tahoma";
             style.font_size = 15; // 11 px, as the bar's
             style.align = "center";
             style.valign = "center";
-            style.color = m_engine->skin().button_text(face_c);
+            style.color = m_engine->skin().button_text();
             RECT tr = m_rect;
             if (down) OffsetRect(&tr, 1, 1);
             m_engine->draw_text(s, tr, text, style, a, 0);
+        }
+    } else if (kind == "checkbox" && m_engine && m_engine->skin().bitmap("wasabi.button.checkbox")) {
+        // Winamp's wasabi.checkbox.group: an 11x11 object frame at 2,4, the check button at 4,6 and a
+        // Wasabi:Text (Tahoma 14, white) from 14,2.
+        const SkinData& skin = m_engine->skin();
+        const RECT r = m_rect;
+        static const char* const parts[9] = {"top.left", "top", "top.right", "left", "center", "right", "bottom.left", "bottom", "bottom.right"};
+        BitmapRef frame[9];
+        for (int i = 0; i < 9; ++i) frame[i] = skin.bitmap(std::string("wasabi.objectframe.") + parts[i]);
+        paint_grid(s, RECT{r.left + 2, r.top + 4, r.left + 13, r.top + 15}, frame, a);
+        BitmapRef b = checked ? skin.bitmap("wasabi.button.checkbox.pressed") : BitmapRef{};
+        if (!b) b = skin.bitmap("wasabi.button.checkbox");
+        s.draw(b, RECT{r.left + 4, r.top + 6, r.left + 4 + b.width(), r.top + 6 + b.height()}, a);
+        if (!text.empty()) {
+            Text style(m_engine, cls::Text, nullptr);
+            style.font = "Tahoma";
+            style.font_size = 14;
+            style.color = RGB(255, 255, 255);
+            style.wrap = true;
+            style.valign = "top";
+            m_engine->draw_text(s, RECT{r.left + 14, r.top + 2, r.right, r.top + 16}, text, style, a, 0);
         }
     } else if (kind == "checkbox") {
         const RECT box{m_rect.left, m_rect.top + 2, m_rect.left + 12, m_rect.top + 14};

@@ -188,6 +188,8 @@ void PlaylistList::paint() {
     auto pm = playlist_manager::get();
     const size_t count = pm->activeplaylist_get_item_count();
     const size_t focus = pm->activeplaylist_get_focus_item();
+    size_t playing_pl = SIZE_MAX, playing_idx = SIZE_MAX;
+    const bool playing_here = pm->get_playing_item_location(&playing_pl, &playing_idx) && playing_pl == pm->get_active_playlist();
     const size_t n = size_t(rows()) + 1; // a partial last row
     const bool has_focus = GetFocus() == m_wnd;
     HGDIOBJ old_font = SelectObject(dc, m_font);
@@ -202,7 +204,7 @@ void PlaylistList::paint() {
         const double len = pm->activeplaylist_get_item_handle(item)->get_length();
         const std::wstring left = pfc::stringcvt::string_wide_from_utf8(title).get_ptr();
         const std::wstring right = len > 0 ? time_str(len) : std::wstring();
-        SetTextColor(dc, selected ? m_colors.selected_text : m_colors.text); // no current-track color, as foobar2000
+        SetTextColor(dc, playing_here && item == playing_idx ? m_colors.current : m_colors.text);
         RECT tr{2, y, cw - 3, y + m_row_h};
         SIZE rs{};
         if (!right.empty()) {
@@ -214,7 +216,7 @@ void PlaylistList::paint() {
         if (item == focus && has_focus) {
             // A dotted frame in the row's text color (DrawFocusRect XORs it with the row's background,
             // which turns it e.g. green on a grey selection).
-            const COLORREF fc = selected ? m_colors.selected_text : m_colors.text;
+            const COLORREF fc = m_colors.text;
             const int bottom = y + m_row_h - 1;
             for (int x = 0; x < cw; ++x) {
                 if ((x + y) & 1) SetPixelV(dc, x, y, fc);

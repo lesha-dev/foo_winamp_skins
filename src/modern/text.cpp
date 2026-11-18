@@ -506,7 +506,7 @@ bool Vis::apply_param(const std::string& n, const std::string& v) {
     } else if (n == "colorallosc") {
         COLORREF c;
         if (m_engine->skin().color(v, c))
-            for (auto& o : osc) o = c;
+            for (int i = 0; i < 4; ++i) osc[i] = c; // as Wasabi: not the 5th
     } else if (n == "mode") {
         mode = parse_int(v, 1);
         if (mode < 0 || mode > 2) unsupported_value(n, v);
@@ -524,22 +524,6 @@ bool Vis::apply_param(const std::string& n, const std::string& v) {
     }
     else return GuiObject::apply_param(n, v);
     return true;
-}
-
-void Vis::on_init() {
-    // Winamp's default analyser colors when the skin gives none.
-    static const COLORREF defaults[16] = {RGB(24, 132, 8), RGB(41, 148, 0), RGB(50, 156, 16), RGB(57, 165, 33),
-                                          RGB(41, 181, 41), RGB(49, 189, 49), RGB(57, 197, 57), RGB(66, 206, 66),
-                                          RGB(66, 222, 66), RGB(74, 230, 74), RGB(148, 222, 33), RGB(189, 222, 41),
-                                          RGB(214, 181, 33), RGB(214, 165, 24), RGB(222, 115, 16), RGB(239, 49, 16)};
-    bool any = false;
-    for (auto b : bands) any |= b != 0;
-    if (!any)
-        for (int i = 0; i < 16; ++i) bands[i] = defaults[i];
-    bool anyo = false;
-    for (auto o : osc) anyo |= o != 0;
-    if (!anyo)
-        for (auto& o : osc) o = RGB(255, 255, 255);
 }
 
 bool Vis::on_mouse_down(POINT p, MouseButton b) {

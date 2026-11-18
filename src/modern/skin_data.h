@@ -94,7 +94,7 @@ public:
     COLORREF button_face(COLORREF def, bool pressed = false) const;
     // Button text: the skin's button text color through the theme, or a light one when that wouldn't
     // read on the face (e.g. the darker pressed face).
-    COLORREF button_text(COLORREF face) const;
+    COLORREF button_text() const; // Wasabi's button label color (wasabi.button.text)
     // Average opaque color of a skin bitmap (as themed); false when it has none.
     bool bitmap_average(const std::string& id, COLORREF& out) const;
 

@@ -259,6 +259,12 @@ protected:
 
 // Button actions the engine and the UI handle (keep in step with ModernUI::action and Button's own).
 bool is_supported_button_action(const std::string& lower_action);
+class SkinData;
+// Nine parts (top-left .. bottom-right) over r as Wasabi's grid: corners as they are, edges and middle tiled.
+void paint_grid(Surface& s, const RECT& r, const BitmapRef* parts, int a);
+// Wasabi's system button (drawSysObject): the skin's wasabi.button.* (or studio.button.*) parts, the
+// pressed ones when down; false when the skin has none.
+bool draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down, int a);
 // cfgattrib= items the UI maps to foobar2000 (Host::cfg_attrib).
 bool cfg_attrib_supported(const std::string& lower_key);
 // "{guid};name" for a config item and attribute (lowercase); scripts may name Winamp's items instead
@@ -383,9 +389,13 @@ class Vis : public GuiObject {
 public:
     using GuiObject::GuiObject;
     int mode = 1; // 0 off, 1 spectrum, 2 oscilloscope
-    COLORREF bands[16]{};
-    COLORREF peak = RGB(255, 255, 255);
-    COLORREF osc[5]{};
+    // Winamp's own palette (Wasabi's SAWnd), bottom band first; the skin's colors replace single entries.
+    COLORREF bands[16] = {RGB(24, 132, 8),  RGB(41, 148, 0),   RGB(49, 156, 8),   RGB(57, 181, 16),
+                          RGB(50, 190, 16), RGB(41, 206, 16),  RGB(148, 222, 33), RGB(189, 222, 41),
+                          RGB(214, 181, 33), RGB(222, 165, 24), RGB(198, 123, 8),  RGB(214, 115, 0),
+                          RGB(214, 102, 0), RGB(214, 90, 0),   RGB(206, 41, 16),  RGB(239, 49, 16)};
+    COLORREF peak = RGB(150, 150, 150);
+    COLORREF osc[5] = {RGB(255, 255, 255), RGB(214, 214, 222), RGB(181, 189, 189), RGB(160, 170, 175), RGB(148, 156, 165)};
     bool peaks = true;
     int falloff = 2, peak_falloff = 2;
     std::string osc_style = "solid";
@@ -393,7 +403,6 @@ public:
     std::vector<float> levels, peak_levels, peak_speed;
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
-    void on_init() override;
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;

@@ -1291,27 +1291,114 @@ private:
         }
     }
 
-    // Winamp's list colours from the skin (Wasabi's list and playlist colour elements).
+    // Winamp's playlist colors with a modern skin, as gen_ff's doplaylistcolors(): the skin's own
+    // pledit.txt when it has one (over Winamp's defaults), else Wasabi's list colors with its contrast
+    // fixes. Values keep that code's int formats (COLORREF, and 0xRRGGBB where it swaps them), so its
+    // channel quirks carry over.
     ListColors list_colors() const {
-        ListColors c{RGB(192, 192, 192), RGB(0, 0, 0), RGB(128, 128, 128), RGB(0, 0, 0)};
+        ListColors c{RGB(0, 0, 0), RGB(0, 255, 0), RGB(0, 0, 198), RGB(255, 255, 255)}; // Winamp's own
         if (!m_engine) return c;
         SkinData& skin = m_engine->skin();
-        // Through the color theme: a color's own group, else "Text" (Winamp's default for skin colors).
-        auto pick = [&](std::initializer_list<const char*> ids, COLORREF& out, const char* group) {
-            for (const char* id : ids)
-                if (skin.themed_color(id, out, group)) return true;
-            out = skin.filter_color(out, group); // our default, themed too
-            return false;
+        if (const auto* txt = skin.file("pledit.txt")) {
+            // [Text] Normal/Current/NormalBG/SelectedBG = [#]RRGGBB
+            std::string s(txt->begin(), txt->end()), section;
+            size_t pos = 0;
+            while (pos < s.size()) {
+                size_t end = s.find_first_of("\r\n", pos);
+                if (end == std::string::npos) end = s.size();
+                const std::string line = trim(s.substr(pos, end - pos));
+                pos = end + 1;
+                if (line.size() > 1 && line[0] == '[') { section = to_lower(trim(line.substr(1, line.find(']') - 1))); continue; }
+                const size_t eq = line.find('=');
+                if (section != "text" || eq == std::string::npos) continue;
+                const std::string key = to_lower(trim(line.substr(0, eq)));
+                std::string v = trim(line.substr(eq + 1));
+                if (v.empty()) continue;
+                if (v[0] == '#') v.erase(0, 1);
+                const unsigned long x = strtoul(v.c_str(), nullptr, 16);
+                const COLORREF col = RGB((x >> 16) & 255, (x >> 8) & 255, x & 255);
+                if (key == "normal") c.text = col;
+                else if (key == "current") c.current = col;
+                else if (key == "normalbg") c.background = col;
+                else if (key == "selectedbg") c.selected_bg = col;
+            }
+            return c;
+        }
+        // Skin colors through the color theme (a color's own group, else "Text").
+        auto has = [&](const char* id, uint32_t& out) {
+            COLORREF v;
+            if (!skin.themed_color(id, v, "text")) return false;
+            out = v;
+            return true;
         };
-        c.background = skin.list_background(c.background);
-        pick({"pledit.text", "wasabi.list.text"}, c.text, "text");
+        auto color = [&](const char* id) { // SkinColor: magenta when undefined
+            uint32_t v = 0xFFFF00FF;
+            has(id, v);
+            return v;
+        };
+        auto swap = [](uint32_t v) -> uint32_t { return (v & 0xFF00FF00) | ((v & 0xFF0000) >> 16) | ((v & 0xFF) << 16); };
+        auto avg = [](uint32_t a, uint32_t b) -> uint32_t { return ((a >> 1) & 0xFF7F7F7F) + ((b >> 1) & 0xFF7F7F7F); };
+        auto lumidiff = [](uint32_t a, uint32_t b) { // MIN((r, g), b): the red difference drops out
+            const int g = std::abs(int((a >> 8) & 0xFF) - int((b >> 8) & 0xFF));
+            const int bl = std::abs(int(a & 0xFF) - int(b & 0xFF));
+            return std::min(g, bl);
+        };
+        // skin_getBitmapColor: the middle pixel, read with the 1 px wider canvas' stride off by one.
+        auto bitmap_color = [&](const char* id) -> uint32_t {
+            const BitmapRef bm = skin.bitmap(id);
+            if (!bm) return 0xFFFF00FF;
+            const int w = bm.width(), h = bm.height();
+            const int i = w / 2 + (h / 2) * w + 1;
+            const int x = i % (w + 1), y = i / (w + 1);
+            return x < w && y < h ? bm.pixel(x, y) : 0;
+        };
+        // getWindowBackground: wasabi.window.background, else (Winamp: the middle of a generic window it
+        // renders, else) wasabi.basetexture's first pixel, else the system's window frame color.
+        uint32_t wb;
+        if (uint32_t v; has("wasabi.window.background", v)) wb = swap(v);
+        else if (const BitmapRef bt = skin.bitmap("wasabi.basetexture")) wb = bt.pixel(0, 0);
+        else wb = GetSysColor(COLOR_WINDOWFRAME);
 
-        // As Winamp's playlist with a modern skin (gen_ff hands it pledit.txt-like colors): the selection
-        // background, and no selected text color - selected rows keep the normal one.
-        if (!pick({"wasabi.list.text.selected.background", "wasabi.list.item.selected", "studio.list.item.selected"}, c.selected_bg, "text"))
-            c.selected_bg = RGB(GetRValue(c.background) * 2 / 3, GetGValue(c.background) * 2 / 3, GetBValue(c.background) * 2 / 3);
-        c.selected_text = c.text;
-        return c;
+        const bool interpolate = skin.format_version() * 10 < 10;
+        uint32_t text, cur, bg, selbg, v;
+        bg = (has("wasabi.list.background", v) ? v : swap(bitmap_color("wasabi.list.background"))) & 0xFFFFFF;
+        text = (has("wasabi.list.text", v) ? v : color("wasabi.edit.text")) & 0xFFFFFF;
+        if (interpolate) {
+            uint32_t t = text;
+            t = lumidiff(t, bg) < 0x1F ? avg(text, 0xFF7F7F7F) : t;
+            t = lumidiff(t, bg) < 0x1F ? avg(text, 0xFF101010) : t;
+            text = t & 0xFFFFFF;
+        }
+        uint32_t selected;
+        if (has("wasabi.list.text.selected.background", v)) {
+            selected = v;
+            selbg = v;
+        } else {
+            selected = swap(has("wasabi.list.item.selected", v) ? v : color("wasabi.tree.selected"));
+            uint32_t col = swap(color("wasabi.list.column.background"));
+            const uint32_t a = std::max((col & 0xFF0000) >> 16, std::max((col & 0xFF00) >> 8, col & 0xFF));
+            col = a < 0x1F ? avg(wb, 0xFF000000) : col;
+            const uint32_t listbkg = swap(bg);
+            for (const auto& [x, y] : {std::pair{wb, 0xFF7F7F7Fu}, {listbkg, 0xFF7F7F7Fu}, {wb, 0xFFF0F0F0u},
+                                       {listbkg, 0xFFF0F0F0u}, {col, 0xFFF0F0F0u}, {col, 0xFF101010u}})
+                selected = lumidiff(selected, listbkg) < 0x2F ? avg(x, y) : selected;
+            selected = lumidiff(selected, swap(text)) < 0x1F ? avg(selected, 0xFF101010) : selected;
+            selected = lumidiff(selected, swap(text)) < 0x1F ? avg(selected, 0xFFF0F0F0) : selected;
+            selected &= 0xFFFFFF;
+            selbg = swap(selected);
+        }
+        if (has("wasabi.list.text.current", v)) cur = v;
+        else {
+            auto poor = [&](uint32_t x) { return lumidiff(x, text) < 0x3F || lumidiff(x, bg) < 0x2F; };
+            uint32_t act = avg(selected, text);
+            act = poor(act) ? avg(bg, 0xFFFFFFFF) : act;
+            act = poor(act) ? avg(bg, 0xFF101010) : act;
+            act = poor(act) ? avg(selected, text) : act;
+            act = poor(act) ? avg(selected, bg) : act;
+            act = poor(act) ? avg(text, bg) : act;
+            cur = act;
+        }
+        return ListColors{COLORREF(bg & 0xFFFFFF), COLORREF(text & 0xFFFFFF), COLORREF(selbg & 0xFFFFFF), COLORREF(cur & 0xFFFFFF)};
     }
 
     // The playlist font of the Font options, for a hosted playlist view ("Set font settings to Default UI");
@@ -1584,28 +1671,7 @@ private:
     // .pressed.*; or the older studio.button.upperLeft ... lowerRight): corners as they are, edges and
     // center stretched, as Winamp's Wasabi buttons. False when the skin has no such art.
     static bool draw_skin_button(const SkinData& skin, Surface& s, const RECT& r, bool down) {
-        static const char* const wasabi[9] = {"top.left", "top", "top.right", "left", "center", "right", "bottom.left", "bottom", "bottom.right"};
-        static const char* const studio[9] = {"upperLeft", "top", "upperRight", "left", "middle", "right", "lowerLeft", "bottom", "lowerRight"};
-        BitmapRef p[9];
-        auto load = [&](const char* prefix, const char* const* names) {
-            for (int i = 0; i < 9; ++i) {
-                p[i] = down ? skin.bitmap(std::string(prefix) + "pressed." + names[i]) : BitmapRef{};
-                if (!p[i]) p[i] = skin.bitmap(std::string(prefix) + names[i]);
-            }
-            return bool(p[4]);
-        };
-        if (!load("wasabi.button.", wasabi) && !load("studio.button.", studio)) return false;
-        auto wd = [&](int i) { return p[i] ? p[i].width() : 0; };
-        auto ht = [&](int i) { return p[i] ? p[i].height() : 0; };
-        const int lw = std::max({wd(0), wd(3), wd(6)}), rw = std::max({wd(2), wd(5), wd(8)});
-        const int th = std::max({ht(0), ht(1), ht(2)}), bh = std::max({ht(6), ht(7), ht(8)});
-        const int x0 = r.left, x1 = r.left + lw, x2 = r.right - rw, x3 = r.right;
-        const int y0 = r.top, y1 = r.top + th, y2 = r.bottom - bh, y3 = r.bottom;
-        const RECT cells[9] = {{x0, y0, x1, y1}, {x1, y0, x2, y1}, {x2, y0, x3, y1}, {x0, y1, x1, y2}, {x1, y1, x2, y2},
-                               {x2, y1, x3, y2}, {x0, y2, x1, y3}, {x1, y2, x2, y3}, {x2, y2, x3, y3}};
-        for (int i = 0; i < 9; ++i)
-            if (p[i] && cells[i].right > cells[i].left && cells[i].bottom > cells[i].top) s.draw(p[i], cells[i]);
-        return true;
+        return draw_button_art(skin, s, r, down, 255);
     }
 
     static void paint_bar(HWND wnd) {
@@ -1638,7 +1704,7 @@ private:
             RECT r = bar_button(wnd, dc, i);
             const bool down = e && e->bar_pressed == i;
             const COLORREF face = skin ? skin->button_face(GetSysColor(COLOR_BTNFACE), down) : GetSysColor(down ? COLOR_BTNSHADOW : COLOR_BTNFACE);
-            SetTextColor(dc, skin ? skin->button_text(face) : RGB(0, 0, 0));
+            SetTextColor(dc, skin ? skin->button_text() : RGB(0, 0, 0));
             if (skinned) {
                 if (down) OffsetRect(&r, 1, 1);
                 DrawTextW(dc, bar_label(i), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);

@@ -11,7 +11,9 @@
 namespace wsz::modern_ui {
 
 struct ListColors {
-    COLORREF background, text, selected_bg, selected_text;
+    // As Winamp's playlist (pledit.txt's NormalBG, Normal, SelectedBG, Current): selected rows keep
+    // their text color; the playing track's is Current.
+    COLORREF background, text, selected_bg, current;
 };
 
 class PlaylistList : private DropTarget::Handler {
@@ -62,7 +64,7 @@ private:
     titleformat_object::ptr m_script;
     HFONT m_font = nullptr;
     int m_row_h = 13;
-    ListColors m_colors{RGB(192, 192, 192), RGB(0, 0, 0), RGB(128, 128, 128), RGB(0, 0, 0)};
+    ListColors m_colors{RGB(0, 0, 0), RGB(0, 255, 0), RGB(0, 0, 198), RGB(255, 255, 255)}; // Winamp's defaults
     size_t m_scroll = 0;        // first visible row
     size_t m_anchor = SIZE_MAX; // shift-select anchor
     bool m_pressed = false;

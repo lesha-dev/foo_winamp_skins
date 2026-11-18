@@ -479,11 +479,10 @@ COLORREF SkinData::button_face(COLORREF def, bool pressed) const {
     return filter_color(def, "buttons");
 }
 
-COLORREF SkinData::button_text(COLORREF face) const {
-    COLORREF t = RGB(0, 0, 0);
+COLORREF SkinData::button_text() const {
+    // As ButtonWnd: wasabi.button.text as it is (no contrast fix-ups); Wasabi's magenta when missing.
+    COLORREF t = RGB(255, 0, 255);
     if (!themed_color("wasabi.button.text", t, "text") && !themed_color("studio.button.text", t, "text")) t = filter_color(t, "text");
-    auto lum = [](COLORREF c) { return (GetRValue(c) * 3 + GetGValue(c) * 6 + GetBValue(c)) / 10; };
-    if (std::abs(lum(t) - lum(face)) < 90) t = lum(face) < 128 ? filter_color(RGB(240, 240, 240), "text") : RGB(0, 0, 0);
     return t;
 }
 

@@ -1036,7 +1036,6 @@ bool Grid::apply_param(const std::string& n, const std::string& v) {
     return GuiObject::apply_param(n, v);
 }
 
-namespace {
 // Nine parts (top-left .. bottom-right) over r as Wasabi's grid: corners as they are, edges and middle tiled.
 void paint_grid(Surface& s, const RECT& r, const BitmapRef* parts, int a) {
     const int lw = std::max({parts[0].width(), parts[3].width(), parts[6].width()});
@@ -1055,7 +1054,30 @@ void paint_grid(Surface& s, const RECT& r, const BitmapRef* parts, int a) {
             else s.draw(b, d, a);
         }
 }
-} // namespace
+bool draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down, int a) {
+    static const char* const wasabi[9] = {"top.left", "top", "top.right", "left", "center", "right", "bottom.left", "bottom", "bottom.right"};
+    static const char* const studio[9] = {"upperLeft", "top", "upperRight", "left", "middle", "right", "lowerLeft", "bottom", "lowerRight"};
+    BitmapRef p[9];
+    auto load = [&](const char* prefix, const char* const* names) {
+        for (int i = 0; i < 9; ++i) {
+            p[i] = down ? skin.bitmap(std::string(prefix) + "pressed." + names[i]) : BitmapRef{};
+            if (!p[i]) p[i] = skin.bitmap(std::string(prefix) + names[i]);
+        }
+        return bool(p[4]);
+    };
+    if (!load("wasabi.button.", wasabi) && !load("studio.button.", studio)) return false;
+    auto wd = [&](int i) { return p[i] ? p[i].width() : 0; };
+    auto ht = [&](int i) { return p[i] ? p[i].height() : 0; };
+    const int lw = std::max({wd(0), wd(3), wd(6)}), rw = std::max({wd(2), wd(5), wd(8)});
+    const int th = std::max({ht(0), ht(1), ht(2)}), bh = std::max({ht(6), ht(7), ht(8)});
+    const int x0 = r.left, x1 = r.left + lw, x2 = r.right - rw, x3 = r.right;
+    const int y0 = r.top, y1 = r.top + th, y2 = r.bottom - bh, y3 = r.bottom;
+    const RECT cells[9] = {{x0, y0, x1, y1}, {x1, y0, x2, y1}, {x2, y0, x3, y1}, {x0, y1, x1, y2}, {x1, y1, x2, y2},
+                           {x2, y1, x3, y2}, {x0, y2, x1, y3}, {x1, y2, x2, y3}, {x2, y2, x3, y3}};
+    for (int i = 0; i < 9; ++i)
+        if (p[i] && cells[i].right > cells[i].left && cells[i].bottom > cells[i].top) s.draw(p[i], cells[i], a);
+    return true;
+}
 
 void Grid::paint(Surface& s, int a) {
     RECT r = m_rect;
@@ -1518,14 +1540,13 @@ void ThemesList::paint(Surface& s, int a) {
     COLORREF bg;
     if (!m_engine->skin().bitmap_average("wasabi.list.background", bg) && !m_engine->skin().bitmap_average("studio.list.background", bg))
         bg = m_engine->skin().filter_color(RGB(0, 0, 0), "display backgrounds");
-    const COLORREF fg = col({"wasabi.list.text", "studio.list.text"}, RGB(0, 0, 0), "text");
-    const COLORREF sel_bg = v1 ? col({"wasabi.list.text.selected.background"}, missing, "text backgrounds")
-                               : col({"studio.list.item.selected"}, RGB(0, 0, 128), "text backgrounds");
-    const COLORREF sel_fg = v1 ? col({"wasabi.list.text.selected"}, missing, "text") : col({"studio.list.item.selected.fg"}, RGB(255, 255, 255), "text");
-    const COLORREF head_bg = col({"wasabi.list.column.background", "studio.list.column.background"}, RGB(102, 102, 102), "text backgrounds");
-    const COLORREF head_fg = col({"wasabi.list.column.text", "studio.list.column.text"}, RGB(255, 255, 255), "text");
-    const COLORREF head_sep = v1 ? col({"wasabi.list.column.frame.bottom"}, missing, "backgrounds")
-                                 : col({"studio.list.column.separator"}, RGB(128, 128, 128), "backgrounds");
+    // As ListWnd: one name per skin version, magenta when the skin (and default skin) lacks it.
+    const COLORREF fg = col({v1 ? "wasabi.list.text" : "studio.list.text"}, missing, "text");
+    const COLORREF sel_bg = col({v1 ? "wasabi.list.text.selected.background" : "studio.list.item.selected"}, missing, "text backgrounds");
+    const COLORREF sel_fg = col({v1 ? "wasabi.list.text.selected" : "studio.list.item.selected.fg"}, missing, "text");
+    const COLORREF head_bg = col({v1 ? "wasabi.list.column.background" : "studio.list.column.background"}, missing, "text backgrounds");
+    const COLORREF head_fg = col({v1 ? "wasabi.list.column.text" : "studio.list.column.text"}, missing, "text");
+    const COLORREF head_sep = col({v1 ? "wasabi.list.column.frame.bottom" : "studio.list.column.separator"}, missing, "backgrounds");
     fill(m_rect, bg);
     const auto v = items();
     const Scrollbar sb = scrollbar(int(v.size()));
