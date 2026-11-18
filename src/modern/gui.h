@@ -380,11 +380,15 @@ public:
     int offset_x = 0, offset_y = 0;
     int time_colon_w = -1; // timecolonwidth=: the colon's advance in times (-1: its own width)
     bool force_fixed = false; // forcefixed=: times laid out in cells as wide as "0"
+    int force_case = 0;       // forceupcase= (1) / forcelocase= (-1): the text drawn in that case
     bool time_remaining = false;
     bool show_len = false;
     std::string timer_off_style;
     std::wstring last_shown;
     std::wstring shown_text() const;
+    // shown_text as drawn and sized (forceupcase / forcelocase); getText still gives shown_text.
+    std::wstring drawn_text() const;
+    int drawn_width() const; // its width (the ticker scrolls it)
     int text_width() const;
     int auto_width() const override;
     int auto_height() const override;

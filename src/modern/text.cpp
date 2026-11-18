@@ -464,6 +464,8 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "offsetx") offset_x = parse_int(v);
     else if (n == "timecolonwidth") time_colon_w = parse_int(v, -1);
     else if (n == "forcefixed") force_fixed = parse_int(v) != 0;
+    else if (n == "forceupcase" || n == "forceuppercase") force_case = parse_int(v) != 0 ? 1 : (force_case == 1 ? 0 : force_case);
+    else if (n == "forcelocase" || n == "forcelowercase") force_case = parse_int(v) != 0 ? -1 : (force_case == -1 ? 0 : force_case);
     else if (n == "offsety") offset_y = parse_int(v);
     else if (n == "showlen") show_len = parse_bool(v);
     else if (n == "timeroffstyle") {
@@ -516,6 +518,16 @@ std::wstring Text::shown_text() const {
 }
 
 int Text::text_width() const { return m_engine ? m_engine->measure_text(shown_text(), *this) : 0; }
+
+int Text::drawn_width() const { return m_engine ? m_engine->measure_text(drawn_text(), *this) : 0; }
+
+// Wasabi's Text: CharUpperW / CharLowerW on the text it draws and sizes (onPaint, getPreferences).
+std::wstring Text::drawn_text() const {
+    std::wstring t = shown_text();
+    if (force_case > 0 && !t.empty()) CharUpperBuffW(t.data(), DWORD(t.size()));
+    else if (force_case < 0 && !t.empty()) CharLowerBuffW(t.data(), DWORD(t.size()));
+    return t;
+}
 static std::vector<std::wstring> split_w(const std::wstring& s, wchar_t sep) {
     std::vector<std::wstring> out;
     size_t from = 0;
@@ -528,7 +540,7 @@ static std::vector<std::wstring> split_w(const std::wstring& s, wchar_t sep) {
 // the widest line, each tab-separated part + 4 (a time: minutes, colon and seconds), and fontsize per line.
 int Text::auto_width() const {
     if (!m_engine) return 0;
-    const std::wstring t = shown_text();
+    const std::wstring t = drawn_text();
     if (t.empty()) return 32;
     const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
     if (const size_t colon = t.find(L':'); time && colon != std::wstring::npos) {
@@ -557,7 +569,7 @@ int Text::auto_height() const {
 
 void Text::paint(Surface& s, int a) {
     if (!m_engine) return;
-    std::wstring t = shown_text();
+    std::wstring t = drawn_text();
     const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
     if (const size_t colon = t.find(L':'); time && colon != std::wstring::npos) {
         // Winamp's time layout (Text's DISPLAY_TIME): minutes, ':' and seconds placed one by one, the colon
@@ -611,7 +623,7 @@ bool Text::on_mouse_down(POINT p, MouseButton b) {
         return true;
     }
     if (b == MouseButton::left && ticker && !nograb && !wrap) {
-        const int over = text_width() - (width() - 2);
+        const int over = drawn_width() - (width() - 2);
         if (over > 0) {
             m_grab = true;
             m_grab_x = int(p.x) + std::clamp(ticker_offset, 0, over);
@@ -630,7 +642,7 @@ void Text::on_dblclick(POINT p) {
 void Text::on_mouse_move(POINT p) {
     GuiObject::on_mouse_move(p);
     if (!m_grab) return;
-    const int over = std::max(0, text_width() - (width() - 2));
+    const int over = std::max(0, drawn_width() - (width() - 2));
     const int pos = std::clamp(m_grab_x - int(p.x), 0, over);
     if (pos != ticker_offset) {
         ticker_offset = pos;
@@ -664,7 +676,7 @@ bool Text::tick(double now) {
         }
     } else if (ticker && !m_grab && now >= ticker_next) {
         ticker_next = now + 0.05;
-        const int tw = text_width();
+        const int tw = drawn_width();
         if (tw > width()) {
             ticker_offset = (ticker_offset + 1) % (tw + m_engine->ticker_gap(*this));
             dirty = true;
