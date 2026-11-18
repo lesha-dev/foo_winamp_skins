@@ -655,7 +655,8 @@ void register_widgets() {
     register_method(cls::Button, "getactivated", FN { UNUSED; return num(static_cast<Button&>(self).activated ? 1 : 0); });
     register_method(cls::Button, "leftclick", FN { UNUSED; static_cast<Button&>(self).click(); return none(); });
     register_method(cls::Button, "rightclick", FN { UNUSED; static_cast<Button&>(self).fire("onrightclick"); return none(); });
-    register_method(cls::ToggleButton, "getcurcfgval", FN { UNUSED; return num(static_cast<Button&>(self).activated ? 1 : 0); });
+    // The value the button sets when on (cfgval; an NStatesButton's current state's).
+    register_method(cls::ToggleButton, "getcurcfgval", FN { UNUSED; return num(static_cast<Button&>(self).cfgval); });
 
     // Slider
     register_method(cls::Slider, "setposition", FN { UNUSED; static_cast<Slider&>(self).set_position(A(0).to_int(), false); return none(); });
