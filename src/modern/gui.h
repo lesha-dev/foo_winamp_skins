@@ -185,6 +185,14 @@ public:
     int screen_x = 0, screen_y = 0;
     bool placed_by_switch = false; // screen_x/y come from the layout it replaced (Container::switch_to)
     bool unlinked = false;         // unlinked="1": a layout switch doesn't move it to the old layout's place
+    // <snappoint id x y relatx relaty>: windows snap so that points with the same id meet, and move
+    // together while they do (Wasabi's SnapPoint). relat 0: x/y from the right/bottom edge.
+    struct SnapPoint {
+        std::string id;
+        int x = 0, y = 0;
+        bool from_left = true, from_top = true;
+    };
+    std::vector<SnapPoint> snap_points;
     void layout_now(); // recompute all rects from w/h
     bool shown = false;
     void* window = nullptr; // platform window, owned by the host

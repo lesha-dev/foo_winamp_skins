@@ -19,6 +19,38 @@ struct Attachment { HWND wnd, parent; Side side; int offset; };
 std::vector<Attachment> g_layout; // begin_relayout .. end_relayout
 bool g_relayout = false;
 POINT g_grab = {};         // cursor offset from its top-left corner
+std::vector<std::pair<HWND, std::vector<SnapPoint>>> g_snap_points;
+
+const std::vector<SnapPoint>* points_of(HWND w) {
+    for (const auto& [h, p] : g_snap_points)
+        if (h == w) return p.empty() ? nullptr : &p;
+    return nullptr;
+}
+
+// A point of `p` on window rect `r`, placed by the master point's relat flags (as Wasabi does for
+// both windows of a pair).
+POINT point_at(const RECT& r, const SnapPoint& p, const SnapPoint& master) {
+    return {r.left + (master.from_left ? p.x : (r.right - r.left) + p.x), r.top + (master.from_top ? p.y : (r.bottom - r.top) + p.y)};
+}
+
+// Two windows count as docked when a pair of same-id points coincide (Wasabi's SnapPoint::match
+// without a rect): master = the window the group is built from. Wasabi requires both axes, but
+// snapping aligns each axis on its own, so a window snapped on one axis only looked attached yet
+// stayed behind (overlapping, its edges don't touch either). Ours: points aligned on one axis and the
+// windows touching or overlapping count as docked too.
+bool points_meet(HWND master, const RECT& mr, HWND slave, const RECT& sr) {
+    const auto* mp = points_of(master);
+    const auto* sp = points_of(slave);
+    if (!mp || !sp) return false;
+    const bool joined = mr.left <= sr.right && sr.left <= mr.right && mr.top <= sr.bottom && sr.top <= mr.bottom;
+    for (const auto& m : *mp)
+        for (const auto& s : *sp)
+            if (m.id == s.id) {
+                const POINT a = point_at(mr, m, m), b = point_at(sr, s, m);
+                if ((a.x == b.x && a.y == b.y) || (joined && (a.x == b.x || a.y == b.y))) return true;
+            }
+    return false;
+}
 
 RECT rect_of(HWND w) { RECT rc{}; GetWindowRect(w, &rc); return rc; }
 
@@ -45,7 +77,18 @@ void add(HWND wnd) {
     if (std::find(g_windows.begin(), g_windows.end(), wnd) == g_windows.end()) g_windows.push_back(wnd);
 }
 
+void set_snap_points(HWND wnd, std::vector<SnapPoint> points) {
+    for (auto& [h, p] : g_snap_points)
+        if (h == wnd) {
+            p = std::move(points);
+            return;
+        }
+    g_snap_points.emplace_back(wnd, std::move(points));
+}
+
 void remove(HWND wnd) {
+    g_snap_points.erase(std::remove_if(g_snap_points.begin(), g_snap_points.end(), [&](const auto& e) { return e.first == wnd; }),
+                        g_snap_points.end());
     g_windows.erase(std::remove(g_windows.begin(), g_windows.end(), wnd), g_windows.end());
     g_group.erase(std::remove(g_group.begin(), g_group.end(), wnd), g_group.end());
     if (g_leader == wnd) end_group_move();
@@ -72,6 +115,40 @@ void snap(HWND wnd, WINDOWPOS* wp) {
             RECT r = rect_of(g);
             OffsetRect(&r, dx, dy);
             moving.push_back(r);
+        }
+    }
+
+    // Snap points first (Wasabi's SnapPoint::match before edge docking): the dragged window's points
+    // against same-id points of the other windows, within 10 px, each axis once; that axis then isn't
+    // edge-snapped.
+    bool point_x = false, point_y = false;
+    if (const auto* mine = points_of(wnd)) {
+        RECT z = moving.front();
+        for (HWND other : g_windows) {
+            if (other == wnd || !IsWindowVisible(other) || IsIconic(other)) continue;
+            if (leading && std::find(g_group.begin(), g_group.end(), other) != g_group.end()) continue;
+            const auto* theirs = points_of(other);
+            if (!theirs) continue;
+            const RECT o = rect_of(other);
+            for (const auto& m : *mine)
+                for (const auto& s : *theirs) {
+                    if (m.id != s.id) continue;
+                    const POINT a = point_at(z, m, m), b = point_at(o, s, m);
+                    if (!point_x && a.x > b.x - 10 && a.x < b.x + 10) {
+                        OffsetRect(&z, b.x - a.x, 0);
+                        point_x = true;
+                    }
+                    if (!point_y && a.y > b.y - 10 && a.y < b.y + 10) {
+                        OffsetRect(&z, 0, b.y - a.y);
+                        point_y = true;
+                    }
+                }
+        }
+        if (point_x || point_y) {
+            const int dx = z.left - moving.front().left, dy = z.top - moving.front().top;
+            wp->x += dx;
+            wp->y += dy;
+            for (RECT& m : moving) OffsetRect(&m, dx, dy);
         }
     }
 
@@ -102,8 +179,8 @@ void snap(HWND wnd, WINDOWPOS* wp) {
             }
         }
     }
-    if (std::abs(best_x) < snap_distance) wp->x += best_x;
-    if (std::abs(best_y) < snap_distance) wp->y += best_y;
+    if (!point_x && std::abs(best_x) < snap_distance) wp->x += best_x;
+    if (!point_y && std::abs(best_y) < snap_distance) wp->y += best_y;
 }
 
 void snap_resize(HWND wnd, RECT& r, Edges edges) {
@@ -139,7 +216,7 @@ void snap_resize(HWND wnd, RECT& r, Edges edges) {
 // only open windows extend the chain further.
 std::vector<HWND> docked_to(HWND leader) {
     std::vector<HWND> group;
-    std::vector<RECT> rects = { rect_of(leader) };
+    std::vector<std::pair<HWND, RECT>> rects = { { leader, rect_of(leader) } };
     bool grew = true;
     while (grew) {
         grew = false;
@@ -147,10 +224,11 @@ std::vector<HWND> docked_to(HWND leader) {
             if (w == leader || IsIconic(w)) continue;
             if (std::find(group.begin(), group.end(), w) != group.end()) continue;
             const RECT r = rect_of(w);
-            for (auto& g : rects) {
-                if (touching(r, g)) {
+            for (auto& [gw, g] : rects) {
+                // touching edges, or (Wasabi) same-id snap points that coincide
+                if (touching(r, g) || points_meet(gw, g, w, r)) {
                     group.push_back(w);
-                    if (IsWindowVisible(w)) { rects.push_back(r); grew = true; }
+                    if (IsWindowVisible(w)) { rects.emplace_back(w, r); grew = true; }
                     break;
                 }
             }

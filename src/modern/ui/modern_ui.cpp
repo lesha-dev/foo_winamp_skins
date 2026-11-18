@@ -604,6 +604,9 @@ private:
                                      is_main ? nullptr : m_app, nullptr,
                                      core_api::get_my_instance(), w.get());
             docking::add(w->wnd);
+            std::vector<docking::SnapPoint> points;
+            for (const auto& sp : l->snap_points) points.push_back({sp.id, sp.x, sp.y, sp.from_left, sp.from_top});
+            docking::set_snap_points(w->wnd, std::move(points));
             w->tip.attach(w->wnd);
         }
         w->dirty = true;

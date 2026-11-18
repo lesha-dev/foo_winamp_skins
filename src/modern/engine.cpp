@@ -868,8 +868,23 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
                 for (const auto& [k, v] : c.attrs)
                     if (k != "target") o->set_param(k, v);
             }
-        } else if (c.tag == "snappoint" || c.tag == "accelerators") {
-            // Wasabi's layout snap points and the skin's keyboard shortcuts: not applied
+        } else if (c.tag == "snappoint") {
+            // Wasabi's SnapPoint belongs to the layout being built (relatx/relaty aren't initialised
+            // there; in practice non-zero: from the top-left)
+            if (Layout* lay = g.layout()) {
+                Layout::SnapPoint sp;
+                sp.id = to_lower(trim(c.get("id")));
+                sp.x = c.get_int("x");
+                sp.y = c.get_int("y");
+                if (c.has("relatx")) sp.from_left = c.get_int("relatx") != 0;
+                if (c.has("relaty")) sp.from_top = c.get_int("relaty") != 0;
+                for (const auto& [k, v] : c.attrs)
+                    if (k != "id" && k != "x" && k != "y" && k != "relatx" && k != "relaty")
+                        note_param_gap("unknown", *lay, "snappoint." + k);
+                if (!sp.id.empty()) lay->snap_points.push_back(std::move(sp));
+            }
+        } else if (c.tag == "accelerators") {
+            // the skin's keyboard shortcuts: not applied
             if (m_unknown_logged.insert("tag:" + c.tag).second) m_skin->warn("unsupported object <" + c.tag + ">");
         } else if (c.tag == "elements" || c.tag == "groupdef" || c.tag == "accelerator" || c.tag == "cursor" ||
                    c.tag == "layout" || c.tag == "syscmds") {

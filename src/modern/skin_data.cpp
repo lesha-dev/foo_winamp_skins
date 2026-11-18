@@ -286,8 +286,8 @@ void SkinData::collect(const XmlNode& node, bool top) {
         } else if (c.tag == "layout" || c.tag == "group") {
             // inside containers: definitions only matter for nested groupdefs
             collect(c, false);
-        } else if (c.tag == "snappoint" || c.tag == "accelerators") {
-            // Wasabi's layout snap points and the skin's keyboard shortcuts: not applied
+        } else if (c.tag == "accelerators") {
+            // the skin's keyboard shortcuts: not applied
             if (!m_base && m_unsupported_tags.insert(c.tag).second) warn("unsupported object <" + c.tag + ">");
         } else {
             collect(c, top);

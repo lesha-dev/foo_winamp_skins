@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <vector>
 
 // Winamp-style window docking: windows snap to screen edges and to each other, and windows docked
@@ -8,6 +9,16 @@ namespace wsz::docking {
 
 void add(HWND wnd);
 void remove(HWND wnd);
+
+// Wasabi's snap points (modern skins): a dragged window snaps (within 10 px, per axis) so that its
+// point meets another window's point of the same id, and windows whose same-id points coincide move
+// together like touching ones. x/y from the left/top edge, or from the right/bottom one.
+struct SnapPoint {
+    std::string id;
+    int x = 0, y = 0;
+    bool from_left = true, from_top = true;
+};
+void set_snap_points(HWND wnd, std::vector<SnapPoint> points);
 
 // WM_WINDOWPOSCHANGING: snaps a move to the work area and to the other visible windows.
 void snap(HWND wnd, WINDOWPOS* wp);
