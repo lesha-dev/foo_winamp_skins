@@ -367,6 +367,7 @@ public:
     int ticker_offset = 0;
     double ticker_next = 0;
     int offset_x = 0, offset_y = 0;
+    int time_colon_w = -1; // timecolonwidth=: the colon's advance in times (-1: its own width)
     bool time_remaining = false;
     bool show_len = false;
     std::string timer_off_style;

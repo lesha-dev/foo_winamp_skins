@@ -353,6 +353,7 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "ticker") ticker = parse_bool(v);
     else if (n == "wrap") wrap = parse_bool(v);
     else if (n == "offsetx") offset_x = parse_int(v);
+    else if (n == "timecolonwidth") time_colon_w = parse_int(v, -1);
     else if (n == "offsety") offset_y = parse_int(v);
     else if (n == "showlen") show_len = parse_bool(v);
     else if (n == "timeroffstyle") {
@@ -409,6 +410,33 @@ int Text::auto_width() const { return text_width(); }
 void Text::paint(Surface& s, int a) {
     if (!m_engine) return;
     std::wstring t = shown_text();
+    const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
+    if (const size_t colon = t.find(L':'); time && colon != std::wstring::npos) {
+        // Winamp's time layout (Text's DISPLAY_TIME): minutes, ':' and seconds placed one by one, the colon
+        // advancing timecolonwidth (else its own width); 2 px in from the left or right edge, centred
+        // without. Its shadow goes the other way: shadowx/shadowy up-left of the text.
+        const std::wstring mins = t.substr(0, colon), secs = t.substr(colon + 1);
+        const int wm = m_engine->measure_text(mins, *this), ws = m_engine->measure_text(secs, *this);
+        const int wc = time_colon_w == -1 ? m_engine->measure_text(L":", *this) : time_colon_w;
+        int x; // the minutes' left edge
+        if (align == "right") x = m_rect.right - 2 - ws - wc - wm;
+        else if (align == "center") x = m_rect.left + (width() - ws - wm - wc) / 2;
+        else x = m_rect.left + 2;
+        const std::string saved_align = align;
+        const int sx = shadow_x, sy = shadow_y;
+        align = "left";
+        shadow_x = -sx, shadow_y = -sy;
+        auto part = [&](const std::wstring& p, int px) {
+            const int w = m_engine->measure_text(p, *this);
+            m_engine->draw_text(s, RECT{px, m_rect.top + (shadow ? sy : 0), px + w, m_rect.bottom + (shadow ? sy : 0)}, p, *this, a, 0, true);
+        };
+        part(mins, x);
+        part(L":", x + wm);
+        part(secs, x + wm + wc);
+        align = saved_align;
+        shadow_x = sx, shadow_y = sy;
+        return;
+    }
     // Winamp's Text draws 2 px in from the left (from the right for times).
     RECT r = m_rect;
     if (display == "time" || display == "timeelapsed" || display == "timeremaining") r.right -= 2;
