@@ -308,9 +308,24 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     if (st.wrap) x = r.left + st.offset_x;
     else if (st.valign == "center" || st.valign.empty()) y += (rh - th) / 2;
     else if (st.valign == "bottom") y = r.bottom - th;
-    // A skin's centred Text in Winamp (compared with its screenshots) centres the font's ascent, leaving the
-    // descent out: e.g. 2 px lower than the full height would put Flo's 20 px Bank Gothic.
-    if (skin_text && !st.wrap && (st.valign == "center" || st.valign.empty())) y = r.top + st.offset_y + (rh - int(tm.tmAscent)) / 2;
+    // A skin's TrueType text as Winamp's FreeType renderer places it (freetypefont.cpp): its height is the top
+    // of "M" to the bottom of "g" plus 2, centred as Wasabi's Text does (integer division: rounds towards 0
+    // when the text is taller than the box); textOut draws 1 px lower, and its bitmap, with the baseline at
+    // the top of "M", is blitted 2 px lower still (VERTICAL_TPADDING).
+    if (skin_text && !st.wrap && (st.valign == "center" || st.valign.empty() || st.valign == "top")) {
+        SelectObject(fc.dc, font);
+        const MAT2 ident{{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+        GLYPHMETRICS gm_m{}, gm_g{};
+        const bool ok = GetGlyphOutlineW(fc.dc, L'M', GGO_METRICS, &gm_m, 0, nullptr, &ident) != GDI_ERROR &&
+                        GetGlyphOutlineW(fc.dc, L'g', GGO_METRICS, &gm_g, 0, nullptr, &ident) != GDI_ERROR;
+        SelectObject(fc.dc, oldf);
+        const int m_top = ok ? int(gm_m.gmptGlyphOrigin.y) : int(tm.tmAscent);
+        const int g_bottom = ok ? int(gm_g.gmptGlyphOrigin.y) - int(gm_g.gmBlackBoxY) : -int(tm.tmDescent);
+        const int h = m_top - g_bottom + 2;
+        int ty = r.top + st.offset_y;
+        if (st.valign != "top") ty += (rh - h) / 2;
+        y = ty + 1 + 2 + m_top - int(tm.tmAscent); // the cell's top for that baseline
+    }
     auto blit = [&](int x0) {
         if (st.shadow) s.blend_mask(cov, bw, bh, x0 + st.shadow_x, y + st.shadow_y, st.shadow_color, alpha);
         s.blend_mask(cov, bw, bh, x0, y, st.color, alpha);
