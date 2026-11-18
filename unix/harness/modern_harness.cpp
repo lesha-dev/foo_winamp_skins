@@ -528,6 +528,11 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             std::vector<std::pair<const CapturedWindow*, Container*>> pairs;
             for (const auto& c : caps) {
                 Container* m = match_container(e, c, used);
+                // Winamp's own windows (its playlist, library, ...) in the skin's generic frame, as our UI opens
+                // its stand-ins: the playlist with the status bar (the command buttons), the others without.
+                if (!m)
+                    if (const std::string a = winamp_window_alias(c.title); !a.empty() && a != "eq")
+                        m = e.open_component("fb2k.harness." + a, widen(c.title), a == "pledit");
                 if (m) used.push_back(m);
                 pairs.push_back({&c, m});
             }
@@ -568,12 +573,17 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 if (!read_png(c->png, wa) || !m->current) continue;
                 e.render(*m->current, ours);
                 const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(m->id) + L".png");
-                worst = std::max(worst, share);
-                const double px = double(std::max(wa.width(), ours.width())) * std::max(wa.height(), ours.height());
-                total_diff += share * px;
-                total_px += px;
-                snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", c->title.c_str(), m->id.c_str(), wa.width(),
-                         wa.height(), ours.width(), ours.height(), share * 100);
+                // A stand-in frame: Winamp's playlist or library content isn't drawn here (the UI hosts
+                // foobar2000's), so it's listed for its frame and title but kept out of the totals.
+                const bool frame_only = m->id.rfind("fb2k.harness.", 0) == 0;
+                if (!frame_only) {
+                    worst = std::max(worst, share);
+                    const double px = double(std::max(wa.width(), ours.width())) * std::max(wa.height(), ours.height());
+                    total_diff += share * px;
+                    total_px += px;
+                }
+                snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ%s\n", c->title.c_str(), m->id.c_str(), wa.width(),
+                         wa.height(), ours.width(), ours.height(), share * 100, frame_only ? " (frame only: content not drawn)" : "");
                 lines += buf;
             }
             // Other modes, captured after a click (winamp_capture --modes): modes.txt "id<TAB>layout<TAB>png".
