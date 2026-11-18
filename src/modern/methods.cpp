@@ -232,7 +232,9 @@ void register_system() {
 
     // Player
     register_method(cls::System, "getplayitemlength", FN { UNUSED; return num(e.host().length_ms()); });
-    register_method(cls::System, "getplayitemstring", FN { UNUSED; return str(e.host().title()); });
+    // Empty while stopped, unlike Winamp (its current playlist entry's file): skins test it for "nothing
+    // playing" at load (FlipClock's and Queensryche's clocks), and foobar2000 always has a focused track.
+    register_method(cls::System, "getplayitemstring", FN { UNUSED; return str(e.host().play_status() == 0 ? std::wstring() : e.host().title()); });
     register_method(cls::System, "getplayitemdisplaytitle", FN { UNUSED; return str(e.host().title()); });
     register_method(cls::System, "getplayitemmetadatastring", FN { UNUSED; return str(e.host().metadata(A(0).s)); });
     register_method(cls::System, "getmetadatastring", FN { UNUSED; return str(e.host().metadata(A(1).s)); });

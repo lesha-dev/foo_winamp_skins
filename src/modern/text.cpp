@@ -463,6 +463,7 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "wrap") wrap = parse_bool(v);
     else if (n == "offsetx") offset_x = parse_int(v);
     else if (n == "timecolonwidth") time_colon_w = parse_int(v, -1);
+    else if (n == "forcefixed") force_fixed = parse_int(v) != 0;
     else if (n == "offsety") offset_y = parse_int(v);
     else if (n == "showlen") show_len = parse_bool(v);
     else if (n == "timeroffstyle") {
@@ -531,6 +532,10 @@ int Text::auto_width() const {
     if (t.empty()) return 32;
     const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
     if (const size_t colon = t.find(L':'); time && colon != std::wstring::npos) {
+        if (force_fixed) {
+            const int fixw = m_engine->measure_text(L"0", *this);
+            return fixw * int(t.size() - 1) + (time_colon_w == -1 ? fixw : time_colon_w);
+        }
         const int wc = m_engine->measure_text(L":", *this);
         return m_engine->measure_text(t.substr(0, colon), *this) + m_engine->measure_text(t.substr(colon + 1), *this) +
                (time_colon_w == -1 ? wc : time_colon_w);
@@ -559,8 +564,11 @@ void Text::paint(Surface& s, int a) {
         // advancing timecolonwidth (else its own width); 2 px in from the left or right edge, centred
         // without. Its shadow goes the other way: shadowx/shadowy up-left of the text.
         const std::wstring mins = t.substr(0, colon), secs = t.substr(colon + 1);
-        const int wm = m_engine->measure_text(mins, *this), ws = m_engine->measure_text(secs, *this);
-        const int wc = time_colon_w == -1 ? m_engine->measure_text(L":", *this) : time_colon_w;
+        // forcefixed: every character in a cell as wide as "0" (the colon's too, unless timecolonwidth says)
+        const int fixw = force_fixed ? m_engine->measure_text(L"0", *this) : 0;
+        const int wm = force_fixed ? fixw * int(mins.size()) : m_engine->measure_text(mins, *this);
+        const int ws = force_fixed ? fixw * int(secs.size()) : m_engine->measure_text(secs, *this);
+        const int wc = time_colon_w != -1 ? time_colon_w : force_fixed ? fixw : m_engine->measure_text(L":", *this);
         int x; // the minutes' left edge
         if (align == "right") x = m_rect.right - 2 - ws - wc - wm;
         else if (align == "center") x = m_rect.left + (width() - ws - wm - wc) / 2;
@@ -569,9 +577,17 @@ void Text::paint(Surface& s, int a) {
         const int sx = shadow_x, sy = shadow_y;
         align = "left";
         shadow_x = -sx, shadow_y = -sy;
-        auto part = [&](const std::wstring& p, int px) {
+        auto one = [&](const std::wstring& p, int px) {
             const int w = m_engine->measure_text(p, *this);
             m_engine->draw_text(s, RECT{px, m_rect.top + (shadow ? sy : 0), px + w, m_rect.bottom + (shadow ? sy : 0)}, p, *this, a, 0, true);
+        };
+        auto part = [&](const std::wstring& p, int px) {
+            if (!force_fixed) return one(p, px);
+            for (wchar_t ch : p) { // Text::textOut with a width char: centred in its cell (dw / 2)
+                const std::wstring c(1, ch);
+                one(c, px + (fixw - m_engine->measure_text(c, *this)) / 2);
+                px += fixw;
+            }
         };
         part(mins, x);
         part(L":", x + wm);

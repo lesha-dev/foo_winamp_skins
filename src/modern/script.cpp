@@ -287,8 +287,12 @@ Value Script::fire(ScriptObject* obj, std::string_view lname, const Value* args,
     Value ret = Value::of_int(0);
     if (disabled || !obj) return ret;
     m_complete = false;
+    // A variable runs only its first handler for an event, as Winamp's VCPU finds it
+    // (ScriptObjectI::getEventForVar): a second onScriptLoaded in the same script never runs.
+    std::vector<int> ran;
     for (const auto& ev : m_events) {
         if (m_dlfs[ev.dlf].name != lname) continue;
+        if (std::find(ran.begin(), ran.end(), ev.var) != ran.end()) continue;
         const Var& target = m_vars[ev.var];
         bool match = false;
         if (target.is_class) {
@@ -308,6 +312,7 @@ Value Script::fire(ScriptObject* obj, std::string_view lname, const Value* args,
             match = holds(target, obj);
         }
         if (!match) continue;
+        ran.push_back(ev.var);
         if (handled) *handled = true;
         // Pass exactly the declared number of parameters: handlers pop them.
         const MethodSig* sig = m_dlfs[ev.dlf].sig;
