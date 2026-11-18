@@ -1,7 +1,7 @@
 // Development tool (not shipped): runs a portable Winamp once per skin and saves every visible
 // top-level window of its process as a PNG, for side-by-side comparison with modern_harness.
 //
-//   winamp_capture.exe <winamp_dir> <out_dir> [--wait secs] [--list file] [skin.wal ...]
+//   winamp_capture.exe <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [skin.wal ...]
 //
 // <winamp_dir> must be a portable copy (paths.ini with inidir=<winamp_dir>\Settings). On first use
 // the current Settings folder is saved as Settings.clean; before each skin Settings is restored
@@ -11,12 +11,14 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <tlhelp32.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -136,6 +138,42 @@ static bool set_skin(const fs::path& ini, const std::wstring& skin) {
 
 struct Found { HWND hwnd; RECT rect; };
 
+// Any winamp.exe running (the user's, or ours still shutting down). Winamp is single-instance: a second
+// one hands its start-up to the running one and quits, which would leave nothing to capture.
+static bool winamp_running() {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return FindWindowW(L"Winamp v1.x", nullptr) != nullptr;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    bool found = false;
+    for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe))
+        found = _wcsicmp(pe.szExeFile, L"winamp.exe") == 0;
+    CloseHandle(snap);
+    return found || FindWindowW(L"Winamp v1.x", nullptr) != nullptr;
+}
+
+// Waits (up to 10 minutes) for a running Winamp to be closed; false if it stays.
+static bool wait_for_no_winamp() {
+    if (!winamp_running()) return true;
+    fwprintf(stderr, L"Winamp is running: close it to continue (waiting)...\n");
+    for (int i = 0; i < 600; ++i) {
+        Sleep(1000);
+        if (!winamp_running()) {
+            Sleep(500); // let it finish writing its settings
+            return true;
+        }
+    }
+    fwprintf(stderr, L"Winamp still running: stopped\n");
+    return false;
+}
+
+static std::wstring widen(const std::string& s) {
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+
 static BOOL CALLBACK enum_proc(HWND h, LPARAM lp) {
     auto* p = reinterpret_cast<std::pair<DWORD, std::vector<Found>*>*>(lp);
     DWORD pid = 0;
@@ -161,18 +199,115 @@ static BOOL CALLBACK child_text_proc(HWND h, LPARAM lp) {
     return TRUE;
 }
 
-static void run_skin(const fs::path& winamp, const fs::path& skin_src, const fs::path& out_root, int wait_ms) {
+// --modes: modern_harness --modes' plan, "skin<TAB>container id<TAB>container name<TAB>from<TAB>to<TAB>
+// click|dblclick<TAB>x<TAB>y". Each entry: a fresh Winamp, the click posted to that window, then that window
+// captured in its new layout as M<n>_<title>_<layout>_WxH.png, listed in modes.txt ("id<TAB>layout<TAB>png").
+struct ModeClick {
+    std::wstring id, name, to;
+    bool dbl = false;
+    int x = 0, y = 0;
+};
+static std::map<std::wstring, std::vector<ModeClick>> g_plan; // by skin file stem
+
+// Settings restored, the skin selected, Winamp started and given wait_ms to show its windows.
+static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms, PROCESS_INFORMATION& pi) {
+    if (!wait_for_no_winamp()) return false;
     const fs::path settings = winamp / L"Settings", clean = winamp / L"Settings.clean";
     std::error_code ec;
     fs::remove_all(settings, ec);
     fs::copy(clean, settings, fs::copy_options::recursive, ec);
-    if (ec) { fwprintf(stderr, L"%ls: can't restore Settings\n", skin_src.filename().c_str()); return; }
+    if (ec) { fwprintf(stderr, L"%ls: can't restore Settings\n", skin_src.filename().c_str()); return false; }
+    const fs::path skin_dst = winamp / L"Skins" / skin_src.filename();
+    if (!fs::equivalent(skin_src, skin_dst, ec)) fs::copy_file(skin_src, skin_dst, fs::copy_options::overwrite_existing, ec);
+    if (!set_skin(settings / L"Winamp.ini", skin_src.filename().wstring())) {
+        fwprintf(stderr, L"%ls: can't edit Winamp.ini\n", skin_src.filename().c_str());
+        return false;
+    }
+    std::wstring cmd = L"\"" + (winamp / L"winamp.exe").wstring() + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    pi = {};
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, winamp.c_str(), &si, &pi)) {
+        fwprintf(stderr, L"%ls: can't start Winamp\n", skin_src.filename().c_str());
+        return false;
+    }
+    WaitForInputIdle(pi.hProcess, 10000);
+    Sleep(static_cast<DWORD>(wait_ms));
+    return true;
+}
+
+static void quit(PROCESS_INFORMATION& pi) {
+    TerminateProcess(pi.hProcess, 0);
+    WaitForSingleObject(pi.hProcess, 10000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+
+// The skin window of a container: the main one is titled with Winamp's version, the others with their name.
+static HWND find_window(DWORD pid, const ModeClick& m) {
+    std::vector<Found> wins;
+    std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
+    EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
+    for (const auto& f : wins) {
+        wchar_t cls[64] = {};
+        GetClassNameW(f.hwnd, cls, 64);
+        if (wcscmp(cls, L"BaseWindow_RootWnd") != 0) continue;
+        const std::wstring title = window_text(f.hwnd);
+        if (_wcsicmp(m.id.c_str(), L"main") == 0 ? title.rfind(L"Winamp", 0) == 0 : title == m.name) return f.hwnd;
+    }
+    return nullptr;
+}
+
+static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs::path& out, int wait_ms) {
+    const auto it = g_plan.find(skin_src.stem().wstring());
+    if (it == g_plan.end()) return;
+    std::ofstream log(out / L"modes.txt", std::ios::binary | std::ios::trunc);
+    int n = 0;
+    for (const auto& m : it->second) {
+        PROCESS_INFORMATION pi;
+        if (!launch(winamp, skin_src, wait_ms, pi)) return;
+        if (HWND w = find_window(pi.dwProcessId, m)) {
+            const LPARAM at = MAKELPARAM(m.x, m.y);
+            PostMessageW(w, WM_MOUSEMOVE, 0, at);
+            PostMessageW(w, WM_LBUTTONDOWN, MK_LBUTTON, at);
+            PostMessageW(w, WM_LBUTTONUP, 0, at);
+            if (m.dbl) {
+                PostMessageW(w, WM_LBUTTONDBLCLK, MK_LBUTTON, at);
+                PostMessageW(w, WM_LBUTTONUP, 0, at);
+            }
+            Sleep(1500);
+            if (HWND now = find_window(pi.dwProcessId, m)) {
+                RECT r;
+                GetWindowRect(now, &r);
+                const std::wstring title = window_text(now);
+                wchar_t name[200];
+                swprintf(name, 200, L"M%d_%ls_%ls_%ldx%ld.png", n, sanitize(title).c_str(), sanitize(m.to).c_str(), r.right - r.left, r.bottom - r.top);
+                bool from_screen = false;
+                if (capture(now, r, (out / name).wstring(), from_screen))
+                    log << utf8(m.id) << '\t' << utf8(m.to) << '\t' << utf8(name) << "\r\n";
+                ++n;
+            }
+        } else {
+            fwprintf(stderr, L"%ls: no window for %ls\n", skin_src.filename().c_str(), m.name.c_str());
+        }
+        quit(pi);
+    }
+    printf("%s: %d modes\n", utf8(skin_src.filename().wstring()).c_str(), n);
+}
+
+static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs::path& out_root, int wait_ms) {
+    if (!wait_for_no_winamp()) return false;
+    const fs::path settings = winamp / L"Settings", clean = winamp / L"Settings.clean";
+    std::error_code ec;
+    fs::remove_all(settings, ec);
+    fs::copy(clean, settings, fs::copy_options::recursive, ec);
+    if (ec) { fwprintf(stderr, L"%ls: can't restore Settings\n", skin_src.filename().c_str()); return true; }
 
     const fs::path skin_dst = winamp / L"Skins" / skin_src.filename();
     if (!fs::equivalent(skin_src, skin_dst, ec)) fs::copy_file(skin_src, skin_dst, fs::copy_options::overwrite_existing, ec);
     if (!set_skin(settings / L"Winamp.ini", skin_src.filename().wstring())) {
         fwprintf(stderr, L"%ls: can't edit Winamp.ini\n", skin_src.filename().c_str());
-        return;
+        return true;
     }
 
     const fs::path out = out_root / skin_src.stem();
@@ -184,7 +319,7 @@ static void run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, winamp.c_str(), &si, &pi)) {
         fwprintf(stderr, L"%ls: can't start Winamp\n", skin_src.filename().c_str());
-        return;
+        return true;
     }
     WaitForInputIdle(pi.hProcess, 10000);
     Sleep(static_cast<DWORD>(wait_ms));
@@ -193,6 +328,17 @@ static void run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     std::pair<DWORD, std::vector<Found>*> ctx{pi.dwProcessId, &wins};
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
 
+    if (wins.empty()) { // another Winamp took the start-up (single instance): keep the earlier capture
+        fwprintf(stderr, L"%ls: no windows (is another Winamp running?); earlier capture kept\n", skin_src.filename().c_str());
+        TerminateProcess(pi.hProcess, 0);
+        WaitForSingleObject(pi.hProcess, 10000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return true;
+    }
+    // a new capture replaces the old one: its PNGs (numbered by window order, which may differ) and modes.txt
+    for (const auto& f : fs::directory_iterator(out, ec))
+        if (f.path().extension() == L".png" || f.path().filename() == L"modes.txt") fs::remove(f.path(), ec);
     std::ofstream log(out / L"windows.txt", std::ios::binary | std::ios::trunc);
     RECT wa{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
@@ -224,11 +370,13 @@ static void run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     WaitForSingleObject(pi.hProcess, 10000);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
+    run_modes(winamp, skin_src, out, wait_ms);
+    return true;
 }
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) {
-        fwprintf(stderr, L"usage: winamp_capture <winamp_dir> <out_dir> [--wait secs] [--list file] [skin.wal ...]\n");
+        fwprintf(stderr, L"usage: winamp_capture <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [skin.wal ...]\n");
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -240,6 +388,17 @@ int wmain(int argc, wchar_t** argv) {
         const std::wstring a = argv[i];
         if (a == L"--wait" && i + 1 < argc) {
             wait_ms = static_cast<int>(_wtof(argv[++i]) * 1000);
+        } else if (a == L"--modes" && i + 1 < argc) {
+            std::ifstream l{fs::path(argv[++i])};
+            for (std::string s; std::getline(l, s);) {
+                if (!s.empty() && s.back() == '\r') s.pop_back();
+                std::vector<std::wstring> f;
+                size_t from = 0;
+                for (size_t tab; (tab = s.find('\t', from)) != std::string::npos; from = tab + 1) f.push_back(widen(s.substr(from, tab - from)));
+                f.push_back(widen(s.substr(from)));
+                if (f.size() < 8) continue;
+                g_plan[f[0]].push_back({f[1], f[2], f[4], f[5] == L"dblclick", _wtoi(f[6].c_str()), _wtoi(f[7].c_str())});
+            }
         } else if (a == L"--list" && i + 1 < argc) {
             std::wifstream l{fs::path(argv[++i])};
             for (std::wstring s; std::getline(l, s);) {
@@ -261,7 +420,8 @@ int wmain(int argc, wchar_t** argv) {
         printf("saved current Settings as Settings.clean\n");
     }
     fs::create_directories(out, ec);
-    for (const auto& s : skins) run_skin(winamp, fs::absolute(s), out, wait_ms);
+    for (const auto& s : skins)
+        if (!run_skin(winamp, fs::absolute(s), out, wait_ms)) break;
     // Leave the last skin's state out of the user's next normal run.
     fs::remove_all(winamp / L"Settings", ec);
     fs::copy(winamp / L"Settings.clean", winamp / L"Settings", fs::copy_options::recursive, ec);
