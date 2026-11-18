@@ -1306,9 +1306,11 @@ private:
         c.background = skin.list_background(c.background);
         pick({"pledit.text", "wasabi.list.text"}, c.text, "text");
 
-        if (!pick({"wasabi.list.item.selected", "wasabi.list.text.selected.background", "studio.list.item.selected"}, c.selected_bg, "text"))
+        // As Winamp's playlist with a modern skin (gen_ff hands it pledit.txt-like colors): the selection
+        // background, and no selected text color - selected rows keep the normal one.
+        if (!pick({"wasabi.list.text.selected.background", "wasabi.list.item.selected", "studio.list.item.selected"}, c.selected_bg, "text"))
             c.selected_bg = RGB(GetRValue(c.background) * 2 / 3, GetGValue(c.background) * 2 / 3, GetBValue(c.background) * 2 / 3);
-        if (!pick({"wasabi.list.text.selected", "studio.list.item.selected.fg"}, c.selected_text, "text")) c.selected_text = c.text;
+        c.selected_text = c.text;
         return c;
     }
 
