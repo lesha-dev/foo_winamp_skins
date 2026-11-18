@@ -439,6 +439,52 @@ std::wstring find_skin(const std::wstring& dir, const std::wstring& name) {
     return {};
 }
 
+// Toggle buttons bound to a window ("action=TOGGLE param=pl") lit while it's open, as the real UI's
+// sync_toggle_buttons keeps them (Wasabi's Button::onShowWindow/onHideWindow). Winamp's own windows that
+// Winamp had open in the capture (no window of the skin's: its library, playlist, video, AVS) count as open.
+void sync_toggle_buttons(Engine& e, const std::set<std::string>& open_aliases) {
+    auto open = [&](const std::string& param) {
+        const std::string alias = window_alias(param);
+        if (!alias.empty() && open_aliases.count(alias)) return true;
+        std::string id = trim(param);
+        if (to_lower(id).rfind("guid:", 0) == 0) id = id.substr(5);
+        std::vector<std::string> ids{id};
+        if (alias == "pledit") ids = {"pledit", "pl", "playlist", "playlisteditor"};
+        else if (alias == "library") ids = {"ml", "library"};
+        else if (alias == "vis") ids = {"avs", "vis"};
+        else if (alias == "video") ids = {"video"};
+        else if (alias == "eq") ids = {"eq"};
+        for (const std::string& i : ids)
+            if (Container* c = e.find_container(i); c && c->visible) return true;
+        return false;
+    };
+    std::function<void(Group&)> walk = [&](Group& g) {
+        for (const auto& o : g.children) {
+            if (auto* b = dynamic_cast<Button*>(o.get()); b && b->cfgattrib.empty() && b->action == "toggle") {
+                const bool on = open(b->param);
+                if (b->activated != on) {
+                    b->activated = on;
+                    b->invalidate();
+                }
+            } else if (auto* sub = dynamic_cast<Group*>(o.get())) {
+                walk(*sub);
+            }
+        }
+    };
+    for (const auto& c : e.containers())
+        for (const auto& l : c->layouts) walk(*l);
+}
+
+// The window_alias of a Winamp window by its title, for the windows Winamp shows itself.
+std::string winamp_window_alias(const std::string& title) {
+    if (iequals(title, "Playlist Editor")) return "pledit";
+    if (iequals(title, "Media Library")) return "library";
+    if (iequals(title, "Video")) return "video";
+    if (iequals(title, "AVS") || iequals(title, "Visualization")) return "vis";
+    if (iequals(title, "Equalizer")) return "eq";
+    return {};
+}
+
 int compare(const std::wstring& skins, const std::wstring& captures, const std::wstring& out) {
     CreateDirectoryW(out.c_str(), nullptr);
     std::vector<std::pair<double, std::string>> results; // worst window share, report block
@@ -479,6 +525,10 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             for (Container* c : used) {
                 if (!c->visible) c->show();
             }
+            std::set<std::string> open_aliases;
+            for (const auto& c : caps)
+                if (std::string a = winamp_window_alias(c.title); !a.empty()) open_aliases.insert(a);
+            sync_toggle_buttons(e, open_aliases);
             run_for(e, 0.5, true);
             const std::wstring skin_out = out + L"\\" + name;
             CreateDirectoryW(skin_out.c_str(), nullptr);
