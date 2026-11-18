@@ -1072,8 +1072,9 @@ private:
         else if (a == "volume_up") set_volume(volume() + 8);
         else if (a == "volume_down") set_volume(volume() - 8);
         else if (a == "reload_skin") load_skin(m_skin_path);
-        else if (a == "shuffle") player::set_order(player::order_state().shuffle ? "Default" : "Shuffle (tracks)");
-        else if (a == "repeat") player::set_order(player::order_state().repeat ? "Default" : "Repeat (playlist)");
+        // toggle_shuffle / toggle_repeat: gen_ff's (on/off)
+        else if (a == "shuffle" || a == "toggle_shuffle") player::set_order(player::order_state().shuffle ? "Default" : "Shuffle (tracks)");
+        else if (a == "repeat" || a == "toggle_repeat") player::set_order(player::order_state().repeat ? "Default" : "Repeat (playlist)");
     }
 
     // The window a TOGGLE parameter names: the skin's container, else our stand-in for Winamp's window
@@ -1158,6 +1159,15 @@ private:
                     }
                 } else if (b->action == "eq_toggle" || b->action == "eq_auto") {
                     const bool on = b->action == "eq_toggle" ? eq::enabled() : config::eq_auto.get();
+                    if (b->activated != on) {
+                        b->activated = on;
+                        b->invalidate();
+                    }
+                } else if (b->toggle && (b->action == "repeat" || b->action == "toggle_repeat" || b->action == "shuffle" ||
+                                         b->action == "toggle_shuffle")) {
+                    // foobar2000's playback order (changed there or by the button)
+                    const auto st = player::order_state();
+                    const bool on = b->action.find("repeat") != std::string::npos ? st.repeat : st.shuffle;
                     if (b->activated != on) {
                         b->activated = on;
                         b->invalidate();

@@ -372,6 +372,16 @@ void Engine::cfg_set(const std::string& key, int value) {
 }
 
 void Engine::sync_cfg_objects() {
+    // Script config attributes mapped to foobar2000's settings: onDataChanged when those change.
+    for (const auto& [k, o] : config_items)
+        for (const auto& a : static_cast<ConfigItemObject*>(o.get())->attrs)
+            if (cfg_attrib_supported(a->key())) {
+                const std::wstring v = a->get();
+                if (v != a->data) {
+                    a->data = v;
+                    fire(a.get(), "ondatachanged", nullptr, 0);
+                }
+            }
     std::function<void(Group&)> walk = [&](Group& g) {
         for (const auto& c : g.children) {
             if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
@@ -433,6 +443,7 @@ bool is_supported_button_action(const std::string& a) {
         "play", "pause", "stop", "prev", "next", "eject", "close", "close_window", "minimize", "toggle", "switch", "menu",
         "sysmenu", "windowmenu", "controlmenu", "main_menu", "prefs", "preferences", "about", "eq_toggle", "eq_auto",
         "view_file_info", "toggle_always_on_top", "volume_up", "volume_down", "reload_skin", "repeat", "shuffle",
+        "toggle_repeat", "toggle_shuffle",
         // Button itself (ComponentBucket scrolling) and action_target objects (color themes list)
         "cb_prev", "cb_next", "cb_prevpage", "cb_nextpage", "colorthemes_switch", "colorthemes_next", "colorthemes_previous"};
     return std::any_of(std::begin(known), std::end(known), [&](const char* k) { return a == k; });
