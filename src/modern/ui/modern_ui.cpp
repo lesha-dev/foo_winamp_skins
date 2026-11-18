@@ -1736,12 +1736,40 @@ private:
         return f;
     }
 
+    // The font Wasabi's text buttons (ButtonWnd) size themselves with: FontInfo's default face at
+    // DEFAULT_BUTTON_TEXT_SIZE. (Their labels are drawn in our Tahoma.)
+    static void wasabi_button_style(Text& t) {
+        t.font = "Arial";
+        t.font_size = 14;
+    }
+
+    // The bar sits in the skin's status bar (LayoutStatus), as Winamp's command buttons do.
+    static bool bar_in_status(HWND wnd) {
+        auto [w, e] = embedded_of(wnd);
+        GuiObject* st = e ? e->status.get() : nullptr;
+        return st && st->alive() && st->is_visible() && g_ui && g_ui->m_engine;
+    }
+
     // Winamp's small text buttons: Add Rem Sel Misc packed at the bottom left, List at the bottom right,
-    // each as wide as its label.
+    // each as wide as its label. In a skin's status bar, as Wasabi's StatusBar lays them out (ButtBar):
+    // packed from its edges with no gap, its full height, each ButtonWnd::getWidth wide
+    // (width of "j<label>j" * 11/10, at least 8).
     static RECT bar_button(HWND wnd, HDC dc, int i) {
         static const wchar_t* const names[5] = {L"Add", L"Rem", L"Sel", L"Misc", L"List"};
         RECT c;
         GetClientRect(wnd, &c);
+        if (bar_in_status(wnd)) {
+            Engine& eng = *g_ui->m_engine;
+            Text st(&eng, cls::Text, nullptr);
+            wasabi_button_style(st);
+            auto width = [&](int k) { return std::max(eng.measure_text(std::wstring(L"j") + names[k] + L"j", st) * 11 / 10, 8); };
+            if (i < 4) {
+                int x = 0;
+                for (int k = 0; k < i; ++k) x += width(k);
+                return RECT{x, 0, x + width(i), c.bottom};
+            }
+            return RECT{c.right - width(4), 0, c.right, c.bottom};
+        }
         HGDIOBJ old = SelectObject(dc, bar_font());
         auto width = [&](int k) {
             SIZE sz{};

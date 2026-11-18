@@ -152,6 +152,15 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
             for (const auto& c : e->containers())
                 if (_stricmp(c->id.c_str(), id.c_str()) == 0) c->show();
     if (const char* th = getenv("THEME")) e->set_color_theme(th);
+    if (const char* mt = getenv("MEASURE")) { // MEASURE=font,size,text: the text's width and height through the engine
+        const std::vector<std::string> f = split(mt, ',');
+        if (f.size() >= 3) {
+            Text st(e.get(), cls::Text, nullptr);
+            st.font = f[0];
+            st.font_size = atoi(f[1].c_str());
+            printf("measure %s: w=%d h=%d\n", f[2].c_str(), e->measure_text(widen(f[2]), st), e->text_height(st));
+        }
+    }
     if (const char* lo = getenv("LAYOUT")) // LAYOUT=<container>:<layout>: switches to that layout
         if (const auto v = split(lo, ':'); v.size() == 2)
             for (const auto& c : e->containers())
