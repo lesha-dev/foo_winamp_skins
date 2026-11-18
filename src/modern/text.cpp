@@ -511,6 +511,7 @@ bool Vis::apply_param(const std::string& n, const std::string& v) {
         mode = parse_int(v, 1);
         if (mode < 0 || mode > 2) unsupported_value(n, v);
     }
+    else if (n == "gammagroup") gammagroup = v;
     else if (n == "peaks") peaks = parse_bool(v, true);
     else if (n == "falloff") falloff = parse_int(v, 2);
     else if (n == "peakfalloff") peak_falloff = parse_int(v, 2);
@@ -541,7 +542,15 @@ void Vis::paint(Surface& s, int a) {
     const bool have = m_engine->host().vis_data(spec, wave);
     const int W = width(), H = height();
     if (W <= 0 || H <= 0) return;
-    auto col = [&](COLORREF c) { return premul(255, GetRValue(c), GetGValue(c), GetBValue(c)); };
+    // As Wasabi: the drawn analyzer goes through the color theme's gammagroup ("Vis/Eq" by default).
+    auto col = [&](COLORREF c) {
+        c = m_engine->skin().filter_color(c, gammagroup);
+        return premul(255, GetRValue(c), GetGValue(c), GetBValue(c));
+    };
+    uint32_t fbands[16], fosc[5];
+    for (int i = 0; i < 16; ++i) fbands[i] = col(bands[i]);
+    for (int i = 0; i < 5; ++i) fosc[i] = col(osc[i]);
+    const uint32_t fpeak = col(peak);
     if (mode == 1) {
         const bool thin = bandwidth == "thin";
         const int nbars = thin ? std::max(1, W) : std::max(1, W / 4);
@@ -571,11 +580,11 @@ void Vis::paint(Surface& s, int a) {
             const int lv = int(levels[i]);
             for (int yy = 0; yy < lv && yy < H; ++yy) {
                 const int band = std::clamp(yy * 16 / H, 0, 15);
-                s.fill(RECT{bx, m_rect.bottom - 1 - yy, bx + bw, m_rect.bottom - yy}, col(bands[band]));
+                s.fill(RECT{bx, m_rect.bottom - 1 - yy, bx + bw, m_rect.bottom - yy}, fbands[band]);
             }
             if (peaks && peak_levels[i] >= 1) {
                 const int py = m_rect.bottom - 1 - std::min(H - 1, int(peak_levels[i]));
-                s.fill(RECT{bx, py, bx + bw, py + 1}, col(peak));
+                s.fill(RECT{bx, py, bx + bw, py + 1}, fpeak);
             }
         }
         (void)a;
@@ -586,8 +595,8 @@ void Vis::paint(Surface& s, int a) {
             const int yy = std::clamp(int((1.0f - (v + 1.0f) / 2.0f) * (H - 1)), 0, H - 1);
             const int ci = std::clamp(std::abs(yy - H / 2) * 5 / std::max(1, H / 2 + 1), 0, 4);
             const int y0 = prev < 0 ? yy : std::min(prev, yy), y1 = prev < 0 ? yy : std::max(prev, yy);
-            if (osc_style == "dots") s.fill(RECT{m_rect.left + x0, m_rect.top + yy, m_rect.left + x0 + 1, m_rect.top + yy + 1}, col(osc[ci]));
-            else s.fill(RECT{m_rect.left + x0, m_rect.top + y0, m_rect.left + x0 + 1, m_rect.top + y1 + 1}, col(osc[ci]));
+            if (osc_style == "dots") s.fill(RECT{m_rect.left + x0, m_rect.top + yy, m_rect.left + x0 + 1, m_rect.top + yy + 1}, fosc[ci]);
+            else s.fill(RECT{m_rect.left + x0, m_rect.top + y0, m_rect.left + x0 + 1, m_rect.top + y1 + 1}, fosc[ci]);
             prev = yy;
         }
     }

@@ -408,6 +408,7 @@ public:
     bool peaks = true;
     int falloff = 2, peak_falloff = 2;
     std::string osc_style = "solid";
+    std::string gammagroup = "vis/eq"; // the color theme group its output goes through (Wasabi's SAWnd)
     std::string bandwidth = "wide";
     std::vector<float> levels, peak_levels, peak_speed;
     void paint(Surface& s, int alpha) override;
