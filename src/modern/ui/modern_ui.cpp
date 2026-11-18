@@ -85,6 +85,10 @@ public:
         return it == m_map.end() ? def : it->second;
     }
     void set(const std::wstring& k, const std::wstring& v) { m_map[k] = v; }
+    bool has_prefix(const std::wstring& prefix) const {
+        auto it = m_map.lower_bound(prefix);
+        return it != m_map.end() && it->first.compare(0, prefix.size(), prefix) == 0;
+    }
     void erase_prefix(const std::wstring& prefix) {
         for (auto it = m_map.lower_bound(prefix); it != m_map.end() && it->first.compare(0, prefix.size(), prefix) == 0;)
             it = m_map.erase(it);
@@ -326,7 +330,12 @@ private:
             try {
                 m_engine = std::make_unique<Engine>(static_cast<Host&>(*this), SkinData::load(path, wide(cfg_default_skin.get())));
                 for (const auto& w : m_engine->skin().warnings()) FB2K_console_formatter() << "foo_winamp_skins (modern): " << w.c_str();
+                // As Wasabi: a skin whose main window has no saved position is moved onto the screen
+                // as a whole once loaded (SkinParser::centerSkin).
+                const bool center = !m_store.has_prefix(L"pos2:" + skin_key() + L"main/");
                 m_engine->start();
+                // the skin's own windows only: Winamp's library/playlist windows (our stand-ins) open after
+                if (center) center_skin();
                 restore_elements();
                 if (m_store.get(open_key(fallback_playlist_id), L"") == L"1")
                     if (Container* c = open_fallback_playlist()) c->show();
@@ -337,6 +346,31 @@ private:
             }
         }
         if (!m_engine || !main_window()) show_placeholder();
+    }
+
+    // Wasabi's SkinParser::centerSkin: every shown window moves by (work area size - size of the box
+    // around them all) / 2 - not centred when the box doesn't start at 0,0, as in Winamp. Wasabi uses the
+    // work area's size only; we add its origin (a taskbar at the left or top).
+    void center_skin() {
+        RECT box{}, wa{};
+        bool any = false;
+        for (const auto& [l, w] : m_windows) {
+            if (!l->shown || !w->wnd) continue;
+            const RECT r{l->screen_x, l->screen_y, l->screen_x + l->width(), l->screen_y + l->height()};
+            if (!any) box = r;
+            else UnionRect(&box, &box, &r);
+            any = true;
+        }
+        if (!any || !SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0)) return;
+        const int dx = wa.left + ((wa.right - wa.left) - (box.right - box.left)) / 2;
+        const int dy = wa.top + ((wa.bottom - wa.top) - (box.bottom - box.top)) / 2;
+        for (auto& [l, w] : m_windows) {
+            if (!l->shown || !w->wnd) continue;
+            l->screen_x += dx;
+            l->screen_y += dy;
+            SetWindowPos(w->wnd, nullptr, l->screen_x, l->screen_y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            save_pos(*w);
+        }
     }
 
     void unload_skin() {
@@ -535,10 +569,16 @@ private:
             w = std::make_unique<LayoutWindow>();
             w->layout = l;
             const bool is_main = l->container && iequals(l->container->id, "main");
-            // position: saved, skin default, or cascade
-            const std::wstring saved = m_store.get(pos_key(l), L"");
-            int x = l->container && l->container->default_x >= 0 ? l->container->default_x : 100 + 30 * int(m_windows.size());
-            int y = l->container && l->container->default_y >= 0 ? l->container->default_y : 100 + 30 * int(m_windows.size());
+            // Position as Wasabi's Layout::loadSavedState: saved, else the container's default_x/default_y
+            // (any value; -1 = none: 0). A layout switched to takes the old layout's place instead; on
+            // skin load the whole skin is then shifted to the screen (center_skin).
+            const std::wstring saved = l->placed_by_switch ? std::wstring() : m_store.get(pos_key(l), L"");
+            int x = l->container && l->container->default_x != -1 ? l->container->default_x : 0;
+            int y = l->container && l->container->default_y != -1 ? l->container->default_y : 0;
+            if (l->placed_by_switch) {
+                x = l->screen_x;
+                y = l->screen_y;
+            }
             if (!saved.empty()) {
                 int sx, sy, sw, sh;
                 if (swscanf_s(saved.c_str(), L"%d,%d,%d,%d", &sx, &sy, &sw, &sh) == 4) {
@@ -555,6 +595,7 @@ private:
             }
             l->screen_x = x;
             l->screen_y = y;
+            l->placed_by_switch = false;
             w->wnd = CreateWindowExW(WS_EX_LAYERED | (is_main ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW), layout_class,
                                      l->container ? l->container->name.c_str() : L"", WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
                                      x, y, std::max(1, l->width()), std::max(1, l->height()),

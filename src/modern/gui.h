@@ -179,11 +179,12 @@ public:
     // Layout::updateOnTop) instead of following Always on top.
     bool no_parent = false, on_top = false;
     bool owner_resize = false;
-    std::string link_width, link_height;
     double scale = 1.0;
 
     // Screen position (window) and size; the window code syncs these.
     int screen_x = 0, screen_y = 0;
+    bool placed_by_switch = false; // screen_x/y come from the layout it replaced (Container::switch_to)
+    bool unlinked = false;         // unlinked="1": a layout switch doesn't move it to the old layout's place
     void layout_now(); // recompute all rects from w/h
     bool shown = false;
     void* window = nullptr; // platform window, owned by the host

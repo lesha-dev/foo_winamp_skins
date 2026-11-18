@@ -428,8 +428,7 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
     else if (n == "scalable") scalable = parse_bool(v);
     else if (n == "desktopalpha") desktop_alpha = parse_bool(v) ? 255 : 0;
     else if (n == "lockto") lock_to_main = true;
-    else if (n == "linkwidth") link_width = v;
-    else if (n == "linkheight") link_height = v;
+    else if (n == "unlinked") unlinked = parse_int(v) != 0;
     else if (n == "w") { w = default_w = parse_int(v); w_set = true; }
     else if (n == "h") { h = default_h = parse_int(v); h_set = true; }
     else if (n == "x" || n == "y") return ignored(n, "windows open at the container's or the saved position");
@@ -532,8 +531,13 @@ void Container::switch_to(Layout* l) {
     current = l;
     if (visible && m_engine) {
         if (old) {
-            l->screen_x = old->screen_x;
-            l->screen_y = old->screen_y;
+            // As Wasabi's Container::switchToLayout: the new layout opens where the old one was
+            // (its top-left), unless either is unlinked.
+            if (!l->unlinked && !old->unlinked) {
+                l->screen_x = old->screen_x;
+                l->screen_y = old->screen_y;
+                l->placed_by_switch = true;
+            }
             m_engine->hide(old);
         }
         m_engine->show(l);
