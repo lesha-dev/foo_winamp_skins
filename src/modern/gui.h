@@ -142,6 +142,7 @@ public:
     BitmapRef background_bmp;
     int default_w = 0, default_h = 0; // from groupdef w/h
     int min_w = 0, min_h = 0, max_w = 0, max_h = 0; // minimum_w/h, maximum_w/h (0: none)
+    bool lock_minmax = false; // lockminmax=1: min and max are its own size (Wasabi's Group::getPreferences)
     std::map<std::string, std::string> xui_params; // params passed to a custom XUI object
 
     int auto_width() const override { return default_w; }

@@ -321,6 +321,9 @@ bool Group::apply_param(const std::string& n, const std::string& v) {
     if (n == "minimum_h") { min_h = parse_int(v); return true; }
     if (n == "maximum_w") { max_w = parse_int(v); return true; }
     if (n == "maximum_h") { max_h = parse_int(v); return true; }
+    if (n == "lockminmax") { lock_minmax = parse_bool(v); return true; }
+    // Wasabi applies a group's limits to its window only with propagatesize=1; ours always (by request).
+    if (n == "propagatesize") return true;
     // read by the engine when it builds the group
     if (n == "inherit_group" || n == "inherit_content" || n == "instance_id" || n == "xuitag" || n == "name" || n == "embed_xui")
         return true;
@@ -426,6 +429,11 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
 
 void Layout::size_limits(int& mnw, int& mnh, int& mxw, int& mxh) const {
     mnw = min_w, mnh = min_h, mxw = max_w, mxh = max_h;
+    if (lock_minmax) {
+        mnw = mxw = std::max(width(), 1);
+        mnh = mxh = std::max(height(), 1);
+        return;
+    }
     // As BaseWnd::getPreferences with min/max enforcers: an inner group's limits plus the layout's
     // size around it; mins and maxes each take the largest.
     const auto merge = [](int& acc, int v) { if (v > 0) acc = acc > 0 ? std::max(acc, v) : v; };
@@ -433,7 +441,9 @@ void Layout::size_limits(int& mnw, int& mnh, int& mxw, int& mxh) const {
         for (const auto& c : g.children) {
             auto* sg = dynamic_cast<const Group*>(c.get());
             if (!sg) continue;
-            if ((sg->min_w | sg->min_h | sg->max_w | sg->max_h) && sg->width() > 0 && sg->height() > 0) {
+            if (sg->lock_minmax && sg->width() > 0 && sg->height() > 0) { // its own size: the window's now
+                merge(mnw, width()), merge(mxw, width()), merge(mnh, height()), merge(mxh, height());
+            } else if ((sg->min_w | sg->min_h | sg->max_w | sg->max_h) && sg->width() > 0 && sg->height() > 0) {
                 const int dx = width() - sg->width(), dy = height() - sg->height();
                 if (sg->min_w > 0) merge(mnw, sg->min_w + dx);
                 if (sg->min_h > 0) merge(mnh, sg->min_h + dy);
