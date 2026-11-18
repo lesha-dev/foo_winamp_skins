@@ -57,6 +57,21 @@ Container* Engine::new_container(const std::string& id) {
     return c.get();
 }
 
+namespace {
+// Every event the engine and the UI fire (keep in step with their fire()/fire_system() calls).
+bool engine_fires(const std::string& lname) {
+    static const char* const fired[] = {
+        "onactivate", "oncolorthemechanged", "ondatachanged", "onenterarea", "oneqbandchanged", "oneqchanged",
+        "oneqpreampchanged", "onframe", "onhidelayout", "onleavearea", "onleftbuttondblclk", "onleftbuttondown",
+        "onleftbuttonup", "onleftclick", "onmousemove", "onpause", "onplay", "onpostedposition", "onresize",
+        "onresume", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
+        "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onstop",
+        "onswitchtolayout", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
+        "onvolumechanged"};
+    return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
+}
+} // namespace
+
 std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
     const std::string file = node.get("file");
     const auto* data = m_skin->file(file, node.dir);
@@ -70,6 +85,12 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
         s->group = group;
         Ref<ScriptObject> sys(new SystemObject(this, s.get()));
         s->set_system(sys.get());
+        // Handlers of events we never fire (scripts may still call them themselves): reported as gaps.
+        for (const auto& [c, name] : s->event_handlers())
+            if (!engine_fires(name)) {
+                const std::string key = std::string(c >= 0 ? class_info(c).name : "?") + "." + name;
+                if (m_unknown_logged.insert("event:" + key).second && m_unknown_logged.size() < 600) log("event not fired: " + key);
+            }
         return s;
     } catch (const std::exception& e) {
         m_skin->warn("script " + file + ": " + e.what());

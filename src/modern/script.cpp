@@ -355,6 +355,16 @@ void Script::instantiate(int type) {
     m_stack.push_back({Value::of_object(o), -1});
 }
 
+std::vector<std::pair<ClassId, std::string>> Script::event_handlers() const {
+    std::vector<std::pair<ClassId, std::string>> out;
+    for (const auto& ev : m_events) {
+        const Var& v = m_vars[ev.var];
+        if (v.is_class || v.class_var >= 0) continue;
+        out.emplace_back(m_dlfs[ev.dlf].cls >= 0 ? m_dlfs[ev.dlf].cls : v.cls, m_dlfs[ev.dlf].name);
+    }
+    return out;
+}
+
 void Script::call_method(int dlf, int nparams) {
     if (dlf < 0 || dlf >= (int)m_dlfs.size()) throw std::runtime_error("bad function index");
     Dlf& d = m_dlfs[dlf];

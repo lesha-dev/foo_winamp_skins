@@ -52,6 +52,7 @@ for s in sorted(skins,key=str.lower):
         elif e.startswith('param value: '): add(e[len('param value: '):])
         elif e.startswith('param config: '): add('config '+e[len('param config: '):])
         elif e.startswith('no-op: '): add(e[len('no-op: '):]+' (no-op)')
+        elif e.startswith('event not fired: '): add(e[len('event not fired: '):]+' (event)')
     try:
         z=zipfile.ZipFile('skins_modern/'+s);found=set()
         for n in z.namelist():
@@ -76,6 +77,7 @@ f"{ok} have API ok.","",
 "           <tag>          unsupported XML object",
 "           Class.method   script function not implemented",
 "           Class.method (no-op)  script function accepted but does nothing (or a made-up value)",
+"           Class.onX (event)     script event the skin handles that we never fire",
 "           config {guid};name    Winamp config item a script reads/sets (kept, not applied)",
 "           name (stub)    object accepted but drawn as an empty placeholder",
 "           script errors  the skin's scripts call methods on missing objects",
@@ -102,7 +104,8 @@ for s,es in skins.items():
         elif e.startswith('warn: unsupported object'): use[('object',e[len('warn: unsupported object '):])].add(s)
         elif e.startswith('not implemented: '): use[('method',e[len('not implemented: '):])].add(s)
         elif e.startswith('no-op: '): use[('noop',e[len('no-op: '):])].add(s)
-labels={'object':'object','method':'method','noop':'no-op','config':'config','unknown':'attribute','value':'value','ignored':'ignored','typo':'typo'}
+        elif e.startswith('event not fired: '): use[('event',e[len('event not fired: '):])].add(s)
+labels={'object':'object','method':'method','noop':'no-op','event':'event','config':'config','unknown':'attribute','value':'value','ignored':'ignored','typo':'typo'}
 items=sorted(use.items(),key=lambda kv:(kv[0][0] in ('ignored','typo'),kv[0][0]=='typo',-len(kv[1]),kv[0][1].lower()))
 u=["Unsupported in modern skins","",
 f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (regenerate with",
@@ -110,6 +113,7 @@ f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (rege
 "object     XML object not supported",
 "method     script function not implemented",
 "no-op      script function accepted but does nothing (or returns a made-up value)",
+"event      script event the skin handles that we never fire (by name; scripts may still call it)",
 "config     Winamp config item a script reads or sets ({guid};name): kept for the skin, not applied",
 "attribute  XML attribute not implemented (set in XML or by setXmlParam)",
 "value      attribute known, this value not handled (cfgattrib=: the control stays as it is)",
