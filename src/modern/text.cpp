@@ -167,7 +167,7 @@ int ft_font_for(Engine& e, Engine::FontCache& fc, const std::string& font) {
 ft::Style ft_style(const Text& st) {
     ft::Style s;
     s.size = st.font_size;
-    s.bold = st.bold ? 1 : 0;
+    s.bold = st.bold ? std::max(1, st.bold_strength) : 0;
     s.italic = st.italic;
     s.antialias = st.antialias;
     return s;
@@ -201,6 +201,21 @@ int Engine::measure_text(const std::wstring& text, const Text& st) {
     GetTextExtentPoint32W(m_fonts->dc, text.c_str(), int(text.size()), &sz);
     SelectObject(m_fonts->dc, old);
     return sz.cx + (faux_bold ? 1 : 0);
+}
+
+int Engine::text_height(const Text& st) {
+    if (!m_fonts) m_fonts.reset(new FontCache());
+    bool bitmap = false;
+    const FontDef* def = nullptr;
+    const std::wstring face = face_for(*this, *m_fonts, st.font, bitmap, def);
+    if (bitmap) return def->charheight;
+    if (const int f = ft_font_for(*this, *m_fonts, st.font); f >= 0) return m_fonts->ft->height(f, ft_style(st));
+    if (!m_fonts->dc) m_fonts->dc = CreateCompatibleDC(nullptr);
+    HGDIOBJ old = SelectObject(m_fonts->dc, get_font(*m_fonts, face, st.font_size, st.bold, st.italic, st.antialias));
+    TEXTMETRICW tm{};
+    GetTextMetricsW(m_fonts->dc, &tm);
+    SelectObject(m_fonts->dc, old);
+    return int(tm.tmHeight) + 2;
 }
 
 int Engine::ticker_gap(const Text& st) {
@@ -438,7 +453,10 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
         valign = to_lower(v);
         if (!valign.empty() && valign != "top" && valign != "center" && valign != "bottom") unsupported_value(n, v);
     }
-    else if (n == "bold") bold = parse_bool(v);
+    else if (n == "bold") {
+        bold = parse_bool(v);
+        bold_strength = parse_int(v, bold ? 1 : 0);
+    }
     else if (n == "italic") italic = parse_bool(v);
     else if (n == "antialias") antialias = parse_bool(v, true);
     else if (n == "ticker") ticker = parse_bool(v);

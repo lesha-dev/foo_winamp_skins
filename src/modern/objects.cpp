@@ -189,8 +189,8 @@ void WasabiObject::paint(Surface& s, int a) {
         }
         if (!text.empty() && m_engine) {
             Text style(m_engine, cls::Text, nullptr);
-            style.font = "Tahoma";
-            style.font_size = 15; // 11 px, as the bar's
+            style.font = "Arial"; // ButtonWnd: FontInfo's default face, DEFAULT_BUTTON_TEXT_SIZE
+            style.font_size = 14;
             style.align = "center";
             style.valign = "center";
             style.color = m_engine->skin().button_text();
@@ -363,12 +363,14 @@ void WasabiContainer::paint(Surface& s, int a) {
         if (!skin.themed_color("wasabi.text.color", tc, "text")) tc = skin.filter_color(tc, "text");
         style.color = tc;
         const int tw = title.empty() ? 0 : m_engine->measure_text(title, style);
-        const int title_l = r.left + 6, title_r = title_l + tw;
+        // wasabi.titlebox.center.group: 6 px in, as wide as its Text wants (the text + 4), the Text 1 px above
+        // the box and 13 px tall, drawing 2 px in from its left.
+        const int title_l = r.left + 6, title_r = tw > 0 ? title_l + tw + 4 : title_l;
         put("top.left", RECT{r.left, r.top + 6, r.left + tl.width(), r.top + 6 + tl.height()});
         put("top", RECT{r.left + 3, r.top + 6, r.left + 6, r.top + 6 + tp.height()});
         put("top", RECT{title_r, r.top + 6, r.right - 3, r.top + 6 + tp.height()});
         put("top.right", RECT{r.right - 3, r.top + 6, r.right - 3 + tr.width(), r.top + 6 + tr.height()});
-        if (tw > 0) m_engine->draw_text(s, RECT{title_l, r.top - 1, title_r, r.top + 12}, title, style, a, 0);
+        if (tw > 0) m_engine->draw_text(s, RECT{title_l + 2, r.top - 1, title_r, r.top + 12}, title, style, a, 0);
     } else if (kind == "titlebox") {
         // No background behind the title, as in Winamp: the top line stops around it.
         const RECT f{r.left, r.top + title_h / 2, r.right, r.bottom};

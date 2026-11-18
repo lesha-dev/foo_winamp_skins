@@ -1603,9 +1603,11 @@ void ThemesList::paint(Surface& s, int a) {
     m_style->font_size = list_header_h; // Wasabi sizes the header text by the header height
     m_style->color = head_fg;
     m_style->bold = false;
-    // Wasabi centers the text's cell (as tall as the font) in the header less its last row.
-    const int text_y = hr.top + (list_header_h - 1 - MulDiv(list_header_h, 72, 96)) / 2;
-    m_engine->draw_text(s, RECT{hr.left + 2, text_y, sep_x - 2, hr.bottom}, L"Theme", *m_style, a, 0);
+    // ListColumn::customDrawHeader: the text's height centred in the header less its last row, drawn
+    // into a box that tall.
+    const int th = m_engine->text_height(*m_style);
+    const int text_y = hr.top + (list_header_h - 1 - th) / 2;
+    m_engine->draw_text(s, RECT{hr.left + 2, text_y, sep_x - 2, text_y + th}, L"Theme", *m_style, a, 0);
     m_style->font_size = 14;
     // the items
     const std::string& cur = m_engine->skin().gamma_set();

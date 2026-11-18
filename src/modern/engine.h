@@ -128,6 +128,8 @@ public:
     // skin_text: a skin's <text> object, placed as Winamp's Text places TrueType text (see draw_text).
     void draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& style, int alpha, int offset_x, bool skin_text = false);
     int measure_text(const std::wstring& text, const Text& style);
+    // Wasabi's Canvas::getTextHeight for one line: FreeType's "Mg" height + 2, or the GDI cell + 2.
+    int text_height(const Text& style);
     // Space between the end of a scrolling text and its repeat (none for the song title).
     int ticker_gap(const Text& style);
 

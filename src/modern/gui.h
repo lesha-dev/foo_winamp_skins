@@ -372,6 +372,7 @@ public:
     bool shadow = false;
     std::string align = "left", valign = "center";
     bool bold = false, italic = false, antialias = true;
+    int bold_strength = 0; // Wasabi's bold is a number: FreeType's faux bold blends its last pass differently at 2
     bool ticker = false;
     bool wrap = false;
     int ticker_offset = 0;

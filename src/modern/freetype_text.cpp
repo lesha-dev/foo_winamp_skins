@@ -251,7 +251,13 @@ void Renderer::draw(int font, const Style& st, std::wstring_view text, int pen_x
                         int v;
                         if (g.mode == FT_PIXEL_MODE_GRAY) {
                             v = src[xx - xs];
-                            if (z > 0) v = std::min(255, dst[dx] + v); // overlay() at strength 1
+                            if (z > 0) {
+                                // overlay(): at strength 2 the last pass is BLEND_ADJ1(c, b, 0xB0) (its low byte)
+                                // where it would brighten the pixel
+                                const int c0 = dst[dx];
+                                if (st.bold == 2 && z == r - 1 && c0 < v) v = ((v * 0x50) >> 8) + ((c0 * 0xB1) >> 8);
+                                else v = std::min(255, c0 + v);
+                            }
                         } else if (g.mode == FT_PIXEL_MODE_MONO) {
                             const int bit = xx - xs; // Winamp indexes from the clipped start
                             v = (src[bit >> 3] & (0x80 >> (bit & 7))) ? 0xFF : 0;
