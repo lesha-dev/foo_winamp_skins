@@ -415,6 +415,8 @@ Layout::Layout(Engine* e, Container* c) : Group(e, cls::Layout, nullptr), contai
 
 bool Layout::apply_param(const std::string& n, const std::string& v) {
     if (n == "resizable") resizable = parse_bool(v, true);
+    else if (n == "noparent") no_parent = parse_bool(v);
+    else if (n == "ontop") on_top = parse_bool(v);
     else if (n == "scalable") scalable = parse_bool(v);
     else if (n == "desktopalpha") desktop_alpha = parse_bool(v) ? 255 : 0;
     else if (n == "lockto") lock_to_main = true;

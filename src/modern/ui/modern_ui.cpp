@@ -566,7 +566,7 @@ private:
         for (const auto& [l, w] : m_windows) {
             if (!w->wnd || w->wnd == main) continue;
             const bool is_main_container = l->container && iequals(l->container->id, "main");
-            HWND owner = is_main_container ? nullptr : (main ? main : m_app);
+            HWND owner = is_main_container || l->no_parent ? nullptr : (main ? main : m_app);
             if (reinterpret_cast<HWND>(GetWindowLongPtrW(w->wnd, GWLP_HWNDPARENT)) != owner)
                 SetWindowLongPtrW(w->wnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
         }
@@ -982,9 +982,11 @@ private:
     }
     // The skin's windows follow View > Always on top (applied on show and on change).
     void apply_always_on_top() {
-        const HWND after = always_on_top() ? HWND_TOPMOST : HWND_NOTOPMOST;
+        const bool aot = always_on_top();
         for (const auto& [l, w] : m_windows)
-            if (w->wnd) SetWindowPos(w->wnd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            if (w->wnd)
+                SetWindowPos(w->wnd, (l->no_parent ? l->on_top : aot) ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 public:
     void on_always_on_top_changed() {

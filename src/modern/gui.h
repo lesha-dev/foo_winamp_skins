@@ -175,6 +175,9 @@ public:
     bool scalable = false;
     int desktop_alpha = 255;
     bool lock_to_main = false;
+    // noparent=1: not owned by the main window; only such windows take ontop=1 (as Wasabi's
+    // Layout::updateOnTop) instead of following Always on top.
+    bool no_parent = false, on_top = false;
     bool owner_resize = false;
     std::string link_width, link_height;
     double scale = 1.0;
