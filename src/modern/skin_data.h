@@ -8,6 +8,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -67,6 +68,9 @@ public:
     double format_version() const { return m_format_version; }
     const std::vector<std::string>& warnings() const { return m_warnings; }
     void warn(std::string w);
+    // Definitions we don't apply ("param unknown: tag.attr", "param value: tag.attr=value"), merged into
+    // the engine's report. The default skin's own definitions are not reported.
+    const std::set<std::string>& gaps() const { return m_gaps; }
 
     // File by path relative to an XML file's directory, falling back to the skin root.
     const std::vector<uint8_t>* file(const std::string& path, const std::string& dir = {}) const;
@@ -125,6 +129,8 @@ private:
     std::unique_ptr<Archive> m_archive;
     std::unique_ptr<Archive> m_default;
     std::unique_ptr<XmlNode> m_default_doc;
+    std::set<std::string> m_gaps;
+    std::set<std::string> m_unsupported_tags;
     bool m_base = false; // collecting the default skin's definitions
     std::wstring m_file_name;
     std::unique_ptr<XmlNode> m_doc;

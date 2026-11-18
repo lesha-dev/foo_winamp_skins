@@ -41,6 +41,9 @@ using NativeFn = Value (*)(Engine& e, ScriptObject& self, const Value* args, int
 void register_method(ClassId c, const char* lname, NativeFn fn);
 // Implementation for the object's class or nearest parent; null if none.
 NativeFn find_method(ClassId c, std::string_view lname);
+// Implemented for class c, its ancestors or any of its descendants (a script imports a method from the
+// class that declares it; the object may be of a subclass that has it).
+bool method_implemented(ClassId c, std::string_view lname);
 
 // Registers all built-in classes' methods once.
 void register_all_methods();

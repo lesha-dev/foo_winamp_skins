@@ -88,6 +88,16 @@ NativeFn find_method(ClassId c, std::string_view lname) {
     return nullptr;
 }
 
+bool method_implemented(ClassId c, std::string_view lname) {
+    if (find_method(c, lname)) return true;
+    for (const auto& [k, fn] : native_map()) {
+        if (k.name != lname) continue;
+        for (ClassId a = k.c, guard = 0; a >= 0 && guard < 32; a = g_classes[a].parent, ++guard)
+            if (a == c) return true;
+    }
+    return false;
+}
+
 // --- Value / ScriptObject -----------------------------------------------------------------------
 
 int Value::to_int() const {

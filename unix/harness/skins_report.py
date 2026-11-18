@@ -10,11 +10,17 @@ for d in ('Wasabi','Plugins/General/gen_ff'):
     for f in glob.glob(os.path.join(wa_src,d,'**','*.cpp'),recursive=True):
         for m in re.finditer(r'\{\s*[A-Z_0-9]+\s*,\s*L"([A-Za-z_0-9]+)"',open(f,encoding='latin1').read()):
             wa_attrs.add(m.group(1).lower())
+# element definitions (<bitmap>, <truetypefont>, ...) are read by name in skin/skinelem.cpp
+elem_tags={'bitmap','bitmapfont','truetypefont','color','cursor','elementalias'}
+elem_attrs=set()
+f=os.path.join(wa_src,'Wasabi','api','skin','skinelem.cpp')
+if os.path.exists(f): elem_attrs={m.lower() for m in re.findall(r'L"([A-Za-z_]+)"',open(f,encoding='latin1').read())}
 def typo(item):
     # tag.attr[=value]: a plain tag's attribute Winamp doesn't know either (wasabi:* objects come from
     # Winamp's XML and scripts, which take more)
     tag,_,rest=item.partition('.')
-    return bool(wa_attrs) and ':' not in tag and rest.split('=')[0] not in wa_attrs
+    known=elem_attrs if tag in elem_tags else wa_attrs
+    return bool(wa_attrs) and ':' not in tag and rest.split('=')[0] not in known
 skins={};cur=None
 for l in open(sys.argv[1],encoding='utf-8',errors='replace'):
     m=re.match(r'^(\S.*?\.wal): (shown=|FAILED)',l,re.I)
@@ -87,7 +93,9 @@ f"{ok} have API ok.","",
 "           tag.attr=value attribute value not handled",
 "         UNSUPPORTED.txt lists all of these by how many skins use them.",
 "         Browser counts as supported (address only, by decision).",
-"         Crossfading is declined (foobar2000 has none) and not listed.","",
+"         Crossfading is declined (foobar2000 has none) and not listed.",
+"         All skins: TrueType skin fonts are drawn with Windows GDI, Winamp uses",
+"         FreeType (UNSUPPORTED.txt, \"Not per skin\").","",
 f"{'Skin':<{w}}  Manual  Shot  API",
 f"{'-'*w}  ------  ----  ---"]
 out=hdr+[f"{n:<{w}}  {'yes' if n in manual else '':<6}  {'yes' if n in shot else '':<4}  {a}" for n,a in rows]
@@ -121,6 +129,10 @@ f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (rege
 "typo       attribute Winamp doesn't know either (a skin's mistake; not counted in SKINS.txt)","",
 "Declined (not listed here or in SKINS.txt; the controls stay as they are): crossfading -",
 "foobar2000 has none (declined_feature in src/modern/engine.cpp).","",
+"Not per skin (every skin with TrueType text; the batch can't see it):",
+"  font renderer  Winamp draws TrueType skin fonts with FreeType (gen_ff's default \"Font Renderer\");",
+"                 we use Windows GDI, which turns smoothing off for small sizes, so small text",
+"                 looks harder-edged and slightly different.","",
 "Skins  Kind       Item",
 "-----  ---------  ----"]
 u+=[f"{len(v):>5}  {labels[k]:<9}  {i}" for (k,i),v in items]

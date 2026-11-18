@@ -38,6 +38,8 @@ public:
     // The events this script handles on engine objects: (declared class, lowercase name). Not those of
     // script-defined classes (the scripts fire those themselves).
     std::vector<std::pair<ClassId, std::string>> event_handlers() const;
+    // The engine-class functions this script imports (declared class, lowercase name), events excluded.
+    std::vector<std::pair<ClassId, std::string>> imported_methods() const;
 
     // Values of variables currently referencing objects (for liveness bookkeeping).
     void drop_references(ScriptObject* obj);

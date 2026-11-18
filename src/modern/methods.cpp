@@ -221,7 +221,7 @@ void register_system() {
     register_method(cls::System, "isminimized", FN { UNUSED; return num(e.host().is_minimized() ? 1 : 0); });
     register_method(cls::System, "isvideo", FN { UNUSED; return num(0); });
     register_method(cls::System, "isvideofullscreen", FN { UNUSED; return num(0); });
-    register_method(cls::System, "isappactive", FN { UNUSED; return num(1); });
+    register_method(cls::System, "isappactive", FN { UNUSED; e.note_noop(self, "isappactive"); return num(1); });
     register_method(cls::System, "isdesktopalphaavailable", FN { UNUSED; return num(1); });
     register_method(cls::System, "istransparencyavailable", FN { UNUSED; return num(1); });
     register_method(cls::System, "iskeydown", FN { UNUSED; return num((GetAsyncKeyState(A(0).to_int()) & 0x8000) ? 1 : 0); });
@@ -390,7 +390,7 @@ void register_object() {
         if (!r && g.parent()) r = g.parent()->find_object(sa(A(0)));
         return obj(r);
     });
-    register_method(cls::GuiObject, "findobjectxy", FN { UNUSED; return Value::null_object(); });
+    register_method(cls::GuiObject, "findobjectxy", FN { UNUSED; e.note_noop(self, "findobjectxy"); return Value::null_object(); });
     register_method(cls::GuiObject, "getparent", FN { UNUSED; return obj(gui(self).parent()); });
     register_method(cls::GuiObject, "getparentlayout", FN { UNUSED; return obj(gui(self).layout()); });
     register_method(cls::GuiObject, "gettopparent", FN { UNUSED; return obj(gui(self).layout()); });
@@ -402,10 +402,10 @@ void register_object() {
     register_method(cls::GuiObject, "clienttoscreenh", FN { UNUSED; return num(A(0).to_int()); });
     register_method(cls::GuiObject, "getautowidth", FN { UNUSED; return num(gui(self).auto_width()); });
     register_method(cls::GuiObject, "getautoheight", FN { UNUSED; return num(gui(self).auto_height()); });
-    register_method(cls::GuiObject, "isactive", FN { UNUSED; return num(1); });
+    register_method(cls::GuiObject, "isactive", FN { UNUSED; e.note_noop(self, "isactive"); return num(1); });
     register_method(cls::GuiObject, "setfocus", FN { UNUSED; e.note_noop(self, "setfocus"); return none(); });
     register_method(cls::GuiObject, "ismouseover", FN { UNUSED; return num(gui(self).hovered ? 1 : 0); });
-    register_method(cls::GuiObject, "getinterface", FN { UNUSED; return Value::null_object(); });
+    register_method(cls::GuiObject, "getinterface", FN { UNUSED; e.note_noop(self, "getinterface"); return Value::null_object(); });
     register_method(cls::GuiObject, "sendaction", FN { UNUSED; e.note_noop(self, "sendaction"); return num(0); });
     register_method(cls::GuiObject, "bringtofront", FN {
         UNUSED;
@@ -497,16 +497,16 @@ void register_object() {
     register_method(cls::Layout, "isvisible", FN { UNUSED; return num(static_cast<Layout&>(self).shown ? 1 : 0); });
     register_method(cls::Layout, "getscale", FN { UNUSED; return Value::of_double(static_cast<Layout&>(self).scale); });
     register_method(cls::Layout, "setscale", FN { UNUSED; e.note_noop(self, "setscale"); return none(); });
-    register_method(cls::Layout, "setredrawonresize", FN { UNUSED; return none(); });
+    register_method(cls::Layout, "setredrawonresize", FN { UNUSED; e.note_noop(self, "setredrawonresize"); return none(); });
     register_method(cls::Layout, "beforeredock", FN { UNUSED; e.note_noop(self, "beforeredock"); return none(); });
     register_method(cls::Layout, "redock", FN { UNUSED; e.note_noop(self, "redock"); return none(); });
     register_method(cls::Layout, "snapadjust", FN { UNUSED; e.note_noop(self, "snapadjust"); return none(); });
     register_method(cls::Layout, "center", FN { UNUSED; e.note_noop(self, "center"); return none(); });
     register_method(cls::Layout, "istransparencysafe", FN { UNUSED; return num(1); });
-    register_method(cls::Layout, "getsnapadjustleft", FN { UNUSED; return num(0); });
-    register_method(cls::Layout, "getsnapadjusttop", FN { UNUSED; return num(0); });
-    register_method(cls::Layout, "getsnapadjustright", FN { UNUSED; return num(0); });
-    register_method(cls::Layout, "getsnapadjustbottom", FN { UNUSED; return num(0); });
+    register_method(cls::Layout, "getsnapadjustleft", FN { UNUSED; e.note_noop(self, "getsnapadjustleft"); return num(0); });
+    register_method(cls::Layout, "getsnapadjusttop", FN { UNUSED; e.note_noop(self, "getsnapadjusttop"); return num(0); });
+    register_method(cls::Layout, "getsnapadjustright", FN { UNUSED; e.note_noop(self, "getsnapadjustright"); return num(0); });
+    register_method(cls::Layout, "getsnapadjustbottom", FN { UNUSED; e.note_noop(self, "getsnapadjustbottom"); return num(0); });
 
     // Container
     register_method(cls::Container, "getlayout", FN { UNUSED; return obj(static_cast<Container&>(self).get_layout(sa(A(0)))); });
@@ -721,7 +721,7 @@ void register_utility() {
     register_method(cls::Timer, "start", FN { UNUSED; static_cast<modern::Timer&>(self).start(); return none(); });
     register_method(cls::Timer, "stop", FN { UNUSED; static_cast<modern::Timer&>(self).stop(); return none(); });
     register_method(cls::Timer, "isrunning", FN { UNUSED; return num(static_cast<modern::Timer&>(self).running ? 1 : 0); });
-    register_method(cls::Timer, "getskipped", FN { UNUSED; return num(0); });
+    register_method(cls::Timer, "getskipped", FN { UNUSED; e.note_noop(self, "getskipped"); return num(0); });
 
     // Map
     register_method(cls::Map, "loadmap", FN { UNUSED; static_cast<MapObject&>(self).bmp = e.skin().bitmap(sa(A(0))); return none(); });
@@ -733,7 +733,7 @@ void register_utility() {
     register_method(cls::Map, "inregion", FN { UNUSED; return num(static_cast<MapObject&>(self).in_region(A(0).to_int(), A(1).to_int()) ? 1 : 0); });
     register_method(cls::Map, "getwidth", FN { UNUSED; return num(static_cast<MapObject&>(self).bmp.width()); });
     register_method(cls::Map, "getheight", FN { UNUSED; return num(static_cast<MapObject&>(self).bmp.height()); });
-    register_method(cls::Map, "getregion", FN { UNUSED; return Value::null_object(); });
+    register_method(cls::Map, "getregion", FN { UNUSED; e.note_noop(self, "getregion"); return Value::null_object(); });
 
     // Region
     register_method(cls::Region, "loadfrommap", FN {

@@ -105,7 +105,12 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
         region_subtract = r < 0;
         if (r > 1) unsupported_value(n, v); // 2: intersect with the window's region
     }
-    else if (n == "dblclickaction") dblclick_action = v;
+    else if (n == "dblclickaction") {
+        // As Wasabi's Layer/Text: "SWITCH;<layout>", else an action name (param from dblclickparam)
+        dblclick_action = v;
+        const std::string a = to_lower(trim(v));
+        if (!a.empty() && a.rfind("switch;", 0) != 0 && !is_supported_button_action(a)) unsupported_value(n, v);
+    }
     else if (n == "dblclickparam") dblclick_param = v;
     else if (n == "fitparent") {
         if (parse_bool(v)) {

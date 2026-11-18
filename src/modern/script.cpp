@@ -365,6 +365,14 @@ std::vector<std::pair<ClassId, std::string>> Script::event_handlers() const {
     return out;
 }
 
+std::vector<std::pair<ClassId, std::string>> Script::imported_methods() const {
+    std::vector<std::pair<ClassId, std::string>> out;
+    for (const auto& d : m_dlfs)
+        // events: on*, and Layer's fx_on* callbacks
+        if (d.cls >= 0 && d.name.compare(0, 2, "on") != 0 && d.name.compare(0, 5, "fx_on") != 0) out.emplace_back(d.cls, d.name);
+    return out;
+}
+
 void Script::call_method(int dlf, int nparams) {
     if (dlf < 0 || dlf >= (int)m_dlfs.size()) throw std::runtime_error("bad function index");
     Dlf& d = m_dlfs[dlf];

@@ -183,6 +183,10 @@ void SkinData::read_elements(const XmlNode& elements) {
             read_elements(c);
         } else if (c.tag == "bitmap") {
             if (id.empty()) continue;
+            // Wasabi's image generators (imgldr/imggen: $solid, $gradient, $polygon, ...) draw the bitmap
+            // from color=/points=/mode=... attributes; we have none of them.
+            if (const std::string f = trim(c.get("file")); !m_base && !f.empty() && f[0] == '$')
+                m_gaps.insert("param value: bitmap.file=" + to_lower(f).substr(0, 40));
             BitmapDef d;
             d.file = resolve(c.get("file"), c.dir);
             d.x = c.get_int("x", -1);
@@ -194,6 +198,7 @@ void SkinData::read_elements(const XmlNode& elements) {
             if (!m_base) m_aliases.erase(id); // the skin's own bitmap beats a default-skin alias
         } else if (c.tag == "bitmapfont") {
             if (id.empty()) continue;
+            if (!m_base && c.has("gammagroup")) m_gaps.insert("param unknown: bitmapfont.gammagroup");
             FontDef d;
             d.bitmap = true;
             d.file = resolve(c.get("file"), c.dir);
@@ -204,11 +209,14 @@ void SkinData::read_elements(const XmlNode& elements) {
             m_fonts[id] = std::move(d);
         } else if (c.tag == "truetypefont") {
             if (id.empty()) continue;
+            if (!m_base && c.has("gammagroup")) m_gaps.insert("param unknown: truetypefont.gammagroup");
+            if (!m_base && c.has("allowmapping")) m_gaps.insert("param unknown: truetypefont.allowmapping");
             FontDef d;
             d.file = resolve(c.get("file"), c.dir);
             m_fonts[id] = std::move(d);
         } else if (c.tag == "color") {
             if (id.empty()) continue;
+            if (!m_base && c.has("colorgroup")) m_gaps.insert("param unknown: color.colorgroup");
             ColorDef d;
             if (!parse_rgb(c.get("value"), d.color)) continue;
             d.gammagroup = to_lower(c.get("gammagroup"));
@@ -278,6 +286,9 @@ void SkinData::collect(const XmlNode& node, bool top) {
         } else if (c.tag == "layout" || c.tag == "group") {
             // inside containers: definitions only matter for nested groupdefs
             collect(c, false);
+        } else if (c.tag == "snappoint" || c.tag == "accelerators") {
+            // Wasabi's layout snap points and the skin's keyboard shortcuts: not applied
+            if (!m_base && m_unsupported_tags.insert(c.tag).second) warn("unsupported object <" + c.tag + ">");
         } else {
             collect(c, top);
         }

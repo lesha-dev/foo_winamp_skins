@@ -91,6 +91,12 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
                 const std::string key = std::string(c >= 0 ? class_info(c).name : "?") + "." + name;
                 if (m_unknown_logged.insert("event:" + key).second && m_unknown_logged.size() < 600) log("event not fired: " + key);
             }
+        // Functions it imports that we don't have, called or not (a call reports the same key).
+        for (const auto& [c, name] : s->imported_methods())
+            if (!method_implemented(c, name)) {
+                const std::string key = std::string(class_info(c).name) + "." + name;
+                if (m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600) log("not implemented: " + key);
+            }
         return s;
     } catch (const std::exception& e) {
         m_skin->warn("script " + file + ": " + e.what());
@@ -210,6 +216,7 @@ Container* Engine::open_component(const std::string& id, const std::wstring& nam
 void Engine::start() {
     if (m_started) return;
     m_started = true;
+    for (const auto& g : m_skin->gaps()) m_param_gaps.insert(g); // definitions we don't apply
     // The color theme chosen for this skin last time.
     const std::wstring theme = m_host.get_private(L"foo_winamp_skins", L"colortheme:" + m_skin->file_name(), L"");
     for (const auto& s : m_skin->gamma_sets())
@@ -357,7 +364,14 @@ void Engine::note_toggle_gaps() {
         for (const auto& c : g.children) {
             if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
             auto* b = dynamic_cast<Button*>(c.get());
-            if (!b || b->action != "toggle") continue;
+            if (!b) continue;
+            // gen_ff's menu actions (menuactions.cpp): we show our common menu for these, the EQ presets
+            // menu for MENU/presets.
+            if (b->action == "sysmenu" || b->action == "controlmenu")
+                note_param_gap("value", *b, "action", b->action + (b->param.empty() ? "" : " param=" + to_lower(b->param)));
+            else if (b->action == "menu" && !iequals(trim(b->param), "presets"))
+                note_param_gap("value", *b, "param", "menu:" + to_lower(b->param));
+            if (b->action != "toggle") continue;
             const std::string alias = window_alias(b->param);
             // the playlist, library, video and visualization have stand-ins (generic windows, chosen in
             // Options), preferences and about foobar2000's; the EQ only the skin's
@@ -503,7 +517,7 @@ void Engine::fire_system(std::string_view lname, std::initializer_list<Value> ar
 Value Engine::call(Script* s, ScriptObject* self, ClassId declared, const std::string& lname, const MethodSig* sig,
                    const Value* args, int nargs) {
     if (!self || !self->alive()) {
-        if (m_unknown_logged.insert("null:" + lname).second && m_unknown_logged.size() < 200)
+        if (m_unknown_logged.insert("null:" + lname).second && m_unknown_logged.size() < 600)
             log("script " + (s ? s->name() : std::string()) + ": " + lname + "() called on a null object");
         return default_value(sig);
     }
@@ -515,7 +529,7 @@ Value Engine::call(Script* s, ScriptObject* self, ClassId declared, const std::s
     }
     if (!fn) {
         const std::string key = std::string(self->class_name()) + "." + lname;
-        if (m_unknown_logged.insert(key).second && m_unknown_logged.size() < 200) log("not implemented: " + key);
+        if (m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600) log("not implemented: " + key);
         return default_value(sig ? sig : find_signature(self->class_id(), lname));
     }
     Ref<ScriptObject> keep(self);
@@ -854,10 +868,16 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
                 for (const auto& [k, v] : c.attrs)
                     if (k != "target") o->set_param(k, v);
             }
-        } else if (c.tag == "elements" || c.tag == "groupdef" || c.tag == "snappoint" || c.tag == "accelerators" ||
-                   c.tag == "accelerator" || c.tag == "cursor" || c.tag == "menu" || c.tag == "layout" ||
-                   c.tag == "syscmds") {
+        } else if (c.tag == "snappoint" || c.tag == "accelerators") {
+            // Wasabi's layout snap points and the skin's keyboard shortcuts: not applied
+            if (m_unknown_logged.insert("tag:" + c.tag).second) m_skin->warn("unsupported object <" + c.tag + ">");
+        } else if (c.tag == "elements" || c.tag == "groupdef" || c.tag == "accelerator" || c.tag == "cursor" ||
+                   c.tag == "layout" || c.tag == "syscmds") {
             // definitions, not objects (SysCmds: an id-only Winamp 3 leftover, ignored by Winamp 5 too)
+        } else if (c.tag == "menu") {
+            // Wasabi's Menu object (xuimenu.cpp): a menubar entry opening one of gen_ff's menus (menu="wa5:file"...)
+            const std::string m = to_lower(c.get("menu"));
+            if (m_unknown_logged.insert("tag:menu:" + m).second) m_skin->warn("unsupported object <menu menu=\"" + m + "\">");
         } else {
             if (!create_object(c, &g) && m_unknown_logged.insert("tag:" + c.tag).second)
                 m_skin->warn("unsupported object <" + c.tag + ">");
