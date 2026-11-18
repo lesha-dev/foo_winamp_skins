@@ -84,7 +84,8 @@ f"{ok} have API ok.","",
 "           tag.attribute  XML attribute not implemented",
 "           tag.attr=value attribute value not handled",
 "         UNSUPPORTED.txt lists all of these by how many skins use them.",
-"         Browser counts as supported (address only, by decision).","",
+"         Browser counts as supported (address only, by decision).",
+"         Crossfading is declined (foobar2000 has none) and not listed.","",
 f"{'Skin':<{w}}  Manual  Shot  API",
 f"{'-'*w}  ------  ----  ---"]
 out=hdr+[f"{n:<{w}}  {'yes' if n in manual else '':<6}  {'yes' if n in shot else '':<4}  {a}" for n,a in rows]
@@ -114,6 +115,8 @@ f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (rege
 "value      attribute known, this value not handled (cfgattrib=: the control stays as it is)",
 "ignored    attribute skipped by decision (reason in parentheses)",
 "typo       attribute Winamp doesn't know either (a skin's mistake; not counted in SKINS.txt)","",
+"Declined (not listed here or in SKINS.txt; the controls stay as they are): crossfading -",
+"foobar2000 has none (declined_feature in src/modern/engine.cpp).","",
 "Skins  Kind       Item",
 "-----  ---------  ----"]
 u+=[f"{len(v):>5}  {labels[k]:<9}  {i}" for (k,i),v in items]

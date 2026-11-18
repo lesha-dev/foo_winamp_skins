@@ -810,7 +810,8 @@ void Button::set_cfg_value(int v) {
 void Button::click() {
     Ref<ScriptObject> keep(this);
     // Linked to a config item we don't have (e.g. crossfading): the button stays as it is.
-    const bool stays = !cfgattrib.empty() && (!m_engine || !m_engine->cfg_known(cfgattrib));
+    const bool stays = (!cfgattrib.empty() && (!m_engine || !m_engine->cfg_known(cfgattrib))) ||
+                       declined_feature(action) || (action == "toggle" && declined_feature(to_lower(param)));
     if (toggle && !stays && nstates > 1) {
         set_state((state + 1) % nstates);
         if (!cfgattrib.empty()) m_engine->cfg_set(cfgattrib, activated ? cfgval : 0);

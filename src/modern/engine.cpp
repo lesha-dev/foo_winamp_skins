@@ -403,7 +403,8 @@ void Engine::note_cfg_gaps() {
         if (_wcsicmp(item->name.c_str(), options_menu_item) == 0) continue;
         for (const auto& a : item->attrs) {
             const std::string key = a->key();
-            if (!a->declared && !cfg_attrib_supported(key)) m_param_gaps.insert("param config: " + key.substr(0, 80));
+            if (!a->declared && !cfg_attrib_supported(key) && !declined_feature(key))
+                m_param_gaps.insert("param config: " + key.substr(0, 80));
         }
     }
 }
@@ -419,6 +420,8 @@ std::string cfg_key(const std::string& item, const std::string& attr) {
     else if (i == "playlist editor") i = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}"; // gen_ff's
     return i + ";" + to_lower(trim(attr));
 }
+
+bool declined_feature(const std::string& s) { return s.find("crossfad") != std::string::npos; }
 
 bool cfg_attrib_supported(const std::string& key) {
     return key == cfg_always_on_top || key == cfg_repeat || key == cfg_shuffle;
@@ -871,7 +874,7 @@ void Engine::note_param_gap(const char* kind, const GuiObject& o, const std::str
     std::string line = std::string("param ") + kind + ": " + tag + "." + name;
     if (std::string(kind) == "value") line += "=" + value.substr(0, 60);
     if (reason) line += std::string(" (") + reason + ")";
-    m_param_gaps.insert(std::move(line));
+    if (!declined_feature(to_lower(line))) m_param_gaps.insert(std::move(line));
 }
 
 void Engine::render(Layout& l, Surface& s) {
