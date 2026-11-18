@@ -166,7 +166,31 @@ const XmlNode& Engine::generic_container(bool status) {
         layout->children.push_back(node(frame, {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"},
                                                 {"content", content_id.c_str()}}));
     } else {
+        // No frame in the skin (Winamp would use its own system frame art, which isn't ours to copy):
+        // our drawn frame - dark body, 1 px border, title bar with the window's name (drags the window),
+        // close button and a resize grip; the element inside.
+        auto add = [&](const char* tag, std::initializer_list<std::pair<const char*, const char*>> attrs) {
+            layout->children.push_back(node(tag, attrs));
+        };
+        add("rect", {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"}, {"filled", "1"}, {"color", "53,53,53"}});
+        add("rect", {{"x", "1"}, {"y", "1"}, {"w", "-2"}, {"h", "14"}, {"relatw", "1"}, {"filled", "1"}, {"color", "32,32,32"}});
+        add("rect", {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"}, {"color", "102,102,102"}});
+        add("layer", {{"id", "mousetrap"}, {"x", "0"}, {"y", "0"}, {"w", "-16"}, {"h", "16"}, {"relatw", "1"}, {"move", "1"}});
+        add("text", {{"id", "window.titlebar.title"}, {"x", "6"}, {"y", "1"}, {"w", "-26"}, {"h", "14"}, {"relatw", "1"}, {"default", ":componentname"},
+                     {"font", "Tahoma"}, {"fontsize", "13"}, {"color", "255,255,255"}, {"valign", "center"}, {"ghost", "1"}});
+        add("button", {{"id", "close"}, {"x", "-16"}, {"y", "1"}, {"w", "15"}, {"h", "14"}, {"relatx", "1"}, {"action", "CLOSE"}, {"tooltip", "Close"}});
+        add("text", {{"x", "-16"}, {"y", "1"}, {"w", "15"}, {"h", "14"}, {"relatx", "1"}, {"default", "x"}, {"font", "Tahoma"}, {"fontsize", "13"},
+                     {"color", "220,220,220"}, {"align", "center"}, {"valign", "center"}, {"ghost", "1"}});
+        holder->attrs = {{"x", "4"}, {"y", "17"}, {"w", "-8"}, {"h", "-21"}, {"relatw", "1"}, {"relath", "1"}, {"hold", "@ALL@"}};
         layout->children.push_back(std::move(holder));
+        // resize grip: three dots in the corner, over the element's edge
+        for (const char* xy : {"-5,-5", "-8,-5", "-5,-8"}) {
+            const std::string s = xy;
+            const std::string x = s.substr(0, s.find(',')), y = s.substr(s.find(',') + 1);
+            layout->children.push_back(node("rect", {{"x", x.c_str()}, {"y", y.c_str()}, {"w", "2"}, {"h", "2"}, {"relatx", "1"}, {"relaty", "1"},
+                                                     {"filled", "1"}, {"color", "160,160,160"}}));
+        }
+        add("layer", {{"id", "resizer"}, {"x", "-12"}, {"y", "-12"}, {"w", "12"}, {"h", "12"}, {"relatx", "1"}, {"relaty", "1"}, {"resize", "bottomright"}});
     }
     m_generic[status] = node("container", {{"id", "fb2k.component"}, {"dynamic", "1"}, {"default_x", "275"}, {"default_y", "0"}});
     m_generic[status]->children.push_back(std::move(layout));
