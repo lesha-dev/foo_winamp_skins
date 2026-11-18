@@ -46,6 +46,12 @@
             - VIS_Menu
             - trackmenu
             - ML_SendTo
+- Visualization
+      - differs in Flo
+
+- Flo Mode 2 is not stored between sessions
+- dots around focused item in playlist
+- text color of focused item
 
 ## Common features
 - [x] snap while resizing
@@ -64,50 +70,13 @@
 - [ ] Show any visualization in its panel
 
 ## Low priority
-- [ ] EQ: AUTO button is a toggle only (no per-track presets, keyed by file path, applied on track start). Preset load/save is via .feq files.
 - [ ] (On request) Tray icon and notifications: tray/notifications are per-UI (Default UI's settings are private to foo_ui_std), so this needs our own options (minimize/close behaviour, tray icon mode, notifications).
 - [ ] (On request) "Show now playing" does nothing (would show the tray notification).
 
 ## Done
-- [x] 1. Skin loader (.wsz/.zip/folder, BMP decode, viscolor/pledit/region parsing)
-- [x] 2. Skin choice (skins folder via context menu / Preferences, persisted path)
-- [x] 3. Static rendering of the main window
-- [x] 4. Interaction: button press states, seek/volume/balance sliders, window drag, keys (z x c v b l, arrows, wheel)
-- [x] 5. Playback wiring: play/playlist callbacks, transport, shuffle/repeat -> playback order, eject -> Open
-- [x] 6. Time digits (click: elapsed/remaining, blink on pause), scrolling title, slider feedback text, kbps/kHz
-- [x] 7. Visualizer (spectrum/oscilloscope, viscolor)
-- [x] 8. Window: region.txt shape, double size, always on top, windowshade, minimize/close, edge snapping
-- [x] ~~Embed a default skin~~ — decided: ship no skin (Winamp base skin isn't redistributable); the no-skin placeholder stays.
-- [x] Skins folder `<profile>\winamp-skins`, listed in the context menu (Skins submenu).
-- [x] Preferences page (Display > Winamp Skins): skin list with preview, folder actions; Options subpage (balance DSP / centre snap, dim titlebars).
-- [x] Balance via own DSP ("Winamp Skins balance"), auto-inserted last in the chain on first off-centre use. Lags by the output buffer length.
-- [x] Equalizer window (drives fb2k's built-in Equalizer: 10 Winamp bands + preamp mapped onto its 18 bands, synced both ways; .feq preset load/save) and playlist editor (active fb2k playlist).
-- [x] Playlist switching: Playlists submenu in the context menu (sets fb2k's active playlist).
-- [x] Visualizer matches Winamp's classic analyser/scope (verified against recordings); Winamp vis options on the Preferences > Display > Winamp Skins > Classic > Visualization page (mode, analyzer style, thin/thick bands, peaks, scope style, refresh rate, falloffs).
-- [x] Skin cursors (*.cur) are ignored.
-- [x] Main window title bar shows wrong active/inactive colours when focus changes.
-- [x] Dragging the song title (marquee) scrolls the text by hand, like Winamp.
-- [x] Tooltips on controls (main, EQ, playlist windows), like Winamp; unimplemented features say "(doesn't work)".
-- [x] Shuffle/repeat: buttons open menus of fb2k playback orders (None/Random/Shuffle tracks/albums/folders; None/Repeat playlist/track); lit when such an order is active.
-- [x] Winamp logo (lower right of the main window, Winamp opens About): opens Preferences -> Display -> Winamp Skins.
-- [x] Options from Winamp's "Classic Skin Options" prefs tab, for the Winamp Skins page:
-  - [x] Dim window titlebars when not in focus (Options page)
-  - [x] Dock skinned windows at N pixels (Options page; Shift inverts while dragging)
-  - [x] Enable smooth window resizing for resizeable skinned windows (playlist, Options page)
-  - [x] Display tooltips in Winamp's windows (Options page)
-  - [x] Use skinned mouse cursors (see *.cur item)
-  - [x] Display playlist position in the song scroller (via Options > Title formatting: main title, playlist entry, playlist shade title)
-  - [x] Always show Winamp "Clutterbar" in main window (Options page)
-  - [x] Use doublesize setting on equalizer as well as main window (Options page)
-  - [x] Use skinned font for main window title display (+ alternative font style when 'Double size' is enabled)
-  - [x] Oldschool playlist button behavior (Options page; default is Winamp's click-to-open)
-- [x] Use foobar's playlist view inside Winamp's playlist (playlist menu switch "Use foobar's Playlist View", also Elements > Playlist View)
-- [x] Add support for cover art (Album Art Viewer via the Elements menu)
-- [x] Elements menu: any Default UI element in a Winamp generic window (gen.bmp frame, pledit.bmp fallback)
-- [x] Credits: miniz, foobar2000 SDK; show in README / About.
-- [x] Readme
-- [x] Support Easter egg main window header
-- [x] After installing, the license is accepted twice
+- [x] EQ: AUTO button is a toggle only (no per-track presets, keyed by file path, applied on track start): declined, see README. Preset load/save is via .feq files.
+- [x] PR into Columns UI to support colors override
+- [x] Check compatibility with Columns UI
 - [x] UX polishing/check againts Winamp features
   - [x] Drag & drop. Winamp:
      - Main window: the drop replaces the playlist and plays; Shift adds instead.
@@ -149,5 +118,42 @@
   - [x] Reload skin button
   - [x] Visualizer: clicking should cycle modes only while playing.
   - [x] Playlist: Bigger/smaller font.
-- [x] Check compatibility with Columns UI
-- [x] PR into Columns UI to support colors override
+- [x] After installing, the license is accepted twice
+- [x] Support Easter egg main window header
+- [x] Readme
+- [x] Credits: miniz, foobar2000 SDK; show in README / About.
+- [x] Elements menu: any Default UI element in a Winamp generic window (gen.bmp frame, pledit.bmp fallback)
+- [x] Add support for cover art (Album Art Viewer via the Elements menu)
+- [x] Use foobar's playlist view inside Winamp's playlist (playlist menu switch "Use foobar's Playlist View", also Elements > Playlist View)
+- [x] Options from Winamp's "Classic Skin Options" prefs tab, for the Winamp Skins page:
+  - [x] Dim window titlebars when not in focus (Options page)
+  - [x] Dock skinned windows at N pixels (Options page; Shift inverts while dragging)
+  - [x] Enable smooth window resizing for resizeable skinned windows (playlist, Options page)
+  - [x] Display tooltips in Winamp's windows (Options page)
+  - [x] Use skinned mouse cursors (see *.cur item)
+  - [x] Display playlist position in the song scroller (via Options > Title formatting: main title, playlist entry, playlist shade title)
+  - [x] Always show Winamp "Clutterbar" in main window (Options page)
+  - [x] Use doublesize setting on equalizer as well as main window (Options page)
+  - [x] Use skinned font for main window title display (+ alternative font style when 'Double size' is enabled)
+  - [x] Oldschool playlist button behavior (Options page; default is Winamp's click-to-open)
+- [x] Winamp logo (lower right of the main window, Winamp opens About): opens Preferences -> Display -> Winamp Skins.
+- [x] Shuffle/repeat: buttons open menus of fb2k playback orders (None/Random/Shuffle tracks/albums/folders; None/Repeat playlist/track); lit when such an order is active.
+- [x] Tooltips on controls (main, EQ, playlist windows), like Winamp; unimplemented features say "(doesn't work)".
+- [x] Dragging the song title (marquee) scrolls the text by hand, like Winamp.
+- [x] Main window title bar shows wrong active/inactive colours when focus changes.
+- [x] Skin cursors (*.cur) are ignored.
+- [x] Visualizer matches Winamp's classic analyser/scope (verified against recordings); Winamp vis options on the Preferences > Display > Winamp Skins > Classic > Visualization page (mode, analyzer style, thin/thick bands, peaks, scope style, refresh rate, falloffs).
+- [x] Playlist switching: Playlists submenu in the context menu (sets fb2k's active playlist).
+- [x] Equalizer window (drives fb2k's built-in Equalizer: 10 Winamp bands + preamp mapped onto its 18 bands, synced both ways; .feq preset load/save) and playlist editor (active fb2k playlist).
+- [x] Balance via own DSP ("Winamp Skins balance"), auto-inserted last in the chain on first off-centre use. Lags by the output buffer length.
+- [x] Preferences page (Display > Winamp Skins): skin list with preview, folder actions; Options subpage (balance DSP / centre snap, dim titlebars).
+- [x] Skins folder `<profile>\winamp-skins`, listed in the context menu (Skins submenu).
+- [x] ~~Embed a default skin~~ — decided: ship no skin (Winamp base skin isn't redistributable); the no-skin placeholder stays.
+- [x] 8. Window: region.txt shape, double size, always on top, windowshade, minimize/close, edge snapping
+- [x] 7. Visualizer (spectrum/oscilloscope, viscolor)
+- [x] 6. Time digits (click: elapsed/remaining, blink on pause), scrolling title, slider feedback text, kbps/kHz
+- [x] 5. Playback wiring: play/playlist callbacks, transport, shuffle/repeat -> playback order, eject -> Open
+- [x] 4. Interaction: button press states, seek/volume/balance sliders, window drag, keys (z x c v b l, arrows, wheel)
+- [x] 3. Static rendering of the main window
+- [x] 2. Skin choice (skins folder via context menu / Preferences, persisted path)
+- [x] 1. Skin loader (.wsz/.zip/folder, BMP decode, viscolor/pledit/region parsing)

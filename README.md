@@ -16,9 +16,14 @@ Put them into the skins folder (*Preferences → Display → Winamp Skins*; `<pr
 
 Now you can finally kick a llama's ass in foobar2000!
 
-## Command line
+## Not supported by decision
 
-- `foobar2000.exe "/winamp_skin:<path>"` selects a skin; also works with foobar2000 already running.
+- **EQ Auto mode.** The AUTO button only switches on and off; no per-track EQ presets are saved or loaded.
+- **Crossfading** (modern skins). foobar2000 has no crossfade between tracks: crossfade buttons stay off and
+  crossfade time sliders don't move.
+- **Switching skins from a skin's scripts** (modern skins). The skin is chosen in Preferences only.
+- **Embedded web pages** (modern skins). A skin's browser panel shows the page's address as a link that opens
+  in your default browser.
 
 ## Building
 
