@@ -58,7 +58,7 @@ public:
     int channels() override { return idle ? 0 : 2; }
     int volume() override { return 200; }
     void set_volume(int v) override { printf("set_volume %d\n", v); }
-    int eq[11] = {}; // bands 0..9, preamp
+    int eq[11] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}; // bands 0..9, preamp; Winamp's 0 dB (level 31) reads 1
     int eq_band(int b) override { return b >= 0 && b < 10 ? eq[b] : 0; }
     void set_eq_band(int b, int v) override { if (b >= 0 && b < 10) eq[b] = v; }
     int eq_preamp() override { return eq[10]; }

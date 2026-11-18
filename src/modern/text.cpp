@@ -324,8 +324,7 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
 // --- Text --------------------------------------------------------------------------------------
 
 bool Text::apply_param(const std::string& n, const std::string& v) {
-    if (n == "text") text = widen(v);
-    else if (n == "default") default_text = widen(v);
+    if (n == "text" || n == "default") text = widen(v); // one value in Wasabi (deftext), as setText()
     else if (n == "display") {
         display = to_lower(v);
         if (display == "timeremaining") time_remaining = true;
@@ -366,15 +365,21 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     return true;
 }
 
-// As Winamp's Text: alternate text, else text set by the skin or a script, else the display, else default.
+// As Wasabi's Text::getPrintedText: alternate text, else text/default/setText() (one value), else the display.
 std::wstring Text::shown_text() const {
     if (!alternate.empty()) return alternate;
+    if (_wcsicmp(text.c_str(), L":componentname") == 0 || _wcsicmp(text.c_str(), L"@componentname@") == 0 ||
+        _wcsicmp(text.c_str(), L":componenttitle") == 0) {
+        // a standard frame's title: the hosted component's (container's) name
+        const Layout* l = layout();
+        return l && l->container ? l->container->name : std::wstring();
+    }
     if (!text.empty()) return text;
     if (!display.empty() && m_engine) {
         Host& h = m_engine->host();
         const int st = h.play_status();
         if (display == "songname" || display == "songtitle") {
-            if (st == 0 && h.title().empty()) return default_text;
+            if (st == 0 && h.title().empty()) return {};
             std::wstring t = h.title();
             if (show_len && h.length_ms() > 0) t += L" (" + format_time(h.length_ms(), false) + L")";
             return t;
@@ -396,16 +401,44 @@ std::wstring Text::shown_text() const {
             return format_time(pos, false);
         }
     }
-    if (text.empty() && (_wcsicmp(default_text.c_str(), L":componentname") == 0 || _wcsicmp(default_text.c_str(), L":componenttitle") == 0)) {
-        // a standard frame's title: the hosted component's (container's) name
-        const Layout* l = layout();
-        return l && l->container ? l->container->name : std::wstring();
-    }
-    return text.empty() ? default_text : text;
+    return {};
 }
 
 int Text::text_width() const { return m_engine ? m_engine->measure_text(shown_text(), *this) : 0; }
-int Text::auto_width() const { return text_width(); }
+static std::vector<std::wstring> split_w(const std::wstring& s, wchar_t sep) {
+    std::vector<std::wstring> out;
+    size_t from = 0;
+    for (size_t i; (i = s.find(sep, from)) != std::wstring::npos; from = i + 1) out.push_back(s.substr(from, i - from));
+    out.push_back(s.substr(from));
+    return out;
+}
+
+// As Wasabi's Text::getPreferences (the size of a text without w/h): 32 while it shows nothing; else
+// the widest line, each tab-separated part + 4 (a time: minutes, colon and seconds), and fontsize per line.
+int Text::auto_width() const {
+    if (!m_engine) return 0;
+    const std::wstring t = shown_text();
+    if (t.empty()) return 32;
+    const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
+    if (const size_t colon = t.find(L':'); time && colon != std::wstring::npos) {
+        const int wc = m_engine->measure_text(L":", *this);
+        return m_engine->measure_text(t.substr(0, colon), *this) + m_engine->measure_text(t.substr(colon + 1), *this) +
+               (time_colon_w == -1 ? wc : time_colon_w);
+    }
+    int best = 0;
+    for (const std::wstring& line : split_w(t, L'\n')) {
+        int w = 0;
+        for (const std::wstring& part : split_w(line, L'\t')) w += m_engine->measure_text(part, *this) + 4;
+        best = std::max(best, w);
+    }
+    return best;
+}
+
+int Text::auto_height() const {
+    const std::wstring t = shown_text();
+    if (t.empty()) return 32;
+    return font_size * int(std::count(t.begin(), t.end(), L'\n') + 1);
+}
 
 void Text::paint(Surface& s, int a) {
     if (!m_engine) return;

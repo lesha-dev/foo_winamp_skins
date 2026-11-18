@@ -46,10 +46,7 @@
             - VIS_Menu
             - trackmenu
             - ML_SendTo
-- Visualization
-      - differs in Flo
-
-- Flo Mode 2 is not stored between sessions
+- Font smoothing
 
 ## Common features
 - [x] snap while resizing

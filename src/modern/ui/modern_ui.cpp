@@ -1024,21 +1024,33 @@ private:
     bool eq_enabled() override { return eq::enabled(); }
     void set_eq_enabled(bool on) override { eq::set_enabled(on); }
     // Winamp scripts use -127..127 for bands; ours are 0..100.
+    // As gen_ff (wa2core.cpp): Winamp keeps EQ levels 0..63 (0 = +12 dB, 31 = 0 dB) and scripts see
+    // (63 - level) * 4 - 127, so 0 dB reads 1. A band reads back the exact value last set while its
+    // level is unchanged; the preamp always reads the level's value. Ours (0..100, 50 = 0 dB) go
+    // through Winamp's levels.
+    static int wa_level(int v) { return std::clamp((100 - v) * 63 / 100, 0, 63); }
+    static int from_wa_level(int l) { return 100 - (l * 100 + 62) / 63; }
+    static int wa_value(int v) { return (63 - wa_level(v)) * 4 - 127; }
+    static int level_of(int value) { return std::clamp(63 - (std::clamp(value, -127, 127) + 127) / 4, 0, 63); }
     int eq_band(int band) override {
-        const auto v = eq::get();
-        return band >= 0 && band < eq::band_count ? (v.bands[band] - 50) * 127 / 50 : 0;
+        if (band < 0 || band >= eq::band_count) return 0;
+        const int v = eq::get().bands[band];
+        if (m_eq_set[band] != INT_MIN && level_of(m_eq_set[band]) == wa_level(v)) return m_eq_set[band];
+        return wa_value(v);
     }
     void set_eq_band(int band, int value) override {
         if (band < 0 || band >= eq::band_count) return;
+        value = std::clamp(value, -127, 127);
+        m_eq_set[band] = value;
         auto v = eq::get();
-        v.bands[band] = std::clamp(50 + value * 50 / 127, 0, 100);
+        v.bands[band] = from_wa_level(level_of(value));
         begin_eq_drag();
         eq::set(v);
     }
-    int eq_preamp() override { return (eq::get().preamp - 50) * 127 / 50; }
+    int eq_preamp() override { return wa_value(eq::get().preamp); }
     void set_eq_preamp(int value) override {
         auto v = eq::get();
-        v.preamp = std::clamp(50 + value * 50 / 127, 0, 100);
+        v.preamp = from_wa_level(level_of(value));
         begin_eq_drag();
         eq::set(v);
     }
@@ -2453,6 +2465,7 @@ private:
     Store m_store;
     wsz::Visualizer m_sa; // Winamp's analyser data for Vis objects
     VuMeter m_vu;
+    int m_eq_set[10] = {INT_MIN, INT_MIN, INT_MIN, INT_MIN, INT_MIN, INT_MIN, INT_MIN, INT_MIN, INT_MIN, INT_MIN}; // gen_ff's m_lasteqband
     std::array<int, wsz::Visualizer::points + 4> m_sa_spec{};
     std::array<int, wsz::Visualizer::points> m_sa_scope{};
     std::chrono::steady_clock::time_point m_sa_time{};

@@ -355,7 +355,6 @@ public:
     std::wstring alternate;      // setAlternateText (wins while set, for a second)
     double alternate_until = 0;
     std::string display;         // songname, time, ...
-    std::wstring default_text;
     std::string font = "Arial";
     int font_size = 14;
     COLORREF color = RGB(255, 255, 255);
@@ -377,6 +376,7 @@ public:
     std::wstring shown_text() const;
     int text_width() const;
     int auto_width() const override;
+    int auto_height() const override;
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
     void on_mouse_move(POINT p) override;
