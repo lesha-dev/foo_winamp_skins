@@ -66,10 +66,12 @@ public:
     std::vector<BucketItem> bucket_items() override {
         return {{"pledit", L"Playlist Editor", true}, {"library", L"Album List", false}, {"vis", L"Spectrum", false}};
     }
-    bool vis_data(float* spec, float* wave) override {
+    // Winamp's analyser data: a falling spectrum with ripples and a sine scope.
+    bool sa_data(int* spec, int* scope) override {
         if (idle) return false;
-        for (int i = 0; i < 75; ++i) spec[i] = 0.9f * (1.0f - i / 90.0f) * (0.6f + 0.4f * ((i * 7) % 5) / 4.0f);
-        for (int i = 0; i < 576; ++i) wave[i] = 0.6f * float(std::sin(i / 20.0));
+        for (int i = 0; i < 75; ++i) spec[i] = int(255 * 0.9f * (1.0f - i / 90.0f) * (0.6f + 0.4f * ((i * 7) % 5) / 4.0f));
+        for (int i = 0; i < 75; ++i) scope[i] = int(std::lround(10 * std::sin(i / 6.0)));
+        spec[75] = scope[0] & 0xFF;
         return true;
     }
     std::wstring get_private(const std::wstring& s, const std::wstring& k, const std::wstring& d) override {
@@ -149,6 +151,11 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
             for (const auto& c : e->containers())
                 if (_stricmp(c->id.c_str(), id.c_str()) == 0) c->show();
     if (const char* th = getenv("THEME")) e->set_color_theme(th);
+    if (const char* lo = getenv("LAYOUT")) // LAYOUT=<container>:<layout>: switches to that layout
+        if (const auto v = split(lo, ':'); v.size() == 2)
+            for (const auto& c : e->containers())
+                if (_stricmp(c->id.c_str(), v[0].c_str()) == 0)
+                    if (Layout* l = c->get_layout(v[1])) c->switch_to(l);
     run_for(*e, secs);
     for (const auto& w : e->skin().warnings()) printf("warn: %s\n", w.c_str());
     for (const auto& l : host.log_lines) printf("log: %s\n", l.c_str());

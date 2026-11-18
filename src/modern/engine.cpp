@@ -406,9 +406,17 @@ void Engine::sync_cfg_objects() {
                     fire(a.get(), "ondatachanged", nullptr, 0);
                 }
             }
+    // As Wasabi's SAWnd: every Vis takes the global analyser mode when it changes.
+    int sa = 1;
+    const bool sa_changed = m_host.cfg_attrib(cfg_sa_mode, sa) && sa != m_sa_mode_seen;
+    if (sa_changed) m_sa_mode_seen = sa;
     std::function<void(Group&)> walk = [&](Group& g) {
         for (const auto& c : g.children) {
             if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+            if (auto* vis = dynamic_cast<Vis*>(c.get()); vis && sa_changed && vis->mode != sa) {
+                vis->mode = sa;
+                vis->invalidate();
+            }
             int v = 0;
             if (c->cfgattrib.empty() || !cfg_get(c->cfgattrib, v)) continue;
             if (auto* b = dynamic_cast<Button*>(c.get()); b && b->toggle) b->set_cfg_value(v);
@@ -458,7 +466,7 @@ std::string cfg_key(const std::string& item, const std::string& attr) {
 bool declined_feature(const std::string& s) { return s.find("crossfad") != std::string::npos; }
 
 bool cfg_attrib_supported(const std::string& key) {
-    return key == cfg_always_on_top || key == cfg_repeat || key == cfg_shuffle;
+    return key == cfg_always_on_top || key == cfg_repeat || key == cfg_shuffle || key == cfg_sa_mode;
 }
 
 bool is_supported_button_action(const std::string& a) {
@@ -869,7 +877,7 @@ void Engine::tick_object(GuiObject& o, double t) {
     } else if (auto* tx = dynamic_cast<Text*>(&o)) {
         if (tx->tick(t)) invalidate(tx);
     } else if (auto* v = dynamic_cast<Vis*>(&o)) {
-        if (v->is_visible()) invalidate(v);
+        if (v->tick(t)) invalidate(v);
     } else if (auto* s = dynamic_cast<Slider*>(&o)) {
         if (!s->dragging) s->sync_from_player();
     } else if (auto* cb = dynamic_cast<ComponentBucket*>(&o)) {

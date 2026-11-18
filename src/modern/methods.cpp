@@ -181,11 +181,10 @@ void register_system() {
     register_method(cls::System, "setcurrenttrackrating", FN { UNUSED; e.note_noop(self, "setcurrenttrackrating"); return none(); });
     register_method(cls::System, "getvisband", FN {
         UNUSED;
-        float spec[75] = {}, wave[576] = {};
-        if (!e.host().vis_data(spec, wave)) return num(0);
-        const int ch = A(0).to_int(), band = std::clamp(A(1).to_int(), 0, 74);
-        (void)ch;
-        return num(int(spec[band] * 255));
+        // As Wasabi: the analyser value * 16 for channel 0; channel 1 reads past Winamp's data (0).
+        int spec[76] = {}, scope[75] = {};
+        if (A(0).to_int() >= 1 || !e.host().sa_data(spec, scope)) return num(0);
+        return num(std::min(255, spec[std::clamp(A(1).to_int(), 0, 74)] * 16));
     });
     register_method(cls::System, "chr", FN { UNUSED; return str(std::wstring(1, wchar_t(A(0).to_int()))); });
     register_method(cls::System, "getbuild", FN { UNUSED; return num(3660); });
@@ -687,12 +686,20 @@ void register_widgets() {
     register_method(cls::Text, "gettextwidth", FN { UNUSED; return num(static_cast<Text&>(self).text_width()); });
 
     // Vis
-    register_method(cls::Vis, "setmode", FN { UNUSED; static_cast<Vis&>(self).mode = A(0).to_int(); gui(self).invalidate(); return none(); });
+    register_method(cls::Vis, "setmode", FN {
+        UNUSED;
+        auto& v = static_cast<Vis&>(self);
+        v.mode = A(0).to_int() > 2 ? 0 : A(0).to_int(); // as Wasabi (not stored)
+        if (A(0).to_int() < 0 || A(0).to_int() > 2) e.note_param_gap("value", v, "setMode", std::to_string(A(0).to_int()));
+        v.invalidate();
+        return none();
+    });
     register_method(cls::Vis, "getmode", FN { UNUSED; return num(static_cast<Vis&>(self).mode); });
     register_method(cls::Vis, "nextmode", FN {
         UNUSED;
         auto& v = static_cast<Vis&>(self);
-        v.mode = (v.mode + 1) % 3;
+        v.mode = v.mode + 1 > 2 ? 0 : v.mode + 1;
+        v.invalidate();
         return none();
     });
 

@@ -50,7 +50,9 @@ public:
     virtual std::wstring playlist_item_title(int) { return {}; }
     virtual int playlist_item_length_ms(int) { return -1; }
     // Spectrum (75 bands, 0..1) and waveform (576 samples, -1..1); false when not playing.
-    virtual bool vis_data(float* /*spectrum75*/, float* /*wave576*/) { return false; }
+    // Winamp's analyser data (export_sa_get): 75 spectrum values 0..255 plus the first scope value again
+    // (spec[75]), and 75 scope values (-16..16). False (all 0) while stopped.
+    virtual bool sa_data(int* /*spec76*/, int* /*scope75*/) { return false; }
     virtual int vu_meter(bool /*right*/) { return 0; } // 0..255
 
     // Winamp-style actions from buttons and scripts: PLAY, PAUSE, STOP, PREV, NEXT, EJECT, CLOSE,

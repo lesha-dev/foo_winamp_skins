@@ -280,6 +280,8 @@ bool declined_feature(const std::string& lower_text);
 constexpr char cfg_always_on_top[] = "{280876cf-48c0-40bc-8e86-73ce6bb462e5};always on top";
 constexpr char cfg_repeat[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};repeat";   // 0 off, 1 all, -1 track
 constexpr char cfg_shuffle[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};shuffle"; // 0/1
+// Wasabi's UIOptions: the mode all Vis objects follow (0 off, 1 spectrum, 2 oscilloscope)
+constexpr char cfg_sa_mode[] = "{9149c445-3c30-4e04-8433-5a518ed0fdde};spectrum analyzer mode";
 
 class Button : public GuiObject {
 public:
@@ -395,28 +397,42 @@ protected:
     bool apply_param(const std::string& name, const std::string& value) override;
 };
 
+// Wasabi's SAWnd: Winamp's 75 x 16 cell analyser picture (72 x 16 of it shown), stretched onto the object.
 class Vis : public GuiObject {
 public:
-    using GuiObject::GuiObject;
-    int mode = 1; // 0 off, 1 spectrum, 2 oscilloscope
-    // Winamp's own palette (Wasabi's SAWnd), bottom band first; the skin's colors replace single entries.
-    COLORREF bands[16] = {RGB(24, 132, 8),  RGB(41, 148, 0),   RGB(49, 156, 8),   RGB(57, 181, 16),
-                          RGB(50, 190, 16), RGB(41, 206, 16),  RGB(148, 222, 33), RGB(189, 222, 41),
-                          RGB(214, 181, 33), RGB(222, 165, 24), RGB(198, 123, 8),  RGB(214, 115, 0),
+    Vis(Engine* e, ClassId c, Group* parent);
+    int mode = 1; // Wasabi's config_sa: 0 off, 2 oscilloscope, anything else the spectrum analyser
+    // Wasabi's palette, bottom band first. Its defaults are packed from signed chars, which drops 1 from
+    // a component followed by one >= 128; colors from the skin are exact.
+    COLORREF bands[16] = {RGB(23, 132, 8),  RGB(40, 148, 0),   RGB(48, 156, 8),   RGB(56, 181, 16),
+                          RGB(49, 190, 16), RGB(40, 206, 16),  RGB(147, 222, 33), RGB(188, 222, 41),
+                          RGB(213, 181, 33), RGB(221, 165, 24), RGB(198, 123, 8),  RGB(214, 115, 0),
                           RGB(214, 102, 0), RGB(214, 90, 0),   RGB(206, 41, 16),  RGB(239, 49, 16)};
-    COLORREF peak = RGB(150, 150, 150);
-    COLORREF osc[5] = {RGB(255, 255, 255), RGB(214, 214, 222), RGB(181, 189, 189), RGB(160, 170, 175), RGB(148, 156, 165)};
+    COLORREF peak = RGB(149, 149, 150);
+    COLORREF osc[5] = {RGB(254, 254, 255), RGB(213, 213, 222), RGB(180, 188, 189), RGB(159, 169, 175), RGB(147, 155, 165)};
     bool peaks = true;
-    int falloff = 2, peak_falloff = 2;
-    std::string osc_style = "solid";
-    std::string gammagroup = "vis/eq"; // the color theme group its output goes through (Wasabi's SAWnd)
-    std::string bandwidth = "wide";
-    std::vector<float> levels, peak_levels, peak_speed;
+    int falloff = 2, peak_falloff = 1;
+    int coloring = 0;  // 0 normal, 1 fire, 2 line
+    bool thin = false; // bandwidth="thin"
+    int osc_style = 1; // 0 dots, 1 joined points (oscstyle="solid"), 2 filled from the centre ("lines")
+    bool flip_h = false, flip_v = false;
+    int speed_ms = 25; // 1000 / fps
+    std::string gammagroup = "vis/eq"; // the color theme group its output goes through
+    int auto_width() const override { return 76; }
+    int auto_height() const override { return 16; }
+    bool tick(double now); // runs the analyser's frames; true when the picture changed
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    void frame(const int* spec, const int* osc_data);
+    int m_bx[75] = {}, m_peak[75] = {}; // bar height * 16, peak height * 256
+    float m_peak_speed[75] = {};
+    uint8_t m_cells[16][76] = {};       // palette index per cell (Wasabi's: 2..17 bands top down, 18..22 osc, 23 peak)
+    double m_last = 0, m_pending = 0;
 };
 
 class Status : public GuiObject {

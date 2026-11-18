@@ -12,6 +12,7 @@
 #include "common/tooltip.h"
 #include "common/hosted_element.h"
 #include "common/version.h"
+#include "classic/visualizer.h"
 
 #include "modern/engine.h"
 #include "modern/objects.h"
@@ -97,46 +98,61 @@ std::wstring wide(const char* s) { return pfc::stringcvt::string_wide_from_utf8(
 
 // --- vis -------------------------------------------------------------------------------------
 
-class VisSource {
+// Winamp's VU meter (vu.cpp calcVuData): per 576-sample block, the L2 norm of each channel scaled by
+// a loudness-following peak, squared and smoothed (fast attack, slow release), 0..255.
+class VuMeter {
 public:
-    bool fetch(float* spec75, float* wave576) {
-        if (!m_stream.is_valid()) {
-            try {
-                visualisation_manager::get()->create_stream(m_stream, 0);
-                if (m_stream.is_valid()) m_stream->set_channel_mode(visualisation_stream_v2::channel_mode_mono);
-            } catch (...) {
-                return false;
-            }
-        }
-        if (!m_stream.is_valid()) return false;
-        double t;
-        if (!m_stream->get_absolute_time(t)) return false;
-        constexpr int fft = 1024;
-        if (m_stream->get_spectrum_absolute(m_chunk, t, fft)) {
-            const audio_sample* d = m_chunk.get_data();
-            const size_t n = m_chunk.get_sample_count();
-            for (int i = 0; i < 75; ++i) {
-                // log-spaced bands over the spectrum
-                const size_t b0 = size_t(std::pow(double(n), double(i) / 75.0));
-                const size_t b1 = std::max(b0 + 1, size_t(std::pow(double(n), double(i + 1) / 75.0)));
-                float m = 0;
-                for (size_t k = b0; k < b1 && k < n; ++k) m = std::max(m, float(std::fabs(d[k])));
-                const float db = 20.0f * std::log10(std::max(m, 1e-6f));
-                spec75[i] = std::clamp((db + 70.0f) / 70.0f, 0.0f, 1.0f);
-            }
-        }
-        if (m_stream->get_chunk_absolute(m_chunk, t, 576.0 / 44100.0)) {
-            const audio_sample* d = m_chunk.get_data();
-            const size_t n = m_chunk.get_sample_count();
-            for (int i = 0; i < 576; ++i) wave576[i] = n ? float(d[std::min(n - 1, size_t(i) * n / 576)]) : 0.f;
-        }
-        return true;
+    int get(bool right) {
+        update();
+        return m_ok ? m_out[right ? 1 : 0] : 0;
     }
     void release() { m_stream.release(); }
 
 private:
+    void update() {
+        if (!m_stream.is_valid()) {
+            try {
+                visualisation_manager::get()->create_stream(m_stream, 0);
+            } catch (...) {
+                return;
+            }
+        }
+        double t;
+        if (!m_stream.is_valid() || !playback_control::get()->is_playing() || !m_stream->get_absolute_time(t)) {
+            m_ok = false;
+            return;
+        }
+        const double block = 576.0 / m_rate;
+        if (!m_ok || t < m_done || t - m_done > 0.5) m_done = t - block; // (re)start: the block ending now
+        m_ok = true;
+        for (int guard = 0; m_done + block <= t && guard < 64; ++guard, m_done += block) {
+            if (!m_stream->get_chunk_absolute(m_chunk, m_done, block)) continue;
+            if (m_chunk.get_sample_rate()) m_rate = m_chunk.get_sample_rate();
+            const size_t n = std::min<size_t>(m_chunk.get_sample_count(), 576);
+            const unsigned ch = std::max(1u, m_chunk.get_channels());
+            const audio_sample* d = m_chunk.get_data();
+            if (!d) continue;
+            for (int c = 0; c < 2; ++c) {
+                const unsigned k = ch > 1 ? unsigned(c) : 0u;
+                double sum = 0;
+                for (size_t i = 0; i < n; ++i) sum += double(d[i * ch + k]) * d[i * ch + k];
+                float rms = float(std::sqrt(sum)); // ippsNorm_L2: not divided by the count
+                m_peak[c] = 0.855f * m_peak[c] + 0.095f * rms + 0.5f;
+                rms = 10.0f * rms / m_peak[c];
+                float db = rms * rms;
+                db = db < m_hist[c] ? db * 0.2f + m_hist[c] * 0.8f : db * 0.75f + m_hist[c] * 0.25f;
+                m_hist[c] = db;
+                m_out[c] = int(std::clamp(db, 0.0f, 255.0f));
+            }
+        }
+    }
     visualisation_stream_v2::ptr m_stream;
     audio_chunk_impl m_chunk;
+    unsigned m_rate = 44100;
+    double m_done = 0;
+    bool m_ok = false;
+    float m_peak[2] = {10.0f, 10.0f}, m_hist[2] = {};
+    int m_out[2] = {};
 };
 
 class ModernUI;
@@ -275,7 +291,8 @@ public:
         m_store.save();
         if (m_app) DestroyWindow(m_app);
         m_app = nullptr;
-        m_vis.release();
+        m_sa.release();
+        m_vu.release();
         m_callbacks.reset();
         eq::set_listener(nullptr);
         g_ui = nullptr;
@@ -960,6 +977,7 @@ private:
     // cfgattrib items, as foobar2000's own options (View > Always on top).
     bool cfg_attrib(const std::string& key, int& value) override {
         if (key == cfg_always_on_top) value = always_on_top() ? 1 : 0;
+        else if (key == cfg_sa_mode) value = _wtoi(m_store.get(L"sa_mode", L"1").c_str()); // Wasabi's default 1
         else if (key == cfg_shuffle) value = player::order_state().shuffle ? 1 : 0;
         else if (key == cfg_repeat) {
             const pfc::string8 o = player::active_order();
@@ -974,6 +992,10 @@ private:
         if (!cfg_attrib(key, cur) || cur == value) return;
         if (key == cfg_always_on_top)
             config_object::g_set_data_bool(standard_config_objects::bool_ui_always_on_top, value != 0);
+        else if (key == cfg_sa_mode) {
+            m_store.set(L"sa_mode", std::to_wstring(value)); // foobar2000 has no such setting
+            if (m_engine) m_engine->sync_cfg_objects();
+        }
         else if (key == cfg_shuffle) player::set_order(value ? "Shuffle (tracks)" : "Default");
         else if (key == cfg_repeat) player::set_order(value == 0 ? "Default" : value < 0 ? "Repeat (track)" : "Repeat (playlist)");
     }
@@ -1031,17 +1053,24 @@ private:
         const size_t pl = pm->get_playing_playlist();
         return int(pm->playlist_get_item_count(pl == SIZE_MAX ? pm->get_active_playlist() : pl));
     }
-    bool vis_data(float* spec, float* wave) override {
+    // Fetched once per analyser frame time for all Vis objects (fb2k only buffers once a stream exists).
+    bool sa_data(int* spec, int* scope) override {
+        m_sa.ensure_stream();
         if (!playback_control::get()->is_playing()) return false;
-        return m_vis.fetch(spec, wave);
+        const auto now = std::chrono::steady_clock::now();
+        if (now - m_sa_time > std::chrono::milliseconds(10)) {
+            m_sa_time = now;
+            m_sa_ok = m_sa.fetch_spectrum(m_sa_spec);
+            if (!m_sa_ok) m_sa_spec.fill(0);
+            if (!m_sa.fetch_scope(m_sa_scope)) m_sa_scope.fill(0);
+            else m_sa_ok = true;
+        }
+        std::copy_n(m_sa_spec.begin(), 75, spec);
+        std::copy_n(m_sa_scope.begin(), 75, scope);
+        spec[75] = m_sa_scope[0] & 0xFF; // Winamp's buffer: the scope follows the spectrum (read as unsigned)
+        return m_sa_ok;
     }
-    int vu_meter(bool) override {
-        float spec[75] = {}, wave[576] = {};
-        if (!vis_data(spec, wave)) return 0;
-        float peak = 0;
-        for (float s : wave) peak = std::max(peak, std::fabs(s));
-        return std::clamp(int(peak * 255), 0, 255);
-    }
+    int vu_meter(bool right) override { return m_vu.get(right); }
 
     void action(const std::string& action_in, const std::string& param, Layout* from) override {
         const std::string a = to_lower(action_in);
@@ -1448,20 +1477,20 @@ private:
 
     // --- menu ------------------------------------------------------------------------------------
 
-    // A visualizer's modes, as the classic main window's.
-    static void show_vis_menu(HWND owner, Vis& v, POINT pt) {
+    // A visualizer's modes, as Wasabi's SAWnd: the choice becomes the global mode every Vis follows.
+    void show_vis_menu(HWND owner, Vis& v, POINT pt) {
         Ref<GuiObject> keep(&v);
         HMENU menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING, 1 + 1, L"&Spectrum analyzer");
-        AppendMenuW(menu, MF_STRING, 1 + 2, L"&Oscilloscope");
-        AppendMenuW(menu, MF_STRING, 1 + 0, L"O&ff");
-        CheckMenuRadioItem(menu, 1, 3, UINT(1 + std::clamp(v.mode, 0, 2)), MF_BYCOMMAND);
+        AppendMenuW(menu, MF_STRING | (v.mode == 0 ? MF_CHECKED : 0), 1 + 0, L"No visualization");
+        AppendMenuW(menu, MF_STRING | (v.mode == 1 ? MF_CHECKED : 0), 1 + 1, L"Spectrum analyzer");
+        AppendMenuW(menu, MF_STRING | (v.mode == 2 ? MF_CHECKED : 0), 1 + 2, L"Oscilloscope");
         SetForegroundWindow(owner);
         const UINT cmd = UINT(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, owner, nullptr));
         DestroyMenu(menu);
-        if (cmd && v.alive()) {
+        if (cmd && v.alive() && m_engine) {
             v.mode = int(cmd) - 1;
             v.invalidate();
+            m_engine->cfg_set(cfg_sa_mode, v.mode);
         }
     }
 
@@ -2299,7 +2328,12 @@ private:
                 script_handled = m_engine && m_engine->last_fire_handled;
             }
             if (b == MouseButton::left) eq::end_edit();
-            if (b == MouseButton::right && !script_handled && !w.down_handled) {
+            if (b == MouseButton::right && c && c->alive() && dynamic_cast<Vis*>(c.get())) {
+                // As Wasabi's SAWnd: its menu after the script's onRightButtonUp, handled or not.
+                POINT s = p;
+                ClientToScreen(w.wnd, &s);
+                show_vis_menu(w.wnd, *static_cast<Vis*>(c.get()), s);
+            } else if (b == MouseButton::right && !script_handled && !w.down_handled) {
                 POINT s = p;
                 ClientToScreen(w.wnd, &s);
                 // As the classic main window: the song title gets the track's menu, a visualizer its modes,
@@ -2307,8 +2341,6 @@ private:
                 auto* t = dynamic_cast<Text*>(c.get());
                 auto* bt = dynamic_cast<Button*>(c.get());
                 if (t && t->is_song_title() && player::show_track_menu(w.wnd, s)) {
-                } else if (auto* v = dynamic_cast<Vis*>(c.get())) {
-                    show_vis_menu(w.wnd, *v, s);
                 } else if (!(bt && player::show_transport_menu(w.wnd, s, bt->action))) {
                     show_menu(s, l);
                 }
@@ -2419,7 +2451,12 @@ private:
     std::map<Layout*, std::unique_ptr<LayoutWindow>> m_windows;
     std::wstring m_skin_path;
     Store m_store;
-    VisSource m_vis;
+    wsz::Visualizer m_sa; // Winamp's analyser data for Vis objects
+    VuMeter m_vu;
+    std::array<int, wsz::Visualizer::points + 4> m_sa_spec{};
+    std::array<int, wsz::Visualizer::points> m_sa_scope{};
+    std::chrono::steady_clock::time_point m_sa_time{};
+    bool m_sa_ok = false;
     titleformat_object::ptr m_title_script;
     metadb_handle_ptr m_last_played; // shown after playback stops when nothing is focused
     HFONT m_pl_font = nullptr;       // playlist_font()

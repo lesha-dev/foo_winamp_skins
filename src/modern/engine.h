@@ -162,6 +162,7 @@ private:
     // Last EQ values seen, for onEqBandChanged / onEqPreAmpChanged / onEqChanged (bands 0..9, then preamp).
     int m_eq_seen[11] = {};
     int m_eq_on_seen = -1;
+    int m_sa_mode_seen = 1; // Wasabi's "Spectrum analyzer mode" as the Vis objects last took it
     void poll_eq();
     bool m_started = false;
     int m_last_status = 0;

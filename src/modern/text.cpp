@@ -518,11 +518,19 @@ bool Text::tick(double now) {
 }
 
 // --- Vis ---------------------------------------------------------------------------------------
+// As Wasabi's SAWnd (widgets/sa.cpp) over QuickPaintWnd.
+
+Vis::Vis(Engine* e, ClassId c, Group* parent) : GuiObject(e, c, parent) {
+    int m = 1;
+    if (e && e->host().cfg_attrib(cfg_sa_mode, m)) mode = m; // the global mode; mode="" and setMode() override it
+}
 
 bool Vis::apply_param(const std::string& n, const std::string& v) {
+    // colorband1 is the bottom band
     if (n.compare(0, 9, "colorband") == 0 && n.size() > 9 && n != "colorbandpeak") {
         const int i = parse_int(n.substr(9)) - 1;
         if (i >= 0 && i < 16) m_engine->skin().color(v, bands[i]);
+        else return GuiObject::apply_param(n, v);
     } else if (n == "colorallbands") {
         COLORREF c;
         if (m_engine->skin().color(v, c))
@@ -531,101 +539,151 @@ bool Vis::apply_param(const std::string& n, const std::string& v) {
     else if (n.compare(0, 8, "colorosc") == 0 && n != "colorallosc") {
         const int i = parse_int(n.substr(8)) - 1;
         if (i >= 0 && i < 5) m_engine->skin().color(v, osc[i]);
+        else return GuiObject::apply_param(n, v);
     } else if (n == "colorallosc") {
         COLORREF c;
         if (m_engine->skin().color(v, c))
             for (int i = 0; i < 4; ++i) osc[i] = c; // as Wasabi: not the 5th
     } else if (n == "mode") {
-        mode = parse_int(v, 1);
-        if (mode < 0 || mode > 2) unsupported_value(n, v);
-    }
-    else if (n == "gammagroup") gammagroup = v;
-    else if (n == "peaks") peaks = parse_bool(v, true);
-    else if (n == "falloff") falloff = parse_int(v, 2);
-    else if (n == "peakfalloff") peak_falloff = parse_int(v, 2);
-    else if (n == "oscstyle") {
-        osc_style = to_lower(v);
-        if (osc_style != "dots" && osc_style != "lines") unsupported_value(n, v);
-    }
-    else if (n == "bandwidth") {
-        bandwidth = to_lower(v);
-        if (bandwidth != "thin" && bandwidth != "wide") unsupported_value(n, v);
-    }
-    else return GuiObject::apply_param(n, v);
+        mode = parse_int(v, 0);
+        if (mode > 2) mode = 0; // as Wasabi
+        if (mode < 0 || parse_int(v, 0) > 2) unsupported_value(n, v);
+    } else if (n == "gammagroup") gammagroup = v;
+    else if (n == "peaks") peaks = parse_int(v, 0) != 0;
+    else if (n == "falloff") falloff = parse_int(v, 0);
+    else if (n == "peakfalloff") peak_falloff = parse_int(v, 0);
+    else if (n == "fliph") flip_h = parse_int(v, 0) != 0;
+    else if (n == "flipv") flip_v = parse_int(v, 0) != 0;
+    else if (n == "fps") {
+        if (const int fps = parse_int(v, 0)) speed_ms = 1000 / fps;
+    } else if (n == "channel") ignored(n, "no effect in Winamp");
+    else if (n == "coloring") {
+        const std::string c = to_lower(v);
+        if (c == "normal") coloring = 0;
+        else if (c == "fire") coloring = 1;
+        else if (c == "line") coloring = 2;
+        else unsupported_value(n, v);
+    } else if (n == "oscstyle") {
+        const std::string c = to_lower(v);
+        if (c == "dots") osc_style = 0;
+        else if (c == "solid") osc_style = 1;
+        else if (c == "lines") osc_style = 2;
+        else unsupported_value(n, v);
+    } else if (n == "bandwidth") {
+        const std::string c = to_lower(v);
+        if (c == "wide") thin = false;
+        else if (c == "thin") thin = true;
+        else unsupported_value(n, v);
+    } else return GuiObject::apply_param(n, v);
     return true;
 }
 
 bool Vis::on_mouse_down(POINT p, MouseButton b) {
     GuiObject::on_mouse_down(p, b);
-    if (b == MouseButton::left) {
-        mode = (mode + 1) % 3;
+    // As Wasabi: unless the script handled the press, the next mode, stored as the global one (which
+    // every Vis then follows).
+    if (b == MouseButton::left && m_engine && !m_engine->last_fire_handled) {
+        mode = mode + 1 > 2 ? 0 : mode + 1;
         invalidate();
+        m_engine->cfg_set(cfg_sa_mode, mode);
     }
     return true;
 }
 
+bool Vis::tick(double now) {
+    if (!m_engine || !is_visible()) {
+        m_last = 0; // Wasabi stops the analyser thread while hidden
+        return false;
+    }
+    // One frame per wait of `speed` ms on Wasabi's thread, which Windows' default 15.625 ms timer
+    // granularity rounds up (25 ms: 32 frames a second).
+    const double period = std::max(1.0, std::ceil(std::max(1, speed_ms) / 15.625)) * 0.015625;
+    m_pending += m_last == 0 ? period : std::clamp(now - m_last, 0.0, 0.25);
+    m_last = now;
+    if (m_pending < period) return false;
+    // Winamp's analyser data: 75 values 0..255 (the 76th is the first scope value, which Wasabi's
+    // last bar reads too) and 75 scope values.
+    int spec[76] = {}, scope[75] = {};
+    if (mode != 0) m_engine->host().sa_data(spec, scope);
+    uint8_t before[16][76];
+    std::memcpy(before, m_cells, sizeof before);
+    for (; m_pending >= period; m_pending -= period) frame(spec, scope);
+    return std::memcmp(before, m_cells, sizeof before) != 0;
+}
+
+void Vis::frame(const int* spec, const int* scope) {
+    static constexpr int fo[5] = {3, 6, 12, 16, 32};
+    static constexpr float pfo[5] = {1.05f, 1.1f, 1.2f, 1.4f, 1.6f};
+    std::memset(m_cells, 0, sizeof m_cells);
+    if (mode == 0) return;
+    if (mode == 2) {
+        int lv = -1;
+        for (int x = 0; x < 75; ++x) {
+            int v = std::clamp(int(static_cast<signed char>(scope[x])) + 8, 0, 15);
+            const uint8_t c = uint8_t(std::abs(v / 2 - 4) + 18);
+            if (osc_style == 0) m_cells[v][x] = c;
+            else if (osc_style == 1) {
+                if (lv == -1) lv = v;
+                const int t = lv;
+                lv = v;
+                if (v >= t) while (v >= t) m_cells[v--][x] = c;
+                else while (v < t) m_cells[v++][x] = c;
+            } else if (v > 7) while (v > 7) m_cells[v--][x] = c;
+            else while (v <= 7) m_cells[v++][x] = c;
+        }
+    } else {
+        const int dbx = fo[std::clamp(falloff, 0, 4)];
+        const float spfo = pfo[std::clamp(peak_falloff, 0, 4)];
+        for (int x = 0; x < 75; ++x) {
+            const int t0 = x & ~3;
+            int v = thin ? spec[x] : (spec[t0] + spec[t0 + 1] + spec[t0 + 2] + spec[t0 + 3]) / 4;
+            if (v > 15) v = 15;
+            if ((v << 4) < m_bx[x]) v = (m_bx[x] -= dbx) >> 4;
+            else m_bx[x] = v << 4;
+            if (m_bx[x] < 0) m_bx[x] = 0;
+            if (v < 0) v = 0;
+            const int t = coloring == 1 ? v + 2 : coloring == 2 ? 17 - v : 17;
+            if (m_peak[x] <= v * 256) {
+                m_peak[x] = v * 256;
+                m_peak_speed[x] = 3.0f;
+            }
+            if (thin || (x & 3) != 3) {
+                for (int y = 0; y < v; ++y) m_cells[15 - y][x] = uint8_t(coloring == 2 ? t : t - y);
+                // drawn at the bottom row too, so a still analyser shows a row of dots
+                if (peaks && m_peak[x] / 256 >= 0 && m_peak[x] / 256 <= 15) m_cells[15 - m_peak[x] / 256][x] = 23;
+            }
+            m_peak[x] -= int(m_peak_speed[x]);
+            m_peak_speed[x] *= spfo;
+            if (m_peak[x] < 0) m_peak[x] = 0;
+        }
+    }
+    if (flip_v)
+        for (int y = 0; y < 8; ++y) std::swap(m_cells[y], m_cells[15 - y]);
+    if (flip_h)
+        for (auto& row : m_cells)
+            for (int x = 0; x < 38; ++x) std::swap(row[x], row[75 - x]);
+}
+
 void Vis::paint(Surface& s, int a) {
     if (mode == 0 || !m_engine) return;
-    float spec[75] = {}, wave[576] = {};
-    const bool have = m_engine->host().vis_data(spec, wave);
     const int W = width(), H = height();
-    if (W <= 0 || H <= 0) return;
-    // As Wasabi: the drawn analyzer goes through the color theme's gammagroup ("Vis/Eq" by default).
+    if (W <= 0 || H <= 0 || a <= 0) return;
+    // As Wasabi: the picture goes through the color theme's gammagroup ("Vis/Eq" by default).
+    uint32_t pal[24] = {};
     auto col = [&](COLORREF c) {
         c = m_engine->skin().filter_color(c, gammagroup);
-        return premul(255, GetRValue(c), GetGValue(c), GetBValue(c));
+        return premul(uint8_t(std::min(a, 255)), GetRValue(c), GetGValue(c), GetBValue(c));
     };
-    uint32_t fbands[16], fosc[5];
-    for (int i = 0; i < 16; ++i) fbands[i] = col(bands[i]);
-    for (int i = 0; i < 5; ++i) fosc[i] = col(osc[i]);
-    const uint32_t fpeak = col(peak);
-    if (mode == 1) {
-        const bool thin = bandwidth == "thin";
-        const int nbars = thin ? std::max(1, W) : std::max(1, W / 4);
-        levels.resize(nbars);
-        peak_levels.resize(nbars);
-        peak_speed.resize(nbars);
-        const float fall = 0.6f + falloff * 0.6f;
-        for (int i = 0; i < nbars; ++i) {
-            float v = 0;
-            if (have) {
-                const int b0 = i * 75 / nbars, b1 = std::max(b0 + 1, (i + 1) * 75 / nbars);
-                for (int k = b0; k < b1 && k < 75; ++k) v = std::max(v, spec[k]);
-            }
-            float hgt = v * H;
-            levels[i] = std::max(hgt, levels[i] - fall);
-            if (levels[i] >= peak_levels[i]) {
-                peak_levels[i] = levels[i];
-                peak_speed[i] = 0;
-            } else {
-                peak_speed[i] += 0.05f * (peak_falloff + 1);
-                peak_levels[i] = std::max(0.f, peak_levels[i] - peak_speed[i]);
-            }
-        }
-        const int bw = thin ? 1 : 3;
-        for (int i = 0; i < nbars; ++i) {
-            const int bx = m_rect.left + (thin ? i : i * 4);
-            const int lv = int(levels[i]);
-            for (int yy = 0; yy < lv && yy < H; ++yy) {
-                const int band = std::clamp(yy * 16 / H, 0, 15);
-                s.fill(RECT{bx, m_rect.bottom - 1 - yy, bx + bw, m_rect.bottom - yy}, fbands[band]);
-            }
-            if (peaks && peak_levels[i] >= 1) {
-                const int py = m_rect.bottom - 1 - std::min(H - 1, int(peak_levels[i]));
-                s.fill(RECT{bx, py, bx + bw, py + 1}, fpeak);
-            }
-        }
-        (void)a;
-    } else if (mode == 2 && have) {
-        int prev = -1;
-        for (int x0 = 0; x0 < W; ++x0) {
-            const float v = wave[x0 * 576 / W];
-            const int yy = std::clamp(int((1.0f - (v + 1.0f) / 2.0f) * (H - 1)), 0, H - 1);
-            const int ci = std::clamp(std::abs(yy - H / 2) * 5 / std::max(1, H / 2 + 1), 0, 4);
-            const int y0 = prev < 0 ? yy : std::min(prev, yy), y1 = prev < 0 ? yy : std::max(prev, yy);
-            if (osc_style == "dots") s.fill(RECT{m_rect.left + x0, m_rect.top + yy, m_rect.left + x0 + 1, m_rect.top + yy + 1}, fosc[ci]);
-            else s.fill(RECT{m_rect.left + x0, m_rect.top + y0, m_rect.left + x0 + 1, m_rect.top + y1 + 1}, fosc[ci]);
-            prev = yy;
+    for (int i = 0; i < 16; ++i) pal[17 - i] = col(bands[i]);
+    for (int i = 0; i < 5; ++i) pal[18 + i] = col(osc[i]);
+    pal[23] = col(peak);
+    // QuickPaintWnd: cells 0..71 x 0..15 stretched nearest-neighbour onto the object (16.16 steps).
+    const int dxv = (72 << 16) / W, dyv = (16 << 16) / H;
+    for (int dy = 0; dy < H; ++dy) {
+        const int sy = std::min(15, (dy * dyv) >> 16);
+        for (int dx = 0; dx < W; ++dx) {
+            const uint8_t c = m_cells[sy][std::min(75, (dx * dxv) >> 16)];
+            if (c) s.fill(RECT{m_rect.left + dx, m_rect.top + dy, m_rect.left + dx + 1, m_rect.top + dy + 1}, pal[c]);
         }
     }
 }

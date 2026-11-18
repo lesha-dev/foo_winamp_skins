@@ -36,6 +36,12 @@ public:
 
     void render(Canvas& c, const Skin& skin, layout::Pos pos, bool shade) const;
 
+    // Winamp's analyser data (also what modern skins' Vis objects draw): 75 values 0..255 + 4 zero pads,
+    // and 75 scope values -16..16.
+    void ensure_stream();
+    bool fetch_spectrum(std::array<int, points + 4>& out);
+    bool fetch_scope(std::array<int, points>& out);
+
 private:
     struct Falloff {               // per-column bar/peak state, Winamp units
         std::array<int, points> bar{};      // height * 16
@@ -45,10 +51,7 @@ private:
         std::array<int, points> peak_shown{}; // peak drawn this frame (before this cycle's decay), * 256
     };
 
-    bool fetch_spectrum(std::array<int, points + 4>& out);
-    bool fetch_scope(std::array<int, points>& out);
     void step(Falloff& f, int column, int v, bool draw);
-    void ensure_stream();
     int bar_color(int v) const;
 
     VisMode m_mode = VisMode::spectrum;
