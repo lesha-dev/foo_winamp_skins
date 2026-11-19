@@ -166,7 +166,7 @@ public:
     // Wasabi (Group::setBaseTexture): a group with a background is shaped by the background's opaque pixels
     // (scaled to the group), widened by the shapes of children with sysregion="1"; it draws its children
     // only inside that shape. Adds the shape to mask (area-sized, area in layout coordinates).
-    void add_shape(std::vector<uint8_t>& mask, const RECT& area);
+    void add_shape(std::vector<uint8_t>& mask, const RECT& area, int min_alpha = 1);
     bool background_has_holes();
 
 protected:
@@ -186,12 +186,15 @@ public:
 
     bool resizable = true;
     bool scalable = false;
-    int desktop_alpha = 255;
-    // alphabackground=: Wasabi's Layout::getBaseTexture draws it instead of background while desktop alpha
-    // is on (setting it turns it on); our windows always have per-pixel alpha.
+    // Wasabi's desktop alpha (off unless desktopalpha= or alphabackground= turns it on): on, the window has
+    // per-pixel alpha; off, it is cut to the background's fully opaque pixels and drawn opaque (Engine::render).
+    bool desktop_alpha = false;
+    // alphabackground=: Wasabi's Layout::getBaseTexture draws it instead of background while desktop alpha is on.
     std::string alpha_background;
     BitmapRef alpha_background_bmp;
-    const BitmapRef& base_texture() const override { return alpha_background_bmp ? alpha_background_bmp : background_bmp; }
+    const BitmapRef& base_texture() const override {
+        return alpha_background_bmp && desktop_alpha ? alpha_background_bmp : background_bmp;
+    }
     bool lock_to_main = false;
     // noparent=1: not owned by the main window; only such windows take ontop=1 (as Wasabi's
     // Layout::updateOnTop) instead of following Always on top.

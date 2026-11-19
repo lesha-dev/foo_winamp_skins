@@ -404,16 +404,18 @@ bool Group::background_has_holes() {
     return m_holes;
 }
 
-void Group::add_shape(std::vector<uint8_t>& mask, const RECT& area) {
+// min_alpha: the background's pixels in the shape (Wasabi's RegionI minalpha; 255 for a layout without desktop alpha).
+void Group::add_shape(std::vector<uint8_t>& mask, const RECT& area, int min_alpha) {
     const int aw = area.right - area.left;
     const RECT r = intersect(m_rect, area);
     const int w = width(), h = height();
-    if (background_bmp && w > 0 && h > 0) {
-        const int bw = background_bmp.width(), bh = background_bmp.height();
+    // the region of the background, scaled with it to the group's size (Group::ensureScaledRegValid)
+    if (const BitmapRef& bg = base_texture(); bg && w > 0 && h > 0) {
+        const int bw = bg.width(), bh = bg.height();
         for (int y = r.top; y < r.bottom; ++y) {
             const int by = int(int64_t(y - m_rect.top) * bh / h);
             for (int x = r.left; x < r.right; ++x)
-                if (background_bmp.pixel(int(int64_t(x - m_rect.left) * bw / w), by) >> 24) mask[size_t(y - area.top) * aw + (x - area.left)] = 1;
+                if (int(bg.pixel(int(int64_t(x - m_rect.left) * bw / w), by) >> 24) >= min_alpha) mask[size_t(y - area.top) * aw + (x - area.left)] = 1;
         }
     }
     // BaseWnd::computeComposedRegion: visible children with a region op OR add their own shape.
@@ -490,8 +492,11 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
     else if (n == "noparent") no_parent = parse_bool(v);
     else if (n == "ontop") on_top = parse_bool(v);
     else if (n == "scalable") scalable = parse_bool(v);
-    else if (n == "desktopalpha") desktop_alpha = parse_bool(v) ? 255 : 0;
-    else if (n == "alphabackground") {
+    else if (n == "desktopalpha") {
+        desktop_alpha = parse_int(v) != 0; // as Wasabi: WTOI
+        invalidate();
+    } else if (n == "alphabackground") {
+        desktop_alpha = true; // as Wasabi: setWantDesktopAlpha(1)
         alpha_background = v;
         alpha_background_bmp = load_bmp(m_engine, v);
         invalidate();

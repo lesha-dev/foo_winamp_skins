@@ -473,6 +473,14 @@ void register_object() {
     });
 
     // Layout
+    register_method(cls::Layout, "setdesktopalpha", FN {
+        UNUSED;
+        auto& l = static_cast<Layout&>(self);
+        l.desktop_alpha = A(0).to_bool();
+        l.invalidate();
+        return none();
+    });
+    register_method(cls::Layout, "getdesktopalpha", FN { UNUSED; return num(static_cast<Layout&>(self).desktop_alpha ? 1 : 0); });
     register_method(cls::Layout, "getcontainer", FN { UNUSED; return obj(static_cast<Layout&>(self).container); });
     register_method(cls::Layout, "getleft", FN { UNUSED; return num(static_cast<Layout&>(self).screen_x); });
     register_method(cls::Layout, "gettop", FN { UNUSED; return num(static_cast<Layout&>(self).screen_y); });
@@ -559,14 +567,20 @@ void register_widgets() {
         GuiObject& g = gui(self);
         g.region_mask.clear();
         if (m) {
-            const int thr = A(1).to_int();
+            // As Wasabi (RegionI::alphaToRegionRect, threshold mode): a map pixel is inside when it isn't fully
+            // transparent and each of its (premultiplied) channels is >= the byte, or <= it when inversed.
+            const int thr = A(1).to_int() & 0xFF;
             const bool rev = A(2).to_bool();
             const int w = g.width(), h = g.height();
+            const int mw = m->bmp ? m->bmp.width() : 0, mh = m->bmp ? m->bmp.height() : 0;
             g.region_mask.assign(size_t(std::max(w, 0)) * std::max(h, 0), 0);
-            for (int y = 0; y < h; ++y)
-                for (int x = 0; x < w; ++x) {
-                    const bool in = m->value(x, y) > thr;
-                    g.region_mask[size_t(y) * w + x] = (in != rev) ? 1 : 0;
+            for (int y = 0; y < std::min(h, mh); ++y)
+                for (int x = 0; x < std::min(w, mw); ++x) {
+                    const uint32_t p = m->bmp.pixel(x, y);
+                    if (!(p >> 24)) continue;
+                    const int r = (p >> 16) & 0xFF, gr = (p >> 8) & 0xFF, bl = p & 0xFF;
+                    const bool in = rev ? r <= thr && gr <= thr && bl <= thr : r >= thr && gr >= thr && bl >= thr;
+                    g.region_mask[size_t(y) * w + x] = in ? 1 : 0;
                 }
         }
         g.invalidate();

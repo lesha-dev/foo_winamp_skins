@@ -1041,7 +1041,17 @@ void Engine::render(Layout& l, Surface& s) {
                 }
         }
     };
-    cut(l);
+    // Without desktop alpha Wasabi gives the window the region of the base texture's fully opaque pixels
+    // (Layout::setBaseTexture: RegionI(..., minalpha 255)) and draws it without per-pixel alpha.
+    // Children with a region op (sysregion) add their shapes (BaseWnd::computeComposedRegion).
+    if (!l.desktop_alpha && l.base_texture()) {
+        const RECT area{0, 0, s.width(), s.height()};
+        std::vector<uint8_t> mask(size_t(s.width()) * s.height(), 0);
+        l.add_shape(mask, area, 255);
+        uint32_t* d = s.data();
+        for (size_t i = 0; i < mask.size(); ++i) d[i] = mask[i] ? d[i] | 0xFF000000u : 0;
+    }
+    cut(l); // subtracted last (BaseWnd::updateWindowRegion)
 }
 
 bool Engine::render_group(const std::string& id, int w, int h, Surface& s) {
