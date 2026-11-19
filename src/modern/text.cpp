@@ -235,8 +235,13 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     const std::wstring face = face_for(*this, *m_fonts, st.font, bitmap, def);
     const int tw = measure_text(text, st);
     const int rw = r.right - r.left, rh = r.bottom - r.top;
+    // A skin Text wider than its box (Wasabi's Text::getBufferPaintSize): drawn into a buffer of the text's width + 4
+    // at x 2 (our r.left) with width + 2, aligned in that, and shown from the buffer's left (or the ticker's
+    // position): +1 px centred, +2 right-aligned, never clipped to its middle.
+    const int over_pen = skin_text && tw > rw ? (st.align == "center" ? 1 : st.align == "right" ? 2 : 0) : 0;
     int x;
-    if (st.ticker && tw > rw) x = r.left - scroll;
+    if (st.ticker && tw > rw) x = r.left - scroll + over_pen;
+    else if (skin_text && tw > rw) x = r.left + over_pen;
     else if (st.align == "center") x = r.left + (rw - tw) / 2;
     else if (st.align == "right") x = r.right - tw;
     else x = r.left;
@@ -333,12 +338,12 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
         // Text::onPaint + textOut2: a bitmap the box's width (+1) and height, the text aligned in it unless it's
         // wider than the box; centred vertically on its "Mg" height (integer division).
         const bool scrolling = st.ticker && tw > rw;
-        int pen = 0;
+        int pen = over_pen;
         if (!scrolling && tw <= rw) {
             if (st.align == "center") pen = (rw - tw) / 2;
             else if (st.align == "right") pen = rw - tw;
         }
-        const int bw = std::min((scrolling ? tw : rw) + 1, 8192), bh = std::max(1, rh);
+        const int bw = std::min((scrolling ? tw + over_pen : rw) + 1, 8192), bh = std::max(1, rh);
         std::vector<uint8_t> cov(size_t(bw) * bh);
         fr.draw(ftf, fs, text, pen, asc, cov, bw, bh);
         int ty = r.top + st.offset_y;

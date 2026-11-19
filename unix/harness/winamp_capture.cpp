@@ -1,7 +1,7 @@
 // Development tool (not shipped): runs a portable Winamp once per skin and saves every visible
 // top-level window of its process as a PNG, for side-by-side comparison with modern_harness.
 //
-//   winamp_capture.exe <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--close-running] [skin.wal ...]
+//   winamp_capture.exe <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--tracks folder] [--close-running] [skin.wal ...]
 //
 // <winamp_dir> must be a portable copy (paths.ini with inidir=<winamp_dir>\Settings). On first use
 // the current Settings folder is saved as Settings.clean; before each skin Settings is restored
@@ -21,6 +21,7 @@
 
 #include "capture_util.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -61,6 +62,25 @@ static bool set_skin(const fs::path& ini, const std::wstring& skin) {
     std::ofstream o(ini, std::ios::binary | std::ios::trunc);
     o << out;
     return static_cast<bool>(o);
+}
+
+// [Winamp] key=value in Winamp.ini (added if missing).
+static void set_winamp_value(const fs::path& ini, const std::string& key, const std::string& value) {
+    std::ifstream in(ini, std::ios::binary);
+    std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    const size_t sec = t.find("[Winamp]");
+    if (sec == std::string::npos) return;
+    const size_t next = t.find("\n[", sec + 1), end = next == std::string::npos ? t.size() : next + 1;
+    const size_t k = t.find("\n" + key + "=", sec);
+    if (k != std::string::npos && k < end) {
+        const size_t v = k + 2 + key.size(), e = t.find_first_of("\r\n", v);
+        t.replace(v, (e == std::string::npos ? t.size() : e) - v, value);
+    } else {
+        t.insert(t.find('\n', sec) + 1, key + "=" + value + "\r\n");
+    }
+    std::ofstream o(ini, std::ios::binary | std::ios::trunc);
+    o << t;
 }
 
 struct Found { HWND hwnd; RECT rect; };
@@ -222,6 +242,7 @@ static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms
     fs::copy(clean, settings, fs::copy_options::recursive, ec);
     if (ec) { fwprintf(stderr, L"%ls: can't restore Settings\n", skin_src.filename().c_str()); return false; }
     open_all(settings, skin_src);
+    set_winamp_value(settings / L"Winamp.ini", "autoscrollname", "0"); // the title stands still (foobar2000's tests: the same)
     const fs::path skin_dst = winamp / L"Skins" / skin_src.filename();
     if (!fs::equivalent(skin_src, skin_dst, ec)) fs::copy_file(skin_src, skin_dst, fs::copy_options::overwrite_existing, ec);
     if (!set_skin(settings / L"Winamp.ini", skin_src.filename().wstring())) {
@@ -306,6 +327,125 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
         quit(pi);
     }
     printf("%s: %d modes\n", utf8(skin_src.filename().wstring()).c_str(), n);
+}
+
+// --- the "tracks" state (--tracks <folder>): as foo_skintest gives foobar2000 -----------------------------
+
+static std::wstring g_tracks; // folder of test tracks
+
+// Winamp's main window (hidden or not; a portable build's class is WinampPortable).
+static HWND winamp_main(DWORD pid) {
+    std::pair<DWORD, HWND> m{pid, nullptr};
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto* mm = reinterpret_cast<std::pair<DWORD, HWND>*>(lp);
+        DWORD p = 0;
+        GetWindowThreadProcessId(h, &p);
+        wchar_t c[64] = {};
+        GetClassNameW(h, c, 64);
+        if (p == mm->first && (wcscmp(c, L"Winamp v1.x") == 0 || wcscmp(c, L"WinampPortable") == 0)) { mm->second = h; return FALSE; }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&m));
+    return m.second;
+}
+
+// The classic playlist editor's row height: IPC_PE_GETIDXFROMPOINT (WM_USER, wParam 109, lParam a POINT in
+// Winamp's memory) asked down the window until the row index changes.
+static int pe_row_height(HWND pe, DWORD pid) {
+    HANDLE proc = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_WRITE, FALSE, pid);
+    if (!proc) return 0;
+    void* mem = VirtualAllocEx(proc, nullptr, sizeof(POINT), MEM_COMMIT, PAGE_READWRITE);
+    int h = 0;
+    if (mem) {
+        for (int dy = 1; dy < 60 && !h; ++dy) {
+            const POINT p{20, 20 + dy};
+            WriteProcessMemory(proc, mem, &p, sizeof p, nullptr);
+            if (SendMessageW(pe, WM_USER, 109, reinterpret_cast<LPARAM>(mem)) >= 1) h = dy;
+        }
+        VirtualFreeEx(proc, mem, 0, MEM_RELEASE);
+    }
+    CloseHandle(proc);
+    return h;
+}
+
+static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const fs::path& out, int wait_ms) {
+    if (g_tracks.empty()) return;
+    std::vector<std::wstring> files;
+    for (const auto& f : fs::directory_iterator(g_tracks))
+        if (_wcsicmp(f.path().extension().c_str(), L".mp3") == 0) files.push_back(f.path().wstring());
+    std::sort(files.begin(), files.end());
+    if (files.size() < 4) { fwprintf(stderr, L"fewer than 4 .mp3 files in %ls\n", g_tracks.c_str()); return; }
+    files.resize(4);
+    PROCESS_INFORMATION pi;
+    if (!launch(winamp, skin_src, wait_ms, pi)) return;
+    HWND main = winamp_main(pi.dwProcessId);
+    if (!main) { quit(pi); return; }
+    // four tracks, the third playing, paused (straight away: barely a sound) at 0:05
+    SendMessageW(main, WM_USER, 0, 101); // IPC_DELETE
+    for (const auto& f : files) {
+        const std::string a = utf8(f);
+        COPYDATASTRUCT cds{100, DWORD(a.size() + 1), const_cast<char*>(a.c_str())}; // IPC_PLAYFILE
+        SendMessageW(main, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds));
+    }
+    for (int i = 0; i < 250 && SendMessageW(main, WM_USER, 0, 124) < 4; ++i) Sleep(20); // IPC_GETLISTLENGTH: added
+    for (int i = 0; i < 50 && SendMessageW(main, WM_USER, 0, 125) != 2; ++i) { // IPC_GETLISTPOS
+        SendMessageW(main, WM_USER, 2, 121);                                   // IPC_SETPLAYLISTPOS
+        Sleep(20);
+    }
+    SendMessageW(main, WM_COMMAND, 40045, 0); // Play (IPC_STARTPLAY starts from the top of a new list)
+    for (int i = 0; i < 250 && SendMessageW(main, WM_USER, 0, 104) != 1; ++i) Sleep(20); // IPC_ISPLAYING
+    SendMessageW(main, WM_COMMAND, 40046, 0); // pause
+    SendMessageW(main, WM_USER, 5000, 106);   // IPC_JUMPTOTIME
+    Sleep(500);
+    printf("  tracks: playing entry %d, state %d (3: paused)\n", int(SendMessageW(main, WM_USER, 0, 125)), int(SendMessageW(main, WM_USER, 0, 104)));
+    // classic playlist editor: the first track selected (click), the second focused but not (ctrl+click twice)
+    std::vector<Found> wins;
+    std::pair<DWORD, std::vector<Found>*> ctx{pi.dwProcessId, &wins};
+    EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
+    for (const auto& f : wins) {
+        wchar_t cls[64] = {};
+        GetClassNameW(f.hwnd, cls, 64);
+        if (wcscmp(cls, L"Winamp PE") != 0) continue;
+        const int h = pe_row_height(f.hwnd, pi.dwProcessId);
+        if (h <= 0) { fwprintf(stderr, L"  tracks: no playlist row height\n"); break; }
+        auto click = [&](int row, WPARAM keys) {
+            const LPARAM at = MAKELPARAM(40, 22 + row * h + h / 2);
+            PostMessageW(f.hwnd, WM_MOUSEMOVE, keys, at);
+            PostMessageW(f.hwnd, WM_LBUTTONDOWN, MK_LBUTTON | keys, at);
+            PostMessageW(f.hwnd, WM_LBUTTONUP, keys, at);
+            Sleep(300);
+        };
+        click(0, 0);
+        click(1, MK_CONTROL);
+        click(1, MK_CONTROL);
+    }
+    if (HWND m2 = find_window(pi.dwProcessId, L"main", L"")) bring_to_front(m2);
+    Sleep(1000);
+    wins.clear();
+    EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
+    std::ofstream log(out / L"tracks.txt", std::ios::binary | std::ios::trunc);
+    RECT wa{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    char wa_line[96];
+    snprintf(wa_line, sizeof wa_line, "#workarea\t%ld,%ld,%ld,%ld\r\n", wa.left, wa.top, wa.right, wa.bottom);
+    log << wa_line;
+    int n = 0;
+    for (const auto& f : wins) {
+        wchar_t cls[256] = {};
+        GetClassNameW(f.hwnd, cls, 256);
+        const std::wstring title = window_text(f.hwnd);
+        const int w = f.rect.right - f.rect.left, h = f.rect.bottom - f.rect.top;
+        wchar_t name[160];
+        swprintf(name, 160, L"T%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
+        bool from_screen = false;
+        const bool ok = capture(f.hwnd, f.rect, (out / name).wstring(), from_screen);
+        char line[1024];
+        snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(), f.rect.left,
+                 f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), ok ? "saved" : "failed", from_screen ? " (screen)" : "");
+        log << line;
+        ++n;
+    }
+    printf("%s: tracks state, %d windows\n", utf8(skin_src.filename().wstring()).c_str(), n);
+    quit(pi);
 }
 
 // Descendants of a window, depth first.
@@ -409,6 +549,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     fs::copy(clean, settings, fs::copy_options::recursive, ec);
     if (ec) { fwprintf(stderr, L"%ls: can't restore Settings\n", skin_src.filename().c_str()); return true; }
     open_all(settings, skin_src);
+    set_winamp_value(settings / L"Winamp.ini", "autoscrollname", "0"); // the title stands still (foobar2000's tests: the same)
 
     const fs::path skin_dst = winamp / L"Skins" / skin_src.filename();
     if (!fs::equivalent(skin_src, skin_dst, ec)) fs::copy_file(skin_src, skin_dst, fs::copy_options::overwrite_existing, ec);
@@ -447,7 +588,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     }
     // a new capture replaces the old one: its PNGs (numbered by window order, which may differ) and modes.txt
     for (const auto& f : fs::directory_iterator(out, ec))
-        if (f.path().extension() == L".png" || f.path().filename() == L"modes.txt") fs::remove(f.path(), ec);
+        if (f.path().extension() == L".png" || f.path().filename() == L"modes.txt" || f.path().filename() == L"tracks.txt") fs::remove(f.path(), ec);
     std::ofstream log(out / L"windows.txt", std::ios::binary | std::ios::trunc);
     RECT wa{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
@@ -481,12 +622,13 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     run_modes(winamp, skin_src, out, wait_ms);
+    run_tracks(winamp, skin_src, out, wait_ms);
     return true;
 }
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) {
-        fwprintf(stderr, L"usage: winamp_capture <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--close-running] [skin.wal ...]\n");
+        fwprintf(stderr, L"usage: winamp_capture <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--tracks folder] [--close-running] [skin.wal ...]\n");
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -507,6 +649,8 @@ int wmain(int argc, wchar_t** argv) {
                 const std::vector<std::wstring> f = split_w(widen(ln), L'\t');
                 if (f.size() >= 4) g_windows[f[1]].push_back(utf8(f[3]));
             }
+        } else if (a == L"--tracks" && i + 1 < argc) {
+            g_tracks = fs::absolute(argv[++i]).wstring();
         } else if (a == L"--close-running") {
             g_close_running = true;
         } else if (a == L"--list" && i + 1 < argc) {

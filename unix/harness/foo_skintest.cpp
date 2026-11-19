@@ -1,17 +1,15 @@
 // Test helper component (not shipped; installed only in skintest's foobar2000 profiles).
 //
-//   foobar2000.exe ["/skintest_pos:<ms>"] "/skintest_tracks:<folder>"
+//   foobar2000.exe "/skintest_tracks:<folder>"
 //
 // Puts foobar2000 into the "tracks" state that winamp_capture --tracks gives Winamp, for comparing skins with
 // tracks loaded: the active playlist cleared and filled with the first four .mp3 files of <folder> (by name);
-// the third one played briefly as winamp_capture does (its VU meter has a level: skins that animate from it, e.g. 3Sat's
-// speaker, show the same frame), then paused and moved to 0:05 (or <ms>: the plan's "#tracks_pos"); the first selected; the second focused but not selected; the fourth
+// the third one playing, paused at 0:05; the first selected; the second focused but not selected; the fourth
 // neither. When done it sets the event "Local\skintest_tracks_<pid>" (fb2k_capture waits for it).
 
 #include <foobar2000/SDK/foobar2000.h>
 
 #include <algorithm>
-#include <atomic>
 #include <string>
 #include <thread>
 #include <vector>
@@ -21,10 +19,8 @@ VALIDATE_COMPONENT_FILENAME("foo_skintest.dll");
 
 namespace {
 
-enum class Step { idle, starting, playing, seeking, done };
-constexpr int kPlayedMs = 300; // how much of the track plays before the pause (see on_playback_new_track)
-std::atomic<Step> g_step{Step::idle};
-int g_seek_ms = 5000; // "/skintest_pos:<ms>"
+enum class Step { idle, starting, seeking, done };
+Step g_step = Step::idle;
 t_size g_playlist = ~t_size(0);
 
 // Progress, for fb2k_capture to show when the state doesn't come up: <profile>\skintest.log.
@@ -63,7 +59,7 @@ void poll_position() {
             fb2k::inMainThread([last] {
                 if (g_step != Step::seeking) return;
                 const double pos = playback_control::get()->playback_get_position();
-                if (pos < g_seek_ms / 1000.0 - 0.05 && !last) return;
+                if (pos < 4.95 && !last) return;
                 char msg[64];
                 snprintf(msg, sizeof msg, "position %.2f", pos);
                 step_log(msg);
@@ -79,27 +75,12 @@ public:
     void on_playback_new_track(metadb_handle_ptr) override {
         step_log("new track");
         if (g_step != Step::starting) return;
-        g_step = Step::playing;
-        // winamp_capture pauses when Winamp has the stream's info plus 250 ms: about 0.3 s played. Here: until the
-        // position is past kPlayedMs (2 s at most), then paused and moved; the VU keeps the level it had at the pause
-        std::thread([] {
-            for (int i = 0; i < 100; ++i) {
-                Sleep(20);
-                fb2k::inMainThread([last = i == 99] {
-                    if (g_step != Step::playing) return;
-                    if (playback_control::get()->playback_get_position() * 1000 < kPlayedMs && !last) return;
-                    char msg[64];
-                    snprintf(msg, sizeof msg, "pause at %.3f", playback_control::get()->playback_get_position());
-                    step_log(msg);
-                    playback_control::get()->pause(true);
-                    g_step = Step::seeking;
-                    playback_control::get()->playback_seek(g_seek_ms / 1000.0);
-                    step_log("seek requested");
-                    poll_position();
-                });
-                if (g_step != Step::playing) return;
-            }
-        }).detach();
+        g_step = Step::seeking;
+        fb2k::inMainThread([] { // not from inside the playback callback
+            playback_control::get()->playback_seek(5.0);
+            step_log("seek requested");
+            poll_position();
+        });
     }
     void on_playback_seek(double) override {}
     void on_playback_starting(play_control::t_track_command, bool) override {}
@@ -123,7 +104,7 @@ public:
         pm->playlist_set_selection(g_playlist, bit_array_true(), bit_array_false());
         pm->playlist_set_focus_item(g_playlist, 2);
         g_step = Step::starting;
-        playback_control::get()->start(playback_control::track_command_play, false); // the focused track: played briefly
+        playback_control::get()->start(playback_control::track_command_play, true); // the focused track, paused: no sound
     }
 };
 
@@ -163,11 +144,6 @@ void setup(const char* folder) {
 class tracks_commandline : public commandline_handler {
 public:
     result on_token(const char* token) override {
-        static const char pos[] = "/skintest_pos:";
-        if (_strnicmp(token, pos, sizeof(pos) - 1) == 0) {
-            g_seek_ms = atoi(token + sizeof(pos) - 1);
-            return RESULT_PROCESSED;
-        }
         static const char prefix[] = "/skintest_tracks:";
         if (_strnicmp(token, prefix, sizeof(prefix) - 1) != 0) return RESULT_NOT_OURS;
         const pfc::string8 folder = token + sizeof(prefix) - 1;

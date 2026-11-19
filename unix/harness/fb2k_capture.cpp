@@ -1,7 +1,7 @@
 // Development tool (not shipped): runs a portable foobar2000 once per skin and saves the windows of
 // foo_winamp_skins as PNGs, for comparison with Winamp's (winamp_capture) and with earlier runs.
 //
-//   fb2k_capture.exe <fb2k_dir> <profile_template> <out_dir> [--wait secs] [--modes plan.txt] skin ...
+//   fb2k_capture.exe <fb2k_dir> <profile_template> <out_dir> [--wait secs] [--modes plan.txt] [--tracks folder] skin ...
 //
 // <fb2k_dir> must be a portable install (portable_mode_enabled) used only for tests: before each skin its
 // profile folder is replaced by a copy of <profile_template> (which selects the UI, Winamp Skins or Winamp
@@ -16,6 +16,9 @@
 // (capture_util.h), each entry from a fresh start: M<n>_<title>_<layout>_WxH.png and modes.txt ("id<TAB>layout
 // <TAB>png"), as winamp_capture. For skins the plan marks "#about" (declaring skin.about.group): Preferences opened on
 // the modern UI's Current skin page ("/winamp_skin_prefs:about") and its about area saved as about_WxH.png.
+// --tracks: one more start with "/skintest_tracks:<folder>" (the foo_skintest component in the profile: four
+// tracks, the third paused at 0:05, the first selected, the second focused), every window saved as T<NN>_*.png
+// and listed in tracks.txt.
 // A running foobar2000 from <fb2k_dir> is closed first; others are left alone.
 
 #include "capture_util.h"
@@ -158,7 +161,7 @@ void settle_ui(DWORD pid, int min_ms, int max_ms) {
     }, min_ms, 400, max_ms);
 }
 
-bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, int wait_ms, Launched& l) {
+bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, int wait_ms, Launched& l, const std::wstring& extra = L"") {
     const fs::path exe = fb2k / L"foobar2000.exe";
     if (!close_running(exe)) {
         fprintf(stderr, "the test foobar2000 doesn't close: stopped\n");
@@ -169,7 +172,7 @@ bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, in
         return false;
     }
     // the clock first: the skin then loads with it (modern skins' clocks show 12:00 on every run)
-    std::wstring cmd = L"\"" + exe.wstring() + L"\" /winamp_skin_clock:12:00:00 \"/winamp_skin:" + skin.wstring() + L"\"";
+    std::wstring cmd = L"\"" + exe.wstring() + L"\" /winamp_skin_clock:12:00:00 \"/winamp_skin:" + skin.wstring() + L"\"" + extra;
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, fb2k.c_str(), &si, &l.pi)) {
@@ -273,7 +276,40 @@ void capture_about(const fs::path& exe, DWORD pid, const fs::path& out) {
     fprintf(stderr, "  about: no Preferences page\n");
 }
 
+// Every visible window of the process: the component's saved as <prefix>NN_<title>_WxH.png (with the hosts of
+// embedded elements drawn in), all listed in <log_name> (winamp_capture's windows.txt format); the main window is
+// brought to the front first.
+void capture_windows(PROCESS_INFORMATION& pi, const fs::path& out, const std::wstring& prefix, const std::wstring& log_name, int& n, int& saved) {
+    std::ofstream log(out / log_name, std::ios::binary | std::ios::trunc);
+    RECT wa{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    char wa_line[96];
+    snprintf(wa_line, sizeof wa_line, "#workarea\t%ld,%ld,%ld,%ld\r\n", wa.left, wa.top, wa.right, wa.bottom);
+    log << wa_line;
+    front(pi.dwProcessId, log, pi);
+    const std::vector<Found> wins = windows_of(pi.dwProcessId);
+    for (const auto& f : wins) {
+        const std::wstring cls = class_of(f.hwnd), title = window_text(f.hwnd);
+        if (is_host_window(cls)) continue; // in its owner's capture
+        const int w = f.rect.right - f.rect.left, h = f.rect.bottom - f.rect.top;
+        const char* state = "other";
+        bool from_screen = false;
+        if (is_skin_window(cls)) {
+            wchar_t name[160];
+            swprintf(name, 160, L"%ls%02d_%ls_%dx%d.png", prefix.c_str(), n, sanitize(title.empty() ? cls : title).c_str(), w, h);
+            state = capture_with_hosts(f.hwnd, f.rect, wins, (out / name).wstring(), from_screen) ? "saved" : "failed";
+            saved += state[0] == 's';
+        }
+        char line[1024];
+        snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(), f.rect.left,
+                 f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), state, from_screen ? " (screen)" : "");
+        log << line;
+        ++n;
+    }
+}
+
 std::map<std::wstring, std::vector<PlanEntry>> g_plan; // --modes, by skin file stem
+std::wstring g_tracks;                                 // --tracks: folder of test tracks (foo_skintest)
 std::set<std::wstring> g_about; // the plan's "#about<TAB>skin" lines: skins declaring skin.about.group
 
 bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, const fs::path& out_root, int wait_ms) {
@@ -281,7 +317,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     std::error_code ec;
     fs::create_directories(out, ec);
     for (const auto& f : fs::directory_iterator(out, ec))
-        if (f.path().extension() == L".png" || f.path().filename() == L"modes.txt") fs::remove(f.path(), ec);
+        if (f.path().extension() == L".png" || f.path().filename() == L"modes.txt" || f.path().filename() == L"tracks.txt") fs::remove(f.path(), ec);
     int n = 0, saved = 0, modes = 0, launches = 1;
     const ULONGLONG t0 = GetTickCount64();
     ULONGLONG t_launch = 0, t_about = 0;
@@ -289,32 +325,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     if (!launch(fb2k, tmpl, skin, wait_ms, *l)) return false;
     t_launch = GetTickCount64() - t0;
     {
-        std::ofstream log(out / L"windows.txt", std::ios::binary | std::ios::trunc);
-        RECT wa{};
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
-        char wa_line[96];
-        snprintf(wa_line, sizeof wa_line, "#workarea\t%ld,%ld,%ld,%ld\r\n", wa.left, wa.top, wa.right, wa.bottom);
-        log << wa_line;
-        front(l->pi.dwProcessId, log, l->pi);
-        const std::vector<Found> wins = windows_of(l->pi.dwProcessId);
-        for (const auto& f : wins) {
-            const std::wstring cls = class_of(f.hwnd), title = window_text(f.hwnd);
-            if (is_host_window(cls)) continue; // in its owner's capture
-            const int w = f.rect.right - f.rect.left, h = f.rect.bottom - f.rect.top;
-            const char* state = "other";
-            bool from_screen = false;
-            if (is_skin_window(cls)) {
-                wchar_t name[160];
-                swprintf(name, 160, L"%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
-                state = capture_with_hosts(f.hwnd, f.rect, wins, (out / name).wstring(), from_screen) ? "saved" : "failed";
-                saved += state[0] == 's';
-            }
-            char line[1024];
-            snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(), f.rect.left,
-                     f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), state, from_screen ? " (screen)" : "");
-            log << line;
-            ++n;
-        }
+        capture_windows(l->pi, out, L"", L"windows.txt", n, saved);
         const ULONGLONG ta = GetTickCount64();
         if (g_about.count(skin.stem().wstring())) capture_about(fb2k / L"foobar2000.exe", l->pi.dwProcessId, out);
         t_about = GetTickCount64() - ta;
@@ -367,6 +378,29 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             ++modes;
         }
     }
+    // With tracks (--tracks): foo_skintest's state, every window again as T<NN>_*.png and tracks.txt.
+    int tn = 0, tsaved = 0;
+    if (!g_tracks.empty()) {
+        l = std::make_unique<Launched>();
+        if (!launch(fb2k, tmpl, skin, wait_ms, *l, L" \"/skintest_tracks:" + g_tracks + L"\"")) return false;
+        ++launches;
+        const std::wstring ev_name = L"Local\\skintest_tracks_" + std::to_wstring(l->pi.dwProcessId);
+        HANDLE ev = nullptr;
+        for (int i = 0; i < 100 && !ev; ++i)
+            if (!(ev = OpenEventW(SYNCHRONIZE, FALSE, ev_name.c_str()))) Sleep(100);
+        if (ev) {
+            WaitForSingleObject(ev, 10000);
+            CloseHandle(ev);
+            settle_ui(l->pi.dwProcessId, 300, 2500);
+            capture_windows(l->pi, out, L"T", L"tracks.txt", tn, tsaved);
+        } else {
+            std::ifstream lg(fb2k / L"profile" / L"skintest.log");
+            std::string steps, ln;
+            while (std::getline(lg, ln)) steps += (steps.empty() ? "" : ", ") + ln;
+            fprintf(stderr, "%s: no tracks state (foo_skintest steps: %s)\n", utf8(skin.filename().wstring()).c_str(),
+                    steps.empty() ? "none: is it in the profile?" : steps.c_str());
+        }
+    }
     printf("%s: %d windows, %d saved, %d modes; %llu ms (first start %llu, about %llu, %d starts)\n", utf8(skin.filename().wstring()).c_str(), n,
            saved, modes, GetTickCount64() - t0, t_launch, t_about, launches);
     return true;
@@ -376,7 +410,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 5) {
-        fwprintf(stderr, L"usage: fb2k_capture <fb2k_dir> <profile_template> <out_dir> [--wait secs] [--modes plan.txt] skin ...\n");
+        fwprintf(stderr, L"usage: fb2k_capture <fb2k_dir> <profile_template> <out_dir> [--wait secs] [--modes plan.txt] [--tracks folder] skin ...\n");
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -387,6 +421,7 @@ int wmain(int argc, wchar_t** argv) {
     for (int i = 4; i < argc; ++i) {
         const std::wstring a = argv[i];
         if (a == L"--wait" && i + 1 < argc) wait_ms = int(_wtof(argv[++i]) * 1000);
+        else if (a == L"--tracks" && i + 1 < argc) g_tracks = fs::absolute(argv[++i]).wstring();
         else if (a == L"--modes" && i + 1 < argc) {
             g_plan = read_plan(argv[++i]);
             std::ifstream pl{fs::path(argv[i])};

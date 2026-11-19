@@ -1006,7 +1006,7 @@ private:
         auto pc = playback_control::get();
         pfc::string8 out;
         if (pc->is_playing()) {
-            pc->playback_format_title(nullptr, out, m_title_script, nullptr, playback_control::display_level_all);
+            player::format_playing_title(out, m_title_script);
             metadb_handle_ptr now;
             if (pc->get_now_playing(now)) m_last_played = now;
         } else {
