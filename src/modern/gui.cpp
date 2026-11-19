@@ -164,7 +164,7 @@ void GuiObject::resize(int nx, int ny, int nw, int nh) {
 }
 
 void GuiObject::reload_images() {
-    static const char* const names[] = {"background", "image", "inactiveimage", "hoverimage", "downimage", "activeimage",
+    static const char* const names[] = {"background", "alphabackground", "image", "inactiveimage", "hoverimage", "downimage", "activeimage",
                                         "thumb", "downthumb", "hoverthumb", "barleft", "barmiddle", "barright",
                                         "playbitmap", "pausebitmap", "stopbitmap", "topleft", "top", "topright",
                                         "left", "middle", "right", "bottomleft", "bottom", "bottomright"};
@@ -344,8 +344,8 @@ bool Group::apply_param(const std::string& n, const std::string& v) {
 }
 
 void Group::on_init() {
-    if (default_w == 0 && background_bmp) default_w = background_bmp.width();
-    if (default_h == 0 && background_bmp) default_h = background_bmp.height();
+    if (default_w == 0 && base_texture()) default_w = base_texture().width();
+    if (default_h == 0 && base_texture()) default_h = base_texture().height();
 }
 
 void Group::update_rect(const RECT& p) {
@@ -430,7 +430,7 @@ void Group::add_shape(std::vector<uint8_t>& mask, const RECT& area) {
 }
 
 void Group::paint(Surface& s, int a) {
-    if (background_bmp) s.draw(background_bmp, m_rect, a);
+    if (const BitmapRef& bg = base_texture()) s.draw(bg, m_rect, a);
     // The layout is a top-level window: Wasabi clips only virtual child groups to their shape (BaseWnd::paintTree).
     if (class_id() == cls::Layout || !background_has_holes()) {
         paint_children(s, a);
@@ -459,8 +459,8 @@ GuiObject* Group::hit_child(POINT p) {
         if (!(*it)->visible) continue;
         if (GuiObject* h = (*it)->hit_child(p)) return h;
     }
-    if (!ghost && background_bmp) {
-        const uint32_t px = background_bmp.pixel(p.x - m_rect.left, p.y - m_rect.top);
+    if (const BitmapRef& bg = base_texture(); !ghost && bg) {
+        const uint32_t px = bg.pixel(p.x - m_rect.left, p.y - m_rect.top);
         if (px >> 24) return this;
     }
     return nullptr;
@@ -491,6 +491,11 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
     else if (n == "ontop") on_top = parse_bool(v);
     else if (n == "scalable") scalable = parse_bool(v);
     else if (n == "desktopalpha") desktop_alpha = parse_bool(v) ? 255 : 0;
+    else if (n == "alphabackground") {
+        alpha_background = v;
+        alpha_background_bmp = load_bmp(m_engine, v);
+        invalidate();
+    }
     else if (n == "lockto") lock_to_main = true;
     else if (n == "unlinked") unlinked = parse_int(v) != 0;
     else if (n == "w") { w = default_w = parse_int(v); w_set = true; }

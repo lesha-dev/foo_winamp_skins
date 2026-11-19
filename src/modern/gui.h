@@ -141,6 +141,8 @@ public:
     std::string groupdef_id;
     std::string background; // image id
     BitmapRef background_bmp;
+    // What is drawn as the background (and sizes and shapes it): Wasabi's getBaseTexture.
+    virtual const BitmapRef& base_texture() const { return background_bmp; }
     int default_w = 0, default_h = 0; // from groupdef w/h
     int min_w = 0, min_h = 0, max_w = 0, max_h = 0; // minimum_w/h, maximum_w/h (0: none)
     bool lock_minmax = false; // lockminmax=1: min and max are its own size (Wasabi's Group::getPreferences)
@@ -150,7 +152,7 @@ public:
     int auto_height() const override { return default_h; }
     // No w/h anywhere (XML, groupdef, background): Wasabi leaves the size unset and still draws and hits
     // the children, so the empty rect doesn't clip them.
-    bool unsized() const { return !w_set && !h_set && default_w <= 0 && default_h <= 0 && !background_bmp; }
+    bool unsized() const { return !w_set && !h_set && default_w <= 0 && default_h <= 0 && !base_texture(); }
     void update_rect(const RECT& parent) override;
     void paint(Surface& s, int alpha) override;
     GuiObject* hit_child(POINT p) override;
@@ -185,6 +187,11 @@ public:
     bool resizable = true;
     bool scalable = false;
     int desktop_alpha = 255;
+    // alphabackground=: Wasabi's Layout::getBaseTexture draws it instead of background while desktop alpha
+    // is on (setting it turns it on); our windows always have per-pixel alpha.
+    std::string alpha_background;
+    BitmapRef alpha_background_bmp;
+    const BitmapRef& base_texture() const override { return alpha_background_bmp ? alpha_background_bmp : background_bmp; }
     bool lock_to_main = false;
     // noparent=1: not owned by the main window; only such windows take ontop=1 (as Wasabi's
     // Layout::updateOnTop) instead of following Always on top.
