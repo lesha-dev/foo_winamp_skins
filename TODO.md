@@ -24,7 +24,8 @@
       - themes
       - subskins
       - header reaction
-- Font smoothing
+- classic seekbar smooth switch
+- force set border to nested panel
 
 ## Common features
 - [x] snap while resizing

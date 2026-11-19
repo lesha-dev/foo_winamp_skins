@@ -303,7 +303,8 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     // TrueType coverage (cov, bw x bh) at x/y, tinted; a scrolling ticker repeats it after a gap.
     auto finish = [&](const std::vector<uint8_t>& cov, int bw, int bh, int bx, int by, bool clip) {
         auto blit = [&](int x0) {
-            if (st.shadow) s.blend_mask(cov, bw, bh, x0 + st.shadow_x, by + st.shadow_y, st.shadow_color, alpha);
+            // Wasabi draws the shadow pass only at a non-zero offset (bar the left-aligned time quirk below)
+            if (st.shadow || st.shadow_x || st.shadow_y) s.blend_mask(cov, bw, bh, x0 + st.shadow_x, by + st.shadow_y, st.shadow_color, alpha);
             s.blend_mask(cov, bw, bh, x0, by, st.color, alpha);
         };
         if (clip) s.push_clip(r); // the rest of the line stays hidden, as in Winamp
@@ -447,9 +448,9 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     } else if (n == "font") font = v;
     else if (n == "fontsize") font_size = std::max(1, parse_int(v, 14));
     else if (n == "color") m_engine->skin().color(v, color);
-    else if (n == "shadowcolor") { m_engine->skin().color(v, shadow_color); shadow = true; }
-    else if (n == "shadowx") { shadow_x = parse_int(v); shadow = true; }
-    else if (n == "shadowy") { shadow_y = parse_int(v); shadow = true; }
+    else if (n == "shadowcolor") { m_engine->skin().color(v, shadow_color); }
+    else if (n == "shadowx") { shadow_x = parse_int(v); }
+    else if (n == "shadowy") { shadow_y = parse_int(v); }
     else if (n == "align") {
         align = to_lower(v);
         if (!align.empty() && align != "left" && align != "center" && align != "right") unsupported_value(n, v);
@@ -601,7 +602,7 @@ void Text::paint(Surface& s, int a) {
         shadow_x = -sx, shadow_y = -sy;
         auto one = [&](const std::wstring& p, int px) {
             const int w = m_engine->measure_text(p, *this);
-            m_engine->draw_text(s, RECT{px, m_rect.top + (shadow ? sy : 0), px + w, m_rect.bottom + (shadow ? sy : 0)}, p, *this, a, 0, true);
+            m_engine->draw_text(s, RECT{px, m_rect.top + sy, px + w, m_rect.bottom + sy}, p, *this, a, 0, true);
         };
         auto part = [&](const std::wstring& p, int px) {
             if (!force_fixed) return one(p, px);
