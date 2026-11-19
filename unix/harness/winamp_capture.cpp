@@ -8,9 +8,9 @@
 // from it, so every skin starts with its defaults; the Settings found at the start are put back at the
 // end. A running Winamp is waited for (single instance), or closed with --close-running. Output: <out_dir>\<skin>\NN_<title>_WxH.png and
 // windows.txt (first line "#workarea<TAB>l,t,r,b": the primary work area, which skin scripts read as the
-// viewport; then one line per window: index, class, title, rect, ex-style, child texts). A skin that
-// declares skin.about.group also gets about_WxH.png: that group as Preferences > Skins > Modern Skins >
-// Current skin shows it.
+// viewport; then one line per window: index, class, title, rect, ex-style, child texts). A skin the --modes plan
+// marks "#about" (it declares skin.about.group) also gets about_WxH.png: that group as Preferences > Skins >
+// Modern Skins > Current skin shows it. Preferences isn't opened for other skins (or without a plan).
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -177,6 +178,7 @@ static BOOL CALLBACK child_text_proc(HWND h, LPARAM lp) {
 // --modes: the click plan (capture_util.h). Each entry: a fresh Winamp, the steps, then that window captured in
 // its new layout as M<n>_<title>_<layout>_WxH.png, listed in modes.txt ("id<TAB>layout<TAB>png").
 static std::map<std::wstring, std::vector<PlanEntry>> g_plan; // by skin file stem
+static std::set<std::wstring> g_about; // the plan's "#about<TAB>skin" lines: skins declaring skin.about.group
 static std::map<std::wstring, std::vector<std::string>> g_windows; // plan's "#container" lines: names by skin stem
 
 // Every declared window of the skin open at start: Wasabi's saved "activated" (and "everloaded") windows in
@@ -618,7 +620,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         ++n;
     }
     printf("%s: %d windows\n", utf8(skin_src.filename().wstring()).c_str(), n);
-    if (_wcsicmp(skin_src.extension().c_str(), L".wal") == 0) capture_about(pi.dwProcessId, out); // modern skins only
+    if (g_about.count(skin_src.stem().wstring())) capture_about(pi.dwProcessId, out); // only where the skin has one
 
     TerminateProcess(pi.hProcess, 0);
     WaitForSingleObject(pi.hProcess, 10000);
@@ -648,6 +650,7 @@ int wmain(int argc, wchar_t** argv) {
             std::ifstream pl{fs::path(argv[i])};
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+                if (ln.rfind("#about\t", 0) == 0) g_about.insert(widen(ln.substr(7)));
                 if (ln.rfind("#container\t", 0) != 0) continue;
                 const std::vector<std::wstring> f = split_w(widen(ln), L'\t');
                 if (f.size() >= 4) g_windows[f[1]].push_back(utf8(f[3]));
