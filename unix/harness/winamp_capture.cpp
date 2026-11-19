@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -90,6 +91,13 @@ struct Found { HWND hwnd; RECT rect; };
 
 // Any winamp.exe running (the user's, or ours still shutting down). Winamp is single-instance: a second
 // one hands its start-up to the running one and quits, which would leave nothing to capture.
+// WINAMP_CAPTURE_TIMES=1: each phase's time since the tool started, on stdout.
+static void mark(const char* what) {
+    static const ULONGLONG t0 = GetTickCount64();
+    static const bool on = getenv("WINAMP_CAPTURE_TIMES") != nullptr;
+    if (on) printf("  %6llu ms  %s\n", GetTickCount64() - t0, what);
+}
+
 static bool g_close_running = false; // --close-running: ask a running Winamp to close instead of waiting
 
 // which: the running one's PID and path, for the message; pid: its PID.
@@ -132,6 +140,7 @@ static void close_winamp(DWORD pid) {
 // Waits (up to 10 minutes) for a running Winamp to be closed (with --close-running, asks it to close
 // first); false if it stays.
 static bool wait_for_no_winamp() {
+    mark("waiting for no Winamp");
     std::wstring which;
     DWORD pid = 0;
     if (!winamp_running(&which, &pid)) return true;
@@ -145,6 +154,7 @@ static bool wait_for_no_winamp() {
         Sleep(1000);
         if (!winamp_running()) {
             Sleep(500); // let it finish writing its settings
+            mark("no Winamp");
             return true;
         }
     }
@@ -182,6 +192,7 @@ static BOOL CALLBACK child_text_proc(HWND h, LPARAM lp) {
 static std::map<std::wstring, std::vector<PlanEntry>> g_plan; // by skin file stem
 static std::set<std::wstring> g_about; // the plan's "#about<TAB>skin" lines: skins declaring skin.about.group
 static std::map<std::wstring, int> g_settle; // the plan's "#settle" lines: the wait after the start, by skin stem
+static std::map<std::wstring, int> g_settle_tracks; // "#settle_tracks": the wait after the tracks state is set up
 
 // The wait after the start: the plan's measure for the skin, else --wait.
 static int start_wait(const fs::path& skin_src, int wait_ms) {
@@ -245,27 +256,33 @@ static void dismiss_prompts(DWORD pid) {
     std::vector<Found> wins;
     std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
+    bool dismissed = false;
     for (const auto& f : wins) {
         wchar_t cls[64] = {};
         GetClassNameW(f.hwnd, cls, 64);
         if (wcscmp(cls, L"#32770") != 0 || window_text(f.hwnd) != L"Winamp Portable Music Player Support") continue;
         if (HWND no = GetDlgItem(f.hwnd, IDNO)) SendMessageW(no, BM_CLICK, 0, 0);
         else PostMessageW(f.hwnd, WM_CLOSE, 0, 0);
+        dismissed = true;
     }
-    if (!wins.empty()) Sleep(300);
+    if (dismissed) Sleep(300);
 }
 
 static HWND find_window(DWORD pid, const std::wstring& id, const std::wstring& name);
 
 // After Winamp's start: its skin window shown (the skin's scripts start then), then the skin's settle time.
 static void wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_src, int wait_ms) {
+    mark("started");
     WaitForInputIdle(pi.hProcess, 10000);
+    mark("input idle");
     for (int i = 0; i < 300 && !find_window(pi.dwProcessId, L"main", L""); ++i) {
         dismiss_prompts(pi.dwProcessId);
         Sleep(50);
     }
+    mark("skin window shown");
     Sleep(static_cast<DWORD>(start_wait(skin_src, wait_ms)));
     dismiss_prompts(pi.dwProcessId);
+    mark("settled");
 }
 
 // Settings restored, the skin selected, Winamp started and given the skin's settle time (start_wait).
@@ -296,8 +313,10 @@ static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms
 }
 
 static void quit(PROCESS_INFORMATION& pi) {
+    mark("quit");
     TerminateProcess(pi.hProcess, 0);
     WaitForSingleObject(pi.hProcess, 10000);
+    mark("quit done");
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
 }
@@ -445,7 +464,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     for (int i = 0; i < 250 && SendMessageW(main, WM_USER, 0, 104) != 1; ++i) Sleep(20); // IPC_ISPLAYING
     SendMessageW(main, WM_COMMAND, 40046, 0); // pause
     SendMessageW(main, WM_USER, 5000, 106);   // IPC_JUMPTOTIME
-    Sleep(500);
+    for (int i = 0; i < 100 && std::abs(int(SendMessageW(main, WM_USER, 0, 105)) - 5000) > 300; ++i) Sleep(20); // IPC_GETOUTPUTTIME: there
     printf("  tracks: playing entry %d, state %d (3: paused)\n", int(SendMessageW(main, WM_USER, 0, 125)), int(SendMessageW(main, WM_USER, 0, 104)));
     // classic playlist editor: the first track selected (click), the second focused but not (ctrl+click twice)
     std::vector<Found> wins;
@@ -459,17 +478,20 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         if (h <= 0) { fwprintf(stderr, L"  tracks: no playlist row height\n"); break; }
         auto click = [&](int row, WPARAM keys) {
             const LPARAM at = MAKELPARAM(40, 22 + row * h + h / 2);
-            PostMessageW(f.hwnd, WM_MOUSEMOVE, keys, at);
-            PostMessageW(f.hwnd, WM_LBUTTONDOWN, MK_LBUTTON | keys, at);
-            PostMessageW(f.hwnd, WM_LBUTTONUP, keys, at);
-            Sleep(300);
+            SendMessageW(f.hwnd, WM_MOUSEMOVE, keys, at); // sent: handled when it returns
+            SendMessageW(f.hwnd, WM_LBUTTONDOWN, MK_LBUTTON | keys, at);
+            SendMessageW(f.hwnd, WM_LBUTTONUP, keys, at);
+            Sleep(20);
         };
         click(0, 0);
         click(1, MK_CONTROL);
         click(1, MK_CONTROL);
     }
     if (HWND m2 = find_window(pi.dwProcessId, L"main", L"")) bring_to_front(m2);
-    Sleep(1000);
+    // the skin's settle time for this state, plus one poll of Wasabi's SeekBar (sseeker.cpp: it shows the thumb and
+    // moves it on a 500 ms timer, not on the change itself; foobar2000's is immediate)
+    const auto st = g_settle_tracks.find(skin_src.stem().wstring());
+    Sleep(static_cast<DWORD>((st != g_settle_tracks.end() ? st->second : wait_ms) + 500));
     wins.clear();
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
     std::ofstream log(out / L"tracks.txt", std::ios::binary | std::ios::trunc);
@@ -665,14 +687,18 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         ++n;
     }
     printf("%s: %d windows\n", utf8(skin_src.filename().wstring()).c_str(), n);
+    mark("captured");
     if (g_about.count(skin_src.stem().wstring())) capture_about(pi.dwProcessId, out); // only where the skin has one
 
     TerminateProcess(pi.hProcess, 0);
     WaitForSingleObject(pi.hProcess, 10000);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
+    mark("closed");
     run_modes(winamp, skin_src, out, wait_ms);
+    mark("modes done");
     run_tracks(winamp, skin_src, out, wait_ms);
+    mark("tracks done");
     return true;
 }
 
@@ -693,6 +719,7 @@ int wmain(int argc, wchar_t** argv) {
         } else if (a == L"--modes" && i + 1 < argc) {
             g_plan = read_plan(argv[++i]);
             g_settle = read_settle(argv[i]);
+            g_settle_tracks = read_settle(argv[i], "#settle_tracks");
             std::ifstream pl{fs::path(argv[i])};
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();

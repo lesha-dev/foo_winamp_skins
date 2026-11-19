@@ -311,12 +311,13 @@ inline std::vector<std::wstring> split_w(const std::wstring& s, wchar_t sep) {
 // by skin file stem
 // The plan's "#settle<TAB>skin<TAB>ms" lines: how long after its start each skin's windows settle (modern_harness
 // measures it in its engine: until nothing but looping animations changes, plus 0.1 s).
-inline std::map<std::wstring, int> read_settle(const std::wstring& path) {
+// kind "#settle" (after the start) or "#settle_tracks" (after the tracks state is set up).
+inline std::map<std::wstring, int> read_settle(const std::wstring& path, const std::string& kind = "#settle") {
     std::map<std::wstring, int> out;
     std::ifstream in(path, std::ios::binary);
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.rfind("#settle\t", 0) != 0) continue;
+        if (line.rfind(kind + "\t", 0) != 0) continue;
         const std::vector<std::wstring> f = split_w(widen(line), L'\t');
         if (f.size() >= 3 && _wtoi(f[2].c_str()) > 0) out[f[1]] = _wtoi(f[2].c_str());
     }

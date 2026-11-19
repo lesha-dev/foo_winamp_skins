@@ -74,7 +74,7 @@ public:
     }
     // Winamp's analyser data: a falling spectrum with ripples and a sine scope.
     bool sa_data(int* spec, int* scope) override {
-        if (idle) return false;
+        if (idle || status < 0) return false; // paused (-1): nothing new
         for (int i = 0; i < 75; ++i) spec[i] = int(255 * 0.9f * (1.0f - i / 90.0f) * (0.6f + 0.4f * ((i * 7) % 5) / 4.0f));
         for (int i = 0; i < 75; ++i) scope[i] = int(std::lround(10 * std::sin(i / 6.0)));
         spec[75] = scope[0] & 0xFF;
@@ -834,8 +834,9 @@ void each_object(Group& g, const std::function<void(GuiObject*)>& f) {
 // "#unreachable<TAB>skin<TAB>container id", and every declared window as "#container<TAB>skin<TAB>id<TAB>name"
 // (the capture tools open them all at start), "#animated<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h" for each looping
 // animation and "#about<TAB>skin" when the skin declares skin.about.group.
-// Waits: "#settle<TAB>skin<TAB>ms" after the start, and each step's 8th field after that click: how long the
-// capture tools wait before capturing (settle_wait).
+// Waits: "#settle<TAB>skin<TAB>ms" after the start, "#settle_tracks<TAB>skin<TAB>ms" after the tracks state is
+// set up, and each step's 8th field after that click: how long the capture tools wait before capturing
+// (settle_wait).
 struct PlanStep {
     std::string id, name, kind, target, target_name;
     POINT p{};
@@ -947,6 +948,24 @@ struct Probe {
         }
         return out;
     }
+    // The tracks state (the capture tools' --tracks: a track started, then paused at 0:05), from a settled start:
+    // settle_wait after it's reached.
+    int settle_tracks(const std::wstring& path) {
+        settle(path, {});
+        host.idle = false;
+        host.status = 1;
+        host.pos_ms = 0;
+        host.len_ms = 30000;
+        host.title_text = L"3. Visualizer test - Tones";
+        e->on_title_changed();
+        e->on_play_status_changed();
+        run_for(*e, 0.1, true);
+        host.status = -1;
+        host.pos_ms = 5000;
+        e->on_play_status_changed();
+        e->on_seek();
+        return settle_wait(*e);
+    }
     std::map<std::string, std::string> state() const { // container id -> current layout ("" hidden)
         std::map<std::string, std::string> s;
         for (const auto& c : e->containers())
@@ -1053,6 +1072,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
             }
             // how long after the start the windows settle (the capture tools wait that long)
             out << "#settle\t" << narrow(name) << '\t' << Probe().settle(path, {})[0] << "\r\n";
+            out << "#settle_tracks\t" << narrow(name) << '\t' << Probe().settle_tracks(path) << "\r\n";
             // the skin's about page (skin.about.group): captured in Preferences only when declared
             {
                 Surface about;

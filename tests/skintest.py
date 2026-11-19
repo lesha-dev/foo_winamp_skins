@@ -674,7 +674,7 @@ def fb2k_capture(m, skins, arch, out, clear=True):
             pf = CAPTURES / s / 'plan.txt'
             if pf.exists():
                 lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines()
-                          if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t')))]
+                          if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t', '#settle_tracks\t')))]
         plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
         extra = ['--modes', winpath(plan), '--tracks', winpath(TRACKS)]
         tmpl = templates[kind] if kind == 'classic' else open_all_template(templates[kind], out.parent / f'{out.name}-template', m, group)

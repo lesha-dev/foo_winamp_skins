@@ -158,6 +158,7 @@ struct Launched {
 };
 
 std::map<std::wstring, int> g_settle; // the plan's "#settle" lines: the wait after the start, by skin stem
+std::map<std::wstring, int> g_settle_tracks; // "#settle_tracks": the wait after the tracks state is set up
 
 // A fresh profile from the template, foobar2000 started with the skin; after the component says the skin is
 // loaded, the skin's settle time (the plan's measure, else --wait).
@@ -413,7 +414,9 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
         if (ev) {
             WaitForSingleObject(ev, 10000);
             CloseHandle(ev);
-            capture_windows(l->pi, out, L"T", L"tracks.txt", tn, tsaved); // launch waited the settle time
+            const auto st = g_settle_tracks.find(skin.stem().wstring()); // the skin's settle time for this state
+            Sleep(static_cast<DWORD>(st != g_settle_tracks.end() ? st->second : wait_ms));
+            capture_windows(l->pi, out, L"T", L"tracks.txt", tn, tsaved);
         } else {
             std::ifstream lg(fb2k / L"profile" / L"skintest.log");
             std::string steps, ln;
@@ -446,6 +449,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (a == L"--modes" && i + 1 < argc) {
             g_plan = read_plan(argv[++i]);
             g_settle = read_settle(argv[i]);
+            g_settle_tracks = read_settle(argv[i], "#settle_tracks");
             std::ifstream pl{fs::path(argv[i])};
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();
