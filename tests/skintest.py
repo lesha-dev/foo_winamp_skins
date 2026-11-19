@@ -520,8 +520,10 @@ def all_windows(folder):
     return out + [(k, '', k, png, 'saved') for k, png in read_extra(folder).items()]
 
 
-# Classic skins paused: the time display blinks (real time, in both programs)
-CLASSIC_TRACKS_MASKS = {'tracks:main': [(36, 26, 63, 13)],
+# Classic skins: idle, Winamp's title area shows its own name and version ("Winamp 5.9.2 Build 10042"), ours
+# nothing; paused (tracks), the time display blinks (real time, in both programs)
+CLASSIC_TRACKS_MASKS = {'main': [(111, 23, 155, 14)],
+                        'tracks:main': [(36, 26, 63, 13)],
                         'tracks:pledit': [(196, 128, 13, 10), (209, 128, 13, 10)]}  # its mini time (Winamp.ini pe_width/pe_height)
 
 
