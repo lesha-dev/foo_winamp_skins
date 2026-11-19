@@ -450,10 +450,11 @@ double compare_images(const Surface& wa, const Surface& ours, const std::wstring
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const bool in_a = x < wa.width() && y < wa.height(), in_b = x < ours.width() && y < ours.height();
-            const uint32_t a = in_a ? wa.at(x, y) : 0xFFFF00FFu, b = in_b ? ours.at(x, y) : 0xFFFF00FFu;
+            // outside an image: transparent (a window larger only by transparent rows doesn't differ)
+            const uint32_t a = in_a ? wa.at(x, y) : 0u, b = in_b ? ours.at(x, y) : 0u;
             int d = 0;
             for (int sh = 0; sh < 32; sh += 8) d = std::max(d, std::abs(int((a >> sh) & 255) - int((b >> sh) & 255)));
-            const bool differs = !in_a || !in_b || d > 24;
+            const bool differs = d > 24;
             diff += differs;
             uint32_t* row = s.data() + size_t(y) * s.width();
             const uint32_t va = in_a ? on_checker(a, x, y) : a;

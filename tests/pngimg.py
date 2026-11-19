@@ -127,7 +127,8 @@ def masked(w, h, rects):
 
 def diff(a, b, rects=(), threshold=24):
     """Compares images a and b (as load() returns) over the union of their sizes, as modern_harness does: a pixel
-    differs when a channel (alpha included) differs by more than threshold or it lies outside one of the images. Masked pixels
+    differs when a channel (alpha included) differs by more than threshold; outside an image a pixel is transparent
+    (a window larger than the other only by transparent rows, e.g. Winamp's shaded main window, doesn't differ). Masked pixels
     (rects, in window coordinates) don't count. Returns (differing, counted, boxes): boxes are the bounding
     boxes (x0, y0, x1, y1, pixels) of clusters of differing pixels, largest first."""
     pts, counted = diff_points(a, b, rects, threshold)
@@ -150,8 +151,10 @@ def diff_points(a, b, rects=(), threshold=24):
             if m is not None and m[y * w + x]:
                 continue
             counted += 1
-            if x >= aw or y >= ah or x >= bw or y >= bh:
-                pts.append((x, y))
+            if x >= aw or y >= ah or x >= bw or y >= bh:  # against transparent (premultiplied: all zero)
+                q = ap[(y * aw + x) * 4:(y * aw + x) * 4 + 4] if x < aw and y < ah else bp[(y * bw + x) * 4:(y * bw + x) * 4 + 4]
+                if max(q) > threshold:
+                    pts.append((x, y))
                 continue
             i, j = (y * aw + x) * 4, (y * bw + x) * 4
             if (abs(ap[i] - bp[j]) > threshold or abs(ap[i + 1] - bp[j + 1]) > threshold or abs(ap[i + 2] - bp[j + 2]) > threshold

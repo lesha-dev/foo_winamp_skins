@@ -377,6 +377,16 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
                 if (now && (!last || now != before || rn.right - rn.left != rb.right - rb.left || rn.bottom - rn.top != rb.bottom - rb.top)) break;
                 Sleep(50);
             }
+            // then its size steady for 100 ms (Winamp resizes a window in steps, e.g. to shade it)
+            for (int i = 0, steady = 0; i < 60 && steady < 2; ++i) {
+                const HWND a = find_window(pi.dwProcessId, id, name);
+                RECT ra{}, rb2{};
+                if (a) GetWindowRect(a, &ra);
+                Sleep(50);
+                const HWND b = find_window(pi.dwProcessId, id, name);
+                if (b) GetWindowRect(b, &rb2);
+                steady = a == b && EqualRect(&ra, &rb2) ? steady + 1 : 0;
+            }
             Sleep(static_cast<DWORD>(st.settle_ms));
         }
         if (HWND now = ok ? find_window(pi.dwProcessId, m.id, m.name) : nullptr) {

@@ -389,6 +389,16 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                     if (now && (!last || now != before || rn.right - rn.left != rb.right - rb.left || rn.bottom - rn.top != rb.bottom - rb.top)) break;
                     Sleep(50);
                 }
+                // then its size steady for 100 ms (Winamp resizes a window in steps, e.g. to shade it)
+                for (int i = 0, steady = 0; i < 60 && steady < 2; ++i) {
+                    const HWND a = find_window(pid, id, name);
+                    RECT ra{}, rb2{};
+                    if (a) GetWindowRect(a, &ra);
+                    Sleep(50);
+                    const HWND b = find_window(pid, id, name);
+                    if (b) GetWindowRect(b, &rb2);
+                    steady = a == b && EqualRect(&ra, &rb2) ? steady + 1 : 0;
+                }
                 Sleep(static_cast<DWORD>(st.settle_ms));
                 dirty.insert(st.id);
                 if (!st.target.empty()) dirty.insert(st.target);

@@ -74,6 +74,8 @@ WINAMP_SETTINGS = [
 ]
 PL_FONT_VAR = 'cfg_var.E05A7B42-1D9C-4F36-8E7B-3C2A61F9D850'  # playlist_custom_font
 EQ_VALUES_VAR = 'cfg_var.99DB8825-5EC7-4740-B293-CF0643FF38FF'  # eq_values: "preamp,b1..b10", 0..100 (50 = 0 dB)
+# pl_font_smooth: on, as Winamp always draws the classic playlist (draw.cpp: DRAFT_QUALITY, the system's smoothing)
+PL_FONT_SMOOTH_VAR = 'cfg_var.6D1F84B3-A25C-4E97-8B10-F43C2E7D5A68'
 
 
 def eq_values(ini):
@@ -519,7 +521,8 @@ def all_windows(folder):
 
 
 # Classic skins paused: the time display blinks (real time, in both programs)
-CLASSIC_TRACKS_MASKS = {'tracks:main': [(36, 26, 63, 13)]}
+CLASSIC_TRACKS_MASKS = {'tracks:main': [(36, 26, 63, 13)],
+                        'tracks:pledit': [(196, 128, 13, 10), (209, 128, 13, 10)]}  # its mini time (Winamp.ini pe_width/pe_height)
 
 
 def read_extra(folder):
@@ -1137,6 +1140,7 @@ def cmd_fb2k_setup(args):
                     db.execute('INSERT OR REPLACE INTO configInts(name, value) VALUES(?, ?)', (var, conv(ini[key])))
             db.execute('INSERT OR REPLACE INTO configStrings(name, value) VALUES(?, ?)', (PL_FONT_VAR, ini.get('playlist_custom_font', 'Arial')))
             db.execute('INSERT OR REPLACE INTO configStrings(name, value) VALUES(?, ?)', (EQ_VALUES_VAR, eq_values(ini)))
+            db.execute('INSERT OR REPLACE INTO configInts(name, value) VALUES(?, 1)', (PL_FONT_SMOOTH_VAR,))
             # Winamp's volume (0..255) in foobar2000 through our slider curve (player::slider_to_db: 10 log2(slider))
             vol = int(ini.get('volume', 200)) / 255.0
             db.execute("UPDATE configReals SET value = ? WHERE name LIKE 'core.output.%volume'", (max(-100.0, 10 * math.log2(vol)) if vol > 0 else -100.0,))
