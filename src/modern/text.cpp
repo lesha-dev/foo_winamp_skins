@@ -592,6 +592,11 @@ void Text::paint(Surface& s, int a) {
         else x = m_rect.left + 2;
         const std::string saved_align = align;
         const int sx = shadow_x, sy = shadow_y;
+        const bool saved_shadow = shadow;
+        // Left-aligned, Wasabi always draws the shadow pass (Text::onPaint tests the shadowx/shadowy arrays, not
+        // their values, there): the shadow colour (black by default) under the text, at its offset or none, so
+        // the text looks bolder.
+        if (saved_align == "left") shadow = true;
         align = "left";
         shadow_x = -sx, shadow_y = -sy;
         auto one = [&](const std::wstring& p, int px) {
@@ -611,6 +616,7 @@ void Text::paint(Surface& s, int a) {
         part(secs, x + wm + wc);
         align = saved_align;
         shadow_x = sx, shadow_y = sy;
+        shadow = saved_shadow;
         return;
     }
     // Winamp's Text draws 2 px in from the left (from the right for times).
