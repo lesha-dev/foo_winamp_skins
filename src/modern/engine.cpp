@@ -41,7 +41,7 @@ void Engine::use_simulated_clock() {
 }
 
 int Engine::time_of_day_ms() const {
-    if (m_sim_now >= 0) return int(12 * 3600 * 1000 + m_sim_now * 1000);
+    if (m_sim_now >= 0) return int((m_sim_start_ms + static_cast<long long>(m_sim_now * 1000)) % (24 * 3600 * 1000));
     if (m_wall_ms >= 0) return int((m_wall_ms + static_cast<long long>((now() - m_wall_at) * 1000)) % (24 * 3600 * 1000));
     SYSTEMTIME st;
     GetLocalTime(&st);
@@ -49,7 +49,7 @@ int Engine::time_of_day_ms() const {
 }
 
 int Engine::unix_time() const {
-    if (m_sim_now >= 0) return int(1767268800 + m_sim_now); // 2026-01-01 12:00:00 UTC
+    if (m_sim_now >= 0) return int(1767225600 + m_sim_start_ms / 1000 + m_sim_now); // 2026-01-01 (12:00:00 UTC by default)
     if (m_wall_ms >= 0) return int(1767225600 + m_wall_ms / 1000 + (now() - m_wall_at)); // 2026-01-01 00:00:00 UTC + time
     return int(time(nullptr));
 }

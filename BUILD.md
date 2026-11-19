@@ -99,6 +99,11 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
 - Captures and harness renders keep their transparency, and comparisons count alpha (premultiplied colour and
   alpha, each channel within 24): window shapes, holes and edges are compared too. Sheets and `show` crops show
   transparency over a gray checkerboard.
+- Clocks: `winamp_capture` records when it takes each screenshot (`t=HH:MM:SS.mmm` in `windows.txt`, `modes.txt`,
+  `tracks.txt`); `fb2k_capture` sets our test clock to that time for each state (`#clock` plan lines from `skintest`,
+  forwarded as `/winamp_skin_clock:` just before the settle wait), and the harness starts its simulated clock
+  there, so skins' clocks show the same time as in Winamp. The mouse pointer is parked in the virtual screen's
+  top-left corner before every start (no tooltips or hover images in captures).
 - The visualizer: the spectrum without tracks, off in the tracks state (starting a track it plays a loading animation
   that the paused state freezes at any frame). Winamp: `studio.xnf` "Spectrum analyzer mode" (modern skins) and
   `Winamp.ini` `sa` (classic); foobar2000: a second profile for the tracks state (`fb2k_capture --tracks-profile`)

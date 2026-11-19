@@ -240,6 +240,16 @@ inline bool capture_transparent(HWND hwnd, const RECT& r, const std::wstring& pa
     return !px.empty() && write_png(px, r.right - r.left, r.bottom - r.top, path);
 }
 
+// The local time of day as "HH:MM:SS.mmm": when a screenshot is taken (the capture tools' "t=" fields; foobar2000's
+// test clock is set to Winamp's, /winamp_skin_clock:).
+inline std::string local_time_ms() {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    char b[16];
+    snprintf(b, sizeof b, "%02u:%02u:%02u.%03u", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    return b;
+}
+
 // Copies src (sw x sh) into dst (dw x dh) at x, y, clipped.
 inline void paste(std::vector<BYTE>& dst, int dw, int dh, const std::vector<BYTE>& src, int sw, int sh, int x, int y) {
     for (int row = 0; row < sh; ++row) {
@@ -361,6 +371,10 @@ inline void post_click(HWND w, const PlanStep& s) {
         PostMessageW(w, WM_LBUTTONUP, 0, at);
     }
 }
+
+// The mouse pointer away from the skin's windows (the virtual screen's top-left corner): one resting on a window
+// shows its tooltip or hover image in the capture.
+inline void park_cursor() { SetCursorPos(GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN)); }
 
 // Makes the main window the foreground one, so it's drawn active (title bars) the same way on every run; a
 // background process may not take the foreground, so this joins the current foreground thread's input first.

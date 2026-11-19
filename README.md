@@ -20,7 +20,7 @@ Now you can finally kick a llama's ass in foobar2000!
 
 - `foobar2000.exe "/winamp_skin:<path>"` selects a skin (`.wal` or a folder with `skin.xml` for Winamp Modern
   Skins, else Winamp Skins); also works with foobar2000 already running.
-- `foobar2000.exe /winamp_skin_clock:12:00` makes modern skins show that time of day (until foobar2000 exits).
+- `foobar2000.exe /winamp_skin_clock:12:00` (`HH:MM[:SS[.mmm]]`) makes modern skins show that time of day (until foobar2000 exits).
   Used by the skin tests.
 - `foobar2000.exe /winamp_skin_prefs:about` opens Preferences on the modern skin's *Current skin* page.
 

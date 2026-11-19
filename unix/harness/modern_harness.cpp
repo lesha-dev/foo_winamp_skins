@@ -554,6 +554,19 @@ std::string winamp_window_alias(const std::string& title) {
     return {};
 }
 
+// When winamp_capture took the first window of the start state (windows.txt "t=HH:MM:SS.mmm"), ms since
+// midnight; -1 without.
+int capture_time_ms(const std::wstring& dir) {
+    std::ifstream in(dir + L"\\windows.txt");
+    for (std::string line; std::getline(in, line);)
+        for (const std::string& f : split(line, '\t'))
+            if (f.rfind("t=", 0) == 0) {
+                int h = 0, m = 0, s = 0, ms = 0;
+                if (sscanf_s(f.c_str() + 2, "%d:%d:%d.%d", &h, &m, &s, &ms) == 4) return ((h * 60 + m) * 60 + s) * 1000 + ms;
+            }
+    return -1;
+}
+
 // The plan's "#settle<TAB>skin<TAB>ms" (how long the capture tools wait after the start); 1 s without one.
 int plan_settle_ms(const std::wstring& plan, const std::wstring& skin) {
     std::ifstream in(plan);
@@ -621,6 +634,9 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
         try {
             Engine e(host, SkinData::load(skin));
             e.use_simulated_clock();
+            // the time of day Winamp's screenshot shows after the settle wait (its "t=" in windows.txt)
+            if (const int at = capture_time_ms(cap_dir); at >= 0)
+                e.set_simulated_start((at - plan_settle_ms(cap_dir + L"\\plan.txt", name) + 24 * 3600 * 1000) % (24 * 3600 * 1000));
             e.start();
             // Winamp's windows only: close what the skin opened by default, open the captured ones.
             std::vector<Container*> used;

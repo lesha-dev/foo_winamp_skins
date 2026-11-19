@@ -159,6 +159,41 @@ struct Launched {
 };
 
 std::map<std::wstring, int> g_settle; // the plan's "#settle" lines: the wait after the start, by skin stem
+// The plan's "#clock<TAB>skin<TAB>state<TAB>HH:MM:SS.mmm" lines: when Winamp's screenshot of that state was taken
+// (state "start", "tracks" or "<id>:<layout>"), ms since midnight, by "stem|state".
+std::map<std::wstring, int> g_clock;
+int g_forward_ms = 150; // how long the last forwarded /winamp_skin_clock took
+
+int clock_of(const fs::path& skin, const std::wstring& state) {
+    const auto it = g_clock.find(skin.stem().wstring() + L"|" + state);
+    return it == g_clock.end() ? -1 : it->second;
+}
+
+// Waits wait_ms before a capture, with foobar2000's test clock set (forwarded to the running one) so that it shows
+// at (ms since midnight; -1: left alone) when the wait is over: the time Winamp's screenshot shows.
+void clock_then_wait(const fs::path& fb2k, int at, int wait_ms) {
+    if (at < 0) {
+        Sleep(static_cast<DWORD>(wait_ms));
+        return;
+    }
+    const int day = 24 * 3600 * 1000, v = ((at - wait_ms + g_forward_ms) % day + day) % day;
+    wchar_t arg[64];
+    swprintf(arg, 64, L" \"/winamp_skin_clock:%02d:%02d:%02d.%03d\"", v / 3600000, v / 60000 % 60, v / 1000 % 60, v % 1000);
+    const fs::path exe = fb2k / L"foobar2000.exe";
+    std::wstring cmd = L"\"" + exe.wstring() + L"\"" + arg;
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    const ULONGLONG t0 = GetTickCount64();
+    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, fb2k.c_str(), &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, 10000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    g_forward_ms = static_cast<int>(GetTickCount64() - t0);
+    if (wait_ms > g_forward_ms) Sleep(static_cast<DWORD>(wait_ms - g_forward_ms));
+}
+
 std::map<std::wstring, int> g_settle_tracks; // "#settle_tracks": the wait after the tracks state is set up
 
 // A fresh profile from the template, foobar2000 started with the skin; after the component says the skin is
@@ -176,6 +211,7 @@ bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, in
     }
     // the clock first: the skin then loads with it (modern skins' clocks show 12:00 on every run)
     std::wstring cmd = L"\"" + exe.wstring() + L"\" /winamp_skin_clock:12:00:00 \"/winamp_skin:" + skin.wstring() + L"\"" + extra;
+    park_cursor();
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, fb2k.c_str(), &si, &l.pi)) {
@@ -203,7 +239,7 @@ bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, in
     const ULONGLONG t1 = GetTickCount64();
     // the skin's settle time (the plan's measure, else --wait) after it's loaded
     const auto st = g_settle.find(skin.stem().wstring());
-    Sleep(static_cast<DWORD>(st != g_settle.end() ? st->second : wait_ms));
+    clock_then_wait(fb2k, clock_of(skin, L"start"), st != g_settle.end() ? st->second : wait_ms);
     if (getenv("FB2K_CAPTURE_TIMES")) printf("  start: loaded after %llu ms, settled after %llu more\n", t1 - t0, GetTickCount64() - t1);
     return true;
 }
@@ -401,7 +437,8 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                     if (b) GetWindowRect(b, &rb2);
                     steady = a == b && EqualRect(&ra, &rb2) ? steady + 1 : 0;
                 }
-                Sleep(static_cast<DWORD>(st.settle_ms));
+                // the window's capture: the clock as Winamp's screenshot of this layout shows it
+                clock_then_wait(fb2k, &st == &m.steps.back() ? clock_of(skin, m.id + L":" + m.layout) : -1, st.settle_ms);
                 dirty.insert(st.id);
                 if (!st.target.empty()) dirty.insert(st.target);
             }
@@ -438,7 +475,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             WaitForSingleObject(ev, 10000);
             CloseHandle(ev);
             const auto st = g_settle_tracks.find(skin.stem().wstring()); // the skin's settle time for this state
-            Sleep(static_cast<DWORD>(st != g_settle_tracks.end() ? st->second : wait_ms));
+            clock_then_wait(fb2k, clock_of(skin, L"tracks"), st != g_settle_tracks.end() ? st->second : wait_ms);
             capture_windows(l->pi, out, L"T", L"tracks.txt", tn, tsaved);
         } else {
             std::ifstream lg(fb2k / L"profile" / L"skintest.log");
@@ -478,6 +515,12 @@ int wmain(int argc, wchar_t** argv) {
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();
                 if (ln.rfind("#about\t", 0) == 0) g_about.insert(widen(ln.substr(7)));
+                if (ln.rfind("#clock\t", 0) == 0) {
+                    const std::vector<std::wstring> f = split_w(widen(ln), L'\t');
+                    int h = 0, mi = 0, s = 0, ms = 0;
+                    if (f.size() >= 4 && swscanf_s(f[3].c_str(), L"%d:%d:%d.%d", &h, &mi, &s, &ms) == 4)
+                        g_clock[f[1] + L"|" + f[2]] = ((h * 60 + mi) * 60 + s) * 1000 + ms;
+                }
             }
         }
         else skins.push_back(fs::absolute(a));

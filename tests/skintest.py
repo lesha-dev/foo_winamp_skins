@@ -710,6 +710,29 @@ def classic_vis_off(template, dest):
     return dest
 
 
+def capture_times(folder):
+    """When winamp_capture took each state's screenshots ("t=HH:MM:SS.mmm"): {"start": the first window's,
+    "tracks": the first tracks-state window's, "<id>:<layout>": that mode capture's}. foobar2000's test clock is
+    set to them (fb2k_capture "#clock" lines), so clocks in skins show the same time."""
+    out = {}
+    for log, state in (('windows.txt', 'start'), ('tracks.txt', 'tracks')):
+        p = folder / log
+        if p.exists():
+            for ln in p.read_text(encoding='utf-8', errors='replace').splitlines():
+                at = next((f[2:] for f in ln.split('\t') if f.startswith('t=')), None)
+                if at:
+                    out[state] = at
+                    break
+    p = folder / 'modes.txt'
+    if p.exists():
+        for ln in p.read_text(encoding='utf-8', errors='replace').splitlines():
+            f = ln.split('\t')
+            at = next((x[2:] for x in f if x.startswith('t=')), None)
+            if len(f) >= 3 and at:
+                out[f'{f[0]}:{f[1]}'] = at
+    return out
+
+
 def fb2k_capture(m, skins, arch, out, clear=True):
     """Captures the skins in the foobar2000 test install (newest DLL deployed into its profile templates) into out."""
     install, templates = fb2k_paths(arch)
@@ -748,6 +771,8 @@ def fb2k_capture(m, skins, arch, out, clear=True):
             if pf.exists():
                 lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines()
                           if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t', '#settle_tracks\t')))]
+            stem = Path(m.get(s, 'file')).stem
+            lines += [f'#clock\t{stem}\t{state}\t{at}' for state, at in capture_times(CAPTURES / s).items()]
         plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
         if kind == 'classic':
             tmpl, ttmpl = templates[kind], classic_vis_off(templates[kind], out.parent / f'{out.name}-template-tracks')

@@ -51,6 +51,8 @@ public:
     // Tests: a simulated clock that only moves with advance_clock() (negative = the real clock). It also fixes
     // what scripts read as the time of day, date, tick count and random numbers, so renders are repeatable.
     void use_simulated_clock();
+    // With the simulated clock: the time of day at its start (12:00 by default), e.g. a Winamp capture's.
+    void set_simulated_start(int time_of_day_ms) { m_sim_start_ms = time_of_day_ms; }
     // System.getTimeOfDay (ms since midnight), getDate (Unix seconds), getTickCount: the real ones, or on the
     // simulated clock 2026-01-01 12:00:00 local plus the simulated time.
     int time_of_day_ms() const;
@@ -162,6 +164,7 @@ private:
 
     Host& m_host;
     double m_sim_now = -1;
+    int m_sim_start_ms = 12 * 3600 * 1000; // set_simulated_start
     int m_wall_ms = -1; // set_wall_clock
     double m_wall_at = 0;
     std::unique_ptr<SkinData> m_skin;

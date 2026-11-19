@@ -7,7 +7,7 @@
 
 // foobar2000.exe "/winamp_skin:<path>" selects a skin from the command line (also forwarded to a running
 // foobar2000): a .wal or folder with skin.xml for the modern UI, else a classic skin. It loads at once when
-// the matching UI runs, else it's remembered for that UI's next start. "/winamp_skin_clock:HH:MM[:SS]" makes
+// the matching UI runs, else it's remembered for that UI's next start. "/winamp_skin_clock:HH:MM[:SS[.mmm]]" makes
 // modern skins read that time of day from now on (until foobar2000 exits), so clocks show the same in every
 // test run. "/winamp_skin_prefs:about" opens Preferences on the modern UI's Current skin page (the skin's about
 // page). Used by the test tools (unix/harness/fb2k_capture) with a clean profile; harmless otherwise.
@@ -46,11 +46,12 @@ public:
             return RESULT_PROCESSED;
         }
         if (_strnicmp(token, clock_prefix, sizeof(clock_prefix) - 1) == 0) {
-            int h = 0, m = 0, s = 0;
-            if (sscanf_s(token + sizeof(clock_prefix) - 1, "%d:%d:%d", &h, &m, &s) >= 2 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60)
-                modern_ui::set_test_clock(((h * 60 + m) * 60 + s) * 1000);
+            int h = 0, m = 0, s = 0, ms = 0;
+            if (sscanf_s(token + sizeof(clock_prefix) - 1, "%d:%d:%d.%d", &h, &m, &s, &ms) >= 2 && h >= 0 && h < 24 && m >= 0 && m < 60 &&
+                s >= 0 && s < 60 && ms >= 0 && ms < 1000)
+                modern_ui::set_test_clock(((h * 60 + m) * 60 + s) * 1000 + ms);
             else
-                FB2K_console_formatter() << COMPONENT_NAME ": /winamp_skin_clock: expected HH:MM[:SS]";
+                FB2K_console_formatter() << COMPONENT_NAME ": /winamp_skin_clock: expected HH:MM[:SS[.mmm]]";
             return RESULT_PROCESSED;
         }
         const size_t n = sizeof(prefix) - 1;

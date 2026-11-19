@@ -8,7 +8,8 @@
 // from it, so every skin starts with its defaults; the Settings found at the start are put back at the
 // end. A running Winamp is waited for (single instance), or closed with --close-running. Output: <out_dir>\<skin>\NN_<title>_WxH.png and
 // windows.txt (first line "#workarea<TAB>l,t,r,b": the primary work area, which skin scripts read as the
-// viewport; then one line per window: index, class, title, rect, ex-style, child texts). A skin the --modes plan
+// viewport; then one line per window: index, class, title, rect, ex-style, state, "t=" the local time it was taken
+// (HH:MM:SS.mmm; also in tracks.txt and modes.txt), child texts). A skin the --modes plan
 // marks "#about" (it declares skin.about.group) also gets about_WxH.png: that group as Preferences > Skins >
 // Modern Skins > Current skin shows it. Preferences isn't opened for other skins (or without a plan).
 
@@ -355,6 +356,7 @@ static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms
         return false;
     }
     std::wstring cmd = L"\"" + (winamp / L"winamp.exe").wstring() + L"\"";
+    park_cursor();
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     pi = {};
@@ -451,8 +453,9 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
             wchar_t name[200];
             swprintf(name, 200, L"M%d_%ls_%ls_%ldx%ld.png", n, sanitize(title).c_str(), sanitize(m.layout).c_str(), r.right - r.left, r.bottom - r.top);
             bool opaque = false;
+            const std::string at = local_time_ms();
             if (capture_transparent(now, r, (out / name).wstring(), opaque))
-                log << utf8(m.id) << '\t' << utf8(m.layout) << '\t' << utf8(name) << "\r\n";
+                log << utf8(m.id) << '\t' << utf8(m.layout) << '\t' << utf8(name) << "\tt=" << at << "\r\n";
             ++n;
         } else if (ok) {
             fwprintf(stderr, L"%ls: %ls didn't open\n", skin_src.filename().c_str(), m.name.c_str());
@@ -574,11 +577,12 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         swprintf(name, 160, L"T%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
         bool opaque = false;
         const bool skip = untested_window(title);
+        const std::string at = local_time_ms();
         const bool ok = !skip && capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque);
         char line[1024];
-        snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(), f.rect.left,
+        snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\tt=%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(), f.rect.left,
                  f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), skip ? "skipped" : ok ? "saved" : "failed",
-                 opaque ? " (opaque)" : "");
+                 opaque ? " (opaque)" : "", at.c_str());
         log << line;
         ++n;
     }
@@ -699,6 +703,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     fs::create_directories(out, ec);
 
     std::wstring cmd = L"\"" + (winamp / L"winamp.exe").wstring() + L"\"";
+    park_cursor();
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
@@ -740,13 +745,14 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         swprintf(name, 160, L"%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
         bool opaque = false;
         const bool skip = untested_window(title);
+        const std::string at = local_time_ms();
         const bool ok = !skip && capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque);
         std::wstring children;
         EnumChildWindows(f.hwnd, child_text_proc, reinterpret_cast<LPARAM>(&children));
         char line[1024];
-        snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\t%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(),
+        snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\tt=%s\t%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(),
                  f.rect.left, f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)),
-                 skip ? "skipped" : ok ? "saved" : "failed", opaque ? " (opaque)" : "", utf8(children).c_str());
+                 skip ? "skipped" : ok ? "saved" : "failed", opaque ? " (opaque)" : "", at.c_str(), utf8(children).c_str());
         log << line;
         ++n;
     }
