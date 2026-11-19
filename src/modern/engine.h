@@ -48,8 +48,19 @@ public:
 
     // Seconds since start (monotonic).
     double now() const;
-    // Tests: a simulated clock that only moves with advance_clock() (negative = the real clock).
-    void use_simulated_clock() { m_sim_now = 0; }
+    // Tests: a simulated clock that only moves with advance_clock() (negative = the real clock). It also fixes
+    // what scripts read as the time of day, date, tick count and random numbers, so renders are repeatable.
+    void use_simulated_clock();
+    // System.getTimeOfDay (ms since midnight), getDate (Unix seconds), getTickCount: the real ones, or on the
+    // simulated clock 2026-01-01 12:00:00 local plus the simulated time.
+    int time_of_day_ms() const;
+    int unix_time() const;
+    int tick_count() const;
+    // Tests in the real UI: the time of day starts at time_of_day_ms now and runs on (2026-01-01 as the date).
+    void set_wall_clock(int time_of_day_ms) {
+        m_wall_ms = time_of_day_ms;
+        m_wall_at = now();
+    }
     void advance_clock(double seconds) { if (m_sim_now >= 0) m_sim_now += seconds; }
     // Timers, animations, tickers; call often (~every 10-20 ms). Returns the earliest next deadline.
     void tick();
@@ -151,6 +162,8 @@ private:
 
     Host& m_host;
     double m_sim_now = -1;
+    int m_wall_ms = -1; // set_wall_clock
+    double m_wall_at = 0;
     std::unique_ptr<SkinData> m_skin;
     std::vector<Ref<Container>> m_containers;
     std::vector<std::unique_ptr<Script>> m_skin_scripts;

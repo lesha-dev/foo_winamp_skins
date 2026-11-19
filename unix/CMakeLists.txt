@@ -96,3 +96,9 @@ add_executable(winamp_capture ${REPO}/unix/harness/winamp_capture.cpp)
 target_compile_options(winamp_capture PRIVATE -W4 -Wno-unused-parameter -Wno-unused-command-line-argument)
 target_link_libraries(winamp_capture PRIVATE user32 gdi32 ole32 windowscodecs)
 set_target_properties(winamp_capture PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+
+# --- captures foo_winamp_skins' windows in a portable test foobar2000 (not shipped) ---
+add_executable(fb2k_capture ${REPO}/unix/harness/fb2k_capture.cpp)
+target_compile_options(fb2k_capture PRIVATE -W4 -Wno-unused-parameter -Wno-unused-command-line-argument)
+target_link_libraries(fb2k_capture PRIVATE user32 gdi32 ole32 windowscodecs)
+set_target_properties(fb2k_capture PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")

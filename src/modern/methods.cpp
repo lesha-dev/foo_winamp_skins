@@ -74,14 +74,9 @@ void register_system() {
     register_method(cls::System, "integertotime", FN { UNUSED; return str(time_str(A(0).to_int() / 1000, false)); });
     register_method(cls::System, "integertolongtime", FN { UNUSED; return str(time_str(A(0).to_int() / 1000, true)); });
     register_method(cls::System, "datetotime", FN { UNUSED; e.note_noop(self, "datetotime"); return str(L""); });
-    register_method(cls::System, "gettimeofday", FN {
-        UNUSED;
-        SYSTEMTIME st;
-        GetLocalTime(&st);
-        return num(((st.wHour * 60 + st.wMinute) * 60 + st.wSecond) * 1000 + st.wMilliseconds);
-    });
-    register_method(cls::System, "getdate", FN { UNUSED; return num(int(time(nullptr))); });
-    register_method(cls::System, "gettickcount", FN { UNUSED; return num(int(GetTickCount())); });
+    register_method(cls::System, "gettimeofday", FN { UNUSED; return num(e.time_of_day_ms()); });
+    register_method(cls::System, "getdate", FN { UNUSED; return num(e.unix_time()); });
+    register_method(cls::System, "gettickcount", FN { UNUSED; return num(e.tick_count()); });
     register_method(cls::System, "gettoken", FN {
         UNUSED;
         const std::wstring& s = A(0).s;

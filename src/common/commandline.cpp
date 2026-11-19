@@ -1,19 +1,30 @@
 #include "common/stdafx.h"
 #include "common/config.h"
+#include "common/guids.h"
 #include "common/version.h"
 #include "classic/main_window.h"
+#include "modern/ui/modern_ui.h"
 
-// foobar2000.exe "/winamp_skin:<path>" selects a classic skin from the command line (also forwarded to a running
-// foobar2000). It loads at once when the UI runs, else it's remembered for the UI's next start.
-// "/winamp_skin_clock:HH:MM[:SS[.mmm]]" is accepted and has no effect (classic skins show no clock; the test tools
-// pass it for every skin). "/winamp_skin_vis:off" turns the running UI's visualizer off (the tracks state is captured
-// that way, in the same foobar2000 as the start). Used by the test tools (unix/harness/fb2k_capture) with a clean profile; harmless otherwise.
+// foobar2000.exe "/winamp_skin:<path>" selects a skin from the command line (also forwarded to a running
+// foobar2000): a .wal or folder with skin.xml for the modern UI, else a classic skin. It loads at once when
+// the matching UI runs, else it's remembered for that UI's next start. "/winamp_skin_clock:HH:MM[:SS]" makes
+// modern skins read that time of day from now on (until foobar2000 exits), so clocks show the same in every
+// test run. "/winamp_skin_prefs:about" opens Preferences on the modern UI's Current skin page (the skin's about
+// page). Used by the test tools (unix/harness/fb2k_capture) with a clean profile; harmless otherwise.
 namespace wsz {
 namespace {
 
 constexpr char prefix[] = "/winamp_skin:";
 constexpr char clock_prefix[] = "/winamp_skin_clock:";
-constexpr char vis_off_token[] = "/winamp_skin_vis:off";
+constexpr char prefs_token[] = "/winamp_skin_prefs:about";
+
+bool is_modern(const std::wstring& path) {
+    const DWORD attr = GetFileAttributesW(path.c_str());
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
+        return GetFileAttributesW((path + L"\\skin.xml").c_str()) != INVALID_FILE_ATTRIBUTES;
+    const size_t dot = path.find_last_of(L'.');
+    return dot != std::wstring::npos && _wcsicmp(path.c_str() + dot, L".wal") == 0;
+}
 
 // Set when a /winamp_skin: skin is loaded (or selected for the UI's start): the event
 // "Local\\foo_winamp_skins_loaded_<pid>" that unix/harness/fb2k_capture waits for.
@@ -30,11 +41,18 @@ struct signal_loaded {
 class skin_commandline : public commandline_handler {
 public:
     result on_token(const char* token) override {
-        if (_stricmp(token, vis_off_token) == 0) {
-            if (MainWindow* w = MainWindow::instance()) w->set_vis_mode(VisMode::off);
+        if (_stricmp(token, prefs_token) == 0) { // Preferences on the modern UI's Current skin page (its about page)
+            ui_control::get()->show_preferences(guids::prefs_modern_skin_page);
             return RESULT_PROCESSED;
         }
-        if (_strnicmp(token, clock_prefix, sizeof(clock_prefix) - 1) == 0) return RESULT_PROCESSED;
+        if (_strnicmp(token, clock_prefix, sizeof(clock_prefix) - 1) == 0) {
+            int h = 0, m = 0, s = 0;
+            if (sscanf_s(token + sizeof(clock_prefix) - 1, "%d:%d:%d", &h, &m, &s) >= 2 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60)
+                modern_ui::set_test_clock(((h * 60 + m) * 60 + s) * 1000);
+            else
+                FB2K_console_formatter() << COMPONENT_NAME ": /winamp_skin_clock: expected HH:MM[:SS]";
+            return RESULT_PROCESSED;
+        }
         const size_t n = sizeof(prefix) - 1;
         if (_strnicmp(token, prefix, n) != 0) return RESULT_NOT_OURS;
         const std::wstring arg = pfc::stringcvt::string_wide_from_utf8(token + n).get_ptr();
@@ -47,7 +65,10 @@ public:
             return RESULT_PROCESSED;
         }
         signal_loaded signal; // the test tools wait for it instead of a fixed time
-        if (MainWindow* w = MainWindow::instance()) {
+        if (is_modern(path)) {
+            modern_ui::set_skin(path);
+            if (!modern_ui::active()) FB2K_console_formatter() << COMPONENT_NAME ": /winamp_skin: the modern UI isn't running; selected for its next start";
+        } else if (MainWindow* w = MainWindow::instance()) {
             w->load_skin(path8, false);
         } else {
             config::skin_path = path8;

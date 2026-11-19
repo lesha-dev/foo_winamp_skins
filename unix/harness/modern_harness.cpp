@@ -2,19 +2,25 @@
 // windows and writes every shown layout to PNG.
 //
 //   modern_harness.exe <skin.wal|folder> <out_dir> [seconds]
-//   modern_harness.exe --batch <skins_dir> <report.txt>
-//     per skin: warnings, log lines and "param unknown/value/ignored" lines (Engine::note_param_gap);
+//   modern_harness.exe --batch <skins_dir> <report.txt> [skin ...]
+//     per skin (all .wal in skins_dir, or the named ones): warnings, log lines and "param unknown/value/ignored" lines (Engine::note_param_gap);
 //     then everything counted over all skins, most common first.
-//   modern_harness.exe --compare <skins_dir> <captures_dir> <out_dir>
-//     captures_dir: winamp_capture's output (<skin>\windows.txt + PNGs). For each captured skin, opens the
+//   modern_harness.exe --compare <skins_dir> <captures_dir> <out_dir> [skin ...]
+//     captures_dir: winamp_capture's output (<skin>\windows.txt + PNGs). For each captured skin (or the named
+//     ones), opens the
 //     windows Winamp had open, renders them idle (nothing playing, like the captures) and writes
 //     <out_dir>\<skin>\<window>.png (Winamp | ours | differing pixels in red) and <out_dir>\report.txt,
 //     worst skins first. Mode captures (winamp_capture --modes: <skin>\modes.txt) are compared with the
-//     window switched to that layout.
+//     window switched to that layout. Also writes our render alone (composited on black, as compared) to
+//     <out_dir>\<skin>\ours\<window>.png and one line per compared window to <out_dir>\results.tsv:
+//     "skin<TAB>key<TAB>winamp png<TAB>ours png<TAB>frame_only 0/1<TAB>share" (key: container id,
+//     "<id>:<layout>" for a mode capture, "about"); a skin that can't be compared gets a "#error" key line
+//     with the reason. Then every other layout of every declared window (playlists aside) is rendered too,
+//     as "<id>:<layout>" lines with no Winamp png (for the golden comparison). This is the input of tests/skintest.py.
 //   modern_harness.exe --modes <skins_dir> <plan.txt> [skin ...]
-//     For winamp_capture --modes: per skin and shown window, a click in the shown layout that switches to
-//     each of its other layouts (a SWITCH button, or a SWITCH dblclickaction): "skin<TAB>container id<TAB>
-//     container name<TAB>from<TAB>to<TAB>click|dblclick<TAB>x<TAB>y" (window coordinates).
+//     The click plan for winamp_capture / fb2k_capture --modes: how to open every declared window (a TOGGLE
+//     button in an open window) and switch every window to each of its other layouts (a SWITCH button or
+//     dblclickaction), as click sequences from a fresh start; see modes().
 
 #include <functional>
 #include <set>
@@ -45,7 +51,8 @@ public:
     RECT work_area{0, 0, 1920, 1080};
     RECT viewport() override { return work_area; }
     int play_status() override { return idle ? 0 : status; }
-    void navigate_url(const std::wstring& url) override { printf("navigate: %s\n", narrow(url).c_str()); }
+    bool quiet = false; // probes for the click plan: no prints
+    void navigate_url(const std::wstring& url) override { if (!quiet) printf("navigate: %s\n", narrow(url).c_str()); }
     int pos_ms = 83000, len_ms = 241000;
     int position_ms() override { return idle ? 0 : pos_ms; }
     int length_ms() override { return idle ? -1 : len_ms; }
@@ -56,7 +63,7 @@ public:
     int samplerate() override { return idle ? 0 : 44100; }
     int channels() override { return idle ? 0 : 2; }
     int volume() override { return 200; }
-    void set_volume(int v) override { printf("set_volume %d\n", v); }
+    void set_volume(int v) override { if (!quiet) printf("set_volume %d\n", v); }
     int eq[11] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}; // bands 0..9, preamp; Winamp's 0 dB (level 31) reads 1
     int eq_band(int b) override { return b >= 0 && b < 10 ? eq[b] : 0; }
     void set_eq_band(int b, int v) override { if (b >= 0 && b < 10) eq[b] = v; }
@@ -79,12 +86,16 @@ public:
     }
     void set_private(const std::wstring& s, const std::wstring& k, const std::wstring& v) override { store[s + L"/" + k] = v; }
     void log(const std::string& m) override { log_lines.push_back(m); }
+    // SWITCH and TOGGLE as the real UI does them (the rest are player actions: ignored)
+    Engine* engine = nullptr;
+    void action(const std::string& action, const std::string& param, Layout* from) override;
     void message_box(const std::wstring& t, const std::wstring& title) override {
         log_lines.push_back("messagebox: " + narrow(title) + ": " + narrow(t));
     }
 };
 
-bool write_png(const Surface& s, const std::wstring& path) {
+// on_black: composited on black (what the comparisons use), else on mid gray.
+bool write_png(const Surface& s, const std::wstring& path, bool on_black = false) {
     ComPtr<IWICImagingFactory> f;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return false;
     ComPtr<IWICStream> st;
@@ -101,7 +112,7 @@ bool write_png(const Surface& s, const std::wstring& path) {
     fr->SetPixelFormat(&fmt);
     // Composite over a checkerboard-free mid gray so transparency is visible as gray.
     std::vector<uint32_t> px(s.data(), s.data() + size_t(s.width()) * s.height());
-    for (auto& p : px) p = over(0xFF808080u, p);
+    for (auto& p : px) p = on_black ? p | 0xFF000000u : over(0xFF808080u, p);
     fr->WritePixels(s.height(), s.width() * 4, UINT(px.size() * 4), reinterpret_cast<BYTE*>(px.data()));
     fr->Commit();
     enc->Commit();
@@ -236,16 +247,32 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
     return 0;
 }
 
-int batch(const std::wstring& dir, const std::wstring& report) {
+std::wstring find_skin(const std::wstring& dir, const std::wstring& name);
+
+int batch(const std::wstring& dir, const std::wstring& report, const std::vector<std::wstring>& names) {
     std::ofstream rep(report);
     std::map<std::string, int> counts;
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((dir + L"\\*.wal").c_str(), &fd);
+    std::vector<std::wstring> files; // file names in dir
+    for (const auto& nm : names) {
+        const std::wstring p = find_skin(dir, nm);
+        if (p.empty()) {
+            rep << narrow(nm) << ": FAILED not found\n";
+            continue;
+        }
+        files.push_back(p.substr(dir.size() + 1));
+    }
+    if (names.empty()) {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((dir + L"\\*.wal").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) return 1;
+        do files.push_back(fd.cFileName);
+        while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
     int n = 0, failed = 0;
-    if (h == INVALID_HANDLE_VALUE) return 1;
-    do {
-        const std::wstring path = dir + L"\\" + fd.cFileName;
-        printf("%s\n", narrow(fd.cFileName).c_str());
+    for (const std::wstring& file : files) {
+        const std::wstring path = dir + L"\\" + file;
+        printf("%s\n", narrow(file).c_str());
         fflush(stdout);
         rep.flush();
         FakeHost host;
@@ -263,7 +290,7 @@ int batch(const std::wstring& dir, const std::wstring& report) {
                     Surface s;
                     e.render(*l, s);
                 }
-            rep << narrow(fd.cFileName) << ": shown=" << shown << " warnings=" << e.skin().warnings().size()
+            rep << narrow(file) << ": shown=" << shown << " warnings=" << e.skin().warnings().size()
                 << " log=" << host.log_lines.size() << "\n"; // then warnings, log lines, unsupported parameters
             for (const auto& w : e.skin().warnings()) {
                 rep << "  warn: " << w << "\n";
@@ -282,10 +309,9 @@ int batch(const std::wstring& dir, const std::wstring& report) {
             }
         } catch (const std::exception& ex) {
             ++failed;
-            rep << narrow(fd.cFileName) << ": FAILED " << ex.what() << "\n";
+            rep << narrow(file) << ": FAILED " << ex.what() << "\n";
         }
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
+    }
     rep << "\n== " << n << " skins, " << failed << " failed\n";
     std::vector<std::pair<int, std::string>> sorted;
     for (const auto& [k, v] : counts) sorted.emplace_back(v, k);
@@ -496,22 +522,45 @@ std::string winamp_window_alias(const std::string& title) {
     return {};
 }
 
-int compare(const std::wstring& skins, const std::wstring& captures, const std::wstring& out) {
+bool is_playlist_container(const Container& c) {
+    return window_alias(c.id) == "pledit" || iequals(narrow(c.name), "Playlist Editor") || iequals(c.id, "playlist");
+}
+
+int compare(const std::wstring& skins, const std::wstring& captures, const std::wstring& out, const std::vector<std::wstring>& only) {
     CreateDirectoryW(out.c_str(), nullptr);
     std::vector<std::pair<double, std::string>> results; // worst window share, report block
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((captures + L"\\*").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return 1;
-    do {
-        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.') continue;
-        const std::wstring name = fd.cFileName, cap_dir = captures + L"\\" + name;
+    std::ofstream tsv(out + L"\\results.tsv", std::ios::binary | std::ios::trunc);
+    auto tsv_line = [&](const std::wstring& skin, const std::string& key, const std::wstring& wa, const std::wstring& ours, bool frame_only,
+                        double share) {
+        char sh[32];
+        snprintf(sh, sizeof sh, "%.6f", share);
+        tsv << narrow(skin) << '\t' << key << '\t' << narrow(wa) << '\t' << narrow(ours) << '\t' << (frame_only ? 1 : 0) << '\t' << sh << "\r\n";
+    };
+    std::vector<std::wstring> names; // capture folders to compare
+    if (only.empty()) {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((captures + L"\\*").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) return 1;
+        do
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != L'.') names.push_back(fd.cFileName);
+        while (FindNextFileW(h, &fd));
+        FindClose(h);
+    } else {
+        names = only;
+    }
+    for (const std::wstring& name : names) {
+        const std::wstring cap_dir = captures + L"\\" + name;
         RECT work_area{0, 0, 1920, 1080};
         const std::vector<CapturedWindow> caps = read_captures(cap_dir, work_area);
-        if (caps.empty()) continue;
+        if (caps.empty()) {
+            if (!only.empty()) tsv_line(name, "#error", L"", L"", false, 1.0), results.push_back({2.0, narrow(name) + ": no Winamp capture\n"});
+            continue;
+        }
         const std::wstring skin = find_skin(skins, name);
         std::string block = narrow(name);
         if (skin.empty()) {
             results.push_back({2.0, block + ": skin not found\n"});
+            tsv_line(name, "#error", L"", L"", false, 1.0);
             continue;
         }
         printf("%s\n", narrow(name).c_str());
@@ -546,8 +595,16 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 if (std::string a = winamp_window_alias(c.title); !a.empty()) open_aliases.insert(a);
             sync_toggle_buttons(e, open_aliases);
             run_for(e, 4.0, true); // as long as winamp_capture lets Winamp run before capturing (--wait 4)
-            const std::wstring skin_out = out + L"\\" + name;
+            const std::wstring skin_out = out + L"\\" + name, ours_dir = skin_out + L"\\ours";
             CreateDirectoryW(skin_out.c_str(), nullptr);
+            CreateDirectoryW(ours_dir.c_str(), nullptr);
+            // our render alone (for the golden comparison) and its results.tsv line
+            std::set<std::string> rendered; // "id:layout" compared with Winamp
+            auto record = [&](const std::string& key, const std::wstring& wa_png, const Surface& ours, bool frame_only, double share) {
+                const std::wstring p = ours_dir + L"\\" + sanitize(key) + L".png";
+                write_png(ours, p, true);
+                tsv_line(name, key, wa_png, p, frame_only, share);
+            };
             double worst = 0, total_diff = 0, total_px = 0;
             std::string lines;
             for (const auto& [c, m] : pairs) {
@@ -555,6 +612,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 if (!m) {
                     snprintf(buf, sizeof buf, "  %-28s %dx%d  no matching window in the skin\n", c->title.c_str(), c->w, c->h);
                     lines += buf;
+                    tsv_line(name, "#nomatch:" + c->title, c->png, L"", false, 1.0);
                     continue;
                 }
                 // the layout of the captured size if the container has one (e.g. a shaded state), unless the current
@@ -576,6 +634,8 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 // A stand-in frame: Winamp's playlist or library content isn't drawn here (the UI hosts
                 // foobar2000's), so it's listed for its frame and title but kept out of the totals.
                 const bool frame_only = m->id.rfind("fb2k.harness.", 0) == 0;
+                record(m->id, c->png, ours, frame_only, share);
+                rendered.insert(m->id + ":" + m->current->id);
                 if (!frame_only) {
                     worst = std::max(worst, share);
                     const double px = double(std::max(wa.width(), ours.width())) * std::max(wa.height(), ours.height());
@@ -599,6 +659,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 if (!l || !read_png(cap_dir + L"\\" + widen(f[2]), wa)) {
                     snprintf(buf, sizeof buf, "  %-28s %-12s no such layout or capture\n", ("[" + f[1] + "]").c_str(), f[0].c_str());
                     lines += buf;
+                    tsv_line(name, "#nomatch:" + f[0] + ":" + f[1], cap_dir + L"\\" + widen(f[2]), L"", false, 1.0);
                     continue;
                 }
                 if (!m->visible) m->show();
@@ -606,6 +667,8 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 run_for(e, 0.1, true);
                 e.render(*l, ours);
                 const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(m->id + "_" + f[1]) + L".png");
+                record(m->id + ":" + f[1], cap_dir + L"\\" + widen(f[2]), ours, false, share);
+                rendered.insert(m->id + ":" + f[1]);
                 worst = std::max(worst, share);
                 const double px = double(std::max(wa.width(), ours.width())) * std::max(wa.height(), ours.height());
                 total_diff += share * px;
@@ -624,6 +687,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     char buf[512];
                     if (e.render_group("skin.about.group", wa.width(), wa.height(), ours)) {
                         const double share = compare_images(wa, ours, skin_out + L"\\about.png");
+                        record("about", cap_dir + L"\\" + afd.cFileName, ours, false, share);
                         worst = std::max(worst, share);
                         const double px = double(wa.width()) * wa.height();
                         total_diff += share * px;
@@ -632,8 +696,26 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                                  wa.height(), ours.width(), ours.height(), share * 100);
                     } else {
                         snprintf(buf, sizeof buf, "  %-28s skin.about.group not drawn\n", "[about]");
+                        tsv_line(name, "#nomatch:about", cap_dir + L"\\" + afd.cFileName, L"", false, 1.0);
                     }
                     lines += buf;
+                }
+            }
+            // Every other layout of every declared window (playlists aside), for the golden comparison only: Winamp
+            // has no capture of them.
+            for (const auto& cref : e.containers()) {
+                Container* c = cref.get();
+                if (c->dynamic || is_playlist_container(*c)) continue;
+                for (const auto& lref : std::vector<Ref<Layout>>(c->layouts)) {
+                    Layout* l = lref.get();
+                    if (rendered.count(c->id + ":" + l->id)) continue;
+                    if (!c->visible) c->show();
+                    c->switch_to(l);
+                    run_for(e, 0.1, true);
+                    Surface ours;
+                    e.render(*l, ours);
+                    record(c->id + ":" + l->id, L"", ours, false, 0);
+                    rendered.insert(c->id + ":" + l->id);
                 }
             }
             char head[256];
@@ -642,9 +724,9 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             e.stop();
         } catch (const std::exception& ex) {
             results.push_back({2.0, block + ": load failed: " + ex.what() + "\n"});
+            tsv_line(name, "#error", L"", L"", false, 1.0);
         }
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
+    }
     std::sort(results.begin(), results.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     std::ofstream rep(out + L"\\report.txt");
     for (const auto& [w, b] : results) rep << b;
@@ -652,7 +734,115 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
     return 0;
 }
 
-// The click plan for winamp_capture --modes (see the top of the file).
+// A visible point of o inside layout l where o is the topmost object hit (window coordinates).
+bool click_point(Layout& l, GuiObject* o, POINT& pt) {
+    const RECT r = o->rect();
+    for (int yy = r.top + 1; yy < r.bottom - 1; yy += 2)
+        for (int xx = r.left + 1; xx < r.right - 1; xx += 2) {
+            if (xx < 0 || yy < 0 || xx >= l.width() || yy >= l.height()) continue;
+            const POINT p{xx, yy};
+            for (GuiObject* hit = l.hit_child(p); hit; hit = hit->parent())
+                if (hit == o) {
+                    pt = p;
+                    return true;
+                }
+        }
+    return false;
+}
+
+// The skin container a TOGGLE button's param opens (not Winamp's own windows: playlist editor, library...).
+Container* toggle_target(Engine& e, const std::string& param) {
+    const std::string alias = window_alias(param);
+    if (alias == "pledit" || alias == "preferences" || alias == "about") return nullptr; // playlists aren't tested
+    std::vector<std::string> ids;
+    if (alias == "eq") ids = {"eq"};
+    else if (alias == "library") ids = {"ml", "library"};
+    else if (alias == "vis") ids = {"avs", "vis"};
+    else if (alias == "video") ids = {"video"};
+    else {
+        std::string id = trim(param);
+        if (const size_t semi = id.find(';'); semi != std::string::npos) id = trim(id.substr(0, semi));
+        if (to_lower(id).rfind("guid:", 0) == 0) id = id.substr(5);
+        ids = {id};
+    }
+    for (const std::string& i : ids)
+        if (Container* c = e.find_container(i); c && !c->dynamic) return c;
+    return nullptr;
+}
+
+void FakeHost::action(const std::string& action, const std::string& param, Layout* from) {
+    const std::string a = to_lower(action);
+    if (a == "switch" && from && from->container) {
+        if (Layout* l = from->container->get_layout(param)) from->container->switch_to(l);
+    } else if (a == "toggle" && engine) {
+        if (Container* c = toggle_target(*engine, param)) c->visible ? c->hide() : c->show();
+    }
+}
+
+// Every object of a layout, depth first.
+void each_object(Group& g, const std::function<void(GuiObject*)>& f) {
+    for (const auto& o : g.children) {
+        if (auto* sub = dynamic_cast<Group*>(o.get())) each_object(*sub, f);
+        f(o.get());
+    }
+}
+
+// The click plan for winamp_capture / fb2k_capture --modes: every window state (a declared window open, a
+// window in another layout) that clicks reach from a fresh start, found by clicking every visible object in
+// a fresh engine and seeing what opens or switches (TOGGLE / SWITCH buttons, dblclick actions and the skin's
+// own scripts), two clicks deep. One line per state: "skin<TAB>container id<TAB>container name<TAB>layout<TAB>
+// steps", steps "id|name|kind|x|y|target id|target name" joined by ";" (the window clicked: container id and
+// name; window coordinates; kind click, dblclick, or open: a click that opens the target window, skipped when
+// it's already open). Playlist windows are left out; windows nothing opens are listed as
+// "#unreachable<TAB>skin<TAB>container id", and every declared window as "#container<TAB>skin<TAB>id<TAB>name"
+// (the capture tools open them all at start), "#animated<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h" for each looping
+// animation and "#about<TAB>skin" when the skin declares skin.about.group.
+struct PlanStep {
+    std::string id, name, kind, target, target_name;
+    POINT p{};
+    std::string text() const {
+        return id + "|" + name + "|" + kind + "|" + std::to_string(p.x) + "|" + std::to_string(p.y) + "|" + target + "|" + target_name;
+    }
+};
+
+struct Probe {
+    FakeHost host;
+    std::unique_ptr<Engine> e;
+    // a fresh engine with the steps done; false if a step's window or object isn't there
+    bool run(const std::wstring& path, const std::vector<PlanStep>& steps) {
+        host.idle = true;
+        host.quiet = true;
+        e = std::make_unique<Engine>(host, SkinData::load(path));
+        host.engine = e.get();
+        e->use_simulated_clock();
+        e->start();
+        run_for(*e, 0.5, true);
+        for (const PlanStep& st : steps) {
+            Container* c = e->find_container(st.id);
+            if (!c || !c->visible || !c->current) return false;
+            if (st.kind == "open")
+                if (Container* t = e->find_container(st.target); t && t->visible) continue;
+            Layout* l = c->current;
+            GuiObject* o = l->hit_child(st.p);
+            if (!o) return false;
+            if (st.kind == "dblclick") {
+                o->on_dblclick(st.p);
+            } else {
+                o->on_mouse_down(st.p, MouseButton::left);
+                if (GuiObject* o2 = l->hit_child(st.p)) o2->on_mouse_up(st.p, MouseButton::left);
+            }
+            run_for(*e, 0.3, true);
+        }
+        return true;
+    }
+    std::map<std::string, std::string> state() const { // container id -> current layout ("" hidden)
+        std::map<std::string, std::string> s;
+        for (const auto& c : e->containers())
+            if (!c->dynamic) s[c->id] = c->visible && c->current ? c->current->id : "";
+        return s;
+    }
+};
+
 int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<std::wstring>& names) {
     std::vector<std::wstring> skins = names;
     if (skins.empty()) {
@@ -669,59 +859,98 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
     for (const auto& name : skins) {
         const std::wstring path = find_skin(dir, name);
         if (path.empty()) continue;
-        FakeHost host;
-        host.idle = true;
         try {
-            Engine e(host, SkinData::load(path));
-            e.use_simulated_clock();
-            e.start();
-            run_for(e, 0.5, true);
-            for (const auto& c : e.containers()) {
-                Layout* l = c->current;
-                if (!c->visible || !l || c->dynamic) continue;
-                std::set<std::string> done;
-                std::function<void(Group&)> walk = [&](Group& g) {
-                    for (const auto& o : g.children) {
-                        if (auto* sub = dynamic_cast<Group*>(o.get())) walk(*sub);
-                        if (!o->is_visible() || o->ghost) continue;
-                        std::string target, kind;
-                        if (auto* b = dynamic_cast<Button*>(o.get()); b && b->action == "switch") {
-                            target = b->param;
-                            kind = "click";
-                        } else if (const std::string a = to_lower(o->dblclick_action); a.rfind("switch;", 0) == 0) {
-                            target = o->dblclick_action.substr(7);
-                            kind = "dblclick";
-                        } else if (a == "switch") {
-                            target = o->dblclick_param;
-                            kind = "dblclick";
-                        }
-                        Layout* to = target.empty() ? nullptr : c->get_layout(target);
-                        if (!to || to == l || done.count(to->id)) continue;
-                        // a visible point of the object, inside the window, where it is the topmost one hit
-                        const RECT r = o->rect();
-                        bool found = false;
-                        POINT pt{};
-                        for (int yy = r.top + 1; yy < r.bottom - 1 && !found; yy += 2)
-                            for (int xx = r.left + 1; xx < r.right - 1 && !found; xx += 2) {
-                                if (xx < 0 || yy < 0 || xx >= l->width() || yy >= l->height()) continue;
-                                const POINT p{xx, yy};
-                                for (GuiObject* hit = l->hit_child(p); hit && !found; hit = hit->parent())
-                                    if (hit == o.get()) found = true, pt = p;
-                            }
-                        if (!found) continue;
-                        done.insert(to->id);
-                        out << narrow(name) << '\t' << c->id << '\t' << narrow(c->name) << '\t' << l->id << '\t' << to->id << '\t' << kind
-                            << '\t' << pt.x << '\t' << pt.y << "\r\n";
-                        ++n;
-                    }
-                };
-                walk(*l);
+            Probe start;
+            start.run(path, {});
+            const auto start_state = start.state();
+            std::set<std::string> seen; // "id:layout" reached (or open at start)
+            std::map<std::string, std::wstring> names_of;
+            std::set<std::string> playlists;
+            for (const auto& c : start.e->containers()) {
+                names_of[c->id] = c->name;
+                if (is_playlist_container(*c)) playlists.insert(c->id);
             }
-            e.stop();
+            for (const auto& [id, lay] : start_state)
+                if (!lay.empty()) seen.insert(id + ":" + lay);
+            std::vector<std::vector<PlanStep>> frontier{{}};
+            for (int depth = 0; depth < 2 && !frontier.empty(); ++depth) {
+                std::vector<std::vector<PlanStep>> next;
+                for (const auto& base : frontier) {
+                    Probe here;
+                    if (!here.run(path, base)) continue;
+                    const auto before = here.state();
+                    // candidate clicks: every visible object of every open window, at a point where it's on top
+                    std::vector<PlanStep> cands;
+                    for (const auto& c : here.e->containers()) {
+                        if (c->dynamic || !c->visible || !c->current) continue;
+                        std::set<std::pair<int, int>> pts;
+                        each_object(*c->current, [&](GuiObject* o) {
+                            if (!o->is_visible() || o->ghost) return;
+                            POINT pt{};
+                            if (!click_point(*c->current, o, pt) || !pts.insert({pt.x, pt.y}).second) return;
+                            cands.push_back({c->id, narrow(c->name), "click", "", "", pt});
+                            if (!o->dblclick_action.empty()) cands.push_back({c->id, narrow(c->name), "dblclick", "", "", pt});
+                        });
+                    }
+                    for (PlanStep st : cands) {
+                        std::vector<PlanStep> steps = base;
+                        steps.push_back(st);
+                        Probe p;
+                        if (!p.run(path, steps)) continue;
+                        bool found = false;
+                        for (const auto& [id, lay] : p.state()) {
+                            if (lay.empty() || before.at(id) == lay || playlists.count(id) || seen.count(id + ":" + lay)) continue;
+                            std::vector<PlanStep> s2 = steps;
+                            if (before.at(id).empty()) { // opened: an "open" step, skipped where it's open already
+                                s2.back().kind = "open";
+                                s2.back().target = id;
+                                s2.back().target_name = narrow(names_of[id]);
+                            }
+                            seen.insert(id + ":" + lay);
+                            std::string txt;
+                            for (const auto& x : s2) txt += (txt.empty() ? "" : ";") + x.text();
+                            out << narrow(name) << '\t' << id << '\t' << narrow(names_of[id]) << '\t' << lay << '\t' << txt << "\r\n";
+                            ++n;
+                            found = true;
+                            next.push_back(s2);
+                        }
+                        (void)found;
+                    }
+                }
+                frontier = std::move(next);
+            }
+            // every declared window: the capture tools open them all at start (Winamp: its saved "activated"
+            // windows; foobar2000: our saved open windows)
+            for (const auto& c : start.e->containers())
+                if (!c->dynamic && !c->layouts.empty()) out << "#container\t" << narrow(name) << '\t' << c->id << '\t' << narrow(c->name) << "\r\n";
+            // looping animations (autoplay, autoreplay AnimatedLayers): their rects, masked in foobar2000 comparisons
+            // (real time: caught at any frame)
+            for (const auto& c : start.e->containers()) {
+                if (c->dynamic) continue;
+                for (const auto& l : c->layouts)
+                    each_object(*l, [&](GuiObject* o) {
+                        auto* a = dynamic_cast<AnimatedLayer*>(o);
+                        if (!a || !a->autoplay || !a->autoreplay || a->frame_count() < 2) return;
+                        const RECT r = a->rect();
+                        out << "#animated\t" << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << r.left << ',' << r.top << ','
+                            << (r.right - r.left) << ',' << (r.bottom - r.top) << "\r\n";
+                    });
+            }
+            // the skin's about page (skin.about.group): captured in Preferences only when declared
+            {
+                Surface about;
+                if (start.e->render_group("skin.about.group", 480, 390, about)) out << "#about\t" << narrow(name) << "\r\n";
+            }
+            for (const auto& [id, lay] : start_state)
+                if (lay.empty() && !playlists.count(id)) {
+                    bool any = false;
+                    for (const std::string& k : seen) any |= k.rfind(id + ":", 0) == 0;
+                    if (!any) out << "#unreachable\t" << narrow(name) << '\t' << id << "\r\n";
+                }
         } catch (const std::exception&) {
         }
     }
-    printf("%d mode switches\n", n);
+    printf("%d plan entries\n", n);
     return 0;
 }
 
@@ -765,12 +994,12 @@ int wmain(int argc, wchar_t** argv) {
     });
     SetUnhandledExceptionFilter(crash_filter);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    if (argc >= 4 && std::wstring(argv[1]) == L"--batch") return batch(argv[2], argv[3]);
+    if (argc >= 4 && std::wstring(argv[1]) == L"--batch") return batch(argv[2], argv[3], std::vector<std::wstring>(argv + 4, argv + argc));
     if (argc >= 6 && std::wstring(argv[1]) == L"--sheet") return sheet(argv[2], argv[3], _wtoi(argv[4]), _wtoi(argv[5]));
-    if (argc >= 5 && std::wstring(argv[1]) == L"--compare") return compare(argv[2], argv[3], argv[4]);
+    if (argc >= 5 && std::wstring(argv[1]) == L"--compare") return compare(argv[2], argv[3], argv[4], std::vector<std::wstring>(argv + 5, argv + argc));
     if (argc >= 4 && std::wstring(argv[1]) == L"--modes") return modes(argv[2], argv[3], std::vector<std::wstring>(argv + 4, argv + argc));
     if (argc < 3) {
-        printf("usage: modern_harness <skin> <outdir> [seconds] | --batch <dir> <report> | --compare <skins> <captures> <outdir> | --modes <skins> <plan.txt> [skin ...]\n");
+        printf("usage: modern_harness <skin> <outdir> [seconds] | --batch <dir> <report> [skin ...] | --compare <skins> <captures> <outdir> [skin ...] | --modes <skins> <plan.txt> [skin ...]\n");
         return 2;
     }
     return single(argv[1], argv[2], argc > 3 ? _wtof(argv[3]) : 1.0);

@@ -14,6 +14,8 @@ namespace wsz::modern_ui {
 std::wstring skin_path();
 // Selects a skin: loads it now when the modern UI is running, else on its next start.
 void set_skin(const std::wstring& path);
+// Tests: skins read this time of day (ms since midnight) from now on instead of the real one (-1: real).
+void set_test_clock(int time_of_day_ms);
 // The modern UI is the running user interface.
 bool active();
 // The running skin's About page (Winamp's skin.about.group) drawn at w x h; false when the modern UI

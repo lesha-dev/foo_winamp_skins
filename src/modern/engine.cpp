@@ -2,6 +2,7 @@
 #include "modern/objects.h"
 
 #include <algorithm>
+#include <ctime>
 
 namespace wsz::modern {
 
@@ -33,6 +34,27 @@ Engine::Engine(Host& host, std::unique_ptr<SkinData> skin) : m_host(host), m_ski
 }
 
 Engine::~Engine() { stop(); }
+
+void Engine::use_simulated_clock() {
+    m_sim_now = 0;
+    srand(1);
+}
+
+int Engine::time_of_day_ms() const {
+    if (m_sim_now >= 0) return int(12 * 3600 * 1000 + m_sim_now * 1000);
+    if (m_wall_ms >= 0) return int((m_wall_ms + static_cast<long long>((now() - m_wall_at) * 1000)) % (24 * 3600 * 1000));
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    return ((st.wHour * 60 + st.wMinute) * 60 + st.wSecond) * 1000 + st.wMilliseconds;
+}
+
+int Engine::unix_time() const {
+    if (m_sim_now >= 0) return int(1767268800 + m_sim_now); // 2026-01-01 12:00:00 UTC
+    if (m_wall_ms >= 0) return int(1767225600 + m_wall_ms / 1000 + (now() - m_wall_at)); // 2026-01-01 00:00:00 UTC + time
+    return int(time(nullptr));
+}
+
+int Engine::tick_count() const { return m_sim_now >= 0 ? int(1000000 + m_sim_now * 1000) : int(GetTickCount()); }
 
 double Engine::now() const {
     if (m_sim_now >= 0) return m_sim_now;

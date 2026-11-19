@@ -19,6 +19,8 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include "capture_util.h"
+
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -27,85 +29,6 @@
 #include <vector>
 
 namespace fs = std::filesystem;
-using Microsoft::WRL::ComPtr;
-
-#ifndef PW_RENDERFULLCONTENT
-#define PW_RENDERFULLCONTENT 0x00000002
-#endif
-
-static bool write_png(const std::vector<BYTE>& bgra, int w, int h, const std::wstring& path) {
-    ComPtr<IWICImagingFactory> f;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return false;
-    ComPtr<IWICStream> st;
-    ComPtr<IWICBitmapEncoder> enc;
-    ComPtr<IWICBitmapFrameEncode> fr;
-    if (FAILED(f->CreateStream(&st)) || FAILED(st->InitializeFromFilename(path.c_str(), GENERIC_WRITE))) return false;
-    if (FAILED(f->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) || FAILED(enc->Initialize(st.Get(), WICBitmapEncoderNoCache))) return false;
-    if (FAILED(enc->CreateNewFrame(&fr, nullptr)) || FAILED(fr->Initialize(nullptr))) return false;
-    WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
-    fr->SetSize(static_cast<UINT>(w), static_cast<UINT>(h));
-    if (FAILED(fr->SetPixelFormat(&fmt)) || fmt != GUID_WICPixelFormat32bppBGRA) return false;
-    if (FAILED(fr->WritePixels(static_cast<UINT>(h), static_cast<UINT>(w * 4), static_cast<UINT>(bgra.size()), const_cast<BYTE*>(bgra.data())))) return false;
-    return SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
-}
-
-// Captures a window: PrintWindow first (sees the window alone, even when overlapped); if that comes
-// back blank, the screen pixels under the window rect.
-static bool capture(HWND hwnd, const RECT& r, const std::wstring& path, bool& from_screen) {
-    const int w = r.right - r.left, h = r.bottom - r.top;
-    if (w <= 0 || h <= 0) return false;
-    HDC screen = GetDC(nullptr);
-    HDC dc = CreateCompatibleDC(screen);
-    BITMAPINFO bi{};
-    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-    bi.bmiHeader.biWidth = w;
-    bi.bmiHeader.biHeight = -h;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    void* bits = nullptr;
-    HBITMAP bmp = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    HGDIOBJ old = SelectObject(dc, bmp);
-    std::vector<BYTE> px(static_cast<size_t>(w) * h * 4);
-    from_screen = false;
-    bool blank = true;
-    if (PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT)) {
-        GdiFlush();
-        memcpy(px.data(), bits, px.size());
-        for (size_t i = 0; i < px.size() && blank; i += 4) blank = !(px[i] | px[i + 1] | px[i + 2]);
-    }
-    if (blank) {
-        BitBlt(dc, 0, 0, w, h, screen, r.left, r.top, SRCCOPY | CAPTUREBLT);
-        GdiFlush();
-        memcpy(px.data(), bits, px.size());
-        from_screen = true;
-    }
-    for (size_t i = 3; i < px.size(); i += 4) px[i] = 255; // GDI leaves alpha undefined
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
-    ReleaseDC(nullptr, screen);
-    return write_png(px, w, h, path);
-}
-
-static std::wstring sanitize(std::wstring s) {
-    for (auto& c : s)
-        if (c < 32 || wcschr(L"\\/:*?\"<>|", c)) c = L'_';
-    if (s.size() > 60) s.resize(60);
-    return s;
-}
-
-static std::string utf8(const std::wstring& s) {
-    std::string r(static_cast<size_t>(WideCharToMultiByte(CP_UTF8, 0, s.c_str(), -1, nullptr, 0, nullptr, nullptr)), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, s.c_str(), -1, r.data(), static_cast<int>(r.size()), nullptr, nullptr);
-    if (!r.empty()) r.pop_back();
-    return r;
-}
-
-static std::wstring window_text(HWND h) {
-    wchar_t buf[512] = {};
-    GetWindowTextW(h, buf, 512);
-    return buf;
-}
 
 // Sets skin= in [Winamp] and [WinampReg] of Winamp.ini, keeping the file's encoding as-is
 // (Winamp writes it as ANSI/UTF-8 without BOM).
@@ -206,13 +129,6 @@ static bool wait_for_no_winamp() {
     return false;
 }
 
-static std::wstring widen(const std::string& s) {
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring w(static_cast<size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
-    return w;
-}
-
 static BOOL CALLBACK enum_proc(HWND h, LPARAM lp) {
     auto* p = reinterpret_cast<std::pair<DWORD, std::vector<Found>*>*>(lp);
     DWORD pid = 0;
@@ -238,15 +154,48 @@ static BOOL CALLBACK child_text_proc(HWND h, LPARAM lp) {
     return TRUE;
 }
 
-// --modes: modern_harness --modes' plan, "skin<TAB>container id<TAB>container name<TAB>from<TAB>to<TAB>
-// click|dblclick<TAB>x<TAB>y". Each entry: a fresh Winamp, the click posted to that window, then that window
-// captured in its new layout as M<n>_<title>_<layout>_WxH.png, listed in modes.txt ("id<TAB>layout<TAB>png").
-struct ModeClick {
-    std::wstring id, name, to;
-    bool dbl = false;
-    int x = 0, y = 0;
-};
-static std::map<std::wstring, std::vector<ModeClick>> g_plan; // by skin file stem
+// --modes: the click plan (capture_util.h). Each entry: a fresh Winamp, the steps, then that window captured in
+// its new layout as M<n>_<title>_<layout>_WxH.png, listed in modes.txt ("id<TAB>layout<TAB>png").
+static std::map<std::wstring, std::vector<PlanEntry>> g_plan; // by skin file stem
+static std::map<std::wstring, std::vector<std::string>> g_windows; // plan's "#container" lines: names by skin stem
+
+// Every declared window of the skin open at start: Wasabi's saved "activated" (and "everloaded") windows in
+// studio.xnf, keyed by window name, set to 1 for each.
+static void open_all(const fs::path& settings, const fs::path& skin_src) {
+    const auto it = g_windows.find(skin_src.stem().wstring());
+    if (it == g_windows.end()) return;
+    const fs::path xnf = settings / L"studio.xnf";
+    std::ifstream in(xnf, std::ios::binary);
+    std::string d((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    auto esc = [](const std::string& s) {
+        std::string r;
+        for (char c : s) r += c == '&' ? "&amp;" : c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '"' ? "&quot;" : std::string(1, c);
+        return r;
+    };
+    for (const char* section : {"activated", "everloaded"}) {
+        const std::string open = std::string("<section name=\"") + section + "\">";
+        size_t a = d.find(open);
+        if (a == std::string::npos) {
+            fprintf(stderr, "%s: studio.xnf has no %s section: windows not opened\n", utf8(skin_src.filename().wstring()).c_str(), section);
+            continue;
+        }
+        for (const std::string& name : it->second) {
+            const size_t end = d.find("</section>", a);
+            const std::string entry = "<entry name=\"" + esc(name) + "\" value=\"";
+            const size_t e = d.find(entry, a);
+            if (e != std::string::npos && e < end) {
+                const size_t v = e + entry.size(), q = d.find('"', v);
+                d.replace(v, q - v, "1");
+            } else {
+                const size_t line = d.rfind('\n', end) + 1; // before the closing tag's indentation
+                d.insert(line, "        " + entry + "1\" />\r\n");
+            }
+        }
+    }
+    std::ofstream o(xnf, std::ios::binary | std::ios::trunc);
+    o << d;
+}
 
 // Winamp's start-up prompts that would block it (e.g. ml_pmp asking whether a removable drive is a portable
 // player): answered No.
@@ -272,6 +221,7 @@ static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms
     fs::remove_all(settings, ec);
     fs::copy(clean, settings, fs::copy_options::recursive, ec);
     if (ec) { fwprintf(stderr, L"%ls: can't restore Settings\n", skin_src.filename().c_str()); return false; }
+    open_all(settings, skin_src);
     const fs::path skin_dst = winamp / L"Skins" / skin_src.filename();
     if (!fs::equivalent(skin_src, skin_dst, ec)) fs::copy_file(skin_src, skin_dst, fs::copy_options::overwrite_existing, ec);
     if (!set_skin(settings / L"Winamp.ini", skin_src.filename().wstring())) {
@@ -299,17 +249,22 @@ static void quit(PROCESS_INFORMATION& pi) {
     CloseHandle(pi.hProcess);
 }
 
-// The skin window of a container: the main one is titled with Winamp's version, the others with their name.
-static HWND find_window(DWORD pid, const ModeClick& m) {
+// The window of a container: the main one is Winamp's (classic main window, or the skin window titled with
+// Winamp's version), the others are titled with their name.
+static HWND find_window(DWORD pid, const std::wstring& id, const std::wstring& name) {
     std::vector<Found> wins;
     std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
     for (const auto& f : wins) {
         wchar_t cls[64] = {};
         GetClassNameW(f.hwnd, cls, 64);
-        if (wcscmp(cls, L"BaseWindow_RootWnd") != 0) continue;
         const std::wstring title = window_text(f.hwnd);
-        if (_wcsicmp(m.id.c_str(), L"main") == 0 ? title.rfind(L"Winamp", 0) == 0 : title == m.name) return f.hwnd;
+        if (_wcsicmp(id.c_str(), L"main") == 0) {
+            if (wcscmp(cls, L"Winamp v1.x") == 0 || wcscmp(cls, L"WinampPortable") == 0) return f.hwnd;
+            if (wcscmp(cls, L"BaseWindow_RootWnd") == 0 && title.rfind(L"Winamp", 0) == 0) return f.hwnd;
+        } else if (title == name) {
+            return f.hwnd;
+        }
     }
     return nullptr;
 }
@@ -322,29 +277,31 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
     for (const auto& m : it->second) {
         PROCESS_INFORMATION pi;
         if (!launch(winamp, skin_src, wait_ms, pi)) return;
-        if (HWND w = find_window(pi.dwProcessId, m)) {
-            const LPARAM at = MAKELPARAM(m.x, m.y);
-            PostMessageW(w, WM_MOUSEMOVE, 0, at);
-            PostMessageW(w, WM_LBUTTONDOWN, MK_LBUTTON, at);
-            PostMessageW(w, WM_LBUTTONUP, 0, at);
-            if (m.dbl) {
-                PostMessageW(w, WM_LBUTTONDBLCLK, MK_LBUTTON, at);
-                PostMessageW(w, WM_LBUTTONUP, 0, at);
+        bool ok = true;
+        for (const PlanStep& st : m.steps) {
+            if (st.kind == L"open" && find_window(pi.dwProcessId, st.target, st.target_name)) continue; // open already
+            HWND w = find_window(pi.dwProcessId, st.id, st.name);
+            if (!w) {
+                fwprintf(stderr, L"%ls: no window for %ls\n", skin_src.filename().c_str(), st.name.c_str());
+                ok = false;
+                break;
             }
+            post_click(w, st);
             Sleep(1500);
-            if (HWND now = find_window(pi.dwProcessId, m)) {
-                RECT r;
-                GetWindowRect(now, &r);
-                const std::wstring title = window_text(now);
-                wchar_t name[200];
-                swprintf(name, 200, L"M%d_%ls_%ls_%ldx%ld.png", n, sanitize(title).c_str(), sanitize(m.to).c_str(), r.right - r.left, r.bottom - r.top);
-                bool from_screen = false;
-                if (capture(now, r, (out / name).wstring(), from_screen))
-                    log << utf8(m.id) << '\t' << utf8(m.to) << '\t' << utf8(name) << "\r\n";
-                ++n;
-            }
-        } else {
-            fwprintf(stderr, L"%ls: no window for %ls\n", skin_src.filename().c_str(), m.name.c_str());
+        }
+        if (HWND now = ok ? find_window(pi.dwProcessId, m.id, m.name) : nullptr) {
+            bring_to_front(now);
+            RECT r;
+            GetWindowRect(now, &r);
+            const std::wstring title = window_text(now);
+            wchar_t name[200];
+            swprintf(name, 200, L"M%d_%ls_%ls_%ldx%ld.png", n, sanitize(title).c_str(), sanitize(m.layout).c_str(), r.right - r.left, r.bottom - r.top);
+            bool from_screen = false;
+            if (capture(now, r, (out / name).wstring(), from_screen))
+                log << utf8(m.id) << '\t' << utf8(m.layout) << '\t' << utf8(name) << "\r\n";
+            ++n;
+        } else if (ok) {
+            fwprintf(stderr, L"%ls: %ls didn't open\n", skin_src.filename().c_str(), m.name.c_str());
         }
         quit(pi);
     }
@@ -451,6 +408,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     fs::remove_all(settings, ec);
     fs::copy(clean, settings, fs::copy_options::recursive, ec);
     if (ec) { fwprintf(stderr, L"%ls: can't restore Settings\n", skin_src.filename().c_str()); return true; }
+    open_all(settings, skin_src);
 
     const fs::path skin_dst = winamp / L"Skins" / skin_src.filename();
     if (!fs::equivalent(skin_src, skin_dst, ec)) fs::copy_file(skin_src, skin_dst, fs::copy_options::overwrite_existing, ec);
@@ -473,6 +431,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     WaitForInputIdle(pi.hProcess, 10000);
     Sleep(static_cast<DWORD>(wait_ms));
     dismiss_prompts(pi.dwProcessId);
+    if (HWND main = find_window(pi.dwProcessId, L"main", L"")) bring_to_front(main); // drawn active, as in fb2k_capture
 
     std::vector<Found> wins;
     std::pair<DWORD, std::vector<Found>*> ctx{pi.dwProcessId, &wins};
@@ -515,7 +474,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         ++n;
     }
     printf("%s: %d windows\n", utf8(skin_src.filename().wstring()).c_str(), n);
-    capture_about(pi.dwProcessId, out);
+    if (_wcsicmp(skin_src.extension().c_str(), L".wal") == 0) capture_about(pi.dwProcessId, out); // modern skins only
 
     TerminateProcess(pi.hProcess, 0);
     WaitForSingleObject(pi.hProcess, 10000);
@@ -540,15 +499,13 @@ int wmain(int argc, wchar_t** argv) {
         if (a == L"--wait" && i + 1 < argc) {
             wait_ms = static_cast<int>(_wtof(argv[++i]) * 1000);
         } else if (a == L"--modes" && i + 1 < argc) {
-            std::ifstream l{fs::path(argv[++i])};
-            for (std::string s; std::getline(l, s);) {
-                if (!s.empty() && s.back() == '\r') s.pop_back();
-                std::vector<std::wstring> f;
-                size_t from = 0;
-                for (size_t tab; (tab = s.find('\t', from)) != std::string::npos; from = tab + 1) f.push_back(widen(s.substr(from, tab - from)));
-                f.push_back(widen(s.substr(from)));
-                if (f.size() < 8) continue;
-                g_plan[f[0]].push_back({f[1], f[2], f[4], f[5] == L"dblclick", _wtoi(f[6].c_str()), _wtoi(f[7].c_str())});
+            g_plan = read_plan(argv[++i]);
+            std::ifstream pl{fs::path(argv[i])};
+            for (std::string ln; std::getline(pl, ln);) {
+                if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+                if (ln.rfind("#container\t", 0) != 0) continue;
+                const std::vector<std::wstring> f = split_w(widen(ln), L'\t');
+                if (f.size() >= 4) g_windows[f[1]].push_back(utf8(f[3]));
             }
         } else if (a == L"--close-running") {
             g_close_running = true;

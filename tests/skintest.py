@@ -17,7 +17,6 @@ workflow. Exit codes: 0 everything passed, 1 a check failed, 2 a setup problem.
 """
 import argparse
 import json
-import math
 import ntpath
 import os
 import re
@@ -40,7 +39,6 @@ DATA = Path(os.environ.get('SKINTEST_DATA', WS / 'skintest'))  # goldens, test i
 CAPTURES = DATA / 'winamp_captures'
 SKIN_DIRS = {'modern': WS / 'skins_modern', 'classic': WS / 'skins_classic'}
 WINAMP = WS / 'winamp-portable'
-TRACKS = Path(os.environ.get('SKINTEST_TRACKS', WS / 'vis-test'))  # the first four .mp3 files: the "tracks" state
 BUILD = REPO / 'unix' / 'build-x64'
 MANIFEST = DATA / 'skins.txt'
 BATCH_DIR = DATA / 'batch'  # accepted harness reports (they quote skin text: kept out of the repo)
@@ -48,9 +46,6 @@ GOLDENS = DATA / 'goldens'
 FB2K_GOLDENS = DATA / 'fb2k_goldens'
 RUNS = DATA / 'runs'
 LAST = RUNS / 'last.json'
-DIFFS = RUNS / 'diffs'  # [<skin>]_<window>_<src>_<dst>.png: current | reference | difference, only where they differ
-PLAYLIST_DIFFS = DIFFS / 'playlists'  # the same for modern skins' playlists against Winamp's: not checked, for a look
-PLAYLIST_SHEETS = []  # the ones this run wrote
 
 IS_WIN = os.name == 'nt'
 GATES = ('golden', 'winamp', 'batch', 'fb2k')
@@ -61,33 +56,6 @@ FB2K_UI_VAR = 'cfg_var.094A28DA-C6E8-4392-BAF1-AD0F29E5B303'
 # skins' own script data (e.g. "first start done"). Left out of test profiles: every skin starts as on its first
 # use, as Winamp's captures do (winamp_capture restores clean Settings).
 MODERN_STORE_VAR = 'cfg_var.754669DE-96CF-4CE6-AE24-F91D478EC1D6'
-AUTOSCROLL_VAR = 'cfg_var.5B0E7C2A-9D41-4F3B-8E62-1A7C9D30B4E5'  # cfg_autoscroll
-# Our settings that match a Winamp.ini [Winamp] value (src/common/config.cpp <- guids.h), set in the test profiles
-# from Winamp's Settings.clean so both programs show the same: (our cfg_var, Winamp key, Winamp value -> ours)
-WINAMP_SETTINGS = [
-    ('cfg_var.1F6EB506-B51F-47E3-800E-3DE1BB3195D4', 'bifont', int),                        # title in the skin's bitmap font
-    ('cfg_var.1E770573-31BE-477E-8008-186C79850F2B', 'bifont_alt', int),
-    ('cfg_var.2F94C1D7-8B3E-4A60-B1C2-D58E7A0346F9', 'custom_plfont', lambda x: 1 - int(x)),     # playlist font: the skin's or the custom one
-    ('cfg_var.B7E2093A-4C61-4D8E-9F05-6A1D3E8C27B1', 'pe_fontsize', int),
-    ('cfg_var.DA40491A-0478-4424-B50B-DA6FF05BF627', 'pe_width', lambda x: int(x) - 275),            # playlist size beyond 275x116
-    ('cfg_var.D758F65C-82CA-4EBA-BD1E-8010E719323A', 'pe_height', lambda x: int(x) - 116),
-    ('cfg_var.E78B1856-403C-44AD-8DFA-640B013663CE', 'timeleftmode', int),
-    ('cfg_var.7F8A4DEC-A90E-468F-80C2-C959E61BBC45', 'dsize', int),
-]
-PL_FONT_VAR = 'cfg_var.E05A7B42-1D9C-4F36-8E7B-3C2A61F9D850'  # playlist_custom_font
-EQ_VALUES_VAR = 'cfg_var.99DB8825-5EC7-4740-B293-CF0643FF38FF'  # eq_values: "preamp,b1..b10", 0..100 (50 = 0 dB)
-# pl_font_smooth: on, as Winamp always draws the classic playlist (draw.cpp: DRAFT_QUALITY, the system's smoothing)
-PL_FONT_SMOOTH_VAR = 'cfg_var.6D1F84B3-A25C-4E97-8B10-F43C2E7D5A68'
-
-
-def eq_values(ini):
-    """Winamp's EQ (preamp, eq_data: levels 0..63, 0 = +12 dB) as our eq_values (modern_ui.cpp from_wa_level)."""
-    levels = [ini.get('preamp', '31')] + ini.get('eq_data', ','.join(['31'] * 10)).split(',')[:10]
-    return ','.join(str(100 - (int(l) * 100 + 62) // 63) for l in levels)
-FORMAT_VARS = ('cfg_var.85F29194-3EA4-434A-8835-D5395C4EA5F7', 'cfg_var.D64347C5-8AC9-4054-BA28-A0AA4F2BF3E0')  # main, playlist
-# The title as Winamp shows it: classic main window "<n>. <artist> - <title> (<length>)  ***  " (our default format,
-# None), modern skins' song title "<artist> - <title>"
-MAIN_TITLE_FORMAT = {'classic': None, 'modern': '[%artist% - ]%title%'}
 UI_GUIDS = {'classic': 'd9066571-6646-4cff-be8d-7a01998ab531', 'modern': 'd72b376d-2506-4cd0-b1f5-1490fef21424'}
 # what a test profile keeps of the profile it's made from (settings only: no playlists, library, other components)
 PROFILE_KEEP = ('config.sqlite', 'configuration', 'theme.fth', 'version.txt', 'config.fb2k-dsp')
@@ -278,11 +246,6 @@ class Results:
         bad = self.failing()
         pend = sum(1 for i in self.items if i['state'] in ('fail', 'new') and self.m.get(i['skin'], 'status') != 'accepted')
         verdict = 'OK' if not bad else 'FAILED' if any(i['state'] == 'fail' for i in bad) else 'NEW RESULTS (review, then accept)'
-        sheets = sum(1 for i in self.items if i.get('sheet'))
-        if sheets:
-            print(f'{sheets} difference sheets (current | reference | difference): {DIFFS}')
-        if PLAYLIST_SHEETS:
-            print(f'{len(PLAYLIST_SHEETS)} playlist difference sheets (not checked): {PLAYLIST_DIFFS}')
         print(f"skintest: {skins} skins, {len(self.items)} checks: {n['pass']} passed, {n['fail']} failed, {n['new']} new, {n['info']} info"
               f"{f', {pend} of them for pending skins (not counted)' if pend else ''} - {verdict} in {time.time() - started:.1f} s")
         return 1 if bad else 0
@@ -306,25 +269,20 @@ def pct(share):
 
 
 def score(res, skin, gate, key, share, accepted, tol=0.0, **extra):
-    """A window against Winamp passes only when it's the same (0%, masks aside; tol: the window's own run-to-run
-    variation, in %). Anything else fails, whatever was accepted before: the accepted value (skins.txt) is only
-    shown, to tell a regression from an improvement."""
+    """Ratchet: a share above the accepted value fails, below it is reported as an improvement to accept (tol: the
+    window's own run-to-run variation, in %)."""
     value = pct(share)
-    if value <= 0.005 + tol:
-        res.add(skin, gate, key, 'pass', f'{value:.2f}%', share=share, **extra)
-        return
     if accepted is None:
-        was = ''
+        res.add(skin, gate, key, 'new', f'{value:.2f}% differ (no accepted value)', share=share, **extra)
     elif value > float(accepted) + 0.005 + tol:
-        was = f' (worse: accepted {float(accepted):.2f}%)'
+        res.add(skin, gate, key, 'fail', f'{value:.2f}% differ (accepted {float(accepted):.2f}%)', share=share, **extra)
     elif value < float(accepted) - 0.005 - tol:
-        was = f' (improved: accepted {float(accepted):.2f}%)'
+        res.add(skin, gate, key, 'info', f'improved: {value:.2f}% differ (accepted {float(accepted):.2f}%): accept to keep it', share=share, **extra)
     else:
-        was = f' (as accepted)'
-    res.add(skin, gate, key, 'fail', f'{value:.2f}% differ{was}', share=share, **extra)
+        res.add(skin, gate, key, 'pass', f'{value:.2f}%', share=share, **extra)
 
 
-def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, sheet=True, **extra):
+def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, **extra):
     if not Path(golden).exists():
         res.add(skin, gate, key, 'new', 'no golden image', image=str(img), golden=str(golden), **extra)
         return
@@ -332,84 +290,13 @@ def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, sheet
         res.add(skin, gate, key, 'pass', image=str(img), golden=str(golden), **extra)
         return
     a, b = pngimg.load(golden), pngimg.load(img)
-    pts, counted = pngimg.diff_points(a, b, rects)
-    n, boxes = len(pts), pngimg.clusters(pts)
-    if n and sheet:
-        extra['sheet'] = diff_sheet(skin, gate, key, b, a, 'golden', rects, pts, counted)
+    n, _, boxes = pngimg.diff(a, b, rects)
     if n <= tolerance and a[:2] == b[:2]:
         res.add(skin, gate, key, 'pass', f'{n} px changed (tolerance {tolerance})' if n else '', image=str(img), golden=str(golden), **extra)
     else:
         size = '' if a[:2] == b[:2] else f', size {a[0]}x{a[1]} -> {b[0]}x{b[1]}'
         where = ', '.join(f'{x0},{y0}-{x1},{y1}' for x0, y0, x1, y1, _ in boxes[:3])
         res.add(skin, gate, key, 'fail', f'{n} px changed{size} at {where}', image=str(img), golden=str(golden), **extra)
-
-
-def same_picture(p1, p2, rects=()):
-    """Whether two PNGs show the same picture (masked rects aside)."""
-    if not p1 or not p2 or not Path(p1).exists() or not Path(p2).exists():
-        return False
-    a, b = pngimg.load(p1), pngimg.load(p2)
-    return a[:2] == b[:2] and not pngimg.diff_points(a, b, rects)[0]
-
-
-def sheet_sources(gate):
-    """A gate's (src, dst) for sheet names: what was captured and what it's compared with. The harness's renders
-    are our engine alone ("engine"), foobar2000's captures the DLL in foobar2000 ("fb2k-x64")."""
-    parts = gate.split(':')
-    if parts[0] == 'fb2k':
-        return f'fb2k-{parts[1]}', parts[2]
-    return 'engine', gate
-
-
-def sheet_path(skin, gate, key):
-    src, dst = sheet_sources(gate)
-    return DIFFS / f'[{skin}]_{fname(key)}_{src}_{dst}.png'
-
-
-def clear_sheets(skin, gates):
-    """Removes a skin's sheets of the gates about to be checked: a check writes one only where it finds a difference."""
-    if not DIFFS.exists():
-        return
-    ends = tuple('_{}_{}.png'.format(*sheet_sources(g)) for g in gates)
-    for d in (DIFFS, PLAYLIST_DIFFS):
-        if d.exists():
-            for f in d.iterdir():
-                if f.name.startswith(f'[{skin}]_') and f.name.endswith(ends):
-                    f.unlink()
-
-
-def playlist_sheet(skin, gate, key, png, wa_png, rects):
-    """A modern skin's playlist against Winamp's: never checked (foobar2000's playlist differs by design), but its
-    difference sheet goes to diffs/playlists, for a look."""
-    a, b = pngimg.load(wa_png), pngimg.load(png)
-    pts, counted = pngimg.diff_points(a, b, rects)
-    if not pts:
-        return
-    p = PLAYLIST_DIFFS / sheet_path(skin, gate, key).name
-    PLAYLIST_DIFFS.mkdir(parents=True, exist_ok=True)
-    share = f' ({100.0 * len(pts) / counted:.2f}%)' if counted else ''
-    pngimg.save(p, *pngimg.sheet(b, a, [sheet_sources(gate)[0], 'Winamp', f'difference: {len(pts)} px{share}'], rects, pts=pts))
-    PLAYLIST_SHEETS.append(p)
-
-
-def diff_sheet(skin, gate, key, cur, ref, what, rects=(), pts=None, counted=None):
-    """Writes runs/diffs/[<skin>]_<window>_<src>_<dst>.png: cur | ref | difference with labels (cur, ref: loaded images).
-    Returns its path."""
-    if pts is None:
-        pts, counted = pngimg.diff_points(ref, cur, rects)
-    p = sheet_path(skin, gate, key)
-    DIFFS.mkdir(parents=True, exist_ok=True)
-    share = f' ({100.0 * len(pts) / counted:.2f}%)' if counted else ''
-    pngimg.save(p, *pngimg.sheet(cur, ref, [sheet_sources(gate)[0], what, f'difference: {len(pts)} px{share}'], rects, pts=pts))
-    return str(p)
-
-
-def missing_sheet(skin, gate, key, wa_png):
-    """The sheet of a window Winamp shows and we don't: Winamp's capture next to nothing (all of it differs)."""
-    if not wa_png or not Path(wa_png).exists():
-        return {}
-    a = pngimg.load(str(wa_png))
-    return {'sheet': diff_sheet(skin, gate, key, (a[0], a[1], bytearray(a[0] * a[1] * 4)), a, 'Winamp')}
 
 
 # --- harness checks (modern skins: golden, winamp, batch) --------------------------------------------------
@@ -424,8 +311,6 @@ def harness_checks(res, m, skins, batch=True):
     if r is None or r.returncode != 0:
         raise SetupError(f'modern_harness --compare failed: {"timeout" if r is None else r.stdout[-500:] + r.stderr[-500:]}')
     seen = {s: set() for s in skins}
-    for s in skins:
-        clear_sheets(s, ('golden', 'winamp'))
     tsv = (out / 'results.tsv').read_text(encoding='utf-8', errors='replace').splitlines()
     for line in tsv:
         f = line.split('\t')
@@ -444,27 +329,21 @@ def harness_checks(res, m, skins, batch=True):
             key = key[len('#nomatch:'):]
             seen[skin].add(key)
             score(res, skin, 'winamp', key, 1.0, m.get(skin, 'winamp.' + key), detail='no matching window or layout in the skin',
-                  winamp=str(winamp_png), **missing_sheet(skin, 'winamp', key, winamp_png))
+                  winamp=str(winamp_png))
             continue
         if key.startswith('fb2k.harness.'):  # our stand-in frame for a Winamp window (library, playlist editor)
             key = key[len('fb2k.harness.'):] + '-frame'
         seen[skin].add(key)
         ours_png = out / skin / 'ours' / ntpath.basename(ours)
-        # mask.golden.<window>: parts left out of the harness golden (a looping animation the engine's timing moves)
-        golden_check(res, skin, 'golden', key, ours_png, GOLDENS / skin / ours_png.name, m.masks(skin, 'golden', key))
+        golden_check(res, skin, 'golden', key, ours_png, GOLDENS / skin / ours_png.name)
         if not wa:  # a layout Winamp has no capture of: regression (golden) only
             continue
-        rects = m.masks(skin, 'winamp', key) + animated_masks(skin).get(key, []) + winamp_only_masks(skin, key, winamp_png)
-        extra = {}
-        if rects or share > 0:
-            a, b = pngimg.load(winamp_png), pngimg.load(ours_png)
-            pts, counted = pngimg.diff_points(a, b, rects)
-            if rects:
-                share = len(pts) / counted if counted else 0.0
-            if pts:
-                extra['sheet'] = diff_sheet(skin, 'winamp', key, b, a, 'Winamp', rects, pts, counted)
+        rects = m.masks(skin, 'winamp', key)
+        if rects:
+            n, counted, _ = pngimg.diff(pngimg.load(winamp_png), pngimg.load(ours_png), rects)
+            share = n / counted if counted else 0.0
         score(res, skin, 'winamp', key, share, m.get(skin, 'winamp.' + key), winamp=str(winamp_png), image=str(ours_png),
-              compare=str(out / skin / ours_png.name), frame_only=frame_only, **extra)
+              compare=str(out / skin / ours_png.name), frame_only=frame_only)
     for skin in skins:
         for key in m.keys(skin, 'winamp.'):
             if key not in seen[skin] and not any(i['skin'] == skin and i['key'] == '-' for i in res.items):
@@ -528,56 +407,25 @@ def batch_checks(res, m, skins):
 
 # --- foobar2000 checks (both kinds: fb2k golden, fb2k vs Winamp) ----------------------------------------------
 
-def container_ids(skin):
-    """A modern skin's windows by title (as window_key makes it) -> the container id (the plan's "#container"
-    lines): windows are keyed by container id everywhere, as the harness does. Titles two containers share stay.
-    A container without a name (empty in the plan): Winamp's window has no title, keyed by its class."""
-    pf = CAPTURES / skin / 'plan.txt'
-    if not pf.exists():
-        return {}
-    ids = {}
-    for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
-        f = ln.split('\t')
-        if f[0] == '#container' and len(f) >= 4:
-            ids.setdefault(window_key('', f[3], 0) or 'BaseWindow_RootWnd', []).append(f[2])
-    return {t: v[0] for t, v in ids.items() if len(v) == 1}
-
-
-def read_windows(folder, skin, log='windows.txt', prefix=''):
-    """windows.txt of a capture -> [(key, class, title, png path or None, state)]. tracks.txt (prefix "T"): the
-    windows with tracks loaded, keys "tracks:<window>". Keys: main, eq, pledit, else the container id."""
-    p = folder / log
+def read_windows(folder):
+    """windows.txt of a capture -> [(key, class, title, png path or None, state)]."""
+    p = folder / 'windows.txt'
     if not p.exists():
         return []
-    ids = container_ids(skin)
     out = []
-    pngs = {f.name[len(prefix):len(prefix) + 2]: f for f in folder.glob(prefix + '[0-9][0-9]_*.png')}
+    pngs = {f.name[:2]: f for f in folder.glob('[0-9][0-9]_*.png')}
     for line in p.read_text(encoding='utf-8', errors='replace').splitlines():
         f = line.split('\t')
         if len(f) < 6 or not f[0].isdigit():
             continue
         idx, cls, title, rect, ex, state = f[:6]
-        if state.startswith('skipped'):  # Media Library, Video, AVS: not tested (capture_util.h untested_window)
-            continue
-        if cls.startswith('Internet Explorer_'):  # a skin's web page's "Script Error" dialog (now and then): not the skin's
-            continue
         ex = int(ex[3:], 16) if ex.startswith('ex=') else 0
-        key = window_key(cls, title, ex)
-        if key not in ('main', 'eq', 'pledit'):
-            key = ids.get(key, key)
-        out.append(('tracks:' * bool(prefix) + key, cls, title, pngs.get(idx), state.split()[0]))
+        out.append((window_key(cls, title, ex), cls, title, pngs.get(idx), state.split()[0]))
     return out
 
 
-def all_windows(folder, skin):
-    """A capture's windows, mode/about captures and tracks-state windows: [(key, class, title, png, state)]."""
-    out = read_windows(folder, skin) + read_windows(folder, skin, 'tracks.txt', 'T')
-    return out + [(k, '', k, png, 'saved') for k, png in read_extra(folder).items()]
-
-
 def read_extra(folder):
-    """Mode captures (modes.txt: "<id>:<layout>") and the about page ("prefs-about", as the harness names it: not
-    to clash with a container "About" in a file name) of a capture -> {key: png}."""
+    """Mode captures (modes.txt: "<id>:<layout>") and the about page ("about") of a capture -> {key: png}."""
     out = {}
     p = folder / 'modes.txt'
     if p.exists():
@@ -586,13 +434,8 @@ def read_extra(folder):
             if len(f) >= 3 and (folder / f[2]).exists():
                 out[f'{f[0]}:{f[1]}'] = folder / f[2]
     for a in folder.glob('about_*.png'):
-        out['prefs-about'] = a
+        out['about'] = a
     return out
-
-
-def fname(key):
-    """A window key as a file name (':' isn't allowed on Windows)."""
-    return re.sub(r'[\\/:*?"<>|]', '~', key)
 
 
 def window_key(cls, title, ex):
@@ -602,8 +445,8 @@ def window_key(cls, title, ex):
         return 'eq'
     if cls == 'Winamp PE' or (cls == 'foo_winamp_skins_child' and title == 'Winamp Playlist Editor'):
         return 'pledit'
-    if cls == 'BaseWindow_RootWnd' and (re.match(r'Winamp \d', title) or re.search(r' - Winamp( \[\w+\])?$', title)):
-        return 'main'  # titled with Winamp's version, or "<song> - Winamp [Paused]"
+    if cls == 'BaseWindow_RootWnd' and re.match(r'Winamp \d', title):
+        return 'main'
     if cls == 'foo_winamp_skins_modern_layout' and ex & 0x40000:  # WS_EX_APPWINDOW: the main window
         return 'main'
     return re.sub(r'[^A-Za-z0-9_-]', '_', title) or cls
@@ -619,85 +462,28 @@ WINAMP_OWN = {'Media_Library', 'Winamp_Library', 'Video', 'Winamp_Video', 'AVS',
 
 
 def is_playlist(key, title=''):
-    key = key[len('tracks:'):] if key.startswith('tracks:') else key
-    return key.lower() == 'pledit' or bool(PLAYLIST_TITLE.match(title)) or bool(PLAYLIST_TITLE.match(key.replace('_', ' ')))
+    return key == 'pledit' or bool(PLAYLIST_TITLE.match(title)) or bool(PLAYLIST_TITLE.match(key.replace('_', ' ')))
 
 
-class KeyMasks(dict):
-    """{window key: [rects]} looked up ignoring case: the harness keys windows by container id as declared ("Main"),
-    the capture tools' main window is "main"."""
-    def get(self, key, default=None):
-        return super().get(key.lower(), default)
-
-    def add(self, key, rect):
-        self.setdefault(key.lower(), []).append(rect)
-
-
-def animated_masks(skin, kind='#animated'):
-    """Looping animations of the skin (the "#animated" lines of its plan; kinds "#browser"/"#bucket": its embedded web pages
-    and component buckets, masked in comparisons with Winamp only) as {window key: [rects]}: masked in
-    comparisons with Winamp and in foobar2000 ones, where real time catches them at any frame. Keys: the container
-    id ("main" for the main window; "tracks:<id>" too) and "<id>:<layout>" for mode captures."""
+def animated_masks(skin):
+    """Looping animations of the skin (the "#animated" lines of its plan) as {fb2k window key: [rects]}: masked in
+    foobar2000 comparisons, where real time catches them at any frame. Keys: the window's title as fb2k_capture
+    names it ("main" for the main window) and "<id>:<layout>" for mode captures."""
     pf = CAPTURES / skin / 'plan.txt'
     if not pf.exists():
-        return KeyMasks()
-    anim = []
+        return {}
+    names, anim = {}, []
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
         f = ln.split('\t')
-        if f[0] == kind and len(f) >= 5:
-            # "#browser"/"#bucket" lines add the layout's size: the rect is sized for it (see winamp_only_masks)
-            anim.append((f[2], f[3], tuple(int(v) for v in f[4].split(',')) + (tuple(int(v) for v in f[5].split(',')) if len(f) > 5 else ())))
-    out = KeyMasks()
+        if f[0] == '#container' and len(f) >= 4:
+            names[f[2]] = f[3]
+        elif f[0] == '#animated' and len(f) >= 5:
+            anim.append((f[2], f[3], tuple(int(v) for v in f[4].split(','))))
+    out = {}
     for cid, layout, rect in anim:
-        for key in {cid, f'{cid}:{layout}'}:
-            out.add(key, rect)
-            if ':' not in key:
-                out.add('tracks:' + key, rect)
+        for key in ('main' if cid.lower() == 'main' else window_key('', names.get(cid, cid), 0), f'{cid}:{layout}'):
+            out.setdefault(key, []).append(rect)
     return out
-
-
-def winamp_only_masks(skin, key, png):
-    """The skin's embedded web pages (browser objects: Winamp shows the page in Internet Explorer, we its address)
-    and component buckets (the Thinger: Winamp's plug-ins, ours foobar2000's windows) in a window, masked in
-    comparisons with Winamp. They stretch with their window: the plan's rect is for the layout's size, so it grows
-    by what the captured window (png) has more."""
-    out = []
-    if not png or not Path(png).exists():
-        return out
-    w, h = png_size(png)
-    for r in animated_masks(skin, '#browser').get(key, []) + animated_masks(skin, '#bucket').get(key, []):
-        x, y, rw, rh = r[:4]
-        lw, lh = r[4:6] if len(r) >= 6 else (w, h)
-        out.append((x, y, max(0, rw + w - lw), max(0, rh + h - lh)))
-    return out
-
-
-def png_size(path):
-    with open(path, 'rb') as f:
-        head = f.read(24)
-    return int.from_bytes(head[16:20], 'big'), int.from_bytes(head[20:24], 'big')
-
-
-# Classic skins, idle: Winamp's title area shows its own name and version ("Winamp 5.9.2 Build 10042"), ours
-# nothing. (Paused, the time display blinks: the capture tools catch it shown, capture_util.h wait_time_shown.)
-# Windowshaded, Winamp's main window stays 39 px tall (Windows' minimum height; ours is 14): rows 14-38 are cut away
-# by its shade region, unless the skin's region.txt [WindowShade] is taller (Ace_Attorney_-_Justice_For_All, CC-801):
-# then Winamp shows the unshaded window's old picture there, a Winamp bug not copied.
-CLASSIC_MASKS = {'main': [(111, 23, 155, 14)], 'main:shade': [(0, 14, 275, 25)]}
-
-# Classic skins: where the tracks state is paused ("#tracks_pos", else 0:05). Winamp places the seek thumb from whole
-# seconds (position * 256 / length, the 22.5 s third track as 22), ours from the exact ones: at 3.08 s both give the
-# same pixel (Winamp 3 s; ours anywhere from 2.988 to 3.164 s).
-CLASSIC_TRACKS_POS_MS = 3080
-
-
-def fb2k_masks(m, skin, key):
-    """Everything left out of a foobar2000 comparison: masks from skins.txt, the skin's looping animations, and
-    for classic skins Winamp's title in the idle main window."""
-    rects = m.masks(skin, 'fb2k', key) + animated_masks(skin).get(key, [])
-    if m.kind(skin) == 'classic':
-        rects += CLASSIC_MASKS.get(key, [])
-    return rects
 
 
 def fb2k_paths(arch):
@@ -706,21 +492,7 @@ def fb2k_paths(arch):
 
 
 def newest_dll(arch):
-    """The newest build of the component (WSL or VS, as redeploy.bat picks), rebuilt in WSL when the sources are newer.
-    SKINTEST_COMPONENT=<.fb2k-component> tests that package's DLLs instead (a release candidate): x86 at its root, x64 in x64/."""
-    pkg = os.environ.get('SKINTEST_COMPONENT')
-    if pkg:
-        import zipfile
-        name = ('x64/' if arch == 'x64' else '') + 'foo_winamp_skins.dll'
-        out = RUNS / f'component-{arch}'
-        shutil.rmtree(out, ignore_errors=True)
-        out.mkdir(parents=True)
-        try:
-            with zipfile.ZipFile(pkg) as z:
-                (out / 'foo_winamp_skins.dll').write_bytes(z.read(name))
-        except (OSError, KeyError, zipfile.BadZipFile) as e:
-            raise SetupError(f'SKINTEST_COMPONENT {pkg}: no {name} ({e})')
-        return out / 'foo_winamp_skins.dll'
+    """The newest build of the component (WSL or VS, as redeploy.bat picks), rebuilt in WSL when the sources are newer."""
     _, _, plat = ARCHS[arch]
     wsl = REPO / 'unix' / f'build-{arch}' / 'foo_winamp_skins.dll'
     cands = [wsl, REPO / 'out' / plat / 'Debug' / 'foo_winamp_skins.dll', REPO / 'out' / plat / 'Release' / 'foo_winamp_skins.dll']
@@ -743,21 +515,13 @@ def store_blob(d):
     return bytes(b)
 
 
-# the modern UI's playlist container ids (src/modern/ui/modern_ui.cpp, find_toggle_target / fallback_playlist_id)
-SKIN_PLAYLIST_IDS = ('pledit', 'pl', 'playlist', 'playlisteditor')
-FALLBACK_PLAYLIST = 'fb2k.playlist'
-
-
-def open_all_template(template, dest, m, skins, sa_mode='1'):
+def open_all_template(template, dest, m, skins):
     """A copy of a modern profile template where every declared window of the skins (the "#container" lines of
     their Winamp capture's plan) is saved as open: the modern UI opens them all at start, as winamp_capture makes
     Winamp do. Test what the skin has, not what happens to open by default."""
     shutil.rmtree(dest, ignore_errors=True)
     shutil.copytree(template, dest)
-    # the visualizer, as winamp_capture sets Wasabi's "Spectrum analyzer mode" (modern_ui.cpp cfg_sa_mode): the
-    # spectrum without tracks ('1'), off with them ('0'; skins with the plan's "#vis_off" clicks start from the
-    # start's template instead and are clicked off: fb2k_capture)
-    store = {'sa_mode': sa_mode}
+    store = {}
     for s in skins:
         pf = CAPTURES / s / 'plan.txt'
         stem = Path(m.get(s, 'file')).stem
@@ -766,84 +530,11 @@ def open_all_template(template, dest, m, skins, sa_mode='1'):
                 f = ln.split('\t')
                 if f[0] == '#container' and len(f) >= 4:
                     store[f'open:{stem}:{f[2]}'] = '1'
-        # No playlist window in the skin: Winamp shows its Playlist Editor in the skin's frame; ours is foobar2000's
-        # playlist in the generic frame (FALLBACK_PLAYLIST), opened when Winamp had its window open.
-        if not any(k.startswith(f'open:{stem}:') and k.split(':')[-1].lower() in SKIN_PLAYLIST_IDS for k in store):
-            wf = CAPTURES / s / 'windows.txt'
-            if wf.exists() and any(len(f) > 2 and PLAYLIST_TITLE.match(f[2]) for f in
-                                   (ln.split('\t') for ln in wf.read_text(encoding='utf-8', errors='replace').splitlines())):
-                store[f'open:{stem}:{FALLBACK_PLAYLIST}'] = '1'
     db = sqlite3.connect(dest / 'config.sqlite')
     db.execute('INSERT OR REPLACE INTO configBlobs(name, value) VALUES(?, ?)', (MODERN_STORE_VAR, store_blob(store)))
     db.commit()
     db.close()
     return dest
-
-
-# The skins the UIs load at start (cfg_skin_path, cfg_modern_skin_path): none in the test profiles. With one saved,
-# foobar2000 first shows that skin (the template's last, e.g. Nokia_3300) until "/winamp_skin:" replaces it.
-SKIN_PATH_VARS = ('cfg_var.28B0B177-A606-48EC-93D5-AAC347F74B47', 'cfg_var.4FDBB154-DE14-4F47-B061-52BFB61509D7')
-
-
-# fallback_skin_path (src/common/guids.h cfg_fallback_skin_path): where a classic skin's missing files come from.
-# Winamp takes them from its own built-in skin: the test profiles get that skin, winamp_default.wsz in
-# skins_classic (the bitmaps built into Winamp's winamp.exe; test data only, never in git or shipped), also tested.
-FALLBACK_SKIN_VAR = 'cfg_var.6A4C81FC-D322-427A-A863-94B298B5D861'
-FALLBACK_SKIN = SKIN_DIRS['classic'] / 'winamp_default.wsz'
-
-
-def fallback_skin():
-    if not FALLBACK_SKIN.exists():
-        raise SetupError(f'no {FALLBACK_SKIN}: Winamp\'s built-in classic skin, the fallback skin of the tests')
-    return FALLBACK_SKIN
-
-
-def no_saved_skin(template):
-    """A profile template as every test run starts it: no skin remembered (the run's is passed on the command line),
-    the fallback skin set."""
-    db = sqlite3.connect(template / 'config.sqlite')
-    db.executemany('DELETE FROM configStrings WHERE name = ?', [(v,) for v in SKIN_PATH_VARS])
-    db.execute('INSERT OR REPLACE INTO configStrings(name, value) VALUES(?, ?)', (FALLBACK_SKIN_VAR, winpath(fallback_skin())))
-    db.commit()
-    db.close()
-
-
-VIS_MODE_VAR = 'cfg_var.D5B14C0F-9F24-4DF7-A5FD-7C9DFDDB4772'  # vis_mode (classic): spectrum 0, oscilloscope 1, off 2
-
-
-def classic_vis_off(template, dest):
-    """A copy of a classic profile template with the visualizer off: the tracks state, as winamp_capture sets
-    Winamp.ini's sa for it (starting a track, the visualizer's animation freezes at any frame when paused)."""
-    shutil.rmtree(dest, ignore_errors=True)
-    shutil.copytree(template, dest)
-    db = sqlite3.connect(dest / 'config.sqlite')
-    db.execute('INSERT OR REPLACE INTO configInts(name, value) VALUES(?, 2)', (VIS_MODE_VAR,))
-    db.commit()
-    db.close()
-    return dest
-
-
-def capture_times(folder):
-    """When winamp_capture took each state's screenshots ("t=HH:MM:SS.mmm"): {"start": the first window's,
-    "tracks": the first tracks-state window's, "<id>:<layout>": that mode capture's}. foobar2000's test clock is
-    set to them (fb2k_capture "#clock" lines), so clocks in skins show the same time."""
-    out = {}
-    for log, state in (('windows.txt', 'start'), ('tracks.txt', 'tracks')):
-        p = folder / log
-        if p.exists():
-            for ln in p.read_text(encoding='utf-8', errors='replace').splitlines():
-                at = next((f[2:] for f in ln.split('\t') if f.startswith('t=')), None)
-                if at:
-                    out[state] = at
-                    break
-    p = folder / 'modes.txt'
-    if p.exists():
-        for ln in p.read_text(encoding='utf-8', errors='replace').splitlines():
-            f = ln.split('\t')
-            at = next((x[2:] for x in f if x.startswith('t=')), None)
-            if len(f) >= 3 and at:
-                out[f'{f[0]}:{f[1]}'] = at
-    return out
 
 
 def fb2k_capture(m, skins, arch, out, clear=True):
@@ -860,15 +551,6 @@ def fb2k_capture(m, skins, arch, out, clear=True):
         pdb = dll.with_suffix('.pdb')
         if pdb.exists():
             shutil.copy2(pdb, d / pdb.name)
-        no_saved_skin(t)
-    # foo_skintest (unix/harness/foo_skintest.cpp): sets up the tracks state
-    helper = REPO / 'unix' / f'build-{arch}' / 'foo_skintest.dll'
-    if not helper.exists() or helper.stat().st_mtime < (REPO / 'unix' / 'harness' / 'foo_skintest.cpp').stat().st_mtime:
-        build('foo_skintest', REPO / 'unix' / f'build-{arch}')
-    for t in templates.values():
-        d = t / comp / 'foo_skintest'
-        d.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(helper, d / helper.name)
     print(f'fb2k {arch}: {dll}', file=sys.stderr)
     if clear:
         shutil.rmtree(out, ignore_errors=True)
@@ -884,16 +566,10 @@ def fb2k_capture(m, skins, arch, out, clear=True):
             pf = CAPTURES / s / 'plan.txt'
             if pf.exists():
                 lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines()
-                          if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t', '#settle_tracks\t', '#tracks_pos\t', '#vis_off\t')))]
-            stem = Path(m.get(s, 'file')).stem
-            lines += [f'#clock\t{stem}\t{state}\t{at}' for state, at in capture_times(CAPTURES / s).items()]
+                          if ln and (not ln.startswith('#') or ln.startswith('#about\t'))]
         plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
-        if kind == 'classic':
-            tmpl, ttmpl = templates[kind], classic_vis_off(templates[kind], out.parent / f'{out.name}-template-tracks')
-        else:
-            tmpl = open_all_template(templates[kind], out.parent / f'{out.name}-template', m, group)
-            ttmpl = open_all_template(templates[kind], out.parent / f'{out.name}-template-tracks', m, group, sa_mode='0')
-        extra = ['--modes', winpath(plan), '--tracks', winpath(TRACKS), '--tracks-profile', winpath(ttmpl)]
+        extra = ['--modes', winpath(plan)]
+        tmpl = templates[kind] if kind == 'classic' else open_all_template(templates[kind], out.parent / f'{out.name}-template', m, group)
         r = run_tool('fb2k_capture', [winpath(install), winpath(tmpl), winpath(out)] + extra + files,
                      timeout=120 + 30 * (len(group) + len(lines)))
         if r is None or r.returncode != 0:
@@ -916,8 +592,10 @@ def fb2k_checks(res, m, skins, arch):
     gate = f'fb2k:{arch}'
     for skin in skins:
         stem = Path(m.get(skin, 'file')).stem
-        ours = all_windows(out / stem, skin)
-        wa = {k: png for k, cls, title, png, state in all_windows(CAPTURES / skin, skin)}
+        ours = read_windows(out / stem)
+        ours += [(k, '', k, png, 'saved') for k, png in read_extra(out / stem).items()]
+        wa = {k: png for k, cls, title, png, state in read_windows(CAPTURES / skin)}
+        wa.update(read_extra(CAPTURES / skin))
         if not ours:
             res.add(skin, gate, '-', 'fail', 'no windows captured in foobar2000', arch=arch)
             continue
@@ -927,18 +605,8 @@ def fb2k_checks(res, m, skins, arch):
                     'golden differences of this skin are reported as info', arch=arch)
         first = len(res.items)
         seen = set()
-        clear_sheets(skin, (gate + ':golden', gate + ':winamp'))
-        idle = {k: p for k, cls, title, p, state in ours if not k.startswith('tracks:')}
-        gdir = FB2K_GOLDENS / arch / skin
-
-        def as_idle(key, png, ref, ref_idle, rects):
-            """A tracks-state window that looks just as it does idle, and so does its reference: the idle
-            window's sheet shows it already (e.g. a Thinger, which shows nothing of the track)."""
-            base = key[len('tracks:'):]
-            return key.startswith('tracks:') and same_picture(png, idle.get(base), rects) and same_picture(ref, ref_idle, rects)
+        anim = animated_masks(skin)
         for key, cls, title, png, state in ours:
-            if state == 'other' and cls == 'tooltips_class32':
-                continue  # the real mouse happened to rest on a window: not part of the test
             if state == 'other':
                 res.add(skin, gate, key, 'fail', f'unexpected window {cls} "{title}" (an error message?)', arch=arch)
                 continue
@@ -946,36 +614,25 @@ def fb2k_checks(res, m, skins, arch):
                 res.add(skin, gate, key, 'fail', f'capture {state}', arch=arch)
                 continue
             seen.add(key)
-            rects = fb2k_masks(m, skin, key)
+            rects = m.masks(skin, 'fb2k', key) + anim.get(key, [])
             tol = int(m.get(skin, 'tolerance.fb2k.' + key, 0))
-            golden = gdir / (fname(key) + '.png')
-            golden_check(res, skin, gate + ':golden', key, png, golden, rects, tol,
-                         sheet=not as_idle(key, png, golden, gdir / (fname(key[len('tracks:'):]) + '.png'), rects), arch=arch)
-            if m.kind(skin) == 'modern' and is_playlist(key, title):
-                # modern playlists: compared with their own accepted capture only; their sheet against Winamp's
-                # playlist goes to diffs/playlists (not a check)
-                if wa.get(key) and not as_idle(key, png, wa[key], wa.get(key[len('tracks:'):]), rects):
-                    playlist_sheet(skin, gate + ':winamp', key, png, wa[key], rects + winamp_only_masks(skin, key, wa[key]))
-                continue
+            golden_check(res, skin, gate + ':golden', key, png, FB2K_GOLDENS / arch / skin / (key + '.png'), rects, tol, arch=arch)
+            if is_playlist(key, title):
+                continue  # compared with its own accepted capture only
             if key in wa and wa[key]:
-                rects = rects + winamp_only_masks(skin, key, wa[key])  # web pages (Winamp's IE, our link), Thinger icons
                 a, b = pngimg.load(wa[key]), pngimg.load(png)
-                pts, counted = pngimg.diff_points(a, b, rects)
-                n = len(pts)
-                dup = n and as_idle(key, png, wa[key], wa.get(key[len('tracks:'):]), rects)
-                sheet = {'sheet': diff_sheet(skin, gate + ':winamp', key, b, a, 'Winamp', rects, pts, counted)} if n and not dup else {}
+                n, counted, _ = pngimg.diff(a, b, rects)
                 score(res, skin, gate + ':winamp', key, n / counted if counted else 0.0, m.get(skin, 'fb2k.' + key),
-                      tol=100.0 * tol / counted if counted else 0.0, arch=arch, winamp=str(wa[key]), image=str(png), **sheet)
-            elif key != 'prefs-about':  # an about page without skin.about.group: Winamp shows none to capture
+                      tol=100.0 * tol / counted if counted else 0.0, arch=arch, winamp=str(wa[key]), image=str(png))
+            elif key != 'about':  # an about page without skin.about.group: Winamp shows none to capture
                 res.add(skin, gate + ':winamp', key, 'info', 'no such window in the Winamp capture', arch=arch, image=str(png))
         if focus:  # inconclusive, not a regression
             for i in res.items[first:]:
                 if i['state'] == 'fail' and i['gate'].endswith(':golden'):
                     i['state'], i['msg'] = 'info', 'inconclusive (no focus): ' + i['msg']
         for key in wa:  # Winamp shows it, foobar2000 doesn't: 100% different until fixed or accepted
-            if key not in seen and not (m.kind(skin) == 'modern' and is_playlist(key)) and key.split(':')[-1] not in WINAMP_OWN:
-                score(res, skin, gate + ':winamp', key, 1.0, m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
-                      **missing_sheet(skin, gate + ':winamp', key, wa[key]))
+            if key not in seen and not is_playlist(key) and key not in WINAMP_OWN:
+                score(res, skin, gate + ':winamp', key, 1.0, m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000')
 
 
 # --- commands ------------------------------------------------------------------------------------------
@@ -1042,15 +699,13 @@ def winamp_capture(m, skins, wait):
         if r is None or r.returncode != 0:
             raise SetupError('modern_harness --modes failed')
         lines = plan.read_text(encoding='utf-8', errors='replace').splitlines()
-    for s in skins:  # classic: windowshade of the main window, equalizer and playlist editor (double-click on the title bar)
+    for s in skins:  # classic: windowshade of the main window and equalizer (double-click on the title bar)
         if m.kind(s) == 'classic':
             stem = Path(m.get(s, 'file')).stem
             lines += [f'{stem}\tmain\tmain\tshade\tmain|main|dblclick|100|5||',
-                      f'{stem}\teq\tWinamp Equalizer\tshade\teq|Winamp Equalizer|dblclick|100|5||',
-                      f'{stem}\tpledit\tWinamp Playlist Editor\tshade\tpledit|Winamp Playlist Editor|dblclick|100|5||',
-                      f'#tracks_pos\t{stem}\t{CLASSIC_TRACKS_POS_MS}']
+                      f'{stem}\teq\tWinamp Equalizer\tshade\teq|Winamp Equalizer|dblclick|100|5||']
     plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
-    args = [winpath(WINAMP), winpath(CAPTURES), '--close-running', '--wait', str(wait), '--modes', winpath(plan), '--tracks', winpath(TRACKS)]
+    args = [winpath(WINAMP), winpath(CAPTURES), '--close-running', '--wait', str(wait), '--modes', winpath(plan)]
     print(f'capturing {len(skins)} skin(s) in Winamp (takes over the desktop)...', file=sys.stderr)
     r = run_tool('winamp_capture', args + [winpath(skin_path(m, s)) for s in skins], timeout=120 + 60 * len(skins))
     if r is None or r.returncode != 0:
@@ -1079,9 +734,9 @@ def cmd_add(args):
     if not args.no_capture:
         winamp_capture(m, names, args.wait)
     # foobar2000 too when its test install is set up (classic skins are checked only there)
-    have_fb2k = fb2k_paths('x64')[0].exists() and not args.no_fb2k
+    have_fb2k = fb2k_paths('x64')[0].exists()
     args.skins, args.fb2k, args.no_batch, args.verbose = names, 'x64' if have_fb2k else None, False, False
-    if not have_fb2k and not args.no_fb2k:
+    if not have_fb2k:
         print('no foobar2000 test install (skintest fb2k-setup): foobar2000 checks skipped', file=sys.stderr)
     rc = cmd_check(args)
     print('review the differences (skintest show <skin>), then: skintest accept ' + ' '.join(names))
@@ -1143,7 +798,6 @@ def cmd_accept(args):
             for i in mine:
                 if i['gate'] == 'golden' and i.get('image') and Path(i['image']).exists():
                     shutil.copy2(i['image'], d / Path(i['image']).name)
-            clear_sheets(skin, ('golden',))
             done.append('golden')
         if 'winamp' in gates and any(i['gate'] == 'winamp' for i in mine):
             for k in m.keys(skin, 'winamp.'):
@@ -1162,12 +816,11 @@ def cmd_accept(args):
             worst = {}
             for arch in {i['arch'] for i in mine if i.get('arch')}:  # replaced, not added to: no stale windows
                 shutil.rmtree(FB2K_GOLDENS / arch / skin, ignore_errors=True)
-                clear_sheets(skin, (f'fb2k:{arch}:golden',))
             for i in mine:
                 if i['gate'].endswith(':golden') and i.get('image') and Path(i['image']).exists():
                     d = FB2K_GOLDENS / i['arch'] / skin
                     d.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(i['image'], d / (fname(i['key']) + '.png'))
+                    shutil.copy2(i['image'], d / (i['key'] + '.png'))
                 elif i['gate'].endswith(':winamp') and 'share' in i:
                     worst[i['key']] = max(worst.get(i['key'], 0.0), i['share'])
             if worst:
@@ -1203,14 +856,8 @@ def cmd_show(args):
             print(f"{i['gate']} {i['key']}: {i['msg'] or i['state']} (no images)")
             continue
         a, b = pngimg.load(ref), pngimg.load(img)
-        # the masks the check used
-        g, key = i['gate'], i['key']
-        if g.startswith('fb2k'):
-            rects = fb2k_masks(m, args.skin, key) + (winamp_only_masks(args.skin, key, ref) if g.endswith('winamp') else [])
-        elif g == 'golden':
-            rects = m.masks(args.skin, 'golden', key)
-        else:
-            rects = m.masks(args.skin, 'winamp', key) + animated_masks(args.skin).get(key, []) + winamp_only_masks(args.skin, key, ref)
+        gate = 'fb2k' if i['gate'].startswith('fb2k') else 'winamp'
+        rects = m.masks(args.skin, gate, i['key']) + (animated_masks(args.skin).get(i['key'], []) if gate == 'fb2k' else [])
         _, _, boxes = pngimg.diff(a, b, rects)
         what = 'golden' if i['gate'].endswith('golden') else 'Winamp'
         print(f"{i['gate']} {i['key']}: {i['msg']}")
@@ -1218,7 +865,7 @@ def cmd_show(args):
             w = x1 - x0 + 9
             scale = max(1, min(8, 480 // max(1, w)))
             cw, ch, cp = pngimg.crop_pair(a, b, (x0, y0, x1, y1), scale)
-            p = out / f"{args.skin}_{i['gate'].replace(':', '-')}_{fname(i['key'])}_{k}.png"
+            p = out / f"{args.skin}_{i['gate'].replace(':', '-')}_{i['key']}_{k}.png"
             pngimg.save(p, cw, ch, cp)
             print(f'  {x0},{y0}-{x1},{y1} ({px} px): {p}  ({what} above, ours below, x{scale})')
             n += 1
@@ -1253,14 +900,16 @@ def cmd_stabilize(args):
     changed = 0
     for skin in skins:
         stem = Path(m.get(skin, 'file')).stem
-        first = {key: png for key, cls, title, png, state in all_windows(runs[0] / stem, skin) if png}
+        first = {key: png for key, cls, title, png, state in read_windows(runs[0] / stem) if png}
+        first.update(read_extra(runs[0] / stem))
         for key, png in first.items():
-            old_rects = set(fb2k_masks(m, skin, key))
+            old_rects = set(m.masks(skin, 'fb2k', key)) | set(animated_masks(skin).get(key, []))
             old_tol = int(m.get(skin, 'tolerance.fb2k.' + key, 0))
             boxes, worst = [], 0
             a = pngimg.load(png)
             for other in runs[1:]:
-                pngs = {k2: p2 for k2, c2, t2, p2, st2 in all_windows(other / stem, skin) if p2}
+                pngs = {k2: p2 for k2, c2, t2, p2, st2 in read_windows(other / stem) if p2}
+                pngs.update(read_extra(other / stem))
                 if key in pngs:
                     n, _, bx = pngimg.diff(a, pngimg.load(pngs[key]), sorted(old_rects))
                     boxes += bx
@@ -1280,21 +929,6 @@ def cmd_stabilize(args):
     m.save()
     print(f'{changed} window(s) masked or given a tolerance; then: skintest fb2k both ... and accept --gate fb2k')
     return 0
-
-
-def winamp_ini():
-    """[Winamp] of the portable Winamp's Settings.clean (what every Winamp capture starts from)."""
-    p = WINAMP / 'Settings.clean' / 'Winamp.ini'
-    out, sec = {}, ''
-    if p.exists():
-        for line in p.read_text(encoding='utf-8', errors='replace').splitlines():
-            line = line.strip()
-            if line.startswith('['):
-                sec = line
-            elif sec == '[Winamp]' and '=' in line:
-                k, _, val = line.partition('=')
-                out[k.strip()] = val.strip()
-    return out
 
 
 def cmd_fb2k_setup(args):
@@ -1325,24 +959,6 @@ def cmd_fb2k_setup(args):
             db = sqlite3.connect(t / 'config.sqlite')
             db.execute('INSERT OR REPLACE INTO configBlobs(name, value) VALUES(?, ?)', (FB2K_UI_VAR, uuid.UUID(UI_GUIDS[kind]).bytes_le))
             db.execute('DELETE FROM configBlobs WHERE name = ?', (MODERN_STORE_VAR,))
-            # as Winamp's tests: the song title stands still (autoscroll off; Winamp: autoscrollname=0) and the
-            # title formats are the defaults (Winamp's own)
-            db.execute('INSERT OR REPLACE INTO configInts(name, value) VALUES(?, 0)', (AUTOSCROLL_VAR,))
-            for var in FORMAT_VARS:
-                for table in ('configStrings', 'configBlobs'):
-                    db.execute(f'DELETE FROM {table} WHERE name = ?', (var,))
-            if MAIN_TITLE_FORMAT[kind]:
-                db.execute('INSERT OR REPLACE INTO configStrings(name, value) VALUES(?, ?)', (FORMAT_VARS[0], MAIN_TITLE_FORMAT[kind]))
-            ini = winamp_ini()
-            for var, key, conv in WINAMP_SETTINGS:
-                if key in ini:
-                    db.execute('INSERT OR REPLACE INTO configInts(name, value) VALUES(?, ?)', (var, conv(ini[key])))
-            db.execute('INSERT OR REPLACE INTO configStrings(name, value) VALUES(?, ?)', (PL_FONT_VAR, ini.get('playlist_custom_font', 'Arial')))
-            db.execute('INSERT OR REPLACE INTO configStrings(name, value) VALUES(?, ?)', (EQ_VALUES_VAR, eq_values(ini)))
-            db.execute('INSERT OR REPLACE INTO configInts(name, value) VALUES(?, 1)', (PL_FONT_SMOOTH_VAR,))
-            # Winamp's volume (0..255) in foobar2000 through our slider curve (player::slider_to_db: 10 log2(slider))
-            vol = int(ini.get('volume', 200)) / 255.0
-            db.execute("UPDATE configReals SET value = ? WHERE name LIKE 'core.output.%volume'", (max(-100.0, 10 * math.log2(vol)) if vol > 0 else -100.0,))
             db.commit()
             db.close()
             (t / comp / 'foo_winamp_skins').mkdir(parents=True)
@@ -1365,13 +981,12 @@ def main():
     p.add_argument('-v', '--verbose', action='store_true')
     p = sub.add_parser('add', help='capture skins in Winamp and add them as pending')
     p.add_argument('skins', nargs='+')
-    p.add_argument('--wait', type=float, default=1, help="seconds after the start where the plan has no measure (#settle)")
+    p.add_argument('--wait', type=float, default=4)
     p.add_argument('--no-capture', action='store_true', help='use the existing Winamp capture')
-    p.add_argument('--no-fb2k', action='store_true', help='skip the foobar2000 checks (e.g. while the DLL is older than src/)')
     p = sub.add_parser('recapture', help='capture skins in Winamp again')
     p.add_argument('skins', nargs='*')
     p.add_argument('--plan-only', action='store_true', help='only refresh the "#" lines of the stored plans (no Winamp run)')
-    p.add_argument('--wait', type=float, default=1, help="seconds after the start where the plan has no measure (#settle)")
+    p.add_argument('--wait', type=float, default=4)
     p = sub.add_parser('accept', help="make the last run's results the expected ones")
     p.add_argument('skins', nargs='*')
     p.add_argument('--all', action='store_true')
