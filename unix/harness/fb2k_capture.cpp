@@ -360,7 +360,24 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                     ok = false;
                     break;
                 }
+                const bool last = &st == &m.steps.back();
+                // last step: the entry's window, which must change (shown, or another window or size); else the window the
+                // next step clicks, which must be there
+                const PlanStep* next = last ? nullptr : &st + 1;
+                const std::wstring& id = last ? m.id : next->id;
+                const std::wstring& name = last ? m.name : next->name;
+                const HWND before = find_window(pid, id, name);
+                RECT rb{};
+                if (before) GetWindowRect(before, &rb);
                 post_click(w, st);
+                // the window the click leads to changed first, then the step's settle time
+                for (int i = 0; i < 60; ++i) { // 3 s at most
+                    const HWND now = find_window(pid, id, name);
+                    RECT rn{};
+                    if (now) GetWindowRect(now, &rn);
+                    if (now && (!last || now != before || rn.right - rn.left != rb.right - rb.left || rn.bottom - rn.top != rb.bottom - rb.top)) break;
+                    Sleep(50);
+                }
                 Sleep(static_cast<DWORD>(st.settle_ms));
                 dirty.insert(st.id);
                 if (!st.target.empty()) dirty.insert(st.target);

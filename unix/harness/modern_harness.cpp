@@ -890,11 +890,11 @@ int quiet_after(Engine& e, int horizon_ms = 10000) {
     return last > horizon_ms - 1000 ? -1 : last;
 }
 
-// How long the capture tools wait before capturing: until the windows stop changing, plus a second (an endless
-// animation counts as none: it's masked).
+// How long the capture tools wait before capturing: until the windows stop changing, plus 0.1 s (an
+// endless animation counts as none: it's masked).
 int settle_wait(Engine& e) {
     const int q = quiet_after(e);
-    return (q < 0 ? 0 : q) + 1000;
+    return (q < 0 ? 0 : q) + 100;
 }
 
 struct Probe {
@@ -1021,7 +1021,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             }
                             seen.insert(id + ":" + lay);
                             const std::vector<int> waits = Probe().settle(path, s2);
-                            for (size_t k = 0; k < s2.size(); ++k) s2[k].settle_ms = k + 1 < waits.size() ? waits[k + 1] : 1000;
+                            for (size_t k = 0; k < s2.size(); ++k) s2[k].settle_ms = k + 1 < waits.size() ? waits[k + 1] : 100;
                             std::string txt;
                             for (const auto& x : s2) txt += (txt.empty() ? "" : ";") + x.text();
                             out << narrow(name) << '\t' << id << '\t' << narrow(names_of[id]) << '\t' << lay << '\t' << txt << "\r\n";

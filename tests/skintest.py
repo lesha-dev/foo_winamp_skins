@@ -390,7 +390,7 @@ def harness_checks(res, m, skins, batch=True):
         golden_check(res, skin, 'golden', key, ours_png, GOLDENS / skin / ours_png.name)
         if not wa:  # a layout Winamp has no capture of: regression (golden) only
             continue
-        rects = m.masks(skin, 'winamp', key)
+        rects = m.masks(skin, 'winamp', key) + animated_masks(skin).get(key, [])
         extra = {}
         if rects or share > 0:
             a, b = pngimg.load(winamp_png), pngimg.load(ours_png)
@@ -542,9 +542,10 @@ def is_playlist(key, title=''):
 
 
 def animated_masks(skin):
-    """Looping animations of the skin (the "#animated" lines of its plan) as {fb2k window key: [rects]}: masked in
-    foobar2000 comparisons, where real time catches them at any frame. Keys: the window's title as fb2k_capture
-    names it ("main" for the main window) and "<id>:<layout>" for mode captures."""
+    """Looping animations of the skin (the "#animated" lines of its plan) as {window key: [rects]}: masked in
+    comparisons with Winamp and in foobar2000 ones, where real time catches them at any frame. Keys: the window's
+    title as fb2k_capture names it ("main" for the main window), the container id (the harness's key for a window
+    in its start layout) and "<id>:<layout>" for mode captures."""
     pf = CAPTURES / skin / 'plan.txt'
     if not pf.exists():
         return {}
@@ -557,7 +558,7 @@ def animated_masks(skin):
             anim.append((f[2], f[3], tuple(int(v) for v in f[4].split(','))))
     out = {}
     for cid, layout, rect in anim:
-        for key in ('main' if cid.lower() == 'main' else window_key('', names.get(cid, cid), 0), f'{cid}:{layout}'):
+        for key in {'main' if cid.lower() == 'main' else window_key('', names.get(cid, cid), 0), cid, f'{cid}:{layout}'}:
             out.setdefault(key, []).append(rect)
             if ':' not in key:
                 out.setdefault('tracks:' + key, []).append(rect)
