@@ -989,9 +989,11 @@ private:
         return pos;
     }
     int m_shown_pos = -1;
+    // As gen_ff (Winamp2FrontEnd::getLength): Wasabi gets whole seconds (IPC_GETOUTPUTTIME 1, GetLength() / 1000)
+    // and multiplies them by 1000, for the seek bar, getPlayItemLength, time remaining...
     int length_ms() override {
         const double len = playback_control::get()->playback_get_length();
-        return len > 0 ? int(len * 1000) : -1;
+        return len > 0 ? int(len) * 1000 : -1;
     }
     std::wstring format(const char* script) {
         pfc::string8 out;
