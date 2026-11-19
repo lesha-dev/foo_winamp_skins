@@ -944,7 +944,8 @@ bool Slider::apply_param(const std::string& n, const std::string& v) {
         static const char* const known[] = {"volume", "pan", "seek", "eq_band", "eq_preamp"};
         if (!action.empty() && std::none_of(std::begin(known), std::end(known), [&](const char* k) { return action == k; }))
             unsupported_value(n, v);
-        if (action == "pan") { low = -127; high = 127; }
+        // SPanBar keeps PSliderWnd's 0..255 limits and holds pan + 127 (hot position 127).
+        if (action == "pan") { low = 0; high = 255; }
         if (action == "eq_band" || action == "eq_preamp") { low = -127; high = 127; vertical = true; }
     } else if (n == "param") param = v;
     else if (n == "hotpos") { has_hot = true; hot_pos = parse_int(v); }
@@ -1042,11 +1043,11 @@ void Slider::set_position(int pos, bool from_user) {
     if (action == "volume") h.set_volume(pos);
     else if (action == "pan") {
         // As the classic sliders: near the center snaps to it (Shift: no snap).
-        if (GetKeyState(VK_SHIFT) >= 0 && std::abs(pos) * 100 < h.balance_snap() * 127) {
-            pos = position = 0;
+        if (GetKeyState(VK_SHIFT) >= 0 && std::abs(pos - 127) * 100 < h.balance_snap() * 127) {
+            pos = position = 127;
             invalidate();
         }
-        h.set_balance(pos);
+        h.set_balance(std::clamp(pos - 127, -127, 127));
     }
     else if (action == "eq_preamp" || (action == "eq_band" && to_lower(param) == "preamp")) h.set_eq_preamp(pos);
     else if (action == "eq_band") h.set_eq_band(parse_int(param, 1) - 1, pos);
@@ -1059,7 +1060,7 @@ void Slider::sync_from_player() {
     if (!cfgattrib.empty()) {
         if (!m_engine->cfg_get(cfgattrib, v)) return;
     } else if (action == "volume") v = h.volume();
-    else if (action == "pan") v = h.balance();
+    else if (action == "pan") v = h.balance() + 127;
     else if (action == "seek") {
         // As Winamp's seeker: hidden while there's nothing to seek (stopped, or no length).
         const int len = h.length_ms();
