@@ -641,13 +641,15 @@ SKIN_PLAYLIST_IDS = ('pledit', 'pl', 'playlist', 'playlisteditor')
 FALLBACK_PLAYLIST = 'fb2k.playlist'
 
 
-def open_all_template(template, dest, m, skins):
+def open_all_template(template, dest, m, skins, sa_mode='1'):
     """A copy of a modern profile template where every declared window of the skins (the "#container" lines of
     their Winamp capture's plan) is saved as open: the modern UI opens them all at start, as winamp_capture makes
     Winamp do. Test what the skin has, not what happens to open by default."""
     shutil.rmtree(dest, ignore_errors=True)
     shutil.copytree(template, dest)
-    store = {}
+    # the visualizer, as winamp_capture sets Wasabi's "Spectrum analyzer mode" (modern_ui.cpp cfg_sa_mode): the
+    # spectrum without tracks ('1'), off with them ('0')
+    store = {'sa_mode': sa_mode}
     for s in skins:
         pf = CAPTURES / s / 'plan.txt'
         stem = Path(m.get(s, 'file')).stem
@@ -665,6 +667,21 @@ def open_all_template(template, dest, m, skins):
                 store[f'open:{stem}:{FALLBACK_PLAYLIST}'] = '1'
     db = sqlite3.connect(dest / 'config.sqlite')
     db.execute('INSERT OR REPLACE INTO configBlobs(name, value) VALUES(?, ?)', (MODERN_STORE_VAR, store_blob(store)))
+    db.commit()
+    db.close()
+    return dest
+
+
+VIS_MODE_VAR = 'cfg_var.D5B14C0F-9F24-4DF7-A5FD-7C9DFDDB4772'  # vis_mode (classic): spectrum 0, oscilloscope 1, off 2
+
+
+def classic_vis_off(template, dest):
+    """A copy of a classic profile template with the visualizer off: the tracks state, as winamp_capture sets
+    Winamp.ini's sa for it (starting a track, the visualizer's animation freezes at any frame when paused)."""
+    shutil.rmtree(dest, ignore_errors=True)
+    shutil.copytree(template, dest)
+    db = sqlite3.connect(dest / 'config.sqlite')
+    db.execute('INSERT OR REPLACE INTO configInts(name, value) VALUES(?, 2)', (VIS_MODE_VAR,))
     db.commit()
     db.close()
     return dest
@@ -709,8 +726,12 @@ def fb2k_capture(m, skins, arch, out, clear=True):
                 lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines()
                           if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t', '#settle_tracks\t')))]
         plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
-        extra = ['--modes', winpath(plan), '--tracks', winpath(TRACKS)]
-        tmpl = templates[kind] if kind == 'classic' else open_all_template(templates[kind], out.parent / f'{out.name}-template', m, group)
+        if kind == 'classic':
+            tmpl, ttmpl = templates[kind], classic_vis_off(templates[kind], out.parent / f'{out.name}-template-tracks')
+        else:
+            tmpl = open_all_template(templates[kind], out.parent / f'{out.name}-template', m, group)
+            ttmpl = open_all_template(templates[kind], out.parent / f'{out.name}-template-tracks', m, group, sa_mode='0')
+        extra = ['--modes', winpath(plan), '--tracks', winpath(TRACKS), '--tracks-profile', winpath(ttmpl)]
         r = run_tool('fb2k_capture', [winpath(install), winpath(tmpl), winpath(out)] + extra + files,
                      timeout=120 + 30 * (len(group) + len(lines)))
         if r is None or r.returncode != 0:

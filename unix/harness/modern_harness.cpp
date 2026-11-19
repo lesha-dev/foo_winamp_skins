@@ -85,6 +85,17 @@ public:
         return it == store.end() ? d : it->second;
     }
     void set_private(const std::wstring& s, const std::wstring& k, const std::wstring& v) override { store[s + L"/" + k] = v; }
+    // Wasabi's "Spectrum analyzer mode": the spectrum, as the capture tools start Winamp and foobar2000 without
+    // tracks (SA=0 off, 2 oscilloscope); the tracks state has it off
+    int sa_mode = 1;
+    bool cfg_attrib(const std::string& key, int& v) override {
+        if (key != cfg_sa_mode) return false;
+        v = sa_mode;
+        return true;
+    }
+    void set_cfg_attrib(const std::string& key, int v) override {
+        if (key == cfg_sa_mode) sa_mode = v;
+    }
     void log(const std::string& m) override { log_lines.push_back(m); }
     // SWITCH and TOGGLE as the real UI does them (the rest are player actions: ignored)
     Engine* engine = nullptr;
@@ -152,6 +163,7 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
     // TITLE=<text>: the playing title. WORKAREA=<w>x<h>: the primary work area (skins size to it).
     if (getenv("IDLE")) host.idle = true; // IDLE=1: nothing loaded, as in the Winamp captures
     if (const char* st = getenv("STATUS")) host.status = atoi(st); // STATUS=0/1/3: stopped, playing, paused
+    if (const char* sa = getenv("SA")) host.sa_mode = atoi(sa);     // SA=0/1/2: the visualizer off, spectrum, oscilloscope
     if (const char* t = getenv("TITLE")) host.title_text = widen(t);
     if (const char* ps = getenv("POS")) host.pos_ms = atoi(ps); // POS=<ms>, LEN=<ms>: playback position and length
     if (const char* ls = getenv("LEN")) host.len_ms = atoi(ls);
@@ -958,6 +970,7 @@ struct Probe {
     // settle_wait after it's reached.
     int settle_tracks(const std::wstring& path) {
         settle(path, {});
+        host.sa_mode = 0; // the visualizer off in the tracks state, as the capture tools set it
         host.idle = false;
         host.status = 1;
         host.pos_ms = 0;

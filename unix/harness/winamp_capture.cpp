@@ -239,15 +239,40 @@ static void open_all(const fs::path& settings, const fs::path& skin_src) {
     o << d;
 }
 
+// A global Wasabi setting in studio.xnf (the "{00000000-...}" section): key="value", replaced or added.
+static void set_xnf_value(const fs::path& xnf, const std::string& key, const std::string& value) {
+    std::ifstream in(xnf, std::ios::binary);
+    std::string d((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    const std::string sec = "<section name=\"{00000000-0000-0000-0000-000000000000}\">", entry = "<entry name=\"" + key + "\" value=\"";
+    const size_t s = d.find(sec);
+    if (s == std::string::npos) return;
+    if (const size_t e = d.find(entry, s); e != std::string::npos) {
+        const size_t v = e + entry.size();
+        d.replace(v, d.find('"', v) - v, value);
+    } else {
+        const size_t line = d.find('\n', s) + 1;
+        d.insert(line, "      " + entry + value + "\" />\r\n");
+    }
+    std::ofstream o(xnf, std::ios::binary | std::ios::trunc);
+    o << d;
+}
+
 // The fresh Settings for a capture: every declared window of the skin open, Winamp's own Media Library, Video and
 // AVS closed (they aren't tested, and foobar2000 doesn't open its elements for them at start: the skin's buttons
 // for them are lit the same way in both), the title standing still (foobar2000's tests: the same).
-static void prepare_settings(const fs::path& settings, const fs::path& skin_src) {
+// tracks: for the tracks state (the visualizer off).
+static void prepare_settings(const fs::path& settings, const fs::path& skin_src, bool tracks = false) {
     open_all(settings, skin_src);
     set_ini_value(settings / L"Plugins" / L"gen_ml.ini", "gen_ml_config", "visible", "0");
     set_winamp_value(settings / L"Winamp.ini", "video_open", "0");
     set_winamp_value(settings / L"Winamp.ini", "visplugin_autoexec", "0");
     set_winamp_value(settings / L"Winamp.ini", "autoscrollname", "0");
+    // The visualizer (foobar2000's test profiles the same): the spectrum without tracks, off with them: starting a
+    // track it plays a loading animation that the paused tracks state freezes at any frame. Modern skins follow
+    // Wasabi's own setting, classic ones Winamp.ini's sa.
+    set_xnf_value(settings / L"studio.xnf", "Spectrum analyzer mode", tracks ? "0" : "1");
+    set_winamp_value(settings / L"Winamp.ini", "sa", tracks ? "0" : "1");
 }
 
 // Winamp's start-up prompts that would block it (e.g. ml_pmp asking whether a removable drive is a portable
@@ -286,14 +311,14 @@ static void wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_src, int 
 }
 
 // Settings restored, the skin selected, Winamp started and given the skin's settle time (start_wait).
-static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms, PROCESS_INFORMATION& pi) {
+static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms, PROCESS_INFORMATION& pi, bool tracks = false) {
     if (!wait_for_no_winamp()) return false;
     const fs::path settings = winamp / L"Settings", clean = winamp / L"Settings.clean";
     std::error_code ec;
     fs::remove_all(settings, ec);
     fs::copy(clean, settings, fs::copy_options::recursive, ec);
     if (ec) { fwprintf(stderr, L"%ls: can't restore Settings\n", skin_src.filename().c_str()); return false; }
-    prepare_settings(settings, skin_src);
+    prepare_settings(settings, skin_src, tracks);
     const fs::path skin_dst = winamp / L"Skins" / skin_src.filename();
     if (!fs::equivalent(skin_src, skin_dst, ec)) fs::copy_file(skin_src, skin_dst, fs::copy_options::overwrite_existing, ec);
     if (!set_skin(settings / L"Winamp.ini", skin_src.filename().wstring())) {
@@ -455,7 +480,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     if (files.size() < 4) { fwprintf(stderr, L"fewer than 4 .mp3 files in %ls\n", g_tracks.c_str()); return; }
     files.resize(4);
     PROCESS_INFORMATION pi;
-    if (!launch(winamp, skin_src, wait_ms, pi)) return;
+    if (!launch(winamp, skin_src, wait_ms, pi, true)) return;
     HWND main = winamp_main(pi.dwProcessId);
     if (!main) { quit(pi); return; }
     // four tracks, the third playing, paused (straight away: barely a sound) at 0:05

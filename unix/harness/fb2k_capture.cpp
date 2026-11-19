@@ -1,7 +1,8 @@
 // Development tool (not shipped): runs a portable foobar2000 once per skin and saves the windows of
 // foo_winamp_skins as PNGs, for comparison with Winamp's (winamp_capture) and with earlier runs.
 //
-//   fb2k_capture.exe <fb2k_dir> <profile_template> <out_dir> [--wait secs] [--modes plan.txt] [--tracks folder] skin ...
+//   fb2k_capture.exe <fb2k_dir> <profile_template> <out_dir> [--wait secs] [--modes plan.txt] [--tracks folder]
+//                    [--tracks-profile template] skin ...
 //
 // <fb2k_dir> must be a portable install (portable_mode_enabled) used only for tests: before each skin its
 // profile folder is replaced by a copy of <profile_template> (which selects the UI, Winamp Skins or Winamp
@@ -326,6 +327,7 @@ void capture_windows(PROCESS_INFORMATION& pi, const fs::path& out, const std::ws
 
 std::map<std::wstring, std::vector<PlanEntry>> g_plan; // --modes, by skin file stem
 std::wstring g_tracks;                                 // --tracks: folder of test tracks (foo_skintest)
+fs::path g_tracks_profile; // --tracks-profile: the profile template for the tracks state (else the main one)
 std::set<std::wstring> g_about; // the plan's "#about<TAB>skin" lines: skins declaring skin.about.group
 
 bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, const fs::path& out_root, int wait_ms) {
@@ -425,7 +427,8 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     int tn = 0, tsaved = 0;
     if (!g_tracks.empty()) {
         l = std::make_unique<Launched>();
-        if (!launch(fb2k, tmpl, skin, wait_ms, *l, L" \"/skintest_tracks:" + g_tracks + L"\"")) return false;
+        if (!launch(fb2k, g_tracks_profile.empty() ? tmpl : g_tracks_profile, skin, wait_ms, *l, L" \"/skintest_tracks:" + g_tracks + L"\""))
+            return false;
         ++launches;
         const std::wstring ev_name = L"Local\\skintest_tracks_" + std::to_wstring(l->pi.dwProcessId);
         HANDLE ev = nullptr;
@@ -454,7 +457,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 5) {
-        fwprintf(stderr, L"usage: fb2k_capture <fb2k_dir> <profile_template> <out_dir> [--wait secs] [--modes plan.txt] [--tracks folder] skin ...\n");
+        fwprintf(stderr, L"usage: fb2k_capture <fb2k_dir> <profile_template> <out_dir> [--wait secs] [--modes plan.txt] [--tracks folder] [--tracks-profile template] skin ...\n");
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -466,6 +469,7 @@ int wmain(int argc, wchar_t** argv) {
         const std::wstring a = argv[i];
         if (a == L"--wait" && i + 1 < argc) wait_ms = int(_wtof(argv[++i]) * 1000);
         else if (a == L"--tracks" && i + 1 < argc) g_tracks = fs::absolute(argv[++i]).wstring();
+        else if (a == L"--tracks-profile" && i + 1 < argc) g_tracks_profile = fs::absolute(argv[++i]);
         else if (a == L"--modes" && i + 1 < argc) {
             g_plan = read_plan(argv[++i]);
             g_settle = read_settle(argv[i]);

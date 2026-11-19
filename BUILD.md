@@ -99,6 +99,10 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
 - Captures and harness renders keep their transparency, and comparisons count alpha (premultiplied colour and
   alpha, each channel within 24): window shapes, holes and edges are compared too. Sheets and `show` crops show
   transparency over a gray checkerboard.
+- The visualizer: the spectrum without tracks, off in the tracks state (starting a track it plays a loading animation
+  that the paused state freezes at any frame). Winamp: `studio.xnf` "Spectrum analyzer mode" (modern skins) and
+  `Winamp.ini` `sa` (classic); foobar2000: a second profile for the tracks state (`fb2k_capture --tracks-profile`)
+  with our `sa_mode` / `vis_mode` off; the harness: `SA=` (default spectrum).
 - Media Library, Video and AVS windows (Winamp's own, or a skin's frame titled for them) are not tested: Winamp
   starts with them closed (as foobar2000, so the skins' buttons for them match), and the capture tools list any shown in `windows.txt` as `skipped` without a screenshot, the harness doesn't render them.
 - Every check that finds a window differing from its golden or from Winamp writes a sheet, current | reference |
