@@ -258,11 +258,40 @@ static void set_xnf_value(const fs::path& xnf, const std::string& key, const std
     o << d;
 }
 
+// studio.xnf without the windows Wasabi saved per skin ('<section name="Skin:...">': positions, sizes, layouts):
+// every skin starts with its own defaults, as foobar2000's test profiles start without our saved skin state.
+static void clear_skin_state(const fs::path& xnf) {
+    std::ifstream in(xnf, std::ios::binary);
+    std::string d((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    const std::string open = "<section name=\"Skin:", sec = "<section", close = "</section>";
+    for (size_t s; (s = d.find(open)) != std::string::npos;) {
+        size_t p = s + open.size();
+        int depth = 1;
+        while (depth > 0) {
+            const size_t o = d.find(sec, p), c = d.find(close, p);
+            if (c == std::string::npos) return; // malformed: leave it
+            if (o != std::string::npos && o < c) {
+                ++depth;
+                p = o + sec.size();
+            } else {
+                --depth;
+                p = c + close.size();
+            }
+        }
+        const size_t from = d.rfind('\n', s) + 1, to = d.find('\n', p);
+        d.erase(from, (to == std::string::npos ? d.size() : to + 1) - from);
+    }
+    std::ofstream o(xnf, std::ios::binary | std::ios::trunc);
+    o << d;
+}
+
 // The fresh Settings for a capture: every declared window of the skin open, Winamp's own Media Library, Video and
 // AVS closed (they aren't tested, and foobar2000 doesn't open its elements for them at start: the skin's buttons
 // for them are lit the same way in both), the title standing still (foobar2000's tests: the same).
 // tracks: for the tracks state (the visualizer off).
 static void prepare_settings(const fs::path& settings, const fs::path& skin_src, bool tracks = false) {
+    clear_skin_state(settings / L"studio.xnf");
     open_all(settings, skin_src);
     set_ini_value(settings / L"Plugins" / L"gen_ml.ini", "gen_ml_config", "visible", "0");
     set_winamp_value(settings / L"Winamp.ini", "video_open", "0");
