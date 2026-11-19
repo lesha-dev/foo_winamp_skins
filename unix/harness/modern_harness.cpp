@@ -902,14 +902,21 @@ int settle_wait(Engine& e) {
 struct Probe {
     FakeHost host;
     std::unique_ptr<Engine> e;
-    // a fresh engine with the steps done; false if a step's window or object isn't there
-    bool run(const std::wstring& path, const std::vector<PlanStep>& steps) {
+    // Started as the capture tools start a skin: every declared window open (Winamp's saved "activated" windows,
+    // our saved open windows), Media Library, Video and AVS aside.
+    void start(const std::wstring& path) {
         host.idle = true;
         host.quiet = true;
         e = std::make_unique<Engine>(host, SkinData::load(path));
         host.engine = e.get();
         e->use_simulated_clock();
         e->start();
+        for (const auto& c : e->containers())
+            if (!c->dynamic && !c->layouts.empty() && !c->visible && !is_untested_container(*c)) c->show();
+    }
+    // a fresh engine with the steps done; false if a step's window or object isn't there
+    bool run(const std::wstring& path, const std::vector<PlanStep>& steps) {
+        start(path);
         run_for(*e, 0.5, true);
         for (const PlanStep& st : steps) {
             if (!step(st)) return false;
@@ -936,12 +943,7 @@ struct Probe {
     }
     // settle_wait after the start (first) and after each step, in a fresh engine.
     std::vector<int> settle(const std::wstring& path, const std::vector<PlanStep>& steps) {
-        host.idle = true;
-        host.quiet = true;
-        e = std::make_unique<Engine>(host, SkinData::load(path));
-        host.engine = e.get();
-        e->use_simulated_clock();
-        e->start();
+        start(path);
         std::vector<int> out{settle_wait(*e)};
         for (const PlanStep& st : steps) {
             if (!step(st)) break;
