@@ -161,8 +161,13 @@ inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::f
         wc.lpszClassName = L"skintest_backdrop";
         return RegisterClassW(&wc);
     }();
-    HWND bd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, MAKEINTATOM(cls), L"", WS_POPUP, r.left, r.top, w, h,
-                              nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    // the backdrop 1 px wider on each side: its corner shows only the backdrop, so a shot waits until the screen
+    // shows the new colour there (painted and composited), not a fixed time
+    const RECT ro{r.left - 1, r.top - 1, r.right + 1, r.bottom + 1};
+    const POINT corner{ro.left, ro.top};
+    const bool checkable = MonitorFromPoint(corner, MONITOR_DEFAULTTONULL) != nullptr;
+    HWND bd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, MAKEINTATOM(cls), L"", WS_POPUP, ro.left, ro.top, w + 2,
+                              h + 2, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!bd) return {};
     struct Cleared {
         HWND h;
@@ -174,7 +179,7 @@ inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::f
         RECT r;
         const std::function<bool(HWND)>* keep;
         std::vector<Cleared> cleared;
-    } ctx{hwnd, 0, r, &keep, {}};
+    } ctx{hwnd, 0, ro, &keep, {}};
     GetWindowThreadProcessId(hwnd, &ctx.pid);
     EnumWindows([](HWND h, LPARAM lp) -> BOOL {
         auto& c = *reinterpret_cast<Ctx*>(lp);
@@ -195,7 +200,7 @@ inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::f
     const bool was_topmost = (GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
     SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     SetWindowLongPtrW(bd, GWLP_USERDATA, RGB(0, 0, 0));
-    SetWindowPos(bd, hwnd, r.left, r.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetWindowPos(bd, hwnd, ro.left, ro.top, w + 2, h + 2, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     HDC screen = GetDC(nullptr);
     std::vector<BYTE> black, white;
     auto shot = [&](COLORREF c, std::vector<BYTE>& px) {
@@ -204,6 +209,7 @@ inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::f
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
         compositor_flush();
+        for (int i = 0; checkable && i < 50 && (GetPixel(screen, corner.x, corner.y) & 0xFFFFFF) != c; ++i) compositor_flush();
         return grab_screen(screen, r, px);
     };
     const bool ok = shot(RGB(0, 0, 0), black) && shot(RGB(255, 255, 255), white);

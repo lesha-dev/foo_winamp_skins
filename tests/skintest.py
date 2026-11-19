@@ -48,7 +48,7 @@ GOLDENS = DATA / 'goldens'
 FB2K_GOLDENS = DATA / 'fb2k_goldens'
 RUNS = DATA / 'runs'
 LAST = RUNS / 'last.json'
-DIFFS = RUNS / 'diffs'  # <skin>/<gate>_<window>.png: current | reference | difference, only where they differ
+DIFFS = RUNS / 'diffs'  # [<skin>]_<window>_<src>_<dst>.png: current | reference | difference, only where they differ
 
 IS_WIN = os.name == 'nt'
 GATES = ('golden', 'winamp', 'batch', 'fb2k')
@@ -333,26 +333,39 @@ def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, **ext
         res.add(skin, gate, key, 'fail', f'{n} px changed{size} at {where}', image=str(img), golden=str(golden), **extra)
 
 
+def sheet_sources(gate):
+    """A gate's (src, dst) for sheet names: what was captured and what it's compared with. The harness's renders
+    are our engine alone ("engine"), foobar2000's captures the DLL in foobar2000 ("fb2k-x64")."""
+    parts = gate.split(':')
+    if parts[0] == 'fb2k':
+        return f'fb2k-{parts[1]}', parts[2]
+    return 'engine', gate
+
+
 def sheet_path(skin, gate, key):
-    return DIFFS / skin / f"{gate.replace(':', '-')}_{fname(key)}.png"
+    src, dst = sheet_sources(gate)
+    return DIFFS / f'[{skin}]_{fname(key)}_{src}_{dst}.png'
 
 
 def clear_sheets(skin, gates):
     """Removes a skin's sheets of the gates about to be checked: a check writes one only where it finds a difference."""
-    for g in gates:
-        for f in (DIFFS / skin).glob(g.replace(':', '-') + '_*.png'):
+    if not DIFFS.exists():
+        return
+    ends = tuple('_{}_{}.png'.format(*sheet_sources(g)) for g in gates)
+    for f in DIFFS.iterdir():
+        if f.name.startswith(f'[{skin}]_') and f.name.endswith(ends):
             f.unlink()
 
 
 def diff_sheet(skin, gate, key, cur, ref, what, rects=(), pts=None, counted=None):
-    """Writes runs/diffs/<skin>/<gate>_<window>.png: cur | ref | difference with labels (cur, ref: loaded images).
+    """Writes runs/diffs/[<skin>]_<window>_<src>_<dst>.png: cur | ref | difference with labels (cur, ref: loaded images).
     Returns its path."""
     if pts is None:
         pts, counted = pngimg.diff_points(ref, cur, rects)
     p = sheet_path(skin, gate, key)
-    p.parent.mkdir(parents=True, exist_ok=True)
+    DIFFS.mkdir(parents=True, exist_ok=True)
     share = f' ({100.0 * len(pts) / counted:.2f}%)' if counted else ''
-    pngimg.save(p, *pngimg.sheet(cur, ref, ['current', what, f'difference: {len(pts)} px{share}'], rects, pts=pts))
+    pngimg.save(p, *pngimg.sheet(cur, ref, [sheet_sources(gate)[0], what, f'difference: {len(pts)} px{share}'], rects, pts=pts))
     return str(p)
 
 

@@ -103,7 +103,7 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
   starts with them closed (as foobar2000, so the skins' buttons for them match), and the capture tools list any shown in `windows.txt` as `skipped` without a screenshot, the harness doesn't render them.
 - Every check that finds a window differing from its golden or from Winamp writes a sheet, current | reference |
   difference (red: differing pixels, blue: masked, magenta: outside one image), each labelled, to
-  `..\skintest\runs\diffs\<skin>\<gate>_<window>.png`; a window that doesn't differ has none (old sheets of the
+  `..\skintest\runs\diffs\[<skin>]_<window>_<src>_<dst>.png` (src `engine`: the harness render, or `fb2k-x64`/`fb2k-x86`; dst `golden` or `winamp`); a window that doesn't differ has none (old sheets of the
   checked skins and gates are removed first).
 - On a failure: `show <skin>`; fix it, or `accept <skin> --gate <gate>` when the change is intended.
 - A newly supported skin: `add <skin>`, review its numbers and `show` crops, `accept <skin>`. If its
