@@ -264,13 +264,23 @@ void capture_about(const fs::path& exe, DWORD pid, const fs::path& out) {
             for (HWND k : kids) {
                 if (GetDlgCtrlID(k) != 1128 || !IsWindowVisible(k)) continue; // IDC_SKIN_ABOUT
                 Sleep(150); // drawn
-                RECT r;
+                // the client area only: the control's border isn't the skin's (Winamp's about group has none)
+                RECT r, c;
                 GetWindowRect(k, &r);
+                GetClientRect(k, &c);
+                POINT o{0, 0};
+                ClientToScreen(k, &o);
+                const int ww = r.right - r.left, cw = c.right, ch = c.bottom, dx = o.x - r.left, dy = o.y - r.top;
                 wchar_t name[64];
-                swprintf(name, 64, L"about_%ldx%ld.png", r.right - r.left, r.bottom - r.top);
+                swprintf(name, 64, L"about_%dx%d.png", cw, ch);
                 bool from_screen = false;
                 const std::vector<BYTE> px = grab(k, r, from_screen, false);
-                if (!px.empty()) write_png(px, r.right - r.left, r.bottom - r.top, (out / name).wstring());
+                if (!px.empty() && cw > 0 && ch > 0) {
+                    std::vector<BYTE> client(static_cast<size_t>(cw) * ch * 4);
+                    for (int y = 0; y < ch; ++y)
+                        memcpy(&client[static_cast<size_t>(y) * cw * 4], &px[(static_cast<size_t>(y + dy) * ww + dx) * 4], static_cast<size_t>(cw) * 4);
+                    write_png(client, cw, ch, (out / name).wstring());
+                }
                 PostMessageW(f.hwnd, WM_CLOSE, 0, 0);
                 for (int j = 0; j < 30 && IsWindow(f.hwnd); ++j) Sleep(100); // gone before the next clicks
                 return;
