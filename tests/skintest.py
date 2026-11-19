@@ -600,6 +600,11 @@ def store_blob(d):
     return bytes(b)
 
 
+# the modern UI's playlist container ids (src/modern/ui/modern_ui.cpp, find_toggle_target / fallback_playlist_id)
+SKIN_PLAYLIST_IDS = ('pledit', 'pl', 'playlist', 'playlisteditor')
+FALLBACK_PLAYLIST = 'fb2k.playlist'
+
+
 def open_all_template(template, dest, m, skins):
     """A copy of a modern profile template where every declared window of the skins (the "#container" lines of
     their Winamp capture's plan) is saved as open: the modern UI opens them all at start, as winamp_capture makes
@@ -615,6 +620,13 @@ def open_all_template(template, dest, m, skins):
                 f = ln.split('\t')
                 if f[0] == '#container' and len(f) >= 4:
                     store[f'open:{stem}:{f[2]}'] = '1'
+        # No playlist window in the skin: Winamp shows its Playlist Editor in the skin's frame; ours is foobar2000's
+        # playlist in the generic frame (FALLBACK_PLAYLIST), opened when Winamp had its window open.
+        if not any(k.startswith(f'open:{stem}:') and k.split(':')[-1].lower() in SKIN_PLAYLIST_IDS for k in store):
+            wf = CAPTURES / s / 'windows.txt'
+            if wf.exists() and any(len(f) > 2 and PLAYLIST_TITLE.match(f[2]) for f in
+                                   (ln.split('\t') for ln in wf.read_text(encoding='utf-8', errors='replace').splitlines())):
+                store[f'open:{stem}:{FALLBACK_PLAYLIST}'] = '1'
     db = sqlite3.connect(dest / 'config.sqlite')
     db.execute('INSERT OR REPLACE INTO configBlobs(name, value) VALUES(?, ?)', (MODERN_STORE_VAR, store_blob(store)))
     db.commit()
