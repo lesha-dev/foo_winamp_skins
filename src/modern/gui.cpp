@@ -1079,32 +1079,41 @@ bool Grid::apply_param(const std::string& n, const std::string& v) {
     return GuiObject::apply_param(n, v);
 }
 
-// Nine parts (top-left .. bottom-right) over r as Wasabi's grid: corners as they are, edges and middle tiled.
+// Nine parts (top-left .. bottom-right) over r as Wasabi's Grid (xuigrid.cpp): every part stretched into its cell, each cell sized from that part's own
+// bitmap (the corners' heights at the bottom are the bottom edge's, as Wasabi takes them).
 void paint_grid(Surface& s, const RECT& r, const BitmapRef* parts, int a) {
-    const int lw = std::max({parts[0].width(), parts[3].width(), parts[6].width()});
-    const int rw2 = std::max({parts[2].width(), parts[5].width(), parts[8].width()});
-    const int th = std::max({parts[0].height(), parts[1].height(), parts[2].height()});
-    const int bh = std::max({parts[6].height(), parts[7].height(), parts[8].height()});
-    const int xs[4] = {int(r.left), int(r.left) + lw, std::max(int(r.left) + lw, int(r.right) - rw2), int(r.right)};
-    const int ys[4] = {int(r.top), int(r.top) + th, std::max(int(r.top) + th, int(r.bottom) - bh), int(r.bottom)};
-    for (int row = 0; row < 3; ++row)
-        for (int col = 0; col < 3; ++col) {
-            const BitmapRef& b = parts[row * 3 + col];
-            if (!b) continue;
-            const RECT d{xs[col], ys[row], xs[col + 1], ys[row + 1]};
-            if (d.right <= d.left || d.bottom <= d.top) continue;
-            if (row == 1 || col == 1) s.tile(b, d, a);
-            else s.draw(b, d, a);
-        }
+    auto w = [&](int i) { return parts[i] ? parts[i].width() : 0; };
+    auto h = [&](int i) { return parts[i] ? parts[i].height() : 0; };
+    enum { TL, T, TR, L, M, R, BL, B, BR };
+    const int bl_h = parts[BL] ? h(B) : 0, br_h = parts[BR] ? h(B) : 0;
+    const RECT cells[9] = {
+        {r.left, r.top, r.left + w(TL), r.top + h(TL)},
+        {r.left + w(TL), r.top, r.right - w(TR), r.top + h(T)},
+        {r.right - w(TR), r.top, r.right, r.top + h(TR)},
+        {r.left, r.top + h(TL), r.left + w(L), r.bottom - bl_h},
+        {r.left + w(L), r.top + h(T), r.right - w(R), r.bottom - h(B)},
+        {r.right - w(R), r.top + h(T), r.right, r.bottom - br_h},
+        {r.left, r.bottom - bl_h, r.left + w(BL), r.bottom},
+        {r.left + w(BL), r.bottom - h(B), r.right - w(BR), r.bottom},
+        {r.right - w(BR), r.bottom - br_h, r.right, r.bottom},
+    };
+    for (int i = 0; i < 9; ++i)
+        if (parts[i] && cells[i].right > cells[i].left && cells[i].bottom > cells[i].top) s.draw(parts[i], cells[i], a);
 }
 bool draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down, int a) {
-    static const char* const wasabi[9] = {"top.left", "top", "top.right", "left", "center", "right", "bottom.left", "bottom", "bottom.right"};
+    // Wasabi's button paint sets (paintset.cpp) use wasabi.button[.pressed].middle, which studio.button.middle
+    // aliases; a skin with only .center gets Winamp's own middle there, for which the skin's .center stands in.
+    static const char* const wasabi[9] = {"top.left", "top", "top.right", "left", "middle", "right", "bottom.left", "bottom", "bottom.right"};
     static const char* const studio[9] = {"upperLeft", "top", "upperRight", "left", "middle", "right", "lowerLeft", "bottom", "lowerRight"};
     BitmapRef p[9];
     auto load = [&](const char* prefix, const char* const* names) {
         for (int i = 0; i < 9; ++i) {
             p[i] = down ? skin.bitmap(std::string(prefix) + "pressed." + names[i]) : BitmapRef{};
             if (!p[i]) p[i] = skin.bitmap(std::string(prefix) + names[i]);
+        }
+        if (!p[4] && names == wasabi) {
+            if (down) p[4] = skin.bitmap(std::string(prefix) + "pressed.center");
+            if (!p[4]) p[4] = skin.bitmap(std::string(prefix) + "center");
         }
         return bool(p[4]);
     };

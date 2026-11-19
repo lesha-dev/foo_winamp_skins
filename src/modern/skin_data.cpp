@@ -636,8 +636,8 @@ COLORREF SkinData::list_background(COLORREF def) const {
 
 COLORREF SkinData::button_face(COLORREF def, bool pressed) const {
     COLORREF c;
-    for (const char* id : pressed ? std::initializer_list<const char*>{"wasabi.button.pressed.center", "studio.button.pressed.middle"}
-                                  : std::initializer_list<const char*>{"wasabi.button.center", "studio.button.middle"})
+    for (const char* id : pressed ? std::initializer_list<const char*>{"wasabi.button.pressed.middle", "wasabi.button.pressed.center", "studio.button.pressed.middle"}
+                                  : std::initializer_list<const char*>{"wasabi.button.middle", "wasabi.button.center", "studio.button.middle"})
         if (bitmap_average(id, c)) return c;
     if (pressed) {
         const COLORREF f = button_face(def, false);

@@ -126,6 +126,15 @@ void Surface::fill(const RECT& r, uint32_t argb) {
         for (int x = c.left; x < c.right; ++x) m_px[size_t(y) * m_w + x] = over(m_px[size_t(y) * m_w + x], argb);
 }
 
+void Surface::fill_under(const RECT& r, uint32_t argb) {
+    const RECT c = intersect(m_clip, r);
+    for (int y = c.top; y < c.bottom; ++y)
+        for (int x = c.left; x < c.right; ++x) {
+            uint32_t& p = m_px[size_t(y) * m_w + x];
+            p = over(argb, p);
+        }
+}
+
 void Surface::blend(const Surface& s, int x0, int y0, int alpha) {
     const RECT c = intersect(m_clip, RECT{x0, y0, x0 + s.m_w, y0 + s.m_h});
     for (int y = c.top; y < c.bottom; ++y)

@@ -57,6 +57,8 @@ public:
     // Repeats the bitmap to fill dst.
     void tile(const BitmapRef& b, const RECT& dst, int alpha = 255);
     void fill(const RECT& r, uint32_t argb_premul);
+    // Fills behind what is there: shows only where the surface is (partly) transparent.
+    void fill_under(const RECT& r, uint32_t argb_premul);
     // Blends another surface at (x, y).
     void blend(const Surface& s, int x, int y, int alpha = 255);
     // Multiplies color channels by a tint (gamma-like colorize), for text coverage masks.

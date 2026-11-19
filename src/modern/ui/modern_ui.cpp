@@ -752,7 +752,9 @@ private:
                 e.sb = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP, 0, 0, 1, 1, w.wnd, nullptr,
                                        core_api::get_my_instance(), nullptr);
                 SetTimer(e.sb, sb_poll_timer, 100, nullptr); // follows the list's own scrolling
-                if (parse_bool(h->get_param("noshowcmdbar"))) e.status = find_layout_status(*l);
+                // gen_ff adds the playlist's commands to its layout's status bar whatever noshowcmdbar says
+                // (Wasabi stores it but never reads it).
+                e.status = find_layout_status(*l);
                 w.embedded.push_back(std::move(e));
             }
             for (auto& e : w.embedded) { // for painting the bar and the scrollbar
@@ -886,10 +888,12 @@ private:
         for (const auto& e : w.embedded) {
             GuiObject* h = e.holder.get();
             if (!e.playlist || !h || !h->alive() || !h->is_visible()) continue;
-            RECT r = h->rect();
-            if (GuiObject* st = e.status.get(); st && st->alive() && st->is_visible() && st->width() > 0)
-                r.bottom = std::max(r.bottom, st->rect().top);
+            const RECT r = h->rect();
             w.surface.fill(r, fill);
+            // Down to the status bar only behind the skin: its art stays (Nokia's panel edge), its holes
+            // don't show the desktop (Alyson).
+            if (GuiObject* st = e.status.get(); st && st->alive() && st->is_visible() && st->width() > 0 && st->rect().top > r.bottom)
+                w.surface.fill_under(RECT{r.left, r.bottom, r.right, st->rect().top}, fill);
         }
     }
 
