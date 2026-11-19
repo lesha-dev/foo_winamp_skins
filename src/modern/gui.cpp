@@ -1055,8 +1055,10 @@ void Slider::set_position(int pos, bool from_user) {
 
 void Slider::sync_from_player() {
     if (!m_engine || (action.empty() && cfgattrib.empty())) return;
+    if (dragging) return; // as Wasabi (getSeekStatus): the player doesn't move a held thumb
     Host& h = m_engine->host();
     int v = position;
+    bool posted = false; // SSeeker / SVolBar / SPanBar report player changes with onPostedPosition
     if (!cfgattrib.empty()) {
         if (!m_engine->cfg_get(cfgattrib, v)) return;
     } else if (action == "volume") v = h.volume();
@@ -1072,6 +1074,7 @@ void Slider::sync_from_player() {
         if (fine != seek_fine) {
             seek_fine = fine;
             invalidate();
+            posted = true;
         }
         v = fine / 256;
     } else if (action == "eq_preamp" || (action == "eq_band" && to_lower(param) == "preamp")) v = h.eq_preamp(); // as Wasabi
@@ -1080,7 +1083,9 @@ void Slider::sync_from_player() {
     if (v != position) {
         position = std::clamp(v, std::min(low, high), std::max(low, high));
         invalidate();
+        posted = posted || action == "volume" || action == "pan";
     }
+    if (posted && cfgattrib.empty()) fire("onpostedposition", {Value::of_int(position)});
 }
 
 bool Slider::on_mouse_down(POINT p, MouseButton b) {
