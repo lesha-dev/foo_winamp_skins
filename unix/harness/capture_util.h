@@ -95,6 +95,14 @@ inline bool capture(HWND hwnd, const RECT& r, const std::wstring& path, bool& fr
     return !px.empty() && write_png(px, r.right - r.left, r.bottom - r.top, path);
 }
 
+// Media Library, Video and AVS (Winamp's own windows, or a skin's frame titled for them) are not tested: such a
+// window is listed in windows.txt as "skipped", without a screenshot.
+inline bool untested_window(const std::wstring& title) {
+    for (const wchar_t* n : {L"Media Library", L"Winamp Library", L"Video", L"Winamp Video", L"AVS", L"Visualization"})
+        if (_wcsicmp(title.c_str(), n) == 0) return true;
+    return false;
+}
+
 inline std::wstring sanitize(std::wstring s) {
     for (auto& c : s)
         if (c < 32 || wcschr(L"\\/:*?\"<>|", c)) c = L'_';

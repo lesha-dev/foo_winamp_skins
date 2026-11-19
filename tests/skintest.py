@@ -477,6 +477,8 @@ def read_windows(folder, log='windows.txt', prefix=''):
         if len(f) < 6 or not f[0].isdigit():
             continue
         idx, cls, title, rect, ex, state = f[:6]
+        if state.startswith('skipped'):  # Media Library, Video, AVS: not tested (capture_util.h untested_window)
+            continue
         ex = int(ex[3:], 16) if ex.startswith('ex=') else 0
         out.append(('tracks:' * bool(prefix) + window_key(cls, title, ex), cls, title, pngs.get(idx), state.split()[0]))
     return out

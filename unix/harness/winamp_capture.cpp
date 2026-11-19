@@ -437,10 +437,12 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         wchar_t name[160];
         swprintf(name, 160, L"T%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
         bool from_screen = false;
-        const bool ok = capture(f.hwnd, f.rect, (out / name).wstring(), from_screen);
+        const bool skip = untested_window(title);
+        const bool ok = !skip && capture(f.hwnd, f.rect, (out / name).wstring(), from_screen);
         char line[1024];
         snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(), f.rect.left,
-                 f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), ok ? "saved" : "failed", from_screen ? " (screen)" : "");
+                 f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), skip ? "skipped" : ok ? "saved" : "failed",
+                 from_screen ? " (screen)" : "");
         log << line;
         ++n;
     }
@@ -604,13 +606,14 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         wchar_t name[160];
         swprintf(name, 160, L"%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
         bool from_screen = false;
-        const bool ok = capture(f.hwnd, f.rect, (out / name).wstring(), from_screen);
+        const bool skip = untested_window(title);
+        const bool ok = !skip && capture(f.hwnd, f.rect, (out / name).wstring(), from_screen);
         std::wstring children;
         EnumChildWindows(f.hwnd, child_text_proc, reinterpret_cast<LPARAM>(&children));
         char line[1024];
         snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\t%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(),
                  f.rect.left, f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)),
-                 ok ? "saved" : "failed", from_screen ? " (screen)" : "", utf8(children).c_str());
+                 skip ? "skipped" : ok ? "saved" : "failed", from_screen ? " (screen)" : "", utf8(children).c_str());
         log << line;
         ++n;
     }

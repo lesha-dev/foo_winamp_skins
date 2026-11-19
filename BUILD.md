@@ -96,6 +96,8 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
 - After a change: `check`; after UI-layer or classic changes and before a release: `check --fb2k both`.
 - foobar2000 and Winamp runs need the desktop: leave it alone meanwhile. An `info ... brought to the front` line
   means another program kept the focus, so title bars may be drawn inactive (classic skins then fail on them).
+- Media Library, Video and AVS windows (Winamp's own, or a skin's frame titled for them) are not tested: the
+  capture tools list them in `windows.txt` as `skipped` without a screenshot, the harness doesn't render them.
 - Every check that finds a window differing from its golden or from Winamp writes a sheet, current | reference |
   difference (red: differing pixels, blue: masked, magenta: outside one image), each labelled, to
   `..\skintest\runs\diffs\<skin>\<gate>_<window>.png`; a window that doesn't differ has none (old sheets of the

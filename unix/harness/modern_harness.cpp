@@ -410,10 +410,13 @@ std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_ar
         if (sp == std::string::npos || sscanf_s(f[3].c_str() + sp + 1, "%dx%d", &c.w, &c.h) != 2) continue;
         WIN32_FIND_DATAW fd;
         HANDLE h = FindFirstFileW((dir + L"\\" + widen(f[0]) + L"_*.png").c_str(), &fd);
-        if (h == INVALID_HANDLE_VALUE) continue;
-        c.png = dir + L"\\" + fd.cFileName;
-        FindClose(h);
-        out.push_back(std::move(c));
+        if (h != INVALID_HANDLE_VALUE) {
+            c.png = dir + L"\\" + fd.cFileName;
+            FindClose(h);
+        } else if (f.size() < 6 || f[5] != "skipped") {
+            continue;
+        }
+        out.push_back(std::move(c)); // a skipped one (untested_window) still counts as open, for toggle buttons
     }
     return out;
 }
@@ -522,6 +525,15 @@ std::string winamp_window_alias(const std::string& title) {
     return {};
 }
 
+// Media Library, AVS and Video (Winamp's own windows or a skin's frames for them) are not tested.
+bool is_untested_alias(const std::string& alias) {
+    return alias == "library" || alias == "vis" || alias == "video";
+}
+
+bool is_untested_container(const Container& c) {
+    return is_untested_alias(window_alias(c.id)) || is_untested_alias(winamp_window_alias(narrow(c.name)));
+}
+
 bool is_playlist_container(const Container& c) {
     return window_alias(c.id) == "pledit" || iequals(narrow(c.name), "Playlist Editor") || iequals(c.id, "playlist");
 }
@@ -576,6 +588,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             std::vector<Container*> used;
             std::vector<std::pair<const CapturedWindow*, Container*>> pairs;
             for (const auto& c : caps) {
+                if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title))) continue;
                 Container* m = match_container(e, c, used);
                 // Winamp's own windows (its playlist, library, ...) in the skin's generic frame, as our UI opens
                 // its stand-ins: the playlist with the status bar (the command buttons), the others without.
@@ -705,7 +718,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             // has no capture of them.
             for (const auto& cref : e.containers()) {
                 Container* c = cref.get();
-                if (c->dynamic || is_playlist_container(*c)) continue;
+                if (c->dynamic || is_playlist_container(*c) || is_untested_container(*c)) continue;
                 for (const auto& lref : std::vector<Ref<Layout>>(c->layouts)) {
                     Layout* l = lref.get();
                     if (rendered.count(c->id + ":" + l->id)) continue;
@@ -865,10 +878,11 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
             const auto start_state = start.state();
             std::set<std::string> seen; // "id:layout" reached (or open at start)
             std::map<std::string, std::wstring> names_of;
-            std::set<std::string> playlists;
+            std::set<std::string> playlists, untested;
             for (const auto& c : start.e->containers()) {
                 names_of[c->id] = c->name;
                 if (is_playlist_container(*c)) playlists.insert(c->id);
+                if (is_untested_container(*c)) untested.insert(c->id);
             }
             for (const auto& [id, lay] : start_state)
                 if (!lay.empty()) seen.insert(id + ":" + lay);
@@ -899,7 +913,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                         if (!p.run(path, steps)) continue;
                         bool found = false;
                         for (const auto& [id, lay] : p.state()) {
-                            if (lay.empty() || before.at(id) == lay || playlists.count(id) || seen.count(id + ":" + lay)) continue;
+                            if (lay.empty() || before.at(id) == lay || playlists.count(id) || untested.count(id) || seen.count(id + ":" + lay)) continue;
                             std::vector<PlanStep> s2 = steps;
                             if (before.at(id).empty()) { // opened: an "open" step, skipped where it's open already
                                 s2.back().kind = "open";
@@ -922,7 +936,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
             // every declared window: the capture tools open them all at start (Winamp: its saved "activated"
             // windows; foobar2000: our saved open windows)
             for (const auto& c : start.e->containers())
-                if (!c->dynamic && !c->layouts.empty()) out << "#container\t" << narrow(name) << '\t' << c->id << '\t' << narrow(c->name) << "\r\n";
+                if (!c->dynamic && !c->layouts.empty() && !is_untested_container(*c)) out << "#container\t" << narrow(name) << '\t' << c->id << '\t' << narrow(c->name) << "\r\n";
             // looping animations (autoplay, autoreplay AnimatedLayers): their rects, masked in foobar2000 comparisons
             // (real time: caught at any frame)
             for (const auto& c : start.e->containers()) {

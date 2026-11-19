@@ -294,7 +294,9 @@ void capture_windows(PROCESS_INFORMATION& pi, const fs::path& out, const std::ws
         const int w = f.rect.right - f.rect.left, h = f.rect.bottom - f.rect.top;
         const char* state = "other";
         bool from_screen = false;
-        if (is_skin_window(cls)) {
+        if (is_skin_window(cls) && untested_window(title)) {
+            state = "skipped";
+        } else if (is_skin_window(cls)) {
             wchar_t name[160];
             swprintf(name, 160, L"%ls%02d_%ls_%dx%d.png", prefix.c_str(), n, sanitize(title.empty() ? cls : title).c_str(), w, h);
             state = capture_with_hosts(f.hwnd, f.rect, wins, (out / name).wstring(), from_screen) ? "saved" : "failed";
