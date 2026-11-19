@@ -102,6 +102,12 @@ def diff(a, b, rects=(), threshold=24):
     differs when a channel differs by more than threshold or it lies outside one of the images. Masked pixels
     (rects, in window coordinates) don't count. Returns (differing, counted, boxes): boxes are the bounding
     boxes (x0, y0, x1, y1, pixels) of clusters of differing pixels, largest first."""
+    pts, counted = diff_points(a, b, rects, threshold)
+    return len(pts), counted, clusters(pts)
+
+
+def diff_points(a, b, rects=(), threshold=24):
+    """diff() without the clustering: (list of differing (x, y), counted)."""
     aw, ah, ap = a
     bw, bh, bp = b
     w, h = max(aw, bw), max(ah, bh)
@@ -122,7 +128,7 @@ def diff(a, b, rects=(), threshold=24):
             i, j = (y * aw + x) * 3, (y * bw + x) * 3
             if abs(ap[i] - bp[j]) > threshold or abs(ap[i + 1] - bp[j + 1]) > threshold or abs(ap[i + 2] - bp[j + 2]) > threshold:
                 pts.append((x, y))
-    return len(pts), counted, clusters(pts)
+    return pts, counted
 
 
 def clusters(pts, gap=3, limit=4000):
@@ -175,4 +181,108 @@ def crop_pair(a, b, box, scale, pad=4):
             for r in range(scale):
                 o = ((top + y * scale + r) * ow) * 3
                 out[o:o + ow * 3] = row
+    return ow, oh, out
+
+
+# --- labelled comparison sheets ----------------------------------------------------------------------------
+
+# 5x8 bitmap font (rows of 5 bits, top to bottom; the 8th row is for descenders). Unknown characters: '?'.
+_GLYPHS = {
+    ' ': '', '.': '0 0 0 0 0 01100 01100', ',': '0 0 0 0 01100 00100 01000', ':': '0 01100 01100 0 01100 01100',
+    ';': '0 01100 01100 0 01100 00100 01000', '-': '0 0 0 11111', '_': '0 0 0 0 0 0 11111', '+': '0 00100 00100 11111 00100 00100',
+    '=': '0 0 11111 0 11111', '(': '00010 00100 01000 01000 01000 00100 00010', ')': '01000 00100 00010 00010 00010 00100 01000',
+    '[': '01110 01000 01000 01000 01000 01000 01110', ']': '01110 00010 00010 00010 00010 00010 01110',
+    '%': '11000 11001 00010 00100 01000 10011 00011', '/': '0 00001 00010 00100 01000 10000', '~': '0 0 01000 10101 00010',
+    '>': '01000 00100 00010 00001 00010 00100 01000', '<': '00010 00100 01000 10000 01000 00100 00010',
+    "'": '00100 00100 01000', '!': '00100 00100 00100 00100 00100 0 00100', '#': '01010 01010 11111 01010 11111 01010 01010',
+    '?': '01110 10001 00001 00010 00100 0 00100',
+    '0': '01110 10001 10011 10101 11001 10001 01110', '1': '00100 01100 00100 00100 00100 00100 01110',
+    '2': '01110 10001 00001 00010 00100 01000 11111', '3': '11111 00010 00100 00010 00001 10001 01110',
+    '4': '00010 00110 01010 10010 11111 00010 00010', '5': '11111 10000 11110 00001 00001 10001 01110',
+    '6': '00110 01000 10000 11110 10001 10001 01110', '7': '11111 00001 00010 00100 01000 01000 01000',
+    '8': '01110 10001 10001 01110 10001 10001 01110', '9': '01110 10001 10001 01111 00001 00010 01100',
+    'a': '0 0 01110 00001 01111 10001 01111', 'b': '10000 10000 10110 11001 10001 10001 11110',
+    'c': '0 0 01110 10000 10000 10001 01110', 'd': '00001 00001 01101 10011 10001 10001 01111',
+    'e': '0 0 01110 10001 11111 10000 01110', 'f': '00110 01001 01000 11100 01000 01000 01000',
+    'g': '0 0 01111 10001 10001 01111 00001 01110', 'h': '10000 10000 10110 11001 10001 10001 10001',
+    'i': '00100 0 01100 00100 00100 00100 01110', 'j': '00010 0 00110 00010 00010 00010 10010 01100',
+    'k': '10000 10000 10010 10100 11000 10100 10010', 'l': '01100 00100 00100 00100 00100 00100 01110',
+    'm': '0 0 11010 10101 10101 10101 10101', 'n': '0 0 10110 11001 10001 10001 10001',
+    'o': '0 0 01110 10001 10001 10001 01110', 'p': '0 0 11110 10001 10001 11110 10000 10000',
+    'q': '0 0 01111 10001 10001 01111 00001 00001', 'r': '0 0 10110 11001 10000 10000 10000',
+    's': '0 0 01111 10000 01110 00001 11110', 't': '01000 01000 11100 01000 01000 01001 00110',
+    'u': '0 0 10001 10001 10001 10011 01101', 'v': '0 0 10001 10001 10001 01010 00100',
+    'w': '0 0 10001 10001 10101 10101 01010', 'x': '0 0 10001 01010 00100 01010 10001',
+    'y': '0 0 10001 10001 10001 01111 00001 01110', 'z': '0 0 11111 00010 00100 01000 11111',
+    'A': '01110 10001 10001 11111 10001 10001 10001', 'B': '11110 10001 10001 11110 10001 10001 11110',
+    'C': '01110 10001 10000 10000 10000 10001 01110', 'D': '11100 10010 10001 10001 10001 10010 11100',
+    'E': '11111 10000 10000 11110 10000 10000 11111', 'F': '11111 10000 10000 11110 10000 10000 10000',
+    'G': '01110 10001 10000 10111 10001 10001 01111', 'H': '10001 10001 10001 11111 10001 10001 10001',
+    'I': '01110 00100 00100 00100 00100 00100 01110', 'J': '00111 00010 00010 00010 00010 10010 01100',
+    'K': '10001 10010 10100 11000 10100 10010 10001', 'L': '10000 10000 10000 10000 10000 10000 11111',
+    'M': '10001 11011 10101 10101 10001 10001 10001', 'N': '10001 10001 11001 10101 10011 10001 10001',
+    'O': '01110 10001 10001 10001 10001 10001 01110', 'P': '11110 10001 10001 11110 10000 10000 10000',
+    'Q': '01110 10001 10001 10001 10101 10010 01101', 'R': '11110 10001 10001 11110 10100 10010 10001',
+    'S': '01111 10000 10000 01110 00001 00001 11110', 'T': '11111 00100 00100 00100 00100 00100 00100',
+    'U': '10001 10001 10001 10001 10001 10001 01110', 'V': '10001 10001 10001 10001 10001 01010 00100',
+    'W': '10001 10001 10001 10101 10101 10101 01010', 'X': '10001 10001 01010 00100 01010 10001 10001',
+    'Y': '10001 10001 01010 00100 00100 00100 00100', 'Z': '11111 00001 00010 00100 01000 10000 11111',
+}
+_FONT = {c: [int(r, 2) for r in (g.split() + ['0'] * 8)[:8]] for c, g in _GLYPHS.items()}
+GLYPH_W, GLYPH_H = 6, 8  # advance and height in pixels
+
+
+def text_width(s):
+    return max(0, len(s) * GLYPH_W - 1)
+
+
+def draw_text(w, h, px, x, y, s, color=b'\xff\xff\xff'):
+    """Draws s with its top-left corner at (x, y) into the image (w, h, px), clipped."""
+    for ch in s:
+        for r, bits in enumerate(_FONT.get(ch, _FONT['?'])):
+            for c in range(5):
+                if bits & (16 >> c) and 0 <= x + c < w and 0 <= y + r < h:
+                    o = ((y + r) * w + x + c) * 3
+                    px[o:o + 3] = color
+        x += GLYPH_W
+
+
+OUTSIDE = b'\xff\x00\xff'  # outside one of the images (sizes differ)
+_DIM = bytes(64 + v // 3 for v in range(256))  # the difference panel: the image faded, differences on top
+
+
+def sheet(cur, ref, labels, rects=(), threshold=24, pts=None):
+    """One image of three panels side by side: cur, ref and their difference (cur faded, differing pixels red,
+    masked rects blue, pixels outside one of the images magenta), each with its label below.
+    labels: three strings. pts: the differing pixels when already known (diff_points). Returns (w, h, px)."""
+    if pts is None:
+        pts, _ = diff_points(ref, cur, rects, threshold)
+    w, h = max(cur[0], ref[0]), max(cur[1], ref[1])
+    dpx = bytearray(OUTSIDE * (w * h))
+    cw, ch, cp = cur
+    faded = cp.translate(_DIM)
+    for y in range(min(ch, ref[1])):
+        n = min(cw, ref[0])
+        dpx[y * w * 3:(y * w + n) * 3] = faded[y * cw * 3:(y * cw + n) * 3]
+    for rx, ry, rw, rh in rects:
+        for y in range(max(0, ry), min(h, ry + rh)):
+            x0, x1 = max(0, rx), min(w, rx + rw)
+            if x1 > x0:
+                dpx[(y * w + x0) * 3:(y * w + x1) * 3] = b'\x20\x40\xa0' * (x1 - x0)
+    for x, y in pts:
+        if x < cw and y < ch and x < ref[0] and y < ref[1]:
+            dpx[(y * w + x) * 3:(y * w + x) * 3 + 3] = b'\xff\x00\x00'
+    panels = [cur, ref, (w, h, dpx)]
+    gap, pad = 6, 4
+    cols = [max(p[0], text_width(s)) for p, s in zip(panels, labels)]
+    ow = sum(cols) + gap * (len(cols) + 1)
+    oh = pad + h + pad + GLYPH_H + pad
+    out = bytearray(b'\x30\x30\x30' * (ow * oh))
+    x = gap
+    for (pw, ph, pp), cwid, label in zip(panels, cols, labels):
+        for y in range(ph):
+            o = ((pad + y) * ow + x) * 3
+            out[o:o + pw * 3] = pp[y * pw * 3:(y + 1) * pw * 3]
+        draw_text(ow, oh, out, x, pad + h + pad, label)
+        x += cwid + gap
     return ow, oh, out

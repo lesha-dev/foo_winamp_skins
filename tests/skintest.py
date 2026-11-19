@@ -48,6 +48,7 @@ GOLDENS = DATA / 'goldens'
 FB2K_GOLDENS = DATA / 'fb2k_goldens'
 RUNS = DATA / 'runs'
 LAST = RUNS / 'last.json'
+DIFFS = RUNS / 'diffs'  # <skin>/<gate>_<window>.png: current | reference | difference, only where they differ
 
 IS_WIN = os.name == 'nt'
 GATES = ('golden', 'winamp', 'batch', 'fb2k')
@@ -266,6 +267,9 @@ class Results:
         bad = self.failing()
         pend = sum(1 for i in self.items if i['state'] in ('fail', 'new') and self.m.get(i['skin'], 'status') != 'accepted')
         verdict = 'OK' if not bad else 'FAILED' if any(i['state'] == 'fail' for i in bad) else 'NEW RESULTS (review, then accept)'
+        sheets = sum(1 for i in self.items if i.get('sheet'))
+        if sheets:
+            print(f'{sheets} difference sheets (current | reference | difference): {DIFFS}')
         print(f"skintest: {skins} skins, {len(self.items)} checks: {n['pass']} passed, {n['fail']} failed, {n['new']} new, {n['info']} info"
               f"{f', {pend} of them for pending skins (not counted)' if pend else ''} - {verdict} in {time.time() - started:.1f} s")
         return 1 if bad else 0
@@ -310,13 +314,39 @@ def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, **ext
         res.add(skin, gate, key, 'pass', image=str(img), golden=str(golden), **extra)
         return
     a, b = pngimg.load(golden), pngimg.load(img)
-    n, _, boxes = pngimg.diff(a, b, rects)
+    pts, counted = pngimg.diff_points(a, b, rects)
+    n, boxes = len(pts), pngimg.clusters(pts)
+    if n:
+        extra['sheet'] = diff_sheet(skin, gate, key, b, a, 'golden', rects, pts, counted)
     if n <= tolerance and a[:2] == b[:2]:
         res.add(skin, gate, key, 'pass', f'{n} px changed (tolerance {tolerance})' if n else '', image=str(img), golden=str(golden), **extra)
     else:
         size = '' if a[:2] == b[:2] else f', size {a[0]}x{a[1]} -> {b[0]}x{b[1]}'
         where = ', '.join(f'{x0},{y0}-{x1},{y1}' for x0, y0, x1, y1, _ in boxes[:3])
         res.add(skin, gate, key, 'fail', f'{n} px changed{size} at {where}', image=str(img), golden=str(golden), **extra)
+
+
+def sheet_path(skin, gate, key):
+    return DIFFS / skin / f"{gate.replace(':', '-')}_{fname(key)}.png"
+
+
+def clear_sheets(skin, gates):
+    """Removes a skin's sheets of the gates about to be checked: a check writes one only where it finds a difference."""
+    for g in gates:
+        for f in (DIFFS / skin).glob(g.replace(':', '-') + '_*.png'):
+            f.unlink()
+
+
+def diff_sheet(skin, gate, key, cur, ref, what, rects=(), pts=None, counted=None):
+    """Writes runs/diffs/<skin>/<gate>_<window>.png: cur | ref | difference with labels (cur, ref: loaded images).
+    Returns its path."""
+    if pts is None:
+        pts, counted = pngimg.diff_points(ref, cur, rects)
+    p = sheet_path(skin, gate, key)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    share = f' ({100.0 * len(pts) / counted:.2f}%)' if counted else ''
+    pngimg.save(p, *pngimg.sheet(cur, ref, ['current', what, f'difference: {len(pts)} px{share}'], rects, pts=pts))
+    return str(p)
 
 
 # --- harness checks (modern skins: golden, winamp, batch) --------------------------------------------------
@@ -331,6 +361,8 @@ def harness_checks(res, m, skins, batch=True):
     if r is None or r.returncode != 0:
         raise SetupError(f'modern_harness --compare failed: {"timeout" if r is None else r.stdout[-500:] + r.stderr[-500:]}')
     seen = {s: set() for s in skins}
+    for s in skins:
+        clear_sheets(s, ('golden', 'winamp'))
     tsv = (out / 'results.tsv').read_text(encoding='utf-8', errors='replace').splitlines()
     for line in tsv:
         f = line.split('\t')
@@ -359,11 +391,16 @@ def harness_checks(res, m, skins, batch=True):
         if not wa:  # a layout Winamp has no capture of: regression (golden) only
             continue
         rects = m.masks(skin, 'winamp', key)
-        if rects:
-            n, counted, _ = pngimg.diff(pngimg.load(winamp_png), pngimg.load(ours_png), rects)
-            share = n / counted if counted else 0.0
+        extra = {}
+        if rects or share > 0:
+            a, b = pngimg.load(winamp_png), pngimg.load(ours_png)
+            pts, counted = pngimg.diff_points(a, b, rects)
+            if rects:
+                share = len(pts) / counted if counted else 0.0
+            if pts:
+                extra['sheet'] = diff_sheet(skin, 'winamp', key, b, a, 'Winamp', rects, pts, counted)
         score(res, skin, 'winamp', key, share, m.get(skin, 'winamp.' + key), winamp=str(winamp_png), image=str(ours_png),
-              compare=str(out / skin / ours_png.name), frame_only=frame_only)
+              compare=str(out / skin / ours_png.name), frame_only=frame_only, **extra)
     for skin in skins:
         for key in m.keys(skin, 'winamp.'):
             if key not in seen[skin] and not any(i['skin'] == skin and i['key'] == '-' for i in res.items):
@@ -659,6 +696,7 @@ def fb2k_checks(res, m, skins, arch):
                     'golden differences of this skin are reported as info', arch=arch)
         first = len(res.items)
         seen = set()
+        clear_sheets(skin, (gate + ':golden', gate + ':winamp'))
         for key, cls, title, png, state in ours:
             if state == 'other' and cls == 'tooltips_class32':
                 continue  # the real mouse happened to rest on a window: not part of the test
@@ -676,9 +714,11 @@ def fb2k_checks(res, m, skins, arch):
                 continue  # modern playlists: compared with their own accepted capture only
             if key in wa and wa[key]:
                 a, b = pngimg.load(wa[key]), pngimg.load(png)
-                n, counted, _ = pngimg.diff(a, b, rects)
+                pts, counted = pngimg.diff_points(a, b, rects)
+                n = len(pts)
+                sheet = {'sheet': diff_sheet(skin, gate + ':winamp', key, b, a, 'Winamp', rects, pts, counted)} if n else {}
                 score(res, skin, gate + ':winamp', key, n / counted if counted else 0.0, m.get(skin, 'fb2k.' + key),
-                      tol=100.0 * tol / counted if counted else 0.0, arch=arch, winamp=str(wa[key]), image=str(png))
+                      tol=100.0 * tol / counted if counted else 0.0, arch=arch, winamp=str(wa[key]), image=str(png), **sheet)
             elif key != 'about':  # an about page without skin.about.group: Winamp shows none to capture
                 res.add(skin, gate + ':winamp', key, 'info', 'no such window in the Winamp capture', arch=arch, image=str(png))
         if focus:  # inconclusive, not a regression
@@ -853,6 +893,7 @@ def cmd_accept(args):
             for i in mine:
                 if i['gate'] == 'golden' and i.get('image') and Path(i['image']).exists():
                     shutil.copy2(i['image'], d / Path(i['image']).name)
+            clear_sheets(skin, ('golden',))
             done.append('golden')
         if 'winamp' in gates and any(i['gate'] == 'winamp' for i in mine):
             for k in m.keys(skin, 'winamp.'):
@@ -871,6 +912,7 @@ def cmd_accept(args):
             worst = {}
             for arch in {i['arch'] for i in mine if i.get('arch')}:  # replaced, not added to: no stale windows
                 shutil.rmtree(FB2K_GOLDENS / arch / skin, ignore_errors=True)
+                clear_sheets(skin, (f'fb2k:{arch}:golden',))
             for i in mine:
                 if i['gate'].endswith(':golden') and i.get('image') and Path(i['image']).exists():
                     d = FB2K_GOLDENS / i['arch'] / skin
