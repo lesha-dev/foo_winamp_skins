@@ -14,7 +14,7 @@
 //     window switched to that layout. Also writes our render alone (composited on black, as compared) to
 //     <out_dir>\<skin>\ours\<window>.png and one line per compared window to <out_dir>\results.tsv:
 //     "skin<TAB>key<TAB>winamp png<TAB>ours png<TAB>frame_only 0/1<TAB>share" (key: container id,
-//     "<id>:<layout>" for a mode capture, "about"); a skin that can't be compared gets a "#error" key line
+//     "<id>:<layout>" for a mode capture, "prefs-about": the about page in Preferences); a skin that can't be compared gets a "#error" key line
 //     with the reason. Then every other layout of every declared window (playlists aside) is rendered too,
 //     as "<id>:<layout>" lines with no Winamp png (for the golden comparison). This is the input of tests/skintest.py.
 //   modern_harness.exe --modes <skins_dir> <plan.txt> [skin ...]
@@ -724,8 +724,10 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 if (read_png(cap_dir + L"\\" + afd.cFileName, wa)) {
                     char buf[512];
                     if (e.render_group("skin.about.group", wa.width(), wa.height(), ours)) {
-                        const double share = compare_images(wa, ours, skin_out + L"\\about.png");
-                        record("about", cap_dir + L"\\" + afd.cFileName, ours, false, share);
+                        // "prefs-about": not "about", which a skin's own window (e.g. Mini_Me's "About") may be
+                        // called; file names ignore case
+                        const double share = compare_images(wa, ours, skin_out + L"\\prefs-about.png");
+                        record("prefs-about", cap_dir + L"\\" + afd.cFileName, ours, false, share);
                         worst = std::max(worst, share);
                         const double px = double(wa.width()) * wa.height();
                         total_diff += share * px;
@@ -734,7 +736,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                                  wa.height(), ours.width(), ours.height(), share * 100);
                     } else {
                         snprintf(buf, sizeof buf, "  %-28s skin.about.group not drawn\n", "[about]");
-                        tsv_line(name, "#nomatch:about", cap_dir + L"\\" + afd.cFileName, L"", false, 1.0);
+                        tsv_line(name, "#nomatch:prefs-about", cap_dir + L"\\" + afd.cFileName, L"", false, 1.0);
                     }
                     lines += buf;
                 }
