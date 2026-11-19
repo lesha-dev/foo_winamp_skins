@@ -293,6 +293,7 @@ inline std::wstring widen(const std::string& s) {
 struct PlanStep {
     std::wstring id, name, kind, target, target_name;
     int x = 0, y = 0;
+    int settle_ms = 1000; // the wait after this click before capturing (the plan's measure)
 };
 struct PlanEntry {
     std::wstring id, name, layout;
@@ -308,6 +309,20 @@ inline std::vector<std::wstring> split_w(const std::wstring& s, wchar_t sep) {
 }
 
 // by skin file stem
+// The plan's "#settle<TAB>skin<TAB>ms" lines: how long after its start each skin's windows settle (modern_harness
+// measures it in its engine: until nothing but looping animations changes, plus a second).
+inline std::map<std::wstring, int> read_settle(const std::wstring& path) {
+    std::map<std::wstring, int> out;
+    std::ifstream in(path, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("#settle\t", 0) != 0) continue;
+        const std::vector<std::wstring> f = split_w(widen(line), L'\t');
+        if (f.size() >= 3 && _wtoi(f[2].c_str()) > 0) out[f[1]] = _wtoi(f[2].c_str());
+    }
+    return out;
+}
+
 inline std::map<std::wstring, std::vector<PlanEntry>> read_plan(const std::wstring& path) {
     std::map<std::wstring, std::vector<PlanEntry>> plan;
     std::ifstream in(path, std::ios::binary);
@@ -320,7 +335,8 @@ inline std::map<std::wstring, std::vector<PlanEntry>> read_plan(const std::wstri
         for (const std::wstring& st : split_w(f[4], L';')) {
             const std::vector<std::wstring> p = split_w(st, L'|');
             if (p.size() < 5) continue;
-            e.steps.push_back({p[0], p[1], p[2], p.size() > 5 ? p[5] : L"", p.size() > 6 ? p[6] : L"", _wtoi(p[3].c_str()), _wtoi(p[4].c_str())});
+            e.steps.push_back({p[0], p[1], p[2], p.size() > 5 ? p[5] : L"", p.size() > 6 ? p[6] : L"", _wtoi(p[3].c_str()), _wtoi(p[4].c_str()),
+                               p.size() > 7 && _wtoi(p[7].c_str()) > 0 ? _wtoi(p[7].c_str()) : 1000});
         }
         plan[f[0]].push_back(std::move(e));
     }

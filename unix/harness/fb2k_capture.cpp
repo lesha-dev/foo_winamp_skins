@@ -157,14 +157,10 @@ struct Launched {
     }
 };
 
-// A fresh profile from the template, foobar2000 started with the skin, given wait_ms to settle.
-// Until the component's windows (with the hosts of embedded elements) stop changing.
-void settle_ui(DWORD pid, int min_ms, int max_ms) {
-    settle(pid, [](HWND h) {
-        const std::wstring c = class_of(h);
-        return is_skin_window(c) || is_host_window(c);
-    }, min_ms, 400, max_ms);
-}
+std::map<std::wstring, int> g_settle; // the plan's "#settle" lines: the wait after the start, by skin stem
+
+// A fresh profile from the template, foobar2000 started with the skin; after the component says the skin is
+// loaded, the skin's settle time (the plan's measure, else --wait).
 
 bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, int wait_ms, Launched& l, const std::wstring& extra = L"") {
     const fs::path exe = fb2k / L"foobar2000.exe";
@@ -203,7 +199,9 @@ bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, in
         fprintf(stderr, "no skin-loaded signal (an older foo_winamp_skins?): waiting %d ms\n", wait_ms);
     }
     const ULONGLONG t1 = GetTickCount64();
-    settle_ui(l.pi.dwProcessId, ev ? 300 : wait_ms, ev ? (wait_ms < 2500 ? wait_ms : 2500) : wait_ms);
+    // the skin's settle time (the plan's measure, else --wait) after it's loaded
+    const auto st = g_settle.find(skin.stem().wstring());
+    Sleep(static_cast<DWORD>(st != g_settle.end() ? st->second : wait_ms));
     if (getenv("FB2K_CAPTURE_TIMES")) printf("  start: loaded after %llu ms, settled after %llu more\n", t1 - t0, GetTickCount64() - t1);
     return true;
 }
@@ -363,7 +361,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                     break;
                 }
                 post_click(w, st);
-                settle_ui(pid, 200, 2500);
+                Sleep(static_cast<DWORD>(st.settle_ms));
                 dirty.insert(st.id);
                 if (!st.target.empty()) dirty.insert(st.target);
             }
@@ -398,8 +396,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
         if (ev) {
             WaitForSingleObject(ev, 10000);
             CloseHandle(ev);
-            settle_ui(l->pi.dwProcessId, 300, 2500);
-            capture_windows(l->pi, out, L"T", L"tracks.txt", tn, tsaved);
+            capture_windows(l->pi, out, L"T", L"tracks.txt", tn, tsaved); // launch waited the settle time
         } else {
             std::ifstream lg(fb2k / L"profile" / L"skintest.log");
             std::string steps, ln;
@@ -423,7 +420,7 @@ int wmain(int argc, wchar_t** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     const fs::path fb2k = fs::absolute(argv[1]), tmpl = fs::absolute(argv[2]), out = fs::absolute(argv[3]);
-    int wait_ms = 4000;
+    int wait_ms = 1000; // without a plan's measure
     std::vector<fs::path> skins;
     for (int i = 4; i < argc; ++i) {
         const std::wstring a = argv[i];
@@ -431,6 +428,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (a == L"--tracks" && i + 1 < argc) g_tracks = fs::absolute(argv[++i]).wstring();
         else if (a == L"--modes" && i + 1 < argc) {
             g_plan = read_plan(argv[++i]);
+            g_settle = read_settle(argv[i]);
             std::ifstream pl{fs::path(argv[i])};
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();

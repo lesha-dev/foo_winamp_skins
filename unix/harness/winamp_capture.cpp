@@ -181,6 +181,13 @@ static BOOL CALLBACK child_text_proc(HWND h, LPARAM lp) {
 // its new layout as M<n>_<title>_<layout>_WxH.png, listed in modes.txt ("id<TAB>layout<TAB>png").
 static std::map<std::wstring, std::vector<PlanEntry>> g_plan; // by skin file stem
 static std::set<std::wstring> g_about; // the plan's "#about<TAB>skin" lines: skins declaring skin.about.group
+static std::map<std::wstring, int> g_settle; // the plan's "#settle" lines: the wait after the start, by skin stem
+
+// The wait after the start: the plan's measure for the skin, else --wait.
+static int start_wait(const fs::path& skin_src, int wait_ms) {
+    const auto it = g_settle.find(skin_src.stem().wstring());
+    return it != g_settle.end() ? it->second : wait_ms;
+}
 static std::map<std::wstring, std::vector<std::string>> g_windows; // plan's "#container" lines: names by skin stem
 
 // Every declared window of the skin open at start: Wasabi's saved "activated" (and "everloaded") windows in
@@ -248,7 +255,20 @@ static void dismiss_prompts(DWORD pid) {
     if (!wins.empty()) Sleep(300);
 }
 
-// Settings restored, the skin selected, Winamp started and given wait_ms to show its windows.
+static HWND find_window(DWORD pid, const std::wstring& id, const std::wstring& name);
+
+// After Winamp's start: its skin window shown (the skin's scripts start then), then the skin's settle time.
+static void wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_src, int wait_ms) {
+    WaitForInputIdle(pi.hProcess, 10000);
+    for (int i = 0; i < 300 && !find_window(pi.dwProcessId, L"main", L""); ++i) {
+        dismiss_prompts(pi.dwProcessId);
+        Sleep(50);
+    }
+    Sleep(static_cast<DWORD>(start_wait(skin_src, wait_ms)));
+    dismiss_prompts(pi.dwProcessId);
+}
+
+// Settings restored, the skin selected, Winamp started and given the skin's settle time (start_wait).
 static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms, PROCESS_INFORMATION& pi) {
     if (!wait_for_no_winamp()) return false;
     const fs::path settings = winamp / L"Settings", clean = winamp / L"Settings.clean";
@@ -271,9 +291,7 @@ static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms
         fwprintf(stderr, L"%ls: can't start Winamp\n", skin_src.filename().c_str());
         return false;
     }
-    WaitForInputIdle(pi.hProcess, 10000);
-    Sleep(static_cast<DWORD>(wait_ms));
-    dismiss_prompts(pi.dwProcessId);
+    wait_started(pi, skin_src, wait_ms);
     return true;
 }
 
@@ -322,7 +340,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
                 break;
             }
             post_click(w, st);
-            Sleep(1500);
+            Sleep(static_cast<DWORD>(st.settle_ms));
         }
         if (HWND now = ok ? find_window(pi.dwProcessId, m.id, m.name) : nullptr) {
             bring_to_front(now);
@@ -584,9 +602,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         fwprintf(stderr, L"%ls: can't start Winamp\n", skin_src.filename().c_str());
         return true;
     }
-    WaitForInputIdle(pi.hProcess, 10000);
-    Sleep(static_cast<DWORD>(wait_ms));
-    dismiss_prompts(pi.dwProcessId);
+    wait_started(pi, skin_src, wait_ms);
     if (HWND main = find_window(pi.dwProcessId, L"main", L"")) bring_to_front(main); // drawn active, as in fb2k_capture
 
     std::vector<Found> wins;
@@ -650,7 +666,7 @@ int wmain(int argc, wchar_t** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     const fs::path winamp = argv[1], out = argv[2];
-    int wait_ms = 4000;
+    int wait_ms = 1000; // without a plan's measure
     std::vector<fs::path> skins;
     for (int i = 3; i < argc; ++i) {
         const std::wstring a = argv[i];
@@ -658,6 +674,7 @@ int wmain(int argc, wchar_t** argv) {
             wait_ms = static_cast<int>(_wtof(argv[++i]) * 1000);
         } else if (a == L"--modes" && i + 1 < argc) {
             g_plan = read_plan(argv[++i]);
+            g_settle = read_settle(argv[i]);
             std::ifstream pl{fs::path(argv[i])};
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();

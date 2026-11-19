@@ -540,6 +540,15 @@ std::string winamp_window_alias(const std::string& title) {
     return {};
 }
 
+// The plan's "#settle<TAB>skin<TAB>ms" (how long the capture tools wait after the start); 1 s without one.
+int plan_settle_ms(const std::wstring& plan, const std::wstring& skin) {
+    std::ifstream in(plan);
+    const std::string key = "#settle\t" + narrow(skin) + "\t";
+    for (std::string line; std::getline(in, line);)
+        if (line.rfind(key, 0) == 0) return std::max(0, atoi(line.c_str() + key.size()));
+    return 1000;
+}
+
 // Media Library, AVS and Video (Winamp's own windows or a skin's frames for them) are not tested.
 bool is_untested_alias(const std::string& alias) {
     return alias == "library" || alias == "vis" || alias == "video";
@@ -622,7 +631,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             for (const auto& c : caps)
                 if (std::string a = winamp_window_alias(c.title); !a.empty()) open_aliases.insert(a);
             sync_toggle_buttons(e, open_aliases);
-            run_for(e, 4.0, true); // as long as winamp_capture lets Winamp run before capturing (--wait 4)
+            run_for(e, plan_settle_ms(cap_dir + L"\\plan.txt", name) / 1000.0, true); // as long as the capture tools wait
             const std::wstring skin_out = out + L"\\" + name, ours_dir = skin_out + L"\\ours";
             CreateDirectoryW(skin_out.c_str(), nullptr);
             CreateDirectoryW(ours_dir.c_str(), nullptr);
@@ -825,13 +834,68 @@ void each_object(Group& g, const std::function<void(GuiObject*)>& f) {
 // "#unreachable<TAB>skin<TAB>container id", and every declared window as "#container<TAB>skin<TAB>id<TAB>name"
 // (the capture tools open them all at start), "#animated<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h" for each looping
 // animation and "#about<TAB>skin" when the skin declares skin.about.group.
+// Waits: "#settle<TAB>skin<TAB>ms" after the start, and each step's 8th field after that click: how long the
+// capture tools wait before capturing (settle_wait).
 struct PlanStep {
     std::string id, name, kind, target, target_name;
     POINT p{};
+    int settle_ms = 0;
     std::string text() const {
-        return id + "|" + name + "|" + kind + "|" + std::to_string(p.x) + "|" + std::to_string(p.y) + "|" + target + "|" + target_name;
+        return id + "|" + name + "|" + kind + "|" + std::to_string(p.x) + "|" + std::to_string(p.y) + "|" + target + "|" + target_name + "|" +
+               std::to_string(settle_ms);
     }
 };
+
+// The looping animations of a layout (autoplay + autoreplay AnimatedLayers): their rects. They never settle;
+// comparisons mask them ("#animated").
+std::vector<RECT> looping_rects(Layout& l) {
+    std::vector<RECT> out;
+    each_object(l, [&](GuiObject* o) {
+        auto* a = dynamic_cast<AnimatedLayer*>(o);
+        if (a && a->autoplay && a->autoreplay && a->frame_count() >= 2) out.push_back(a->rect());
+    });
+    return out;
+}
+
+// Simulated ms from now until the shown windows stop changing (which windows, their layouts and pixels; looping
+// animations left out), looked at every 100 ms over horizon_ms; -1 when they still change in its last second
+// (an endless animation: a clock, a script's timer).
+int quiet_after(Engine& e, int horizon_ms = 10000) {
+    auto snapshot = [&] {
+        uint64_t h = 1469598103934665603ull;
+        auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+        for (const auto& c : e.containers()) {
+            if (c->dynamic || !c->visible || !c->current) continue;
+            Layout& l = *c->current;
+            for (char ch : c->id + ":" + l.id) mix(uint8_t(ch));
+            Surface s;
+            e.render(l, s);
+            for (const RECT& r : looping_rects(l))
+                for (int y = std::max(0, int(r.top)); y < std::min(s.height(), int(r.bottom)); ++y)
+                    for (int x = std::max(0, int(r.left)); x < std::min(s.width(), int(r.right)); ++x) s.data()[size_t(y) * s.width() + x] = 0;
+            mix(uint64_t(s.width()) << 32 | uint32_t(s.height()));
+            const uint32_t* px = s.data();
+            for (size_t i = 0, n = size_t(s.width()) * s.height(); i < n; ++i) mix(px[i]);
+        }
+        return h;
+    };
+    uint64_t prev = snapshot();
+    int last = 0;
+    for (int ms = 100; ms <= horizon_ms; ms += 100) {
+        run_for(e, 0.1, true);
+        const uint64_t h = snapshot();
+        if (h != prev) last = ms;
+        prev = h;
+    }
+    return last > horizon_ms - 1000 ? -1 : last;
+}
+
+// How long the capture tools wait before capturing: until the windows stop changing, plus a second (an endless
+// animation counts as none: it's masked).
+int settle_wait(Engine& e) {
+    const int q = quiet_after(e);
+    return (q < 0 ? 0 : q) + 1000;
+}
 
 struct Probe {
     FakeHost host;
@@ -846,22 +910,42 @@ struct Probe {
         e->start();
         run_for(*e, 0.5, true);
         for (const PlanStep& st : steps) {
-            Container* c = e->find_container(st.id);
-            if (!c || !c->visible || !c->current) return false;
-            if (st.kind == "open")
-                if (Container* t = e->find_container(st.target); t && t->visible) continue;
-            Layout* l = c->current;
-            GuiObject* o = l->hit_child(st.p);
-            if (!o) return false;
-            if (st.kind == "dblclick") {
-                o->on_dblclick(st.p);
-            } else {
-                o->on_mouse_down(st.p, MouseButton::left);
-                if (GuiObject* o2 = l->hit_child(st.p)) o2->on_mouse_up(st.p, MouseButton::left);
-            }
+            if (!step(st)) return false;
             run_for(*e, 0.3, true);
         }
         return true;
+    }
+    // A step's click (an "open" step whose target is open already: nothing); false if its window or object isn't there.
+    bool step(const PlanStep& st) {
+        Container* c = e->find_container(st.id);
+        if (!c || !c->visible || !c->current) return false;
+        if (st.kind == "open")
+            if (Container* t = e->find_container(st.target); t && t->visible) return true;
+        Layout* l = c->current;
+        GuiObject* o = l->hit_child(st.p);
+        if (!o) return false;
+        if (st.kind == "dblclick") {
+            o->on_dblclick(st.p);
+        } else {
+            o->on_mouse_down(st.p, MouseButton::left);
+            if (GuiObject* o2 = l->hit_child(st.p)) o2->on_mouse_up(st.p, MouseButton::left);
+        }
+        return true;
+    }
+    // settle_wait after the start (first) and after each step, in a fresh engine.
+    std::vector<int> settle(const std::wstring& path, const std::vector<PlanStep>& steps) {
+        host.idle = true;
+        host.quiet = true;
+        e = std::make_unique<Engine>(host, SkinData::load(path));
+        host.engine = e.get();
+        e->use_simulated_clock();
+        e->start();
+        std::vector<int> out{settle_wait(*e)};
+        for (const PlanStep& st : steps) {
+            if (!step(st)) break;
+            out.push_back(settle_wait(*e));
+        }
+        return out;
     }
     std::map<std::string, std::string> state() const { // container id -> current layout ("" hidden)
         std::map<std::string, std::string> s;
@@ -936,6 +1020,8 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                                 s2.back().target_name = narrow(names_of[id]);
                             }
                             seen.insert(id + ":" + lay);
+                            const std::vector<int> waits = Probe().settle(path, s2);
+                            for (size_t k = 0; k < s2.size(); ++k) s2[k].settle_ms = k + 1 < waits.size() ? waits[k + 1] : 1000;
                             std::string txt;
                             for (const auto& x : s2) txt += (txt.empty() ? "" : ";") + x.text();
                             out << narrow(name) << '\t' << id << '\t' << narrow(names_of[id]) << '\t' << lay << '\t' << txt << "\r\n";
@@ -965,6 +1051,8 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             << (r.right - r.left) << ',' << (r.bottom - r.top) << "\r\n";
                     });
             }
+            // how long after the start the windows settle (the capture tools wait that long)
+            out << "#settle\t" << narrow(name) << '\t' << Probe().settle(path, {})[0] << "\r\n";
             // the skin's about page (skin.about.group): captured in Preferences only when declared
             {
                 Surface about;

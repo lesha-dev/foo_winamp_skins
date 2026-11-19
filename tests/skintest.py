@@ -673,7 +673,7 @@ def fb2k_capture(m, skins, arch, out, clear=True):
             pf = CAPTURES / s / 'plan.txt'
             if pf.exists():
                 lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines()
-                          if ln and (not ln.startswith('#') or ln.startswith('#about\t'))]
+                          if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t')))]
         plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
         extra = ['--modes', winpath(plan), '--tracks', winpath(TRACKS)]
         tmpl = templates[kind] if kind == 'classic' else open_all_template(templates[kind], out.parent / f'{out.name}-template', m, group)
@@ -1121,12 +1121,12 @@ def main():
     p.add_argument('-v', '--verbose', action='store_true')
     p = sub.add_parser('add', help='capture skins in Winamp and add them as pending')
     p.add_argument('skins', nargs='+')
-    p.add_argument('--wait', type=float, default=4)
+    p.add_argument('--wait', type=float, default=1, help="seconds after the start where the plan has no measure (#settle)")
     p.add_argument('--no-capture', action='store_true', help='use the existing Winamp capture')
     p = sub.add_parser('recapture', help='capture skins in Winamp again')
     p.add_argument('skins', nargs='*')
     p.add_argument('--plan-only', action='store_true', help='only refresh the "#" lines of the stored plans (no Winamp run)')
-    p.add_argument('--wait', type=float, default=4)
+    p.add_argument('--wait', type=float, default=1, help="seconds after the start where the plan has no measure (#settle)")
     p = sub.add_parser('accept', help="make the last run's results the expected ones")
     p.add_argument('skins', nargs='*')
     p.add_argument('--all', action='store_true')
