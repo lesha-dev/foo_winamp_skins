@@ -866,7 +866,8 @@ void each_object(Group& g, const std::function<void(GuiObject*)>& f) {
 // "#unreachable<TAB>skin<TAB>container id", and every declared window as "#container<TAB>skin<TAB>id<TAB>name"
 // (the capture tools open them all at start), "#animated<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h" for each looping
 // animation, "#browser<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h<TAB>layout w,h" for each embedded web page (it
-// stretches with a resized window) and "#about<TAB>skin" when
+// stretches with a resized window), "#bucket<TAB>..." in the same form for each component bucket (the Thinger:
+// Winamp's plug-in icons, ours foobar2000's windows) and "#about<TAB>skin" when
 // the skin declares skin.about.group.
 // Waits: "#settle<TAB>skin<TAB>ms" after the start, "#settle_tracks<TAB>skin<TAB>ms" after the tracks state is
 // set up, and each step's 8th field after that click: how long the capture tools wait before capturing
@@ -1107,16 +1108,18 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             << (r.right - r.left) << ',' << (r.bottom - r.top) << "\r\n";
                     });
             }
-            // embedded web pages (browser objects): their rects, masked in comparisons with Winamp (Winamp shows the
-            // page in Internet Explorer, ours its address)
+            // embedded web pages (browser objects) and component buckets: their rects, masked in comparisons with
+            // Winamp (Winamp shows the page in Internet Explorer, ours its address; its Thinger lists Winamp's
+            // plug-ins, ours foobar2000's windows)
             for (const auto& c : start.e->containers()) {
                 if (c->dynamic) continue;
                 for (const auto& l : c->layouts)
                     each_object(*l, [&](GuiObject* o) {
                         // shown only: a browser on a hidden tab (Mini_Me's User Guide) leaves the rest compared
-                        if (o->class_id() != cls::Browser || !o->is_visible()) return;
+                        const bool bucket = dynamic_cast<ComponentBucket*>(o) != nullptr;
+                        if ((o->class_id() != cls::Browser && !bucket) || !o->is_visible()) return;
                         const RECT r = o->rect();
-                        out << "#browser\t" << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << r.left << ',' << r.top << ','
+                        out << (bucket ? "#bucket\t" : "#browser\t") << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << r.left << ',' << r.top << ','
                             << (r.right - r.left) << ',' << (r.bottom - r.top) << '\t' << l->width() << ',' << l->height() << "\r\n";
                     });
             }

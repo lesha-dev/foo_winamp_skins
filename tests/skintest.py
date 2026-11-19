@@ -420,7 +420,7 @@ def harness_checks(res, m, skins, batch=True):
         golden_check(res, skin, 'golden', key, ours_png, GOLDENS / skin / ours_png.name)
         if not wa:  # a layout Winamp has no capture of: regression (golden) only
             continue
-        rects = m.masks(skin, 'winamp', key) + animated_masks(skin).get(key, []) + browser_masks(skin, key, winamp_png)
+        rects = m.masks(skin, 'winamp', key) + animated_masks(skin).get(key, []) + winamp_only_masks(skin, key, winamp_png)
         extra = {}
         if rects or share > 0:
             a, b = pngimg.load(winamp_png), pngimg.load(ours_png)
@@ -575,8 +575,8 @@ def is_playlist(key, title=''):
 
 
 def animated_masks(skin, kind='#animated'):
-    """Looping animations of the skin (the "#animated" lines of its plan; kind "#browser": its embedded web pages,
-    masked in comparisons with Winamp only) as {window key: [rects]}: masked in
+    """Looping animations of the skin (the "#animated" lines of its plan; kinds "#browser"/"#bucket": its embedded web pages
+    and component buckets, masked in comparisons with Winamp only) as {window key: [rects]}: masked in
     comparisons with Winamp and in foobar2000 ones, where real time catches them at any frame. Keys: the window's
     title as fb2k_capture names it ("main" for the main window), the container id (the harness's key for a window
     in its start layout) and "<id>:<layout>" for mode captures."""
@@ -589,7 +589,7 @@ def animated_masks(skin, kind='#animated'):
         if f[0] == '#container' and len(f) >= 4:
             names[f[2]] = f[3]
         elif f[0] == kind and len(f) >= 5:
-            # "#browser" lines add the layout's size: the rect is sized for it (see browser_masks)
+            # "#browser"/"#bucket" lines add the layout's size: the rect is sized for it (see winamp_only_masks)
             anim.append((f[2], f[3], tuple(int(v) for v in f[4].split(',')) + (tuple(int(v) for v in f[5].split(',')) if len(f) > 5 else ())))
     out = {}
     for cid, layout, rect in anim:
@@ -600,15 +600,16 @@ def animated_masks(skin, kind='#animated'):
     return out
 
 
-def browser_masks(skin, key, png):
-    """The skin's embedded web pages (browser objects: Winamp shows the page in Internet Explorer, we its address) in
-    a window, masked in comparisons with Winamp. A browser stretches with its window: the plan's rect is for the
-    layout's size, so it grows by what the captured window (png) has more."""
+def winamp_only_masks(skin, key, png):
+    """The skin's embedded web pages (browser objects: Winamp shows the page in Internet Explorer, we its address)
+    and component buckets (the Thinger: Winamp's plug-ins, ours foobar2000's windows) in a window, masked in
+    comparisons with Winamp. They stretch with their window: the plan's rect is for the layout's size, so it grows
+    by what the captured window (png) has more."""
     out = []
     if not png or not Path(png).exists():
         return out
     w, h = png_size(png)
-    for r in animated_masks(skin, '#browser').get(key, []):
+    for r in animated_masks(skin, '#browser').get(key, []) + animated_masks(skin, '#bucket').get(key, []):
         x, y, rw, rh = r[:4]
         lw, lh = r[4:6] if len(r) >= 6 else (w, h)
         out.append((x, y, max(0, rw + w - lw), max(0, rh + h - lh)))
@@ -840,7 +841,7 @@ def fb2k_checks(res, m, skins, arch):
             if m.kind(skin) == 'modern' and is_playlist(key, title):
                 continue  # modern playlists: compared with their own accepted capture only
             if key in wa and wa[key]:
-                rects = rects + browser_masks(skin, key, wa[key])  # embedded web pages: Winamp's IE, our link
+                rects = rects + winamp_only_masks(skin, key, wa[key])  # web pages (Winamp's IE, our link), Thinger icons
                 a, b = pngimg.load(wa[key]), pngimg.load(png)
                 pts, counted = pngimg.diff_points(a, b, rects)
                 n = len(pts)
