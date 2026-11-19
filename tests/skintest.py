@@ -73,6 +73,13 @@ WINAMP_SETTINGS = [
     ('cfg_var.7F8A4DEC-A90E-468F-80C2-C959E61BBC45', 'dsize', int),
 ]
 PL_FONT_VAR = 'cfg_var.E05A7B42-1D9C-4F36-8E7B-3C2A61F9D850'  # playlist_custom_font
+EQ_VALUES_VAR = 'cfg_var.99DB8825-5EC7-4740-B293-CF0643FF38FF'  # eq_values: "preamp,b1..b10", 0..100 (50 = 0 dB)
+
+
+def eq_values(ini):
+    """Winamp's EQ (preamp, eq_data: levels 0..63, 0 = +12 dB) as our eq_values (modern_ui.cpp from_wa_level)."""
+    levels = [ini.get('preamp', '31')] + ini.get('eq_data', ','.join(['31'] * 10)).split(',')[:10]
+    return ','.join(str(100 - (int(l) * 100 + 62) // 63) for l in levels)
 FORMAT_VARS = ('cfg_var.85F29194-3EA4-434A-8835-D5395C4EA5F7', 'cfg_var.D64347C5-8AC9-4054-BA28-A0AA4F2BF3E0')  # main, playlist
 # The title as Winamp shows it: classic main window "<n>. <artist> - <title> (<length>)  ***  " (our default format,
 # None), modern skins' song title "<artist> - <title>"
@@ -1097,6 +1104,7 @@ def cmd_fb2k_setup(args):
                 if key in ini:
                     db.execute('INSERT OR REPLACE INTO configInts(name, value) VALUES(?, ?)', (var, conv(ini[key])))
             db.execute('INSERT OR REPLACE INTO configStrings(name, value) VALUES(?, ?)', (PL_FONT_VAR, ini.get('playlist_custom_font', 'Arial')))
+            db.execute('INSERT OR REPLACE INTO configStrings(name, value) VALUES(?, ?)', (EQ_VALUES_VAR, eq_values(ini)))
             # Winamp's volume (0..255) in foobar2000 through our slider curve (player::slider_to_db: 10 log2(slider))
             vol = int(ini.get('volume', 200)) / 255.0
             db.execute("UPDATE configReals SET value = ? WHERE name LIKE 'core.output.%volume'", (max(-100.0, 10 * math.log2(vol)) if vol > 0 else -100.0,))

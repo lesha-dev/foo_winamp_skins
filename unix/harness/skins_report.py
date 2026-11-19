@@ -15,10 +15,14 @@ elem_tags={'bitmap','bitmapfont','truetypefont','color','cursor','elementalias'}
 elem_attrs=set()
 f=os.path.join(wa_src,'Wasabi','api','skin','skinelem.cpp')
 if os.path.exists(f): elem_attrs={m.lower() for m in re.findall(r'L"([A-Za-z_]+)"',open(f,encoding='latin1').read())}
+# attributes only one class reads (its own XML param table), so on other tags Winamp ignores them
+one_class={'alphabackground':'layout'}  # Wasabi/api/wndmgr/layout.cpp
 def typo(item):
     # tag.attr[=value]: a plain tag's attribute Winamp doesn't know either (wasabi:* objects come from
     # Winamp's XML and scripts, which take more)
     tag,_,rest=item.partition('.')
+    owner=one_class.get(rest.split('=')[0])
+    if owner and ':' not in tag: return tag!=owner
     known=elem_attrs if tag in elem_tags else wa_attrs
     return bool(wa_attrs) and ':' not in tag and rest.split('=')[0] not in known
 skins={};cur=None

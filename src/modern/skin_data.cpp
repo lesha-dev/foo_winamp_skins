@@ -11,6 +11,17 @@ namespace {
 constexpr int max_include_depth = 32;
 
 bool parse_rgb(const std::string& s, COLORREF& out) {
+    // SkinParser::parseColor: "#rrggbb" too (swscanf "#%02x%02x%02x": three hex pairs, the rest ignored)
+    if (!s.empty() && s[0] == '#') {
+        int v[3];
+        for (int i = 0; i < 3; ++i) {
+            const std::string h = s.substr(1 + 2 * i, 2);
+            if (h.empty() || !std::isxdigit((unsigned char)h[0])) return false;
+            v[i] = int(std::strtol(h.c_str(), nullptr, 16)); // a lone or partial pair: as %02x, what parses
+        }
+        out = RGB(v[0], v[1], v[2]);
+        return true;
+    }
     const auto parts = split(s, ',');
     if (parts.size() < 3) return false;
     for (const auto& p : parts) {
