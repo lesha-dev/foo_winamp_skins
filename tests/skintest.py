@@ -313,7 +313,7 @@ def score(res, skin, gate, key, share, accepted, tol=0.0, **extra):
         res.add(skin, gate, key, 'pass', f'{value:.2f}%', share=share, **extra)
 
 
-def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, **extra):
+def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, sheet=True, **extra):
     if not Path(golden).exists():
         res.add(skin, gate, key, 'new', 'no golden image', image=str(img), golden=str(golden), **extra)
         return
@@ -323,7 +323,7 @@ def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, **ext
     a, b = pngimg.load(golden), pngimg.load(img)
     pts, counted = pngimg.diff_points(a, b, rects)
     n, boxes = len(pts), pngimg.clusters(pts)
-    if n:
+    if n and sheet:
         extra['sheet'] = diff_sheet(skin, gate, key, b, a, 'golden', rects, pts, counted)
     if n <= tolerance and a[:2] == b[:2]:
         res.add(skin, gate, key, 'pass', f'{n} px changed (tolerance {tolerance})' if n else '', image=str(img), golden=str(golden), **extra)
@@ -331,6 +331,14 @@ def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, **ext
         size = '' if a[:2] == b[:2] else f', size {a[0]}x{a[1]} -> {b[0]}x{b[1]}'
         where = ', '.join(f'{x0},{y0}-{x1},{y1}' for x0, y0, x1, y1, _ in boxes[:3])
         res.add(skin, gate, key, 'fail', f'{n} px changed{size} at {where}', image=str(img), golden=str(golden), **extra)
+
+
+def same_picture(p1, p2, rects=()):
+    """Whether two PNGs show the same picture (masked rects aside)."""
+    if not p1 or not p2 or not Path(p1).exists() or not Path(p2).exists():
+        return False
+    a, b = pngimg.load(p1), pngimg.load(p2)
+    return a[:2] == b[:2] and not pngimg.diff_points(a, b, rects)[0]
 
 
 def sheet_sources(gate):
@@ -732,6 +740,14 @@ def fb2k_checks(res, m, skins, arch):
         first = len(res.items)
         seen = set()
         clear_sheets(skin, (gate + ':golden', gate + ':winamp'))
+        idle = {k: p for k, cls, title, p, state in ours if not k.startswith('tracks:')}
+        gdir = FB2K_GOLDENS / arch / skin
+
+        def as_idle(key, png, ref, ref_idle, rects):
+            """A tracks-state window that looks just as it does idle, and so does its reference: the idle
+            window's sheet shows it already (e.g. a Thinger, which shows nothing of the track)."""
+            base = key[len('tracks:'):]
+            return key.startswith('tracks:') and same_picture(png, idle.get(base), rects) and same_picture(ref, ref_idle, rects)
         for key, cls, title, png, state in ours:
             if state == 'other' and cls == 'tooltips_class32':
                 continue  # the real mouse happened to rest on a window: not part of the test
@@ -744,14 +760,17 @@ def fb2k_checks(res, m, skins, arch):
             seen.add(key)
             rects = fb2k_masks(m, skin, key)
             tol = int(m.get(skin, 'tolerance.fb2k.' + key, 0))
-            golden_check(res, skin, gate + ':golden', key, png, FB2K_GOLDENS / arch / skin / (fname(key) + '.png'), rects, tol, arch=arch)
+            golden = gdir / (fname(key) + '.png')
+            golden_check(res, skin, gate + ':golden', key, png, golden, rects, tol,
+                         sheet=not as_idle(key, png, golden, gdir / (fname(key[len('tracks:'):]) + '.png'), rects), arch=arch)
             if m.kind(skin) == 'modern' and is_playlist(key, title):
                 continue  # modern playlists: compared with their own accepted capture only
             if key in wa and wa[key]:
                 a, b = pngimg.load(wa[key]), pngimg.load(png)
                 pts, counted = pngimg.diff_points(a, b, rects)
                 n = len(pts)
-                sheet = {'sheet': diff_sheet(skin, gate + ':winamp', key, b, a, 'Winamp', rects, pts, counted)} if n else {}
+                dup = n and as_idle(key, png, wa[key], wa.get(key[len('tracks:'):]), rects)
+                sheet = {'sheet': diff_sheet(skin, gate + ':winamp', key, b, a, 'Winamp', rects, pts, counted)} if n and not dup else {}
                 score(res, skin, gate + ':winamp', key, n / counted if counted else 0.0, m.get(skin, 'fb2k.' + key),
                       tol=100.0 * tol / counted if counted else 0.0, arch=arch, winamp=str(wa[key]), image=str(png), **sheet)
             elif key != 'about':  # an about page without skin.about.group: Winamp shows none to capture
