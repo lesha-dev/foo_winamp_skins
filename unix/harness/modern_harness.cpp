@@ -167,9 +167,10 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
         return 1;
     }
     e->start();
-    // COMPONENT=<name>: opens a generic component window (a UI element window in the real UI).
+    // COMPONENT=<name>: opens a generic component window (a UI element window in the real UI);
+    // STATUSBAR=1: in the frame with a status bar, as the playlist without a skin playlist window.
     if (const char* cn = getenv("COMPONENT"))
-        if (Container* c = e->open_component("fb2k.element.test", widen(cn))) c->show();
+        if (Container* c = e->open_component("fb2k.element.test", widen(cn), getenv("STATUSBAR") != nullptr)) c->show();
     // SHOW=<container id>: shows that container. THEME=<gamma set>: applies a color theme.
     if (const char* sc = getenv("SHOW")) // SHOW=id[,id...]: also open these containers
         for (const std::string& id : split(sc, ','))

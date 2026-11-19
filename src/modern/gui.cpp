@@ -103,6 +103,7 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
         const int r = parse_int(v, 1);
         sysregion_off = r == 0;
         region_subtract = r < 0;
+        regionop = r;
         if (r > 1) unsupported_value(n, v); // 2: intersect with the window's region
     }
     else if (n == "dblclickaction") {
@@ -383,9 +384,72 @@ void Group::paint_children(Surface& s, int a) {
     }
 }
 
+static RECT intersect(const RECT& a, const RECT& b) {
+    RECT r{};
+    IntersectRect(&r, &a, &b);
+    return r;
+}
+
+bool Group::background_has_holes() {
+    if (!background_bmp) return false;
+    const RECT& sr = background_bmp.src;
+    if (m_holes_img != background_bmp.img.get() || !EqualRect(&m_holes_src, &sr)) {
+        m_holes_img = background_bmp.img.get();
+        m_holes_src = sr;
+        m_holes = false;
+        for (int y = 0; y < background_bmp.height() && !m_holes; ++y)
+            for (int x = 0; x < background_bmp.width(); ++x)
+                if (!(background_bmp.pixel(x, y) >> 24)) { m_holes = true; break; }
+    }
+    return m_holes;
+}
+
+void Group::add_shape(std::vector<uint8_t>& mask, const RECT& area) {
+    const int aw = area.right - area.left;
+    const RECT r = intersect(m_rect, area);
+    const int w = width(), h = height();
+    if (background_bmp && w > 0 && h > 0) {
+        const int bw = background_bmp.width(), bh = background_bmp.height();
+        for (int y = r.top; y < r.bottom; ++y) {
+            const int by = int(int64_t(y - m_rect.top) * bh / h);
+            for (int x = r.left; x < r.right; ++x)
+                if (background_bmp.pixel(int(int64_t(x - m_rect.left) * bw / w), by) >> 24) mask[size_t(y - area.top) * aw + (x - area.left)] = 1;
+        }
+    }
+    // BaseWnd::computeComposedRegion: visible children with a region op OR add their own shape.
+    for (auto& c : children) {
+        if (!c->visible || c->alpha <= 0 || c->regionop != 1) continue;
+        if (auto* g = dynamic_cast<Group*>(c.get())) { g->add_shape(mask, area); continue; }
+        const RECT cr = intersect(c->rect(), area);
+        auto* l = dynamic_cast<Layer*>(c.get());
+        for (int y = cr.top; y < cr.bottom; ++y)
+            for (int x = cr.left; x < cr.right; ++x)
+                // a layer with a region op is shaped by its image (Layer::setRegionOp); other objects are rects
+                if (!l || !l->image || (l->pixel_at(POINT{x, y}) >> 24)) mask[size_t(y - area.top) * aw + (x - area.left)] = 1;
+    }
+}
+
 void Group::paint(Surface& s, int a) {
     if (background_bmp) s.draw(background_bmp, m_rect, a);
+    // The layout is a top-level window: Wasabi clips only virtual child groups to their shape (BaseWnd::paintTree).
+    if (class_id() == cls::Layout || !background_has_holes()) {
+        paint_children(s, a);
+        return;
+    }
+    const RECT k = intersect(s.clip(), m_rect);
+    if (k.right <= k.left || k.bottom <= k.top) return;
+    const int kw = k.right - k.left;
+    std::vector<uint8_t> mask(size_t(kw) * (k.bottom - k.top), 0);
+    add_shape(mask, k);
+    std::vector<uint32_t> under;
+    under.reserve(mask.size());
+    for (int y = k.top; y < k.bottom; ++y)
+        for (int x = k.left; x < k.right; ++x) under.push_back(s.at(x, y));
     paint_children(s, a);
+    size_t i = 0;
+    for (int y = k.top; y < k.bottom; ++y)
+        for (int x = k.left; x < k.right; ++x, ++i)
+            if (!mask[i]) s.data()[size_t(y) * s.width() + x] = under[i];
 }
 
 GuiObject* Group::hit_child(POINT p) {
@@ -905,8 +969,12 @@ int Slider::snap_hot(int pos) const {
 RECT Slider::thumb_rect() const {
     const BitmapRef& t = thumb;
     const int tw = t ? t.width() : 0, th = t ? t.height() : 0;
-    const int range = std::max(1, high - low);
-    const int pos = std::clamp(position - low, 0, range);
+    int range = std::max(1, high - low);
+    int pos = std::clamp(position - low, 0, range);
+    if (action == "seek") { // SSeeker: limits 0..65535
+        range = 65535;
+        pos = std::clamp(seek_fine >= 0 ? seek_fine : position * 256, 0, range);
+    }
     // As Wasabi's slider: the travel rounds down; across, the thumb is centred and stretched over the
     // rest ((size - thumb) / 2 off each side, so an odd difference makes it 1 px taller/wider).
     if (vertical) {
@@ -957,6 +1025,7 @@ void Slider::set_position(int pos, bool from_user) {
     pos = std::clamp(pos, std::min(low, high), std::max(low, high));
     if (pos == position) return;
     position = pos;
+    seek_fine = -1;
     invalidate();
     fire("onsetposition", {Value::of_int(pos)});
     if (!from_user || !m_engine) return;
@@ -992,7 +1061,13 @@ void Slider::sync_from_player() {
         const bool seekable = h.play_status() != 0 && len > 0 && h.position_ms() >= 0;
         if (seekable != visible) set_visible(seekable);
         if (!seekable) return;
-        v = int(int64_t(h.position_ms()) * 255 / len);
+        // sseeker.cpp: (int)(((double)playpos / (double)len) * 65535.f), scripts see it / 256
+        const int fine = int(double(h.position_ms()) / double(len) * 65535.f);
+        if (fine != seek_fine) {
+            seek_fine = fine;
+            invalidate();
+        }
+        v = fine / 256;
     } else if (action == "eq_preamp" || (action == "eq_band" && to_lower(param) == "preamp")) v = h.eq_preamp(); // as Wasabi
     else if (action == "eq_band") v = h.eq_band(parse_int(param, 1) - 1);
     else return;

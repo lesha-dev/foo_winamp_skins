@@ -66,6 +66,7 @@ public:
     bool rectrgn = false;
     bool sysregion_off = false;
     bool region_subtract = false; // sysregion="-1"/"-2": its opaque pixels are cut out of the window
+    int regionop = 0; // sysregion value as given (Wasabi's region op); 1: its shape adds to its parent group's
     std::string dblclick_action, dblclick_param;
     std::vector<uint8_t> region_mask; // per-pixel drawing clip (setRegion / setRegionFromMap), empty = none
 
@@ -160,10 +161,20 @@ public:
     GuiObject* find_object(const std::string& id) const;
 
     void paint_children(Surface& s, int alpha);
+    // Wasabi (Group::setBaseTexture): a group with a background is shaped by the background's opaque pixels
+    // (scaled to the group), widened by the shapes of children with sysregion="1"; it draws its children
+    // only inside that shape. Adds the shape to mask (area-sized, area in layout coordinates).
+    void add_shape(std::vector<uint8_t>& mask, const RECT& area);
+    bool background_has_holes();
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;
     bool reports_params() const override { return xui_params.empty(); }
+
+private:
+    const Bitmap* m_holes_img = nullptr;
+    RECT m_holes_src{};
+    bool m_holes = false;
 };
 
 class Layout : public Group {
@@ -332,6 +343,9 @@ public:
     bool vertical = false;
     int low = 0, high = 255;
     int position = 0;
+    // Wasabi's seeker (SSeeker) runs 0..65535 and shows scripts that / 256 (scriptDivisor): the thumb is
+    // placed from this finer value, set from the playback position; -1: from position (set by a script or drag)
+    int seek_fine = -1;
     std::string action, param;
     int drag_offset = 0;
     // Wasabi's hot position: a drag that ends within hot_range of it snaps there (hotpos=/hotrange=;

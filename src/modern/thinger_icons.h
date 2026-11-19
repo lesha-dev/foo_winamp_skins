@@ -14,4 +14,8 @@ enum class IconState { normal, hover, selected };
 // when the module has no such resource.
 BitmapRef thinger_icon(const std::string& id, IconState state);
 
+// Our frame background (res/frame/background.png, a vertical gray gradient tiled behind standard frames)
+// for skins without wasabi.frame.basetexture, where Winamp shows its system skin's texture. Cached.
+BitmapRef frame_background();
+
 } // namespace wsz::modern

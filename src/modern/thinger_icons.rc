@@ -8,3 +8,7 @@ THINGER_LIBRARY_SELECTED RCDATA "res/thinger/library.selected.png"
 THINGER_VIS RCDATA "res/thinger/vis.png"
 THINGER_VIS_HILITED RCDATA "res/thinger/vis.hilited.png"
 THINGER_VIS_SELECTED RCDATA "res/thinger/vis.selected.png"
+
+// Our own frame background (gray gradient, 16x512) for skins without a frame texture: Winamp uses its
+// system skin's there (frame_background in thinger_icons.h).
+FRAME_BACKGROUND RCDATA "res/frame/background.png"
