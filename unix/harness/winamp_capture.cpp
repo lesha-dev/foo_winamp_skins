@@ -317,8 +317,8 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
             const std::wstring title = window_text(now);
             wchar_t name[200];
             swprintf(name, 200, L"M%d_%ls_%ls_%ldx%ld.png", n, sanitize(title).c_str(), sanitize(m.layout).c_str(), r.right - r.left, r.bottom - r.top);
-            bool from_screen = false;
-            if (capture(now, r, (out / name).wstring(), from_screen))
+            bool opaque = false;
+            if (capture_transparent(now, r, (out / name).wstring(), opaque))
                 log << utf8(m.id) << '\t' << utf8(m.layout) << '\t' << utf8(name) << "\r\n";
             ++n;
         } else if (ok) {
@@ -436,13 +436,13 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         const int w = f.rect.right - f.rect.left, h = f.rect.bottom - f.rect.top;
         wchar_t name[160];
         swprintf(name, 160, L"T%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
-        bool from_screen = false;
+        bool opaque = false;
         const bool skip = untested_window(title);
-        const bool ok = !skip && capture(f.hwnd, f.rect, (out / name).wstring(), from_screen);
+        const bool ok = !skip && capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque);
         char line[1024];
         snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(), f.rect.left,
                  f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), skip ? "skipped" : ok ? "saved" : "failed",
-                 from_screen ? " (screen)" : "");
+                 opaque ? " (opaque)" : "");
         log << line;
         ++n;
     }
@@ -605,15 +605,15 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         const int w = f.rect.right - f.rect.left, h = f.rect.bottom - f.rect.top;
         wchar_t name[160];
         swprintf(name, 160, L"%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
-        bool from_screen = false;
+        bool opaque = false;
         const bool skip = untested_window(title);
-        const bool ok = !skip && capture(f.hwnd, f.rect, (out / name).wstring(), from_screen);
+        const bool ok = !skip && capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque);
         std::wstring children;
         EnumChildWindows(f.hwnd, child_text_proc, reinterpret_cast<LPARAM>(&children));
         char line[1024];
         snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\t%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(),
                  f.rect.left, f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)),
-                 skip ? "skipped" : ok ? "saved" : "failed", from_screen ? " (screen)" : "", utf8(children).c_str());
+                 skip ? "skipped" : ok ? "saved" : "failed", opaque ? " (opaque)" : "", utf8(children).c_str());
         log << line;
         ++n;
     }

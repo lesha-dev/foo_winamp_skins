@@ -94,8 +94,8 @@ public:
     }
 };
 
-// on_black: composited on black (what the comparisons use), else on mid gray.
-bool write_png(const Surface& s, const std::wstring& path, bool on_black = false) {
+// keep_alpha: with its transparency (what the comparisons use: captures keep theirs too), else on mid gray.
+bool write_png(const Surface& s, const std::wstring& path, bool keep_alpha = false) {
     ComPtr<IWICImagingFactory> f;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return false;
     ComPtr<IWICStream> st;
@@ -108,11 +108,24 @@ bool write_png(const Surface& s, const std::wstring& path, bool on_black = false
     enc->CreateNewFrame(&fr, nullptr);
     fr->Initialize(nullptr);
     fr->SetSize(s.width(), s.height());
-    WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppPBGRA;
+    WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
     fr->SetPixelFormat(&fmt);
-    // Composite over a checkerboard-free mid gray so transparency is visible as gray.
+    // Surfaces are premultiplied; the PNG has straight alpha. Else composited over mid gray (transparency as gray).
     std::vector<uint32_t> px(s.data(), s.data() + size_t(s.width()) * s.height());
-    for (auto& p : px) p = on_black ? p | 0xFF000000u : over(0xFF808080u, p);
+    for (auto& p : px) {
+        if (!keep_alpha) {
+            p = over(0xFF808080u, p);
+            continue;
+        }
+        const uint32_t a = p >> 24;
+        if (a == 0 || a == 255) {
+            p = a ? p : 0;
+            continue;
+        }
+        uint32_t q = a << 24;
+        for (int sh = 0; sh < 24; sh += 8) q |= std::min<uint32_t>(255, (((p >> sh) & 255) * 255 + a / 2) / a) << sh;
+        p = q;
+    }
     fr->WritePixels(s.height(), s.width() * 4, UINT(px.size() * 4), reinterpret_cast<BYTE*>(px.data()));
     fr->Commit();
     enc->Commit();
@@ -421,11 +434,12 @@ std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_ar
     return out;
 }
 
-// Ours composited on black (what PrintWindow gives for a layered window's transparent parts).
-uint32_t opaque(uint32_t px) { return px | 0xFF000000u; }
+// For viewing: a transparent pixel over a gray checkerboard (8 px squares).
+uint32_t on_checker(uint32_t px, int x, int y) { return over(((x >> 3) + (y >> 3)) & 1 ? 0xFF9C9C9Cu : 0xFF646464u, px); }
 
 // Writes Winamp | ours | diff (differing pixels red over a faded Winamp) side by side; returns the share of
-// differing pixels over the union of both sizes.
+// differing pixels over the union of both sizes. Pixels are compared premultiplied, alpha included (as
+// tests/pngimg.py diff): a channel differing by more than 24 counts, so do shapes and edges.
 double compare_images(const Surface& wa, const Surface& ours, const std::wstring& out) {
     const int w = std::max(wa.width(), ours.width()), h = std::max(wa.height(), ours.height()), gap = 4;
     Surface s;
@@ -435,16 +449,17 @@ double compare_images(const Surface& wa, const Surface& ours, const std::wstring
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const bool in_a = x < wa.width() && y < wa.height(), in_b = x < ours.width() && y < ours.height();
-            const uint32_t a = in_a ? opaque(wa.at(x, y)) : 0xFFFF00FFu, b = in_b ? opaque(ours.at(x, y)) : 0xFFFF00FFu;
+            const uint32_t a = in_a ? wa.at(x, y) : 0xFFFF00FFu, b = in_b ? ours.at(x, y) : 0xFFFF00FFu;
             int d = 0;
-            for (int sh = 0; sh < 24; sh += 8) d = std::max(d, std::abs(int((a >> sh) & 255) - int((b >> sh) & 255)));
+            for (int sh = 0; sh < 32; sh += 8) d = std::max(d, std::abs(int((a >> sh) & 255) - int((b >> sh) & 255)));
             const bool differs = !in_a || !in_b || d > 24;
             diff += differs;
             uint32_t* row = s.data() + size_t(y) * s.width();
-            if (in_a) row[x] = a;
-            if (in_b) row[w + gap + x] = b;
+            const uint32_t va = in_a ? on_checker(a, x, y) : a;
+            if (in_a) row[x] = va;
+            if (in_b) row[w + gap + x] = on_checker(b, x, y);
             uint32_t faded = 0xFF000000u;
-            for (int sh = 0; sh < 24; sh += 8) faded |= uint32_t(((a >> sh) & 255) / 3 + 120) << sh;
+            for (int sh = 0; sh < 24; sh += 8) faded |= uint32_t(((va >> sh) & 255) / 3 + 120) << sh;
             row[2 * (w + gap) + x] = differs ? 0xFFFF0000u : faded;
         }
     for (int y = 0; y < h; ++y)

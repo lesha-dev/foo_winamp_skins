@@ -1,7 +1,8 @@
 """Minimal PNG reading/writing and pixel comparison for skintest (Python 3, no dependencies).
 
-Images are (w, h, px) with px a bytearray of RGB triples, row by row (alpha is dropped: every image
-compared is opaque - captures force alpha 255, harness renders are composited on black)."""
+Images are (w, h, px) with px a bytearray of RGBA pixels, row by row, colour premultiplied by alpha (as the
+harness's surfaces): captures and harness renders keep their transparency, and comparisons count alpha too.
+view() turns one into RGB over a checkerboard for looking at; save() writes RGB."""
 import struct
 import zlib
 
@@ -30,7 +31,7 @@ def load(path):
     raw = zlib.decompress(b''.join(idat))
     stride = w * bpp
     prev = bytearray(stride)
-    out = bytearray(w * h * 3)
+    out = bytearray(w * h * 4)
     o = 0
     for y in range(h):
         f = raw[o]
@@ -55,21 +56,48 @@ def load(path):
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
         prev = line
-        base = y * w * 3
+        base = y * w * 4
+        if ctype == 6:
+            out[base:base + w * 4] = line
+            if line[3::4].count(255) != w:  # premultiply the pixels that aren't opaque
+                for x in range(w):
+                    a = line[x * 4 + 3]
+                    if a != 255:
+                        q = base + x * 4
+                        out[q:q + 3] = bytes((c * a + 127) // 255 for c in line[x * 4:x * 4 + 3])
+            continue
+        row = bytearray(b'\xff' * (w * 4))
         if ctype == 2:
-            out[base:base + w * 3] = line
-        elif ctype == 6:
-            row = out[base:base + w * 3]
-            row[0::3], row[1::3], row[2::3] = line[0::4], line[1::4], line[2::4]
-            out[base:base + w * 3] = row
+            row[0::4], row[1::4], row[2::4] = line[0::3], line[1::3], line[2::3]
         elif ctype == 3:
             for x in range(w):
                 k = line[x] * 3
-                out[base + x * 3:base + x * 3 + 3] = plte[k:k + 3]
-        else:  # gray, gray + alpha
-            for x in range(w):
-                v = line[x * bpp]
-                out[base + x * 3:base + x * 3 + 3] = bytes((v, v, v))
+                row[x * 4:x * 4 + 3] = plte[k:k + 3]
+        else:  # gray, gray + alpha (alpha dropped)
+            v = line[0::bpp]
+            row[0::4], row[1::4], row[2::4] = v, v, v
+        out[base:base + w * 4] = row
+    return w, h, out
+
+
+_CHECKER = (0x64, 0x9c)  # the gray squares (8 px) transparency is shown over
+
+
+def view(img):
+    """The image as RGB (w, h, px with RGB triples) over a gray checkerboard, for looking at."""
+    w, h, px = img
+    out = bytearray(w * h * 3)
+    out[0::3], out[1::3], out[2::3] = px[0::4], px[1::4], px[2::4]
+    if px[3::4].count(255) == w * h:
+        return w, h, out
+    for y in range(h):
+        for x in range(w):
+            i = (y * w + x) * 4
+            a = px[i + 3]
+            if a != 255:
+                k = (255 - a) * _CHECKER[((x >> 3) + (y >> 3)) & 1] // 255
+                o = (y * w + x) * 3
+                out[o:o + 3] = bytes(min(255, c + k) for c in px[i:i + 3])
     return w, h, out
 
 
@@ -99,7 +127,7 @@ def masked(w, h, rects):
 
 def diff(a, b, rects=(), threshold=24):
     """Compares images a and b (as load() returns) over the union of their sizes, as modern_harness does: a pixel
-    differs when a channel differs by more than threshold or it lies outside one of the images. Masked pixels
+    differs when a channel (alpha included) differs by more than threshold or it lies outside one of the images. Masked pixels
     (rects, in window coordinates) don't count. Returns (differing, counted, boxes): boxes are the bounding
     boxes (x0, y0, x1, y1, pixels) of clusters of differing pixels, largest first."""
     pts, counted = diff_points(a, b, rects, threshold)
@@ -115,7 +143,7 @@ def diff_points(a, b, rects=(), threshold=24):
     pts = []
     counted = 0
     for y in range(h):
-        if m is None and y < ah and y < bh and aw == bw and ap[y * aw * 3:(y + 1) * aw * 3] == bp[y * bw * 3:(y + 1) * bw * 3]:
+        if m is None and y < ah and y < bh and aw == bw and ap[y * aw * 4:(y + 1) * aw * 4] == bp[y * bw * 4:(y + 1) * bw * 4]:
             counted += w
             continue
         for x in range(w):
@@ -125,8 +153,9 @@ def diff_points(a, b, rects=(), threshold=24):
             if x >= aw or y >= ah or x >= bw or y >= bh:
                 pts.append((x, y))
                 continue
-            i, j = (y * aw + x) * 3, (y * bw + x) * 3
-            if abs(ap[i] - bp[j]) > threshold or abs(ap[i + 1] - bp[j + 1]) > threshold or abs(ap[i + 2] - bp[j + 2]) > threshold:
+            i, j = (y * aw + x) * 4, (y * bw + x) * 4
+            if (abs(ap[i] - bp[j]) > threshold or abs(ap[i + 1] - bp[j + 1]) > threshold or abs(ap[i + 2] - bp[j + 2]) > threshold
+                    or abs(ap[i + 3] - bp[j + 3]) > threshold):
                 pts.append((x, y))
     return pts, counted
 
@@ -161,9 +190,9 @@ def clusters(pts, gap=3, limit=4000):
 
 def crop_pair(a, b, box, scale, pad=4):
     """box (x0, y0, x1, y1) of both images, padded, scaled up; a above b with a 2-px magenta line between.
-    Returns (w, h, px)."""
-    aw, ah, ap = a
-    bw, bh, bp = b
+    Returns (w, h, px) in RGB."""
+    aw, ah, ap = a = view(a)
+    bw, bh, bp = b = view(b)
     x0, y0 = max(0, box[0] - pad), max(0, box[1] - pad)
     x1, y1 = min(max(aw, bw), box[2] + 1 + pad), min(max(ah, bh), box[3] + 1 + pad)
     cw, ch = x1 - x0, y1 - y0
@@ -252,13 +281,14 @@ _DIM = bytes(64 + v // 3 for v in range(256))  # the difference panel: the image
 
 
 def sheet(cur, ref, labels, rects=(), threshold=24, pts=None):
-    """One image of three panels side by side: cur, ref and their difference (cur faded, differing pixels red,
+    """One image (RGB) of three panels side by side: cur, ref and their difference (cur faded, differing pixels red,
     masked rects blue, pixels outside one of the images magenta), each with its label below.
     labels: three strings. pts: the differing pixels when already known (diff_points). Returns (w, h, px)."""
     if pts is None:
         pts, _ = diff_points(ref, cur, rects, threshold)
     w, h = max(cur[0], ref[0]), max(cur[1], ref[1])
     dpx = bytearray(OUTSIDE * (w * h))
+    cur, ref = view(cur), view(ref)
     cw, ch, cp = cur
     faded = cp.translate(_DIM)
     for y in range(min(ch, ref[1])):

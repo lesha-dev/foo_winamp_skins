@@ -117,11 +117,16 @@ bool is_skin_window(const std::wstring& cls) {
 // window, captured as part of it.
 bool is_host_window(const std::wstring& cls) { return cls == L"foo_winamp_skins_modern_host"; }
 
-// A skin window with the host popups it owns drawn in, as on screen.
-// PrintWindow only: the screen can show anything on top (and a black playlist reads as "blank").
-bool capture_with_hosts(HWND hwnd, const RECT& r, const std::vector<Found>& all, const std::wstring& path, bool& from_screen) {
+// A skin window with the host popups it owns drawn in, as on screen, with its transparency (grab_transparent:
+// the hosts are above it, so they're in). Off-screen: opaque (opaque = true), PrintWindow only (the screen can
+// show anything on top, and a black playlist reads as "blank"), the hosts pasted in.
+bool capture_with_hosts(HWND hwnd, const RECT& r, const std::vector<Found>& all, const std::wstring& path, bool& opaque) {
     const int w = r.right - r.left, h = r.bottom - r.top;
-    std::vector<BYTE> px = grab(hwnd, r, from_screen, false);
+    std::vector<BYTE> px = grab_transparent(hwnd, r, [hwnd](HWND h) { return is_host_window(class_of(h)) && GetWindow(h, GW_OWNER) == hwnd; });
+    opaque = px.empty();
+    if (!opaque) return write_png(px, w, h, path);
+    bool from_screen = false;
+    px = grab(hwnd, r, from_screen, false);
     if (px.empty()) return false;
     // hosts in z-order bottom to top (EnumWindows lists top first)
     for (auto it = all.rbegin(); it != all.rend(); ++it) {
@@ -293,18 +298,18 @@ void capture_windows(PROCESS_INFORMATION& pi, const fs::path& out, const std::ws
         if (is_host_window(cls)) continue; // in its owner's capture
         const int w = f.rect.right - f.rect.left, h = f.rect.bottom - f.rect.top;
         const char* state = "other";
-        bool from_screen = false;
+        bool opaque = false;
         if (is_skin_window(cls) && untested_window(title)) {
             state = "skipped";
         } else if (is_skin_window(cls)) {
             wchar_t name[160];
             swprintf(name, 160, L"%ls%02d_%ls_%dx%d.png", prefix.c_str(), n, sanitize(title.empty() ? cls : title).c_str(), w, h);
-            state = capture_with_hosts(f.hwnd, f.rect, wins, (out / name).wstring(), from_screen) ? "saved" : "failed";
+            state = capture_with_hosts(f.hwnd, f.rect, wins, (out / name).wstring(), opaque) ? "saved" : "failed";
             saved += state[0] == 's';
         }
         char line[1024];
         snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(), f.rect.left,
-                 f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), state, from_screen ? " (screen)" : "");
+                 f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), state, opaque ? " (opaque)" : "");
         log << line;
         ++n;
     }
@@ -374,8 +379,8 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             wchar_t name[200];
             swprintf(name, 200, L"M%d_%ls_%ls_%ldx%ld.png", modes, sanitize(window_text(now)).c_str(), sanitize(m.layout).c_str(), r.right - r.left,
                      r.bottom - r.top);
-            bool from_screen = false;
-            if (capture_with_hosts(now, r, windows_of(pid), (out / name).wstring(), from_screen))
+            bool opaque = false;
+            if (capture_with_hosts(now, r, windows_of(pid), (out / name).wstring(), opaque))
                 mlog << utf8(m.id) << '\t' << utf8(m.layout) << '\t' << utf8(name) << "\r\n";
             ++modes;
         }

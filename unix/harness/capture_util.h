@@ -6,8 +6,10 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -77,6 +79,159 @@ inline std::vector<BYTE> grab(HWND hwnd, const RECT& r, bool& from_screen, bool 
     DeleteDC(dc);
     ReleaseDC(nullptr, screen);
     return px;
+}
+
+// --- transparent capture ------------------------------------------------------------------------------------
+
+// The backdrop window: one solid colour (GWLP_USERDATA), painted synchronously by grab_transparent.
+inline LRESULT CALLBACK backdrop_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_ERASEBKGND) return 1;
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        HBRUSH b = CreateSolidBrush(static_cast<COLORREF>(GetWindowLongPtrW(h, GWLP_USERDATA)));
+        RECT rc;
+        GetClientRect(h, &rc);
+        FillRect(dc, &rc, b);
+        DeleteObject(b);
+        EndPaint(h, &ps);
+        return 0;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+// Waits until the desktop compositor has shown what was drawn (DwmFlush, loaded at run time; else a pause).
+inline void compositor_flush() {
+    using Flush = HRESULT(WINAPI*)();
+    static Flush flush = [] {
+        HMODULE m = LoadLibraryW(L"dwmapi.dll");
+        return m ? reinterpret_cast<Flush>(reinterpret_cast<void*>(GetProcAddress(m, "DwmFlush"))) : nullptr;
+    }();
+    if (!flush || FAILED(flush()) || FAILED(flush())) Sleep(50);
+    Sleep(15);
+}
+
+inline bool on_screen(const RECT& r) {
+    const POINT corners[] = {{r.left, r.top}, {r.right - 1, r.top}, {r.left, r.bottom - 1}, {r.right - 1, r.bottom - 1}};
+    for (const POINT& pt : corners)
+        if (!MonitorFromPoint(pt, MONITOR_DEFAULTTONULL)) return false;
+    return true;
+}
+
+inline bool grab_screen(HDC screen, const RECT& r, std::vector<BYTE>& px) {
+    const int w = r.right - r.left, h = r.bottom - r.top;
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HDC dc = CreateCompatibleDC(screen);
+    HBITMAP bmp = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp) {
+        DeleteDC(dc);
+        return false;
+    }
+    HGDIOBJ old = SelectObject(dc, bmp);
+    const bool ok = BitBlt(dc, 0, 0, w, h, screen, r.left, r.top, SRCCOPY | CAPTUREBLT) != 0;
+    GdiFlush();
+    px.assign(static_cast<const BYTE*>(bits), static_cast<const BYTE*>(bits) + static_cast<size_t>(w) * h * 4);
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    return ok;
+}
+
+// A window as the desktop shows it, with its transparency (BGRA, straight alpha): the screen under its rect taken
+// over a black and over a white backdrop window placed right below it. The window (and the popups it owns, which
+// stay above it) is made topmost meanwhile, so nothing else covers it. Per pixel: alpha = 255 - (white - black),
+// colour = black / alpha. Shapes, holes, per-pixel alpha and edges count, whatever way the program draws them.
+// Other windows of the program over the rect (the skin's other windows can be owned by this one, so stay above it,
+// and opening all windows can stack them) are cleared meanwhile with an empty window region, not hidden (hiding
+// would run the skin's own reactions); keep(h) names the ones that are part of this window (foobar2000's hosted
+// elements). Empty when the rect isn't wholly on a monitor (the caller falls back to grab()).
+inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::function<bool(HWND)>& keep = {}) {
+    const int w = r.right - r.left, h = r.bottom - r.top;
+    if (w <= 0 || h <= 0 || !on_screen(r)) return {};
+    static const ATOM cls = [] {
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = backdrop_proc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"skintest_backdrop";
+        return RegisterClassW(&wc);
+    }();
+    HWND bd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, MAKEINTATOM(cls), L"", WS_POPUP, r.left, r.top, w, h,
+                              nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!bd) return {};
+    struct Cleared {
+        HWND h;
+        HRGN old; // its own region, or null
+    };
+    struct Ctx {
+        HWND target;
+        DWORD pid;
+        RECT r;
+        const std::function<bool(HWND)>* keep;
+        std::vector<Cleared> cleared;
+    } ctx{hwnd, 0, r, &keep, {}};
+    GetWindowThreadProcessId(hwnd, &ctx.pid);
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto& c = *reinterpret_cast<Ctx*>(lp);
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        RECT wr, both;
+        if (h == c.target || pid != c.pid || !IsWindowVisible(h) || !GetWindowRect(h, &wr) || !IntersectRect(&both, &wr, &c.r)) return TRUE;
+        if (*c.keep && (*c.keep)(h)) return TRUE;
+        HRGN old = CreateRectRgn(0, 0, 0, 0);
+        if (GetWindowRgn(h, old) == ERROR) {
+            DeleteObject(old);
+            old = nullptr;
+        }
+        if (SetWindowRgn(h, CreateRectRgn(0, 0, 0, 0), TRUE)) c.cleared.push_back({h, old});
+        else if (old) DeleteObject(old);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&ctx));
+    const bool was_topmost = (GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowLongPtrW(bd, GWLP_USERDATA, RGB(0, 0, 0));
+    SetWindowPos(bd, hwnd, r.left, r.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    HDC screen = GetDC(nullptr);
+    std::vector<BYTE> black, white;
+    auto shot = [&](COLORREF c, std::vector<BYTE>& px) {
+        SetWindowLongPtrW(bd, GWLP_USERDATA, c);
+        RedrawWindow(bd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+        compositor_flush();
+        return grab_screen(screen, r, px);
+    };
+    const bool ok = shot(RGB(0, 0, 0), black) && shot(RGB(255, 255, 255), white);
+    ReleaseDC(nullptr, screen);
+    DestroyWindow(bd);
+    if (!was_topmost) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    for (const Cleared& c : ctx.cleared) SetWindowRgn(c.h, c.old, TRUE); // the system owns the region from here
+    if (!ok) return {};
+    std::vector<BYTE> out(black.size());
+    for (size_t i = 0; i < out.size(); i += 4) {
+        int d = 0;
+        for (int c = 0; c < 3; ++c) d += (std::max)(0, int(white[i + c]) - int(black[i + c]));
+        const int a = 255 - (d + 1) / 3;
+        for (int c = 0; c < 3; ++c) out[i + c] = a > 0 ? BYTE((std::min)(255, (black[i + c] * 255 + a / 2) / a)) : 0;
+        out[i + 3] = BYTE(a);
+    }
+    return out;
+}
+
+// A window to a PNG with its transparency (grab_transparent), else opaque (grab; opaque = true).
+inline bool capture_transparent(HWND hwnd, const RECT& r, const std::wstring& path, bool& opaque) {
+    std::vector<BYTE> px = grab_transparent(hwnd, r);
+    opaque = px.empty();
+    if (opaque) {
+        bool from_screen = false;
+        px = grab(hwnd, r, from_screen);
+    }
+    return !px.empty() && write_png(px, r.right - r.left, r.bottom - r.top, path);
 }
 
 // Copies src (sw x sh) into dst (dw x dh) at x, y, clipped.
