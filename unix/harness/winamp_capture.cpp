@@ -65,12 +65,12 @@ static bool set_skin(const fs::path& ini, const std::wstring& skin) {
     return static_cast<bool>(o);
 }
 
-// [Winamp] key=value in Winamp.ini (added if missing).
-static void set_winamp_value(const fs::path& ini, const std::string& key, const std::string& value) {
+// [section] key=value in an ini file (added if missing).
+static void set_ini_value(const fs::path& ini, const std::string& section, const std::string& key, const std::string& value) {
     std::ifstream in(ini, std::ios::binary);
     std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     in.close();
-    const size_t sec = t.find("[Winamp]");
+    const size_t sec = t.find("[" + section + "]");
     if (sec == std::string::npos) return;
     const size_t next = t.find("\n[", sec + 1), end = next == std::string::npos ? t.size() : next + 1;
     const size_t k = t.find("\n" + key + "=", sec);
@@ -83,6 +83,8 @@ static void set_winamp_value(const fs::path& ini, const std::string& key, const 
     std::ofstream o(ini, std::ios::binary | std::ios::trunc);
     o << t;
 }
+
+static void set_winamp_value(const fs::path& ini, const std::string& key, const std::string& value) { set_ini_value(ini, "Winamp", key, value); }
 
 struct Found { HWND hwnd; RECT rect; };
 
@@ -219,6 +221,17 @@ static void open_all(const fs::path& settings, const fs::path& skin_src) {
     o << d;
 }
 
+// The fresh Settings for a capture: every declared window of the skin open, Winamp's own Media Library, Video and
+// AVS closed (they aren't tested, and foobar2000 doesn't open its elements for them at start: the skin's buttons
+// for them are lit the same way in both), the title standing still (foobar2000's tests: the same).
+static void prepare_settings(const fs::path& settings, const fs::path& skin_src) {
+    open_all(settings, skin_src);
+    set_ini_value(settings / L"Plugins" / L"gen_ml.ini", "gen_ml_config", "visible", "0");
+    set_winamp_value(settings / L"Winamp.ini", "video_open", "0");
+    set_winamp_value(settings / L"Winamp.ini", "visplugin_autoexec", "0");
+    set_winamp_value(settings / L"Winamp.ini", "autoscrollname", "0");
+}
+
 // Winamp's start-up prompts that would block it (e.g. ml_pmp asking whether a removable drive is a portable
 // player): answered No.
 static void dismiss_prompts(DWORD pid) {
@@ -243,8 +256,7 @@ static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms
     fs::remove_all(settings, ec);
     fs::copy(clean, settings, fs::copy_options::recursive, ec);
     if (ec) { fwprintf(stderr, L"%ls: can't restore Settings\n", skin_src.filename().c_str()); return false; }
-    open_all(settings, skin_src);
-    set_winamp_value(settings / L"Winamp.ini", "autoscrollname", "0"); // the title stands still (foobar2000's tests: the same)
+    prepare_settings(settings, skin_src);
     const fs::path skin_dst = winamp / L"Skins" / skin_src.filename();
     if (!fs::equivalent(skin_src, skin_dst, ec)) fs::copy_file(skin_src, skin_dst, fs::copy_options::overwrite_existing, ec);
     if (!set_skin(settings / L"Winamp.ini", skin_src.filename().wstring())) {
@@ -552,8 +564,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     fs::remove_all(settings, ec);
     fs::copy(clean, settings, fs::copy_options::recursive, ec);
     if (ec) { fwprintf(stderr, L"%ls: can't restore Settings\n", skin_src.filename().c_str()); return true; }
-    open_all(settings, skin_src);
-    set_winamp_value(settings / L"Winamp.ini", "autoscrollname", "0"); // the title stands still (foobar2000's tests: the same)
+    prepare_settings(settings, skin_src);
 
     const fs::path skin_dst = winamp / L"Skins" / skin_src.filename();
     if (!fs::equivalent(skin_src, skin_dst, ec)) fs::copy_file(skin_src, skin_dst, fs::copy_options::overwrite_existing, ec);

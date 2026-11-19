@@ -99,8 +99,8 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
 - Captures and harness renders keep their transparency, and comparisons count alpha (premultiplied colour and
   alpha, each channel within 24): window shapes, holes and edges are compared too. Sheets and `show` crops show
   transparency over a gray checkerboard.
-- Media Library, Video and AVS windows (Winamp's own, or a skin's frame titled for them) are not tested: the
-  capture tools list them in `windows.txt` as `skipped` without a screenshot, the harness doesn't render them.
+- Media Library, Video and AVS windows (Winamp's own, or a skin's frame titled for them) are not tested: Winamp
+  starts with them closed (as foobar2000, so the skins' buttons for them match), and the capture tools list any shown in `windows.txt` as `skipped` without a screenshot, the harness doesn't render them.
 - Every check that finds a window differing from its golden or from Winamp writes a sheet, current | reference |
   difference (red: differing pixels, blue: masked, magenta: outside one image), each labelled, to
   `..\skintest\runs\diffs\<skin>\<gate>_<window>.png`; a window that doesn't differ has none (old sheets of the
