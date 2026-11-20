@@ -496,7 +496,8 @@ def batch_checks(res, m, skins):
 
 def container_ids(skin):
     """A modern skin's windows by title (as window_key makes it) -> the container id (the plan's "#container"
-    lines): windows are keyed by container id everywhere, as the harness does. Titles two containers share stay."""
+    lines): windows are keyed by container id everywhere, as the harness does. Titles two containers share stay.
+    A container without a name (empty in the plan): Winamp's window has no title, keyed by its class."""
     pf = CAPTURES / skin / 'plan.txt'
     if not pf.exists():
         return {}
@@ -504,7 +505,7 @@ def container_ids(skin):
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
         f = ln.split('\t')
         if f[0] == '#container' and len(f) >= 4:
-            ids.setdefault(window_key('', f[3], 0), []).append(f[2])
+            ids.setdefault(window_key('', f[3], 0) or 'BaseWindow_RootWnd', []).append(f[2])
     return {t: v[0] for t, v in ids.items() if len(v) == 1}
 
 
@@ -975,9 +976,9 @@ def cmd_add(args):
     if not args.no_capture:
         winamp_capture(m, names, args.wait)
     # foobar2000 too when its test install is set up (classic skins are checked only there)
-    have_fb2k = fb2k_paths('x64')[0].exists()
+    have_fb2k = fb2k_paths('x64')[0].exists() and not args.no_fb2k
     args.skins, args.fb2k, args.no_batch, args.verbose = names, 'x64' if have_fb2k else None, False, False
-    if not have_fb2k:
+    if not have_fb2k and not args.no_fb2k:
         print('no foobar2000 test install (skintest fb2k-setup): foobar2000 checks skipped', file=sys.stderr)
     rc = cmd_check(args)
     print('review the differences (skintest show <skin>), then: skintest accept ' + ' '.join(names))
@@ -1257,6 +1258,7 @@ def main():
     p.add_argument('skins', nargs='+')
     p.add_argument('--wait', type=float, default=1, help="seconds after the start where the plan has no measure (#settle)")
     p.add_argument('--no-capture', action='store_true', help='use the existing Winamp capture')
+    p.add_argument('--no-fb2k', action='store_true', help='skip the foobar2000 checks (e.g. while the DLL is older than src/)')
     p = sub.add_parser('recapture', help='capture skins in Winamp again')
     p.add_argument('skins', nargs='*')
     p.add_argument('--plan-only', action='store_true', help='only refresh the "#" lines of the stored plans (no Winamp run)')

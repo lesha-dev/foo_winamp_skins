@@ -406,7 +406,7 @@ void SkinData::read_elements(const XmlNode& elements) {
     }
 }
 
-void SkinData::collect(const XmlNode& node, bool top) {
+void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
     for (const auto& cp : node.children) {
         const XmlNode& c = *cp;
         if (c.tag == "skininfo") {
@@ -431,8 +431,10 @@ void SkinData::collect(const XmlNode& node, bool top) {
             for (const auto& g : c.children)
                 if (g->tag == "elements") read_elements(*g);
         } else if (c.tag == "container") {
-            m_containers.push_back(&c);
-            collect(c, false); // nested groupdefs / elements
+            // A container inside a container isn't one (Wasabi's skinparse: inContainer takes only layouts and
+            // such): its layouts are the outer one's (Engine::build_container). Fiery_Gear's "equaliser".
+            if (!in_container) m_containers.push_back(&c);
+            collect(c, false, true); // nested groupdefs / elements
         } else if (c.tag == "script") {
             if (top) m_scripts.push_back(&c);
         } else if (c.tag == "gammaset") {

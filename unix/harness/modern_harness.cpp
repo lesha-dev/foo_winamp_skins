@@ -863,7 +863,7 @@ void each_object(Group& g, const std::function<void(GuiObject*)>& f) {
 // steps", steps "id|name|kind|x|y|target id|target name" joined by ";" (the window clicked: container id and
 // name; window coordinates; kind click, dblclick, or open: a click that opens the target window, skipped when
 // it's already open). Playlist windows are left out; windows nothing opens are listed as
-// "#unreachable<TAB>skin<TAB>container id", and every declared window as "#container<TAB>skin<TAB>id<TAB>name"
+// "#unreachable<TAB>skin<TAB>container id", and every declared window as "#container<TAB>skin<TAB>id<TAB>name" (empty: no name= given)
 // (the capture tools open them all at start), "#animated<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h" for each looping
 // animation, "#browser<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h<TAB>layout w,h" for each embedded web page (it
 // stretches with a resized window), "#bucket<TAB>..." in the same form for each component bucket (the Thinger:
@@ -1094,7 +1094,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
             // every declared window: the capture tools open them all at start (Winamp: its saved "activated"
             // windows; foobar2000: our saved open windows)
             for (const auto& c : start.e->containers())
-                if (!c->dynamic && !c->layouts.empty() && !is_untested_container(*c)) out << "#container\t" << narrow(name) << '\t' << c->id << '\t' << narrow(c->name) << "\r\n";
+                if (!c->dynamic && !c->layouts.empty() && !is_untested_container(*c)) out << "#container\t" << narrow(name) << '\t' << c->id << '\t' << (c->named ? narrow(c->name) : std::string()) << "\r\n";
             // looping animations (autoplay, autoreplay AnimatedLayers): their rects, masked in foobar2000 comparisons
             // (real time: caught at any frame)
             for (const auto& c : start.e->containers()) {

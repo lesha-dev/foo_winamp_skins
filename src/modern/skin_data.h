@@ -116,7 +116,7 @@ public:
 private:
     SkinData() = default;
     void expand(XmlNode& node, int depth);
-    void collect(const XmlNode& node, bool top);
+    void collect(const XmlNode& node, bool top, bool in_container = false);
     // Winamp's own default skin is addressed as "@default/<path>" (@DEFAULTSKINPATH@, ../default/): not available.
     const std::vector<uint8_t>* raw(const std::string& path) const;
     void read_elements(const XmlNode& node);

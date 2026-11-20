@@ -86,7 +86,7 @@ Accepted % values only go down: a higher result fails, a lower one is reported f
 | `fb2k [x64\|x86\|both] [skin ...]` | foobar2000 gates only |
 | `show <skin> [window] [--gate g]` | zoomed crops of the last run's differences (reference above, ours below) and their positions |
 | `accept <skin ...\|--all> [--gate golden,winamp,batch,fb2k] [--note text]` | makes the last run's results the expected ones |
-| `add <skin> ...` | captures in Winamp (other modes too), adds as `pending`, checks (with foobar2000 x64 when set up) |
+| `add <skin> ...` | captures in Winamp (other modes too), adds as `pending`, checks (with foobar2000 x64 when set up; `--no-fb2k`: without) |
 | `recapture [skin ...]` | captures in Winamp again |
 | `stabilize [skin ...] [--arch x64] [--runs 3]` | captures in foobar2000 several times; what changes by itself becomes `mask.fb2k.<window>` (a few spots) or `tolerance.fb2k.<window>` (an animation) |
 | `fb2k-setup [x64\|x86\|both]` | copies `..\foobar2000_x64` / `_x32` (without profile) to `..\skintest\fb2k-<arch>\install` and makes a classic and a modern profile template from `..\foobar2000_x64\profile`'s settings (no playlists, library, other components, or the modern UI's per-skin state: every skin starts as on first use), selecting Winamp Skins / Winamp Modern Skins, with Winamp's settings where both programs have them |

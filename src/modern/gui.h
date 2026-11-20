@@ -236,6 +236,7 @@ public:
     ~Container() override;
     std::string id;
     std::wstring name;
+    bool named = false; // name= given (else name is the id; Winamp's window title is then empty)
     bool default_visible = true;
     int default_x = -1, default_y = -1;
     bool dynamic = false;

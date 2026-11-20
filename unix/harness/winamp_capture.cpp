@@ -796,7 +796,7 @@ int wmain(int argc, wchar_t** argv) {
                 if (ln.rfind("#about\t", 0) == 0) g_about.insert(widen(ln.substr(7)));
                 if (ln.rfind("#container\t", 0) != 0) continue;
                 const std::vector<std::wstring> f = split_w(widen(ln), L'\t');
-                if (f.size() >= 4) g_windows[f[1]].push_back(utf8(f[3]));
+                if (f.size() >= 4 && !f[3].empty()) g_windows[f[1]].push_back(utf8(f[3])); // unnamed: not keyable
             }
         } else if (a == L"--tracks" && i + 1 < argc) {
             g_tracks = fs::absolute(argv[++i]).wstring();

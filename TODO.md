@@ -1,14 +1,6 @@
 # TODO
 
 ## Now
-- Main Window
-      - shortcuts
-- Lock UI
-- Settings
-      - Set default skin
-      - font size
-      - Check bold font on bigger sizes
-      - Check W's
 - window checklist:
       - all buttons
       - tooltips
@@ -26,6 +18,7 @@
       - header reaction
 - classic seekbar smooth switch
 - force set border to nested panel
+- support skins with classicPro plugin
 
 ## Common features
 - [x] snap while resizing

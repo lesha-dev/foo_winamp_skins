@@ -130,14 +130,23 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
     Ref<Container> c(new Container(this));
     c->id = cn.get("id");
     c->name = widen(cn.get("name", c->id));
+    c->named = !cn.get("name").empty();
     c->default_x = cn.get_int("default_x", -1);
     c->default_y = cn.get_int("default_y", -1);
     // The player window ("main") is always shown, like Winamp.
     // Dynamic containers are templates opened on demand.
     c->dynamic = parse_bool(cn.get("dynamic", "0"));
     c->default_visible = iequals(c->id, "main") || (!c->dynamic && parse_bool(cn.get("default_visible", "1"), true));
-    for (const auto& ln : cn.children) {
-        if (ln->tag != "layout") continue;
+    // its layouts, and those of containers nested in it (Wasabi: not containers of their own, SkinData::collect)
+    std::vector<const XmlNode*> layouts;
+    auto gather = [&](auto&& self, const XmlNode& n) -> void {
+        for (const auto& ch : n.children) {
+            if (ch->tag == "layout") layouts.push_back(ch.get());
+            else if (ch->tag == "container") self(self, *ch);
+        }
+    };
+    gather(gather, cn);
+    for (const XmlNode* ln : layouts) {
         Ref<Layout> l(new Layout(this, c.get()));
         l->tag = "layout";
         for (const auto& [k, v] : ln->attrs) l->set_param(k, v);
