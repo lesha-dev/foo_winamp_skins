@@ -24,7 +24,9 @@ def table(*files):
         p=os.path.join(wa_src,'Wasabi',p)
         if os.path.exists(p): s|={m.lower() for m in re.findall(r'\{\s*[A-Z_0-9]+\s*,\s*L"([A-Za-z_0-9]+)"',open(p,encoding='latin1').read())}
     return s
-closed={'edit':table('api/skin/widgets/edit.cpp','api/wnd/wndclass/guiobjwnd.cpp')}
+closed={'edit':table('api/skin/widgets/edit.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        # skin/skinelem.cpp: Font::installBitmapFont's arguments
+        'bitmapfont':{'id','file','charwidth','charheight','hspacing','vspacing','allowmapping'}}
 def typo(item):
     # tag.attr[=value]: a plain tag's attribute Winamp doesn't know either (wasabi:* objects come from
     # Winamp's XML and scripts, which take more)

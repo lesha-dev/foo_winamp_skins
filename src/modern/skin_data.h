@@ -23,6 +23,7 @@ struct BitmapDef {
 struct FontDef {
     bool bitmap = false;
     std::string file; // resolved archive path
+    std::string element; // bitmapfont: file= as written (a bitmap element id when no such file)
     int charwidth = 0, charheight = 0, hspacing = 0, vspacing = 0;
 };
 

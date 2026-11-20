@@ -1,21 +1,7 @@
 # TODO
 
 ## Now
-- window checklist:
-      - all buttons
-      - tooltips
-      - clicks
-      - doubleclicks
-      - drag
-      - rmb
-      - common menu
-      - resize
-      - snap
-      - minimize
-      - colors
-      - themes
-      - subskins
-      - header reaction
+- check all playlists
 - classic seekbar smooth switch
 - force set border to nested panel
 - support skins with classicPro plugin

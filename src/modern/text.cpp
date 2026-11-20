@@ -248,7 +248,9 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     x += st.offset_x;
 
     if (bitmap) {
+        // BitmapFont::setFontBitmap: the file in the skin, else file= is a bitmap element
         BitmapRef img = m_skin->bitmap(def->file);
+        if (!img && !def->element.empty()) img = m_skin->bitmap(def->element);
         const int cw = def->charwidth, ch = def->charheight;
         if (!img || cw <= 0 || ch <= 0) return;
         const int adv = cw + def->hspacing;

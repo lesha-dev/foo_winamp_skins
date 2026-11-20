@@ -400,10 +400,13 @@ void SkinData::read_elements(const XmlNode& elements) {
             m_aliases.erase(id); // the skin's own bitmap beats an alias
         } else if (c.tag == "bitmapfont") {
             if (id.empty()) continue;
+            // Font::installBitmapFont reads no gammagroup (a typo): the image gets its bitmap element's (file=
+            // naming one) or none (a file: the theme's general group), as here.
             if (c.has("gammagroup")) m_gaps.insert("param unknown: bitmapfont.gammagroup");
             FontDef d;
             d.bitmap = true;
             d.file = resolve(c.get("file"), c.dir);
+            d.element = c.get("file");
             d.charwidth = c.get_int("charwidth");
             d.charheight = c.get_int("charheight");
             d.hspacing = c.get_int("hspacing");
