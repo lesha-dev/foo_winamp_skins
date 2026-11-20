@@ -511,6 +511,8 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
     }
     else if (n == "lockto") lock_to_main = true;
     else if (n == "unlinked") unlinked = parse_int(v) != 0;
+    else if (n == "linkwidth") link_width = v;
+    else if (n == "linkheight") link_height = v;
     else if (n == "w") { w = default_w = parse_int(v); w_set = true; }
     else if (n == "h") { h = default_h = parse_int(v); h_set = true; }
     else if (n == "x" || n == "y") return ignored(n, "windows open at the container's or the saved position");
@@ -585,6 +587,20 @@ void Layout::set_size(int nw, int nh) {
     w_set = h_set = true;
     layout_now();
     if (m_engine) m_engine->layout_changed(this);
+    // Layout::onResize: the linked layouts follow (each keeps its other dimension)
+    auto follow = [&](const std::string& id, bool& busy, bool width) {
+        if (id.empty() || busy || !container) return;
+        busy = true;
+        Layout* o = container->get_layout(id);
+        if (o && o != this && !o->unlinked && !unlinked) {
+            Ref<ScriptObject> keep(o);
+            o->set_size(width ? this->width() : o->width(), width ? o->height() : this->height());
+        }
+        busy = false;
+    };
+    Ref<ScriptObject> keep(this);
+    follow(link_width, in_link_width, true);
+    follow(link_height, in_link_height, false);
 }
 
 void Layout::layout_now() {

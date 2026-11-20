@@ -214,6 +214,10 @@ public:
     int screen_x = 0, screen_y = 0;
     bool placed_by_switch = false; // screen_x/y come from the layout it replaced (Container::switch_to)
     bool unlinked = false;         // unlinked="1": a layout switch doesn't move it to the old layout's place
+    // linkwidth/linkheight="<layout id>": that layout of the container takes this one's width/height when
+    // this one is resized (Wasabi's Layout::onResize), unless either is unlinked
+    std::string link_width, link_height;
+    bool in_link_width = false, in_link_height = false;
     // <snappoint id x y relatx relaty>: windows snap so that points with the same id meet, and move
     // together while they do (Wasabi's SnapPoint). relat 0: x/y from the right/bottom edge.
     struct SnapPoint {
