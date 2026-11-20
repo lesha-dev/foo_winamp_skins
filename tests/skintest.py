@@ -648,6 +648,11 @@ def png_size(path):
 # nothing. (Paused, the time display blinks: the capture tools catch it shown, capture_util.h wait_time_shown.)
 CLASSIC_MASKS = {'main': [(111, 23, 155, 14)]}
 
+# Classic skins: where the tracks state is paused ("#tracks_pos", else 0:05). Winamp places the seek thumb from whole
+# seconds (position * 256 / length, the 22.5 s third track as 22), ours from the exact ones: at 3.08 s both give the
+# same pixel (Winamp 3 s; ours anywhere from 2.988 to 3.164 s).
+CLASSIC_TRACKS_POS_MS = 3080
+
 
 def fb2k_masks(m, skin, key):
     """Everything left out of a foobar2000 comparison: masks from skins.txt, the skin's looping animations, and
@@ -798,7 +803,7 @@ def fb2k_capture(m, skins, arch, out, clear=True):
             pf = CAPTURES / s / 'plan.txt'
             if pf.exists():
                 lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines()
-                          if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t', '#settle_tracks\t')))]
+                          if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t', '#settle_tracks\t', '#tracks_pos\t')))]
             stem = Path(m.get(s, 'file')).stem
             lines += [f'#clock\t{stem}\t{state}\t{at}' for state, at in capture_times(CAPTURES / s).items()]
         plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
@@ -955,7 +960,8 @@ def winamp_capture(m, skins, wait):
         if m.kind(s) == 'classic':
             stem = Path(m.get(s, 'file')).stem
             lines += [f'{stem}\tmain\tmain\tshade\tmain|main|dblclick|100|5||',
-                      f'{stem}\teq\tWinamp Equalizer\tshade\teq|Winamp Equalizer|dblclick|100|5||']
+                      f'{stem}\teq\tWinamp Equalizer\tshade\teq|Winamp Equalizer|dblclick|100|5||',
+                      f'#tracks_pos\t{stem}\t{CLASSIC_TRACKS_POS_MS}']
     plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
     args = [winpath(WINAMP), winpath(CAPTURES), '--close-running', '--wait', str(wait), '--modes', winpath(plan), '--tracks', winpath(TRACKS)]
     print(f'capturing {len(skins)} skin(s) in Winamp (takes over the desktop)...', file=sys.stderr)

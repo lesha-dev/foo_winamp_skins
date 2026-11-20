@@ -197,6 +197,7 @@ void clock_then_wait(const fs::path& fb2k, int at, int wait_ms) {
 }
 
 std::map<std::wstring, int> g_settle_tracks; // "#settle_tracks": the wait after the tracks state is set up
+std::map<std::wstring, int> g_tracks_pos;    // "#tracks_pos": where the tracks state is paused (ms; else 0:05)
 
 // A fresh profile from the template, foobar2000 started with the skin; after the component says the skin is
 // loaded, the skin's settle time (the plan's measure, else --wait).
@@ -466,7 +467,9 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     int tn = 0, tsaved = 0;
     if (!g_tracks.empty()) {
         l = std::make_unique<Launched>();
-        if (!launch(fb2k, g_tracks_profile.empty() ? tmpl : g_tracks_profile, skin, wait_ms, *l, L" \"/skintest_tracks:" + g_tracks + L"\""))
+        const auto tp = g_tracks_pos.find(skin.stem().wstring());
+        const std::wstring pos_arg = tp != g_tracks_pos.end() ? L" \"/skintest_pos:" + std::to_wstring(tp->second) + L"\"" : L"";
+        if (!launch(fb2k, g_tracks_profile.empty() ? tmpl : g_tracks_profile, skin, wait_ms, *l, pos_arg + L" \"/skintest_tracks:" + g_tracks + L"\""))
             return false;
         ++launches;
         const std::wstring ev_name = L"Local\\skintest_tracks_" + std::to_wstring(l->pi.dwProcessId);
@@ -520,6 +523,7 @@ int wmain(int argc, wchar_t** argv) {
             g_plan = read_plan(argv[++i]);
             g_settle = read_settle(argv[i]);
             g_settle_tracks = read_settle(argv[i], "#settle_tracks");
+            g_tracks_pos = read_settle(argv[i], "#tracks_pos");
             std::ifstream pl{fs::path(argv[i])};
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();

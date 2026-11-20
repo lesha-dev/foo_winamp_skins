@@ -1,10 +1,10 @@
 // Test helper component (not shipped; installed only in skintest's foobar2000 profiles).
 //
-//   foobar2000.exe "/skintest_tracks:<folder>"
+//   foobar2000.exe ["/skintest_pos:<ms>"] "/skintest_tracks:<folder>"
 //
 // Puts foobar2000 into the "tracks" state that winamp_capture --tracks gives Winamp, for comparing skins with
 // tracks loaded: the active playlist cleared and filled with the first four .mp3 files of <folder> (by name);
-// the third one playing, paused at 0:05; the first selected; the second focused but not selected; the fourth
+// the third one playing, paused at 0:05 (or <ms>: the plan's "#tracks_pos"); the first selected; the second focused but not selected; the fourth
 // neither. When done it sets the event "Local\skintest_tracks_<pid>" (fb2k_capture waits for it).
 
 #include <foobar2000/SDK/foobar2000.h>
@@ -21,6 +21,7 @@ namespace {
 
 enum class Step { idle, starting, seeking, done };
 Step g_step = Step::idle;
+int g_seek_ms = 5000; // "/skintest_pos:<ms>"
 t_size g_playlist = ~t_size(0);
 
 // Progress, for fb2k_capture to show when the state doesn't come up: <profile>\skintest.log.
@@ -59,7 +60,7 @@ void poll_position() {
             fb2k::inMainThread([last] {
                 if (g_step != Step::seeking) return;
                 const double pos = playback_control::get()->playback_get_position();
-                if (pos < 4.95 && !last) return;
+                if (pos < g_seek_ms / 1000.0 - 0.05 && !last) return;
                 char msg[64];
                 snprintf(msg, sizeof msg, "position %.2f", pos);
                 step_log(msg);
@@ -77,7 +78,7 @@ public:
         if (g_step != Step::starting) return;
         g_step = Step::seeking;
         fb2k::inMainThread([] { // not from inside the playback callback
-            playback_control::get()->playback_seek(5.0);
+            playback_control::get()->playback_seek(g_seek_ms / 1000.0);
             step_log("seek requested");
             poll_position();
         });
@@ -144,6 +145,11 @@ void setup(const char* folder) {
 class tracks_commandline : public commandline_handler {
 public:
     result on_token(const char* token) override {
+        static const char pos[] = "/skintest_pos:";
+        if (_strnicmp(token, pos, sizeof(pos) - 1) == 0) {
+            g_seek_ms = atoi(token + sizeof(pos) - 1);
+            return RESULT_PROCESSED;
+        }
         static const char prefix[] = "/skintest_tracks:";
         if (_strnicmp(token, prefix, sizeof(prefix) - 1) != 0) return RESULT_NOT_OURS;
         const pfc::string8 folder = token + sizeof(prefix) - 1;

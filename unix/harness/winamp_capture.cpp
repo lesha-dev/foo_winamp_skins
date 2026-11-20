@@ -194,6 +194,7 @@ static std::map<std::wstring, std::vector<PlanEntry>> g_plan; // by skin file st
 static std::set<std::wstring> g_about; // the plan's "#about<TAB>skin" lines: skins declaring skin.about.group
 static std::map<std::wstring, int> g_settle; // the plan's "#settle" lines: the wait after the start, by skin stem
 static std::map<std::wstring, int> g_settle_tracks; // "#settle_tracks": the wait after the tracks state is set up
+static std::map<std::wstring, int> g_tracks_pos;    // "#tracks_pos": where the tracks state is paused (ms; else 0:05)
 
 // Added to the plan's waits (after the start and after a click): they're the harness's simulated time, Winamp runs
 // behind it (loading the skin's images and scripts in real time); a capture 0.7 s later caught The_HP_Winamp_Skin
@@ -538,10 +539,18 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     }
     SendMessageW(main, WM_COMMAND, 40045, 0); // Play (IPC_STARTPLAY starts from the top of a new list)
     for (int i = 0; i < 250 && SendMessageW(main, WM_USER, 0, 104) != 1; ++i) Sleep(20); // IPC_ISPLAYING
+    // the decoder's stream info in (IPC_GETINFO bitrate), and two of Winamp's 100 ms display ticks after it: its
+    // first update draws the play icon and the unpaused title (main_timer.cpp g_need_infoupd), over a pause sent
+    // before it (classic skins captured "playing" while paused)
+    for (int i = 0; i < 150 && SendMessageW(main, WM_USER, 1, 126) == 0; ++i) Sleep(20);
+    Sleep(250);
     SendMessageW(main, WM_COMMAND, 40046, 0); // pause
-    SendMessageW(main, WM_USER, 5000, 106);   // IPC_JUMPTOTIME
-    for (int i = 0; i < 100 && std::abs(int(SendMessageW(main, WM_USER, 0, 105)) - 5000) > 300; ++i) Sleep(20); // IPC_GETOUTPUTTIME: there
-    printf("  tracks: playing entry %d, state %d (3: paused)\n", int(SendMessageW(main, WM_USER, 0, 125)), int(SendMessageW(main, WM_USER, 0, 104)));
+    const auto tp = g_tracks_pos.find(skin_src.stem().wstring());
+    const int pos_ms = tp != g_tracks_pos.end() ? tp->second : 5000;
+    SendMessageW(main, WM_USER, pos_ms, 106);   // IPC_JUMPTOTIME
+    for (int i = 0; i < 100 && std::abs(int(SendMessageW(main, WM_USER, 0, 105)) - pos_ms) > 300; ++i) Sleep(20); // IPC_GETOUTPUTTIME: there
+    printf("  tracks: playing entry %d, state %d (3: paused), at %d ms\n", int(SendMessageW(main, WM_USER, 0, 125)), int(SendMessageW(main, WM_USER, 0, 104)),
+           int(SendMessageW(main, WM_USER, 0, 105)));
     // classic playlist editor: the first track selected (click), the second focused but not (ctrl+click twice)
     std::vector<Found> wins;
     std::pair<DWORD, std::vector<Found>*> ctx{pi.dwProcessId, &wins};
@@ -803,6 +812,7 @@ int wmain(int argc, wchar_t** argv) {
             g_plan = read_plan(argv[++i]);
             g_settle = read_settle(argv[i]);
             g_settle_tracks = read_settle(argv[i], "#settle_tracks");
+            g_tracks_pos = read_settle(argv[i], "#tracks_pos");
             std::ifstream pl{fs::path(argv[i])};
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();

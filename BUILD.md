@@ -68,7 +68,7 @@ declares an about page (`#about`: only then is it captured and
 compared). `recapture --plan-only` refreshes those lines without running Winamp.
 
 Every skin is also captured with tracks loaded (window keys `tracks:<window>`): the first four `.mp3` files of
-`..\vis-test\` (`SKINTEST_TRACKS` to change), the third playing, paused at 0:05, the first selected, the second
+`..\vis-test\` (`SKINTEST_TRACKS` to change), the third playing, paused at 0:05 (classic skins at 0:03.08, the plan's `#tracks_pos`: there Winamp's whole-second seek thumb and ours land on the same pixel), the first selected, the second
 focused but not selected, the fourth neither, so main windows show the track header and playlists every row
 state. Winamp is driven by its IPC and clicks in the classic playlist editor (`winamp_capture --tracks`);
 foobar2000 by `foo_skintest.dll` (`unix/harness/foo_skintest.cpp`, a test-only component installed into the
