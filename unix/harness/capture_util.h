@@ -372,9 +372,9 @@ inline void post_click(HWND w, const PlanStep& s) {
     }
 }
 
-// The mouse pointer away from the skin's windows (the virtual screen's top-left corner): one resting on a window
-// shows its tooltip or hover image in the capture.
-inline void park_cursor() { SetCursorPos(GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN)); }
+// The mouse pointer away from the skin's windows (the primary monitor's right edge, halfway down: easy to find
+// again after a run): one resting on a window shows its tooltip or hover image in the capture.
+inline void park_cursor() { SetCursorPos(GetSystemMetrics(SM_CXSCREEN) - 1, GetSystemMetrics(SM_CYSCREEN) / 2); }
 
 // Makes the main window the foreground one, so it's drawn active (title bars) the same way on every run; a
 // background process may not take the foreground, so this joins the current foreground thread's input first.
