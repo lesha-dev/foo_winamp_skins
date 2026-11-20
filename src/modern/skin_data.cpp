@@ -33,6 +33,42 @@ bool parse_rgb(const std::string& s, COLORREF& out) {
     return true;
 }
 
+// Wasabi's $solid generator (imgldr/imggen/solid.cpp): w x h (0 or missing: 1) of color= (SkinParser::parseColor:
+// "r,g,b", "#rrggbb", white, black; else magenta) with alpha= (& 0xFF), premultiplied with >> 8 as Wasabi's.
+// The parameters go into the image path, so equal bitmaps share one image.
+std::string solid_key(const XmlNode& c) {
+    int w = c.get_int("w", 1), h = c.get_int("h", 1);
+    if (w == 0) w = 1;
+    if (h == 0) h = 1;
+    const std::string cs = trim(c.get("color"));
+    COLORREF col = RGB(255, 0, 255);
+    if (iequals(cs, "white")) col = RGB(255, 255, 255);
+    else if (iequals(cs, "black")) col = RGB(0, 0, 0);
+    else parse_rgb(cs, col);
+    const int a = c.get_int("alpha", 255) & 0xFF;
+    return "$solid#" + std::to_string(w) + "," + std::to_string(h) + "," + std::to_string(col) + "," + std::to_string(a);
+}
+
+Bitmap solid_image(const std::string& key) {
+    const auto p = split(key.substr(7), ',');
+    Bitmap b;
+    if (p.size() != 4) return b;
+    const int w = parse_int(p[0]), h = parse_int(p[1]);
+    if (w <= 0 || h <= 0 || int64_t(w) * h > (1 << 26)) return b;
+    const COLORREF col = COLORREF(std::stoul(p[2]));
+    const uint32_t a = uint32_t(parse_int(p[3]));
+    uint32_t r = GetRValue(col), g = GetGValue(col), bl = GetBValue(col);
+    if (a != 255) {
+        r = (r * a) >> 8;
+        g = (g * a) >> 8;
+        bl = (bl * a) >> 8;
+    }
+    b.w = w;
+    b.h = h;
+    b.px.assign(size_t(w) * h, (a << 24) | (r << 16) | (g << 8) | bl);
+    return b;
+}
+
 // Multiplier for a theme value (-4095..4095): 1.0 at 0, ~2.0 at 4095, 0 at -4095.
 int gamma_mul(int v) { return 65535 + v * 16; } // as Winamp's
 
@@ -345,11 +381,12 @@ void SkinData::read_elements(const XmlNode& elements) {
         } else if (c.tag == "bitmap") {
             if (id.empty()) continue;
             // Wasabi's image generators (imgldr/imggen: $solid, $gradient, $polygon, ...) draw the bitmap
-            // from color=/points=/mode=... attributes; we have none of them.
-            if (const std::string f = trim(c.get("file")); !f.empty() && f[0] == '$')
-                m_gaps.insert("param value: bitmap.file=" + to_lower(f).substr(0, 40));
+            // from color=/points=/mode=... attributes; we have $solid.
+            const std::string f = trim(c.get("file"));
+            const bool solid = iequals(f, "$solid");
+            if (!f.empty() && f[0] == '$' && !solid) m_gaps.insert("param value: bitmap.file=" + to_lower(f).substr(0, 40));
             BitmapDef d;
-            d.file = resolve(c.get("file"), c.dir);
+            d.file = solid ? solid_key(c) : resolve(c.get("file"), c.dir);
             d.x = c.get_int("x", -1);
             d.y = c.get_int("y", -1);
             d.w = c.get_int("w", -1);
@@ -497,7 +534,13 @@ const Bitmap* SkinData::image(const std::string& path, const std::string& gammag
     auto it = m_images.find(key);
     if (it != m_images.end()) return it->second.get();
     std::shared_ptr<Bitmap> img;
-    if (const auto* data = raw(path)) {
+    if (path.rfind("$solid#", 0) == 0) {
+        Bitmap b = solid_image(path);
+        if (!b.empty()) {
+            apply_gamma(b, gamma_for(gammagroup)); // ApplySkinFilters, as for files
+            img = std::make_shared<Bitmap>(std::move(b));
+        }
+    } else if (const auto* data = raw(path)) {
         Bitmap b = decode_bitmap(data->data(), data->size());
         if (!b.empty()) {
             if (path.size() > 4 && path.compare(path.size() - 4, 4, ".bmp") == 0) key_magenta(b);

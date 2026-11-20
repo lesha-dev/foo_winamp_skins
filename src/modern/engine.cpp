@@ -472,9 +472,10 @@ void Engine::note_toggle_gaps() {
             if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
             auto* b = dynamic_cast<Button*>(c.get());
             if (!b) continue;
-            // gen_ff's menu actions (menuactions.cpp): we show our common menu for these, the EQ presets
-            // menu for MENU/presets.
-            if (b->action == "sysmenu" || b->action == "controlmenu")
+            // gen_ff's menu actions (menuactions.cpp): SYSMENU is the right-click menu (appContextMenu's
+            // triggerPopupMenu), as ours; CONTROLMENU only the window options (opacity, scaling, docking),
+            // where we show the common menu; MENU/presets the EQ presets menu.
+            if (b->action == "controlmenu")
                 note_param_gap("value", *b, "action", b->action + (b->param.empty() ? "" : " param=" + to_lower(b->param)));
             else if (b->action == "menu" && !iequals(trim(b->param), "presets"))
                 note_param_gap("value", *b, "param", "menu:" + to_lower(b->param));
