@@ -54,6 +54,8 @@ bool GuiObject::set_param(const std::string& name_in, const std::string& value) 
     if (!found) m_params.emplace_back(name, value);
     const bool known = apply_param(name, value);
     if (!known && m_engine && reports_params()) m_engine->note_param_gap("unknown", *this, name);
+    if (!known && m_engine)
+        if (auto* g = dynamic_cast<Group*>(this)) m_engine->group_unknown_param(*g, name, value);
     return known;
 }
 
@@ -86,6 +88,8 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "visible") visible = parse_bool(v, true);
     else if (n == "alpha") alpha = clamp255(parse_int(v, 255));
     else if (n == "ghost") ghost = parse_bool(v);
+    // Wasabi's GUIOBJECT_NOTIFY: every notify, notify0..notify9 adds to the list (GuiObjectI::guiobject_onStartup).
+    else if (n == "notify" || (n.size() == 7 && n.rfind("notify", 0) == 0 && n[6] >= '0' && n[6] <= '9')) notify_list.push_back(v);
     // Wasabi's drop type for drags between its own windows ("pldr": Winamp3's playlist); Winamp 5 registers
     // no handler for any, so it does nothing there (file drops reach every window through gen_ff's default).
     else if (n == "droptarget") return ignored(n, "no effect in Winamp 5");
@@ -336,10 +340,7 @@ bool Group::apply_param(const std::string& n, const std::string& v) {
     // read by the engine when it builds the group
     if (n == "inherit_group" || n == "inherit_content" || n == "instance_id" || n == "xuitag" || n == "name" || n == "embed_xui")
         return true;
-    if (n == "notify") { // Winamp3 frames: notify="content,<groupdef>" (Engine::build_object)
-        if (to_lower(v).rfind("content,", 0) != 0) unsupported_value(n, v);
-        return true;
-    }
+    // notify="content,<groupdef>" on Winamp3 frames: also read by Engine::build_object
     return GuiObject::apply_param(n, v);
 }
 

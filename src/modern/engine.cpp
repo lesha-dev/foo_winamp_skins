@@ -85,7 +85,7 @@ bool engine_fires(const std::string& lname) {
     static const char* const fired[] = {
         "onactivate", "oncolorthemechanged", "ondatachanged", "onenterarea", "oneqbandchanged", "oneqchanged",
         "oneqpreampchanged", "onframe", "onhidelayout", "onleavearea", "onleftbuttondblclk", "onleftbuttondown",
-        "onleftbuttonup", "onleftclick", "onmousemove", "onpause", "onplay", "onpostedposition", "onresize",
+        "onleftbuttonup", "onleftclick", "onmousemove", "onnotify", "onpause", "onplay", "onpostedposition", "onresize",
         "onresume", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
         "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onstop",
         "onswitchtolayout", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
@@ -332,12 +332,37 @@ void Engine::start_script(Script& s) {
     m_current = &s;
     s.fire(s.system(), "onscriptloaded", nullptr, 0);
     m_current = prev;
-    // XUI parameters passed to a custom object reach its scripts after load.
-    if (s.group && !s.group->xui_params.empty()) {
-        for (const auto& [k, v] : s.group->xui_params) {
+    // XUI parameters passed to a custom object reach its scripts after load, then the attributes the
+    // group doesn't know (Wasabi's Group::startScripts sends both from its xuiparams).
+    if (s.group) {
+        std::vector<std::pair<std::string, std::string>> params(s.group->xui_params.begin(), s.group->xui_params.end());
+        for (const auto& p : s.group->unknown_params)
+            if (!s.group->xui_params.count(p.first)) params.push_back(p);
+        for (const auto& [k, v] : params) {
             Value args[2] = {Value::of_string(widen(k)), Value::of_string(widen(v))};
+            m_current = &s;
             s.fire(s.system(), "onsetxuiparam", args, 2);
         }
+        m_current = prev;
+    }
+}
+
+void Engine::group_unknown_param(Group& g, const std::string& name, const std::string& value) {
+    std::vector<Script*> live;
+    for (const auto& s : g.scripts)
+        if (m_live_scripts.count(s.get())) live.push_back(s.get());
+    if (live.empty()) {
+        g.unknown_params.emplace_back(name, value);
+        return;
+    }
+    Ref<GuiObject> keep(&g);
+    Value args[2] = {Value::of_string(widen(name)), Value::of_string(widen(value))};
+    for (Script* s : live) {
+        if (!m_live_scripts.count(s) || s->disabled) continue;
+        Script* prev = m_current;
+        m_current = s;
+        s->fire(s->system(), "onsetxuiparam", args, 2);
+        m_current = prev;
     }
 }
 
@@ -347,11 +372,34 @@ void Engine::collect_scripts(Group& g, std::vector<Script*>& out) {
     for (const auto& s : g.scripts) out.push_back(s.get());
 }
 
-void Engine::start_scripts(Group& g) {
-    std::vector<Script*> list;
-    collect_scripts(g, list);
-    for (Script* s : list)
+// Wasabi's order (Group::reloadDefaults): inner groups first, then the group's scripts, then each child's
+// onStartup with its notify values (guiobject_onStartup); a layout's own after its init (SkinParser).
+void Engine::start_group_scripts(Group& g) {
+    const std::vector<Ref<GuiObject>> kids = g.children;
+    for (const auto& c : kids)
+        if (auto* sub = dynamic_cast<Group*>(c.get())) start_group_scripts(*sub);
+    std::vector<Script*> own;
+    for (const auto& s : g.scripts) own.push_back(s.get());
+    for (Script* s : own)
         if (!m_live_scripts.count(s)) start_script(*s);
+    for (const auto& c : kids)
+        if (c->alive()) send_notifies(*c);
+}
+
+void Engine::send_notifies(GuiObject& o) {
+    const std::vector<std::string> list = std::move(o.notify_list);
+    o.notify_list.clear();
+    for (const auto& n : list) {
+        if (!o.alive()) return;
+        Value args[4] = {Value::of_string(widen(n)), Value::of_string(L""), Value::of_int(0), Value::of_int(0)};
+        fire(&o, "onnotify", args, 4);
+    }
+}
+
+void Engine::start_scripts(Group& g) {
+    Ref<GuiObject> keep(&g);
+    start_group_scripts(g);
+    if (g.is_a(cls::Layout) && g.alive()) send_notifies(g);
 }
 
 void Engine::stop_scripts(Group& g) {
@@ -837,9 +885,12 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         if (auto* g = dynamic_cast<Group*>(o.get())) setup_standard_frame(*g, frame_margins);
     } else if (auto* g = dynamic_cast<Group*>(o.get())) {
         // Winamp3-style frames: <group id="wasabi.standardframe.*" notify="content,<groupdef>"/>. Winamp's frame
-        // script handled that notify like the content XUI parameter, with the same client-area margins.
+        // script handled that notify like the content XUI parameter, with the same client-area margins. A skin's
+        // own frame script that handles onNotify places it itself (Engine::send_notifies).
         const std::string nt = n.get("notify");
-        if (to_lower(nt).rfind("content,", 0) == 0) {
+        const bool script_places = std::any_of(g->scripts.begin(), g->scripts.end(),
+                                               [](const auto& s) { return s->listens("onnotify"); });
+        if (to_lower(nt).rfind("content,", 0) == 0 && !script_places) {
             const std::string gid = to_lower(n.get("id"));
             const char* margins = gid == "wasabi.standardframe.statusbar" ? "5,15,-10,-34"
                                   : gid.rfind("wasabi.standardframe.", 0) == 0 ? "5,15,-10,-20"

@@ -58,6 +58,8 @@ public:
     bool ghost = false;  // ignores the mouse
     bool move = false;   // dragging moves the window
     std::string cfgattrib; // Wasabi config item it shows/sets, lowercase "{guid};name"
+    // notify / notify0..9 values: sent to the object's onNotify(value, "", 0, 0) at startup (Engine::start_scripts)
+    std::vector<std::string> notify_list;
     bool no_move = false; // move="0": never drags the window (Wasabi's layers otherwise do)
     int alpha = 255;
     std::wstring tooltip;
@@ -147,6 +149,9 @@ public:
     int min_w = 0, min_h = 0, max_w = 0, max_h = 0; // minimum_w/h, maximum_w/h (0: none)
     bool lock_minmax = false; // lockminmax=1: min and max are its own size (Wasabi's Group::getPreferences)
     std::map<std::string, std::string> xui_params; // params passed to a custom XUI object
+    // Attributes the group doesn't know, set before its scripts run: they get them as onSetXuiParam
+    // (Wasabi's Group::onUnknownXuiParam; later ones go straight to the running scripts).
+    std::vector<std::pair<std::string, std::string>> unknown_params;
 
     int auto_width() const override { return default_w; }
     int auto_height() const override { return default_h; }

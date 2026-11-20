@@ -157,6 +157,11 @@ private:
     std::unique_ptr<Script> load_script(const XmlNode& node, Group* group);
     void start_script(Script& s);
     void collect_scripts(Group& g, std::vector<Script*>& out);
+    void start_group_scripts(Group& g);
+public:
+    void group_unknown_param(Group& g, const std::string& name, const std::string& value);
+private:
+    void send_notifies(GuiObject& o);
     Ref<Container> build_container(const XmlNode& cn);
     const XmlNode& generic_container(bool status);
     std::unique_ptr<XmlNode> m_generic[2]; // open_component's own containers: without, with a status bar
