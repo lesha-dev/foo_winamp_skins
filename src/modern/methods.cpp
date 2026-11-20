@@ -226,16 +226,17 @@ void register_system() {
     register_method(cls::System, "getcurappheight", FN { UNUSED; e.note_noop(self, "getcurappheight"); return num(0); });
 
     // Player
-    register_method(cls::System, "getplayitemlength", FN { UNUSED; return num(e.host().length_ms()); });
-    // Empty while stopped, unlike Winamp (its current playlist entry's file): skins test it for "nothing
-    // playing" at load (FlipClock's and Queensryche's clocks), and foobar2000 always has a focused track.
-    register_method(cls::System, "getplayitemstring", FN { UNUSED; return str(e.host().play_status() == 0 ? std::wstring() : e.host().title()); });
+    // As Winamp (gen_ff Core::getPosition/getLength): -1 while stopped (Dynamic's seek bar computes
+    // 255 * getPosition() / getPlayItemLength() and shows full).
+    register_method(cls::System, "getplayitemlength", FN { UNUSED; return num(e.host().play_status() == 0 ? -1 : e.host().length_ms()); });
+    // As Winamp, also while stopped: the current entry (the focused track), empty with an empty playlist.
+    register_method(cls::System, "getplayitemstring", FN { UNUSED; return str(e.host().title()); });
     register_method(cls::System, "getplayitemdisplaytitle", FN { UNUSED; return str(e.host().title()); });
     register_method(cls::System, "getplayitemmetadatastring", FN { UNUSED; return str(e.host().metadata(A(0).s)); });
     register_method(cls::System, "getmetadatastring", FN { UNUSED; return str(e.host().metadata(A(1).s)); });
     register_method(cls::System, "getsonginfotext", FN { UNUSED; return str(e.host().song_info()); });
     register_method(cls::System, "getsonginfotexttranslated", FN { UNUSED; return str(e.host().song_info()); });
-    register_method(cls::System, "getposition", FN { UNUSED; return num(e.host().position_ms()); });
+    register_method(cls::System, "getposition", FN { UNUSED; return num(e.host().play_status() == 0 ? -1 : e.host().position_ms()); });
     register_method(cls::System, "seekto", FN { UNUSED; e.host().seek_ms(A(0).to_int()); return none(); });
     register_method(cls::System, "getstatus", FN { UNUSED; return num(e.host().play_status()); });
     register_method(cls::System, "getvolume", FN { UNUSED; return num(e.host().volume()); });

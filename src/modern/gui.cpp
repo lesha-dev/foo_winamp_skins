@@ -1665,8 +1665,11 @@ int ThemesList::item_at(POINT p) const {
 
 void ThemesList::paint(Surface& s, int a) {
     if (!m_engine) return;
-    // Through the color theme, with Winamp's groups for list colors (a color's own group wins).
-    auto col = [&](std::initializer_list<const char*> ids, COLORREF def, const char* group) {
+    // Through the color theme: a color's own gammagroup, else ListWnd's group: "" for skins of format version 1+
+    // (the theme's general adjustment only: GammaFilter finds no group for the id), "Text" for older ones
+    // (SkinColor's default).
+    auto col = [&](std::initializer_list<const char*> ids, COLORREF def) {
+        const char* group = m_engine->skin().format_version() >= 1 ? "" : "Text";
         COLORREF c;
         for (const char* id : ids)
             if (m_engine->skin().themed_color(id, c, group)) return c;
@@ -1684,12 +1687,12 @@ void ThemesList::paint(Surface& s, int a) {
     if (!m_engine->skin().bitmap_average("wasabi.list.background", bg) && !m_engine->skin().bitmap_average("studio.list.background", bg))
         bg = m_engine->skin().filter_color(RGB(0, 0, 0), "display backgrounds");
     // As ListWnd: one name per skin version, magenta when the skin (and Winamp's system colors) lack it.
-    const COLORREF fg = col({v1 ? "wasabi.list.text" : "studio.list.text"}, missing, "text");
-    const COLORREF sel_bg = col({v1 ? "wasabi.list.text.selected.background" : "studio.list.item.selected"}, missing, "text backgrounds");
-    const COLORREF sel_fg = col({v1 ? "wasabi.list.text.selected" : "studio.list.item.selected.fg"}, missing, "text");
-    const COLORREF head_bg = col({v1 ? "wasabi.list.column.background" : "studio.list.column.background"}, missing, "text backgrounds");
-    const COLORREF head_fg = col({v1 ? "wasabi.list.column.text" : "studio.list.column.text"}, missing, "text");
-    const COLORREF head_sep = col({v1 ? "wasabi.list.column.frame.bottom" : "studio.list.column.separator"}, missing, "backgrounds");
+    const COLORREF fg = col({v1 ? "wasabi.list.text" : "studio.list.text"}, missing);
+    const COLORREF sel_bg = col({v1 ? "wasabi.list.text.selected.background" : "studio.list.item.selected"}, missing);
+    const COLORREF sel_fg = col({v1 ? "wasabi.list.text.selected" : "studio.list.item.selected.fg"}, missing);
+    const COLORREF head_bg = col({v1 ? "wasabi.list.column.background" : "studio.list.column.background"}, missing);
+    const COLORREF head_fg = col({v1 ? "wasabi.list.column.text" : "studio.list.column.text"}, missing);
+    const COLORREF head_sep = col({v1 ? "wasabi.list.column.frame.bottom" : "studio.list.column.separator"}, missing);
     fill(m_rect, bg);
     const auto v = items();
     const Scrollbar sb = scrollbar(int(v.size()));
