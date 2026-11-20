@@ -541,13 +541,6 @@ def all_windows(folder, skin):
     return out + [(k, '', k, png, 'saved') for k, png in read_extra(folder).items()]
 
 
-# Classic skins: idle, Winamp's title area shows its own name and version ("Winamp 5.9.2 Build 10042"), ours
-# nothing; paused (tracks), the time display blinks (real time, in both programs)
-CLASSIC_TRACKS_MASKS = {'main': [(111, 23, 155, 14)],
-                        'tracks:main': [(36, 26, 63, 13)],
-                        'tracks:pledit': [(196, 128, 13, 10), (209, 128, 13, 10)]}  # its mini time (Winamp.ini pe_width/pe_height)
-
-
 def read_extra(folder):
     """Mode captures (modes.txt: "<id>:<layout>") and the about page ("prefs-about", as the harness names it: not
     to clash with a container "About" in a file name) of a capture -> {key: png}."""
@@ -651,12 +644,17 @@ def png_size(path):
     return int.from_bytes(head[16:20], 'big'), int.from_bytes(head[20:24], 'big')
 
 
+# Classic skins, idle: Winamp's title area shows its own name and version ("Winamp 5.9.2 Build 10042"), ours
+# nothing. (Paused, the time display blinks: the capture tools catch it shown, capture_util.h wait_time_shown.)
+CLASSIC_MASKS = {'main': [(111, 23, 155, 14)]}
+
+
 def fb2k_masks(m, skin, key):
     """Everything left out of a foobar2000 comparison: masks from skins.txt, the skin's looping animations, and
-    for classic skins the time display that blinks while paused."""
+    for classic skins Winamp's title in the idle main window."""
     rects = m.masks(skin, 'fb2k', key) + animated_masks(skin).get(key, [])
     if m.kind(skin) == 'classic':
-        rects += CLASSIC_TRACKS_MASKS.get(key, [])
+        rects += CLASSIC_MASKS.get(key, [])
     return rects
 
 

@@ -478,6 +478,13 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             CloseHandle(ev);
             const auto st = g_settle_tracks.find(skin.stem().wstring()); // the skin's settle time for this state
             clock_then_wait(fb2k, clock_of(skin, L"tracks"), st != g_settle_tracks.end() ? st->second : wait_ms);
+            // classic skins: the paused time display caught shown (it blinks), as winamp_capture does
+            if (_wcsicmp(skin.extension().c_str(), L".wal") != 0)
+                for (const auto& f : windows_of(l->pi.dwProcessId))
+                    if (class_of(f.hwnd) == L"foo_winamp_skins_main") {
+                        if (!wait_time_shown(f.hwnd)) fwprintf(stderr, L"  tracks: the time display didn't blink\n");
+                        break;
+                    }
             capture_windows(l->pi, out, L"T", L"tracks.txt", tn, tsaved);
         } else {
             std::ifstream lg(fb2k / L"profile" / L"skintest.log");

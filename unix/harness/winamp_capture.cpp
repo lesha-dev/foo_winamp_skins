@@ -568,6 +568,10 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     // moves it on a 500 ms timer, not on the change itself; foobar2000's is immediate)
     const auto st = g_settle_tracks.find(skin_src.stem().wstring());
     Sleep(static_cast<DWORD>((st != g_settle_tracks.end() ? st->second : wait_ms) + 500));
+    // classic skins: the paused time display caught shown (it blinks)
+    const bool classic = _wcsicmp(skin_src.extension().c_str(), L".wal") != 0;
+    if (HWND m3 = classic ? find_window(pi.dwProcessId, L"main", L"") : nullptr)
+        if (!wait_time_shown(m3)) fwprintf(stderr, L"  tracks: the time display didn't blink\n");
     wins.clear();
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
     std::ofstream log(out / L"tracks.txt", std::ios::binary | std::ios::trunc);

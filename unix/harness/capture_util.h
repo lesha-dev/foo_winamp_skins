@@ -395,6 +395,45 @@ inline bool bring_to_front(HWND h) {
     return GetForegroundWindow() == h;
 }
 
+// Classic skins, paused: the time display blinks, in Winamp every 1.2 s (main_timer.cpp: 12 ticks of 100 ms, the
+// phase flipped by any redraw), in ours every 1 s; neither phase is known from outside. Waits until it has just
+// switched to shown (its digits drawn), so both programs are caught alike with a second to capture in: the time
+// area (classic main window 36,26 63x13) watched every 20 ms; of its two looks, the one with more pixels off its
+// most common colour is the shown one. Returns false if it didn't blink within max_ms.
+inline bool wait_time_shown(HWND main, int max_ms = 4000) {
+    bring_to_front(main);
+    RECT wr{};
+    GetWindowRect(main, &wr);
+    const RECT area{wr.left + 36, wr.top + 26, wr.left + 36 + 63, wr.top + 26 + 13};
+    HDC screen = GetDC(nullptr);
+    auto sample = [&] {
+        std::vector<BYTE> px;
+        grab_screen(screen, area, px);
+        return px;
+    };
+    auto ink = [](const std::vector<BYTE>& px) {
+        std::map<uint32_t, int> n;
+        for (size_t i = 0; i + 3 < px.size(); i += 4) ++n[px[i] | px[i + 1] << 8 | px[i + 2] << 16];
+        int most = 0;
+        for (const auto& [c, k] : n) most = (std::max)(most, k);
+        return int(px.size() / 4) - most;
+    };
+    const ULONGLONG end = GetTickCount64() + max_ms;
+    auto next_change = [&](const std::vector<BYTE>& from, std::vector<BYTE>& to) {
+        while (GetTickCount64() < end) {
+            Sleep(20);
+            to = sample();
+            if (to != from) return true;
+        }
+        return false;
+    };
+    std::vector<BYTE> a = sample(), b, c;
+    bool ok = next_change(a, b);
+    if (ok && ink(b) < ink(a)) ok = next_change(b, c); // just went blank: the next switch shows it
+    ReleaseDC(nullptr, screen);
+    return ok;
+}
+
 // Waits until the windows of process pid that pass is_ours look the same (rects and pixels) for quiet_ms, after
 // at least min_ms; returns after max_ms anyway (an animation never settles). Real time; polls every 50 ms.
 template <class F> void settle(DWORD pid, F is_ours, int min_ms, int quiet_ms, int max_ms) {

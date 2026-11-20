@@ -73,7 +73,7 @@ focused but not selected, the fourth neither, so main windows show the track hea
 state. Winamp is driven by its IPC and clicks in the classic playlist editor (`winamp_capture --tracks`);
 foobar2000 by `foo_skintest.dll` (`unix/harness/foo_skintest.cpp`, a test-only component installed into the
 test profiles: `/skintest_tracks:<folder>`). Classic playlists are compared with Winamp too (modern ones only
-with their accepted capture); the classic time display, which blinks while paused, is masked. Both programs use
+with their accepted capture); the classic time display, which blinks while paused, is caught shown by both capture tools (they watch it switch). Both programs use
 the same settings: `fb2k-setup` copies Winamp's Settings.clean values (title bitmap font, playlist font and size,
 time display, double size, volume) into ours, title scrolling is off in both, and the main title format is Winamp's (classic: our default, `<n>. <artist> - <title> (<length>)  ***  `; modern: `<artist> - <title>`).
 
