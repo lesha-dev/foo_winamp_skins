@@ -195,10 +195,16 @@ static std::set<std::wstring> g_about; // the plan's "#about<TAB>skin" lines: sk
 static std::map<std::wstring, int> g_settle; // the plan's "#settle" lines: the wait after the start, by skin stem
 static std::map<std::wstring, int> g_settle_tracks; // "#settle_tracks": the wait after the tracks state is set up
 
-// The wait after the start: the plan's measure for the skin, else --wait.
+// Added to the plan's waits (after the start and after a click): they're the harness's simulated time, Winamp runs
+// behind it (loading the skin's images and scripts in real time); a capture 0.7 s later caught The_HP_Winamp_Skin
+// and The_Official_Grind settled, where the plain wait caught them still changing.
+// The harness and foobar2000's clock follow the capture's own time ("t="), so clocks aren't affected.
+constexpr int kRealTimeMargin = 700;
+
+// The wait after the start: the plan's measure for the skin (+ kRealTimeMargin), else --wait.
 static int start_wait(const fs::path& skin_src, int wait_ms) {
     const auto it = g_settle.find(skin_src.stem().wstring());
-    return it != g_settle.end() ? it->second : wait_ms;
+    return it != g_settle.end() ? it->second + kRealTimeMargin : wait_ms;
 }
 static std::map<std::wstring, std::vector<std::string>> g_windows; // plan's "#container" lines: names by skin stem
 
@@ -443,7 +449,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
                 if (b) GetWindowRect(b, &rb2);
                 steady = a == b && EqualRect(&ra, &rb2) ? steady + 1 : 0;
             }
-            Sleep(static_cast<DWORD>(st.settle_ms));
+            Sleep(static_cast<DWORD>(st.settle_ms + kRealTimeMargin));
         }
         if (HWND now = ok ? find_window(pi.dwProcessId, m.id, m.name) : nullptr) {
             bring_to_front(now);

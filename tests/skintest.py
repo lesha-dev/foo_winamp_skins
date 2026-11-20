@@ -525,6 +525,8 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
         idx, cls, title, rect, ex, state = f[:6]
         if state.startswith('skipped'):  # Media Library, Video, AVS: not tested (capture_util.h untested_window)
             continue
+        if cls.startswith('Internet Explorer_'):  # a skin's web page's "Script Error" dialog (now and then): not the skin's
+            continue
         ex = int(ex[3:], 16) if ex.startswith('ex=') else 0
         key = window_key(cls, title, ex)
         if key not in ('main', 'eq', 'pledit'):
@@ -594,6 +596,16 @@ def is_playlist(key, title=''):
     return key.lower() == 'pledit' or bool(PLAYLIST_TITLE.match(title)) or bool(PLAYLIST_TITLE.match(key.replace('_', ' ')))
 
 
+class KeyMasks(dict):
+    """{window key: [rects]} looked up ignoring case: the harness keys windows by container id as declared ("Main"),
+    the capture tools' main window is "main"."""
+    def get(self, key, default=None):
+        return super().get(key.lower(), default)
+
+    def add(self, key, rect):
+        self.setdefault(key.lower(), []).append(rect)
+
+
 def animated_masks(skin, kind='#animated'):
     """Looping animations of the skin (the "#animated" lines of its plan; kinds "#browser"/"#bucket": its embedded web pages
     and component buckets, masked in comparisons with Winamp only) as {window key: [rects]}: masked in
@@ -601,19 +613,19 @@ def animated_masks(skin, kind='#animated'):
     id ("main" for the main window; "tracks:<id>" too) and "<id>:<layout>" for mode captures."""
     pf = CAPTURES / skin / 'plan.txt'
     if not pf.exists():
-        return {}
+        return KeyMasks()
     anim = []
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
         f = ln.split('\t')
         if f[0] == kind and len(f) >= 5:
             # "#browser"/"#bucket" lines add the layout's size: the rect is sized for it (see winamp_only_masks)
             anim.append((f[2], f[3], tuple(int(v) for v in f[4].split(',')) + (tuple(int(v) for v in f[5].split(',')) if len(f) > 5 else ())))
-    out = {}
+    out = KeyMasks()
     for cid, layout, rect in anim:
-        for key in {'main' if cid.lower() == 'main' else cid, f'{cid}:{layout}'}:
-            out.setdefault(key, []).append(rect)
+        for key in {cid, f'{cid}:{layout}'}:
+            out.add(key, rect)
             if ':' not in key:
-                out.setdefault('tracks:' + key, []).append(rect)
+                out.add('tracks:' + key, rect)
     return out
 
 

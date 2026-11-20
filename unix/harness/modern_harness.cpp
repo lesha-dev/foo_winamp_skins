@@ -576,6 +576,20 @@ int plan_settle_ms(const std::wstring& plan, const std::wstring& skin) {
     return 1000;
 }
 
+// The plan's wait after the last click of the steps reaching <container id>:<layout> (its mode line: steps
+// "id|name|kind|x|y|target|target_name|settle_ms" joined by ';'); 100 ms without one.
+int plan_mode_settle_ms(const std::wstring& plan, const std::wstring& skin, const std::string& id, const std::string& layout) {
+    std::ifstream in(plan);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const std::vector<std::string> f = split(line, '\t');
+        if (f.size() < 5 || f[0] != narrow(skin) || f[1] != id || f[3] != layout) continue;
+        const std::vector<std::string> st = split(f[4].substr(f[4].rfind(';') == std::string::npos ? 0 : f[4].rfind(';') + 1), '|');
+        if (st.size() >= 8) return std::max(0, atoi(st[7].c_str()));
+    }
+    return 100;
+}
+
 // Media Library, AVS and Video (Winamp's own windows or a skin's frames for them) are not tested.
 bool is_untested_alias(const std::string& alias) {
     return alias == "library" || alias == "vis" || alias == "video";
@@ -731,7 +745,8 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 }
                 if (!m->visible) m->show();
                 m->switch_to(l);
-                run_for(e, 0.1, true);
+                // as long as the capture tools wait after the click (Neptune's shade shows "Volume:" for a second)
+                run_for(e, std::max(100, plan_mode_settle_ms(cap_dir + L"\\plan.txt", name, f[0], f[1])) / 1000.0, true);
                 e.render(*l, ours);
                 const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(m->id + "_" + f[1]) + L".png");
                 record(m->id + ":" + f[1], cap_dir + L"\\" + widen(f[2]), ours, false, share);
@@ -864,7 +879,7 @@ void each_object(Group& g, const std::function<void(GuiObject*)>& f) {
 // name; window coordinates; kind click, dblclick, or open: a click that opens the target window, skipped when
 // it's already open). Playlist windows are left out; windows nothing opens are listed as
 // "#unreachable<TAB>skin<TAB>container id", and every declared window as "#container<TAB>skin<TAB>id<TAB>name" (empty: no name= given)
-// (the capture tools open them all at start), "#animated<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h" for each looping
+// (the capture tools open them all at start), "#animated<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h" (the parts its frames differ at, several lines) for each looping
 // animation, "#browser<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h<TAB>layout w,h" for each embedded web page (it
 // stretches with a resized window), "#bucket<TAB>..." in the same form for each component bucket (the Thinger:
 // Winamp's plug-in icons, ours foobar2000's windows) and "#about<TAB>skin" when
@@ -1104,8 +1119,50 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                         auto* a = dynamic_cast<AnimatedLayer*>(o);
                         if (!a || !a->autoplay || !a->autoreplay || a->frame_count() < 2) return;
                         const RECT r = a->rect();
-                        out << "#animated\t" << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << r.left << ',' << r.top << ','
-                            << (r.right - r.left) << ',' << (r.bottom - r.top) << "\r\n";
+                        // only where its frames differ (4x4 blocks merged into rects): a window-sized animation
+                        // (WinAMPloid's flashing glow) leaves the rest of the window compared
+                        const int W = r.right - r.left, H = r.bottom - r.top, B = 4;
+                        if (W <= 0 || H <= 0) return;
+                        const int bw = (W + B - 1) / B, bh = (H + B - 1) / B;
+                        std::vector<char> blk(size_t(bw) * bh, 0);
+                        std::vector<uint32_t> first(size_t(W) * H);
+                        const int saved = a->frame, fc = a->frame_count();
+                        for (int f = 0; f < fc; ++f) {
+                            a->frame = f;
+                            for (int y = 0; y < H; ++y)
+                                for (int x = 0; x < W; ++x) {
+                                    const uint32_t px = a->pixel_at(POINT{r.left + x, r.top + y});
+                                    if (f == 0) first[size_t(y) * W + x] = px;
+                                    else if (px != first[size_t(y) * W + x]) blk[size_t(y / B) * bw + x / B] = 1;
+                                }
+                        }
+                        a->frame = saved;
+                        struct Run { int x0, x1, y0, y1; };
+                        std::vector<Run> open, done;
+                        for (int by = 0; by <= bh; ++by) {
+                            std::vector<Run> row;
+                            for (int bx = 0; by < bh && bx < bw;) {
+                                if (!blk[size_t(by) * bw + bx]) { ++bx; continue; }
+                                int e = bx;
+                                while (e < bw && blk[size_t(by) * bw + e]) ++e;
+                                row.push_back({bx, e, by, by + 1});
+                                bx = e;
+                            }
+                            std::vector<Run> next;
+                            for (auto& o2 : open) {
+                                auto it = std::find_if(row.begin(), row.end(), [&](const Run& q) { return q.x0 == o2.x0 && q.x1 == o2.x1; });
+                                if (it != row.end()) { o2.y1 = by + 1; next.push_back(o2); row.erase(it); }
+                                else done.push_back(o2);
+                            }
+                            for (auto& q : row) next.push_back(q);
+                            open = std::move(next);
+                        }
+                        for (const Run& q : done) {
+                            const int x = r.left + q.x0 * B, y = r.top + q.y0 * B;
+                            const int w = std::min(q.x1 * B, W) - q.x0 * B, h = std::min(q.y1 * B, H) - q.y0 * B;
+                            out << "#animated\t" << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << x << ',' << y << ','
+                                << w << ',' << h << "\r\n";
+                        }
                     });
             }
             // embedded web pages (browser objects) and component buckets: their rects, masked in comparisons with
