@@ -330,6 +330,7 @@ public:
     std::wstring text;
     bool activated = false;
     bool toggle = false; // ToggleButton
+    bool autotoggle = true; // ToggleButton's autotoggle=0: a click keeps the state (onToggle still fires)
     int cfgval = 1;      // ToggleButton: the cfgattrib value when on
     // NStatesButton (nstates > 1): clicks cycle the states; state N shows <image>N, <downimage>N and
     // <hoverimage>N unless autoelements="0"; cfgvals="a;b;..." are the states' cfgattrib values (else N).

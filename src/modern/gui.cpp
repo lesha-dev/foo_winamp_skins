@@ -800,6 +800,7 @@ bool Button::apply_param(const std::string& n, const std::string& v) {
     else if (n == "hoverimage") hover = load_bmp(m_engine, hover_id = v);
     else if (n == "downimage") down = load_bmp(m_engine, down_id = v);
     else if (n == "activeimage") active = load_bmp(m_engine, v);
+    else if (n == "autotoggle" && toggle) autotoggle = parse_int(v) != 0; // WTOI
     else if (n == "action") {
         action = to_lower(v);
         if (!action.empty() && !is_supported_button_action(action)) unsupported_value(n, v);
@@ -924,8 +925,12 @@ void Button::click() {
         fire("ontoggle", {Value::of_bool(activated)});
         fire("onactivate", {Value::of_int(activated ? 1 : 0)});
     } else if (toggle && !stays) {
-        activated = !activated;
-        invalidate();
+        // ToggleButton::autoToggle; onToggle and the config item get the state either way (NStatesTgButton
+        // with several states cycles regardless).
+        if (autotoggle) {
+            activated = !activated;
+            invalidate();
+        }
         if (!cfgattrib.empty()) m_engine->cfg_set(cfgattrib, activated ? cfgval : 0);
         fire("ontoggle", {Value::of_bool(activated)});
         fire("onactivate", {Value::of_int(activated ? 1 : 0)});
