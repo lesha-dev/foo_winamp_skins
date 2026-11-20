@@ -98,13 +98,16 @@ void Surface::draw(const BitmapRef& b, const RECT& sr, const RECT& dst, int alph
     if (c.right <= c.left || c.bottom <= c.top) return;
     const Bitmap& img = *b.img;
     const int ox = b.src.left + sr.left, oy = b.src.top + sr.top;
+    // Stretched as Wasabi (SkinBitmap::stretchToRectAlpha): 16.16 fixed-point steps, truncated, so a source row
+    // or column can come one earlier than y * sh / dh (FlipClock's 4-row clock light in 6 rows: 0 0 1 1 2 3).
+    const int64_t dyv = (int64_t(sh) << 16) / dh, dxv = (int64_t(sw) << 16) / dw;
     for (int y = c.top; y < c.bottom; ++y) {
-        const int sy = oy + (dh == sh ? (y - dst.top) : int((int64_t(y - dst.top) * sh) / dh));
+        const int sy = oy + (dh == sh ? (y - dst.top) : int((int64_t(y - dst.top) * dyv) >> 16));
         if (sy < 0 || sy >= img.h || sy >= b.src.bottom) continue;
         uint32_t* row = &m_px[size_t(y) * m_w];
         const uint32_t* srow = &img.px[size_t(sy) * img.w];
         for (int x = c.left; x < c.right; ++x) {
-            const int sx = ox + (dw == sw ? (x - dst.left) : int((int64_t(x - dst.left) * sw) / dw));
+            const int sx = ox + (dw == sw ? (x - dst.left) : int((int64_t(x - dst.left) * dxv) >> 16));
             if (sx < 0 || sx >= img.w || sx >= b.src.right) continue;
             row[x] = over(row[x], srow[sx], alpha);
         }
