@@ -227,8 +227,17 @@ void SkinData::expand(XmlNode& node, int depth) {
         const std::string f = c.get("file");
         std::vector<std::unique_ptr<XmlNode>> repl;
         const std::string path = resolve(f, c.dir);
-        if (path.find('@') != std::string::npos) {
-            // Winamp's own files (@WINAMPPATH@, its default skin, color themes): not available.
+        // A file of Winamp's (a path with @WINAMPPATH@, @COLORTHEMESPATH@...: its default skin, color themes)
+        // isn't available; one in a Winamp plugin's folder (e.g. cPro's @COLORTHEMESPATH@/../../Plugins/
+        // classicPro/engine/load.xml) is that plugin's skin part: a gap.
+        std::string lf = to_lower(f);
+        std::replace(lf.begin(), lf.end(), '\\', '/');
+        const size_t plug = f.find('@') != std::string::npos ? lf.find("plugins/") : std::string::npos;
+        if (plug != std::string::npos) {
+            const std::string rest = f.substr(plug + 8);
+            const std::string name = rest.substr(0, rest.find_first_of("/\\"));
+            if (!name.empty()) m_gaps.insert("plugin: " + name);
+        } else if (path.find('@') != std::string::npos) {
         } else if (depth >= max_include_depth) {
             warn("include nesting too deep: " + f);
         } else {

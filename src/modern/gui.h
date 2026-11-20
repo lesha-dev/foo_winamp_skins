@@ -156,8 +156,11 @@ public:
     // (Wasabi's Group::onUnknownXuiParam; later ones go straight to the running scripts).
     std::vector<std::pair<std::string, std::string>> unknown_params;
 
-    int auto_width() const override { return default_w; }
-    int auto_height() const override { return default_h; }
+    // Without w/h: default_w/h, else the background's size, else BaseWnd's suggested 320x200 (Group::getPreferences
+    // ends at EmbeddedXuiObject's BaseWnd::getPreferences)
+    int auto_width() const override { return default_w > 0 || default_w_given ? default_w : 320; }
+    int auto_height() const override { return default_h > 0 || default_h_given ? default_h : 200; }
+    bool default_w_given = false, default_h_given = false;
     // No w/h anywhere (XML, groupdef, background): Wasabi leaves the size unset and still draws and hits
     // the children, so the empty rect doesn't clip them.
     bool unsized() const { return !w_set && !h_set && default_w <= 0 && default_h <= 0 && !base_texture(); }

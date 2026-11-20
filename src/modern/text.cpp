@@ -511,7 +511,8 @@ std::wstring Text::shown_text() const {
         if (display == "songlength") return h.length_ms() > 0 ? format_time(h.length_ms(), true) : std::wstring();
         if (display == "songinfo" || display == "songinfo_localise") return st == 0 ? std::wstring() : h.song_info();
         if (display == "songbitrate") return st == 0 ? std::wstring() : std::to_wstring(h.bitrate());
-        if (display == "songsamplerate") return st == 0 ? std::wstring() : std::to_wstring((h.samplerate() + 500) / 1000);
+        // Text::corecb_onSampleRateChange: "%d" of gen_ff's getSamplerate(), in Hz (44100: a narrow box clips it)
+        if (display == "songsamplerate") return st == 0 || h.samplerate() <= 0 ? std::wstring() : std::to_wstring(h.samplerate());
         if (display == "time" || display == "timeelapsed" || display == "timeremaining") {
             if (st == 0) {
                 const int style = parse_int(timer_off_style, 0);

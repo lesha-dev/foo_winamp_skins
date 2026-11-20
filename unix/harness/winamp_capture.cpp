@@ -395,7 +395,10 @@ static HWND find_window(DWORD pid, const std::wstring& id, const std::wstring& n
         const std::wstring title = window_text(f.hwnd);
         if (_wcsicmp(id.c_str(), L"main") == 0) {
             if (wcscmp(cls, L"Winamp v1.x") == 0 || wcscmp(cls, L"WinampPortable") == 0) return f.hwnd;
-            if (wcscmp(cls, L"BaseWindow_RootWnd") == 0 && title.rfind(L"Winamp", 0) == 0) return f.hwnd;
+            // its title: "Winamp <version>", or "<song> - Winamp" (" - Winamp" after a layout switch without one)
+            const bool winamp_title = title.rfind(L"Winamp", 0) == 0 ||
+                                      (title.size() >= 9 && title.compare(title.size() - 9, 9, L" - Winamp") == 0);
+            if (wcscmp(cls, L"BaseWindow_RootWnd") == 0 && winamp_title) return f.hwnd;
         } else if (title == name) {
             return f.hwnd;
         }

@@ -103,12 +103,14 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "tooltip") tooltip = widen(v);
     else if (n == "cursor") cursor = v;
     else if (n == "rectrgn") rectrgn = parse_bool(v);
-    else if (n == "sysregion") {
-        const int r = parse_int(v, 1);
+    else if (n == "sysregion" || n == "regionop") {
+        // SkinParser::parseRegionOp: or, and, sub, sub2, else a number
+        const std::string k = to_lower(trim(v));
+        const int r = k == "or" ? 1 : k == "and" ? 2 : k == "sub" ? -1 : k == "sub2" ? -2 : parse_int(v, 1);
         sysregion_off = r == 0;
         region_subtract = r < 0;
         regionop = r;
-        if (r > 1) unsupported_value(n, v); // 2: intersect with the window's region
+        if (r > 2) unsupported_value(n, v);
     }
     else if (n == "dblclickaction") {
         // As Wasabi's Layer/Text: "SWITCH;<layout>", else an action name (param from dblclickparam)
@@ -330,10 +332,12 @@ bool Group::apply_param(const std::string& n, const std::string& v) {
     }
     if (n == "default_w" || (n == "w" && !w_set && class_id() != cls::Layout && false)) {
         default_w = parse_int(v);
+        default_w_given = true;
         return true;
     }
     if (n == "default_h") {
         default_h = parse_int(v);
+        default_h_given = true;
         return true;
     }
     if (n == "minimum_w") { min_w = parse_int(v); return true; }
@@ -412,30 +416,66 @@ bool Group::background_has_holes() {
 }
 
 // min_alpha: the background's pixels in the shape (Wasabi's RegionI minalpha; 255 for a layout without desktop alpha).
-void Group::add_shape(std::vector<uint8_t>& mask, const RECT& area, int min_alpha) {
+void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha) {
     const int aw = area.right - area.left;
     const RECT r = intersect(m_rect, area);
+    std::vector<uint8_t> mask(out.size(), 0); // this group's composed shape
     const int w = width(), h = height();
-    // the region of the background, scaled with it to the group's size (Group::ensureScaledRegValid)
-    if (const BitmapRef& bg = base_texture(); bg && w > 0 && h > 0) {
+    // The region of the background (Group::ensureScaledRegValid): at its own size unless the group's differs
+    // by more than 1%, then scaled as RegionI::scale(.., round): each rect's left/top (int)(v * s - 1), its
+    // right/bottom (int)(v * s + 0.99999), so 1-pixel gaps close.
+    if (const BitmapRef& bg = base_texture(); bg && w > 0 && h > 0 && bg.width() > 0 && bg.height() > 0) {
         const int bw = bg.width(), bh = bg.height();
-        for (int y = r.top; y < r.bottom; ++y) {
-            const int by = int(int64_t(y - m_rect.top) * bh / h);
-            for (int x = r.left; x < r.right; ++x)
-                if (int(bg.pixel(int(int64_t(x - m_rect.left) * bw / w), by) >> 24) >= min_alpha) mask[size_t(y - area.top) * aw + (x - area.left)] = 1;
+        const float sx = float(w) / float(bw), sy = float(h) / float(bh);
+        const bool scaled = std::fabs(sx - 1.0f) > 0.01f || std::fabs(sy - 1.0f) > 0.01f;
+        if (!scaled) {
+            for (int y = r.top; y < r.bottom; ++y) {
+                const int by = y - m_rect.top;
+                if (by >= bh) break;
+                for (int x = r.left; x < std::min<int>(r.right, m_rect.left + bw); ++x)
+                    if (int(bg.pixel(x - m_rect.left, by) >> 24) >= min_alpha) mask[size_t(y - area.top) * aw + (x - area.left)] = 1;
+            }
+        } else {
+            for (int by = 0; by < bh; ++by) {
+                const int y0 = std::max<int>(r.top, m_rect.top + int(double(by) * sy - 1));
+                const int y1 = std::min<int>(r.bottom, m_rect.top + int(double(by + 1) * sy + 0.99999));
+                if (y0 >= y1) continue;
+                for (int bx = 0; bx < bw; ++bx) {
+                    if (int(bg.pixel(bx, by) >> 24) < min_alpha) continue;
+                    const int x0 = std::max<int>(r.left, m_rect.left + int(double(bx) * sx - 1));
+                    const int x1 = std::min<int>(r.right, m_rect.left + int(double(bx + 1) * sx + 0.99999));
+                    for (int y = y0; y < y1; ++y)
+                        for (int x = x0; x < x1; ++x) mask[size_t(y - area.top) * aw + (x - area.left)] = 1;
+                }
+            }
         }
     }
-    // BaseWnd::computeComposedRegion: visible children with a region op OR add their own shape.
-    for (auto& c : children) {
-        if (!c->visible || c->alpha <= 0 || c->regionop != 1) continue;
-        if (auto* g = dynamic_cast<Group*>(c.get())) { g->add_shape(mask, area); continue; }
-        const RECT cr = intersect(c->rect(), area);
-        auto* l = dynamic_cast<Layer*>(c.get());
+    // BaseWnd::computeComposedRegion: the own region ANDed with the visible "and" children's shapes, then
+    // the "or" children's added ("sub" ones cut the window: Engine::render).
+    auto child_shape = [&](GuiObject& c, std::vector<uint8_t>& m) {
+        if (auto* g = dynamic_cast<Group*>(&c)) {
+            g->add_shape(m, area);
+            return;
+        }
+        const RECT cr = intersect(c.rect(), area);
+        auto* l = dynamic_cast<Layer*>(&c);
         for (int y = cr.top; y < cr.bottom; ++y)
             for (int x = cr.left; x < cr.right; ++x)
                 // a layer with a region op is shaped by its image (Layer::setRegionOp); other objects are rects
-                if (!l || !l->image || (l->pixel_at(POINT{x, y}) >> 24)) mask[size_t(y - area.top) * aw + (x - area.left)] = 1;
+                if (!l || !l->image || (l->pixel_at(POINT{x, y}) >> 24)) m[size_t(y - area.top) * aw + (x - area.left)] = 1;
+    };
+    std::vector<uint8_t> and_mask;
+    for (auto& c : children) {
+        if (!c->visible || c->alpha <= 0 || c->regionop != 2) continue;
+        if (and_mask.empty()) and_mask.assign(mask.size(), 0);
+        child_shape(*c, and_mask);
     }
+    if (!and_mask.empty())
+        for (size_t i = 0; i < mask.size(); ++i) mask[i] &= and_mask[i];
+    for (auto& c : children)
+        if (c->visible && c->alpha > 0 && c->regionop == 1) child_shape(*c, mask);
+    for (size_t i = 0; i < mask.size(); ++i)
+        if (mask[i]) out[i] = 1;
 }
 
 void Group::paint(Surface& s, int a) {

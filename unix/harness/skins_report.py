@@ -74,6 +74,7 @@ for s in sorted(skins,key=str.lower):
         elif e.startswith('param config: '): add('config '+e[len('param config: '):])
         elif e.startswith('no-op: '): add(e[len('no-op: '):]+' (no-op)')
         elif e.startswith('event not fired: '): add(e[len('event not fired: '):]+' (event)')
+        elif e.startswith('plugin: '): add(e[len('plugin: '):]+' plugin')
     try:
         z=zipfile.ZipFile('skins_modern/'+s);found=set()
         for n in z.namelist():
@@ -126,11 +127,13 @@ for s,es in skins.items():
         elif e.startswith('not implemented: '): use[('method',e[len('not implemented: '):])].add(s)
         elif e.startswith('no-op: '): use[('noop',e[len('no-op: '):])].add(s)
         elif e.startswith('event not fired: '): use[('event',e[len('event not fired: '):])].add(s)
-labels={'object':'object','method':'method','noop':'no-op','event':'event','config':'config','unknown':'attribute','value':'value','ignored':'ignored','typo':'typo'}
+        elif e.startswith('plugin: '): use[('plugin',e[len('plugin: '):])].add(s)
+labels={'plugin':'plugin','object':'object','method':'method','noop':'no-op','event':'event','config':'config','unknown':'attribute','value':'value','ignored':'ignored','typo':'typo'}
 items=sorted(use.items(),key=lambda kv:(kv[0][0] in ('ignored','typo'),kv[0][0]=='typo',-len(kv[1]),kv[0][1].lower()))
 u=["Unsupported in modern skins","",
 f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (regenerate with",
 "foo_winamp_skins/unix/harness/skins_report.py). Most used first; ignored ones and typos last.","",
+"plugin     Winamp plugin whose skin part (XML, scripts) the skin loads from the plugin's folder",
 "object     XML object not supported",
 "method     script function not implemented",
 "no-op      script function accepted but does nothing (or returns a made-up value)",

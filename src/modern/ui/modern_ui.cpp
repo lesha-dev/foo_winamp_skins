@@ -1211,13 +1211,37 @@ private:
     int bitrate() override { return _wtoi(format("%bitrate%").c_str()); }
     int samplerate() override { return _wtoi(format("%samplerate%").c_str()); }
     int channels() override { return _wtoi(format("%channels%").c_str()); }
+    // System.getPlayItemMetaDataString: gen_ff asks Winamp for the playing file's extended info
+    // (getCustomMetaData -> IPC_GET_EXTENDED_FILE_INFOW): its tags by name, "length" in ms, "bitrate" in
+    // kbps, "vbr" and "stereo" as "1"/"0", "filename" the path. From the now playing track's info: a track
+    // started paused has nothing to format with playback_format_title yet.
     std::wstring metadata(const std::wstring& field) override {
-        pfc::string8 f = pfc::stringcvt::string_utf8_from_wide(field.c_str()).get_ptr();
-        for (char* p = f.lock_buffer(f.length()); *p; ++p) {
-            if (!(isalnum((unsigned char)*p) || *p == '_' || *p == ' ')) *p = '_';
+        metadb_handle_ptr h;
+        if (!playback_control::get()->get_now_playing(h) || !h.is_valid()) return {};
+        std::string f = pfc::stringcvt::string_utf8_from_wide(field.c_str()).get_ptr();
+        for (char& c : f) {
+            if (!(isalnum((unsigned char)c) || c == '_' || c == ' ')) c = '_';
+            c = char(tolower((unsigned char)c));
         }
-        f.unlock_buffer();
-        return format(("[%" + std::string(f.c_str()) + "%]").c_str());
+        auto tf = [&](const char* script) {
+            pfc::string8 out;
+            titleformat_object::ptr obj;
+            titleformat_compiler::get()->compile_safe(obj, script);
+            h->format_title(nullptr, out, obj, nullptr);
+            return out;
+        };
+        if (f == "filename") {
+            pfc::string8 path;
+            filesystem::g_get_display_path(h->get_path(), path);
+            return wide(path.c_str());
+        }
+        if (f == "length") {
+            const double len = h->get_length();
+            return len > 0 ? std::to_wstring(int64_t(len * 1000)) : std::wstring();
+        }
+        if (f == "vbr") return strncmp(tf("[%codec_profile%]").c_str(), "VBR", 3) == 0 ? L"1" : L"0";
+        if (f == "stereo") return atoi(tf("[%__channels%]").c_str()) >= 2 ? L"1" : L"0";
+        return wide(tf(("[%" + f + "%]").c_str()).c_str());
     }
     int volume() override { return int(std::lround(player::db_to_slider(playback_control::get()->get_volume()) * 255)); }
     void set_volume(int v) override { playback_control::get()->set_volume(float(player::slider_to_db(std::clamp(v, 0, 255) / 255.0))); }

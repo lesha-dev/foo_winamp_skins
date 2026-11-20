@@ -51,6 +51,16 @@ void key_lower(std::wstring& s) {
     for (auto& c : s) c = towlower(c);
 }
 
+// Layer.setRegionFromMap / Region.loadFromMap (RegionI::alphaToRegionRect, threshold mode): a map pixel is
+// inside when it isn't fully transparent and each of its (premultiplied) channels is >= the byte, or <= it
+// when inversed.
+static uint8_t map_pixel_in(uint32_t p, int byte, bool inversed) {
+    if (!(p >> 24)) return 0;
+    const int thr = byte & 0xFF;
+    const int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+    return (inversed ? r <= thr && g <= thr && b <= thr : r >= thr && g >= thr && b >= thr) ? 1 : 0;
+}
+
 void register_system() {
     register_method(cls::System, "getscriptgroup", FN {
         UNUSED;
@@ -568,21 +578,12 @@ void register_widgets() {
         GuiObject& g = gui(self);
         g.region_mask.clear();
         if (m) {
-            // As Wasabi (RegionI::alphaToRegionRect, threshold mode): a map pixel is inside when it isn't fully
-            // transparent and each of its (premultiplied) channels is >= the byte, or <= it when inversed.
-            const int thr = A(1).to_int() & 0xFF;
-            const bool rev = A(2).to_bool();
             const int w = g.width(), h = g.height();
             const int mw = m->bmp ? m->bmp.width() : 0, mh = m->bmp ? m->bmp.height() : 0;
             g.region_mask.assign(size_t(std::max(w, 0)) * std::max(h, 0), 0);
             for (int y = 0; y < std::min(h, mh); ++y)
-                for (int x = 0; x < std::min(w, mw); ++x) {
-                    const uint32_t p = m->bmp.pixel(x, y);
-                    if (!(p >> 24)) continue;
-                    const int r = (p >> 16) & 0xFF, gr = (p >> 8) & 0xFF, bl = p & 0xFF;
-                    const bool in = rev ? r <= thr && gr <= thr && bl <= thr : r >= thr && gr >= thr && bl >= thr;
-                    g.region_mask[size_t(y) * w + x] = in ? 1 : 0;
-                }
+                for (int x = 0; x < std::min(w, mw); ++x)
+                    g.region_mask[size_t(y) * w + x] = map_pixel_in(m->bmp.pixel(x, y), A(1).to_int(), A(2).to_bool());
         }
         g.invalidate();
         return none();
@@ -766,7 +767,7 @@ void register_utility() {
         r.h = m->bmp.height();
         r.mask.assign(size_t(r.w) * r.h, 0);
         for (int y = 0; y < r.h; ++y)
-            for (int x = 0; x < r.w; ++x) r.mask[size_t(y) * r.w + x] = ((m->value(x, y) > thr) != rev) ? 1 : 0;
+            for (int x = 0; x < r.w; ++x) r.mask[size_t(y) * r.w + x] = map_pixel_in(m->bmp.pixel(x, y), thr, rev);
         return none();
     });
     register_method(cls::Region, "loadfrombitmap", FN {
