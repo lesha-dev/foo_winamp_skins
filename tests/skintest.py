@@ -494,12 +494,27 @@ def batch_checks(res, m, skins):
 
 # --- foobar2000 checks (both kinds: fb2k golden, fb2k vs Winamp) ----------------------------------------------
 
-def read_windows(folder, log='windows.txt', prefix=''):
+def container_ids(skin):
+    """A modern skin's windows by title (as window_key makes it) -> the container id (the plan's "#container"
+    lines): windows are keyed by container id everywhere, as the harness does. Titles two containers share stay."""
+    pf = CAPTURES / skin / 'plan.txt'
+    if not pf.exists():
+        return {}
+    ids = {}
+    for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
+        f = ln.split('\t')
+        if f[0] == '#container' and len(f) >= 4:
+            ids.setdefault(window_key('', f[3], 0), []).append(f[2])
+    return {t: v[0] for t, v in ids.items() if len(v) == 1}
+
+
+def read_windows(folder, skin, log='windows.txt', prefix=''):
     """windows.txt of a capture -> [(key, class, title, png path or None, state)]. tracks.txt (prefix "T"): the
-    windows with tracks loaded, keys "tracks:<window>"."""
+    windows with tracks loaded, keys "tracks:<window>". Keys: main, eq, pledit, else the container id."""
     p = folder / log
     if not p.exists():
         return []
+    ids = container_ids(skin)
     out = []
     pngs = {f.name[len(prefix):len(prefix) + 2]: f for f in folder.glob(prefix + '[0-9][0-9]_*.png')}
     for line in p.read_text(encoding='utf-8', errors='replace').splitlines():
@@ -510,13 +525,16 @@ def read_windows(folder, log='windows.txt', prefix=''):
         if state.startswith('skipped'):  # Media Library, Video, AVS: not tested (capture_util.h untested_window)
             continue
         ex = int(ex[3:], 16) if ex.startswith('ex=') else 0
-        out.append(('tracks:' * bool(prefix) + window_key(cls, title, ex), cls, title, pngs.get(idx), state.split()[0]))
+        key = window_key(cls, title, ex)
+        if key not in ('main', 'eq', 'pledit'):
+            key = ids.get(key, key)
+        out.append(('tracks:' * bool(prefix) + key, cls, title, pngs.get(idx), state.split()[0]))
     return out
 
 
-def all_windows(folder):
+def all_windows(folder, skin):
     """A capture's windows, mode/about captures and tracks-state windows: [(key, class, title, png, state)]."""
-    out = read_windows(folder) + read_windows(folder, 'tracks.txt', 'T')
+    out = read_windows(folder, skin) + read_windows(folder, skin, 'tracks.txt', 'T')
     return out + [(k, '', k, png, 'saved') for k, png in read_extra(folder).items()]
 
 
@@ -528,7 +546,8 @@ CLASSIC_TRACKS_MASKS = {'main': [(111, 23, 155, 14)],
 
 
 def read_extra(folder):
-    """Mode captures (modes.txt: "<id>:<layout>") and the about page ("about") of a capture -> {key: png}."""
+    """Mode captures (modes.txt: "<id>:<layout>") and the about page ("prefs-about", as the harness names it: not
+    to clash with a container "About" in a file name) of a capture -> {key: png}."""
     out = {}
     p = folder / 'modes.txt'
     if p.exists():
@@ -537,7 +556,7 @@ def read_extra(folder):
             if len(f) >= 3 and (folder / f[2]).exists():
                 out[f'{f[0]}:{f[1]}'] = folder / f[2]
     for a in folder.glob('about_*.png'):
-        out['about'] = a
+        out['prefs-about'] = a
     return out
 
 
@@ -571,29 +590,26 @@ WINAMP_OWN = {'Media_Library', 'Winamp_Library', 'Video', 'Winamp_Video', 'AVS',
 
 def is_playlist(key, title=''):
     key = key[len('tracks:'):] if key.startswith('tracks:') else key
-    return key == 'pledit' or bool(PLAYLIST_TITLE.match(title)) or bool(PLAYLIST_TITLE.match(key.replace('_', ' ')))
+    return key.lower() == 'pledit' or bool(PLAYLIST_TITLE.match(title)) or bool(PLAYLIST_TITLE.match(key.replace('_', ' ')))
 
 
 def animated_masks(skin, kind='#animated'):
     """Looping animations of the skin (the "#animated" lines of its plan; kinds "#browser"/"#bucket": its embedded web pages
     and component buckets, masked in comparisons with Winamp only) as {window key: [rects]}: masked in
-    comparisons with Winamp and in foobar2000 ones, where real time catches them at any frame. Keys: the window's
-    title as fb2k_capture names it ("main" for the main window), the container id (the harness's key for a window
-    in its start layout) and "<id>:<layout>" for mode captures."""
+    comparisons with Winamp and in foobar2000 ones, where real time catches them at any frame. Keys: the container
+    id ("main" for the main window; "tracks:<id>" too) and "<id>:<layout>" for mode captures."""
     pf = CAPTURES / skin / 'plan.txt'
     if not pf.exists():
         return {}
-    names, anim = {}, []
+    anim = []
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
         f = ln.split('\t')
-        if f[0] == '#container' and len(f) >= 4:
-            names[f[2]] = f[3]
-        elif f[0] == kind and len(f) >= 5:
+        if f[0] == kind and len(f) >= 5:
             # "#browser"/"#bucket" lines add the layout's size: the rect is sized for it (see winamp_only_masks)
             anim.append((f[2], f[3], tuple(int(v) for v in f[4].split(',')) + (tuple(int(v) for v in f[5].split(',')) if len(f) > 5 else ())))
     out = {}
     for cid, layout, rect in anim:
-        for key in {'main' if cid.lower() == 'main' else window_key('', names.get(cid, cid), 0), cid, f'{cid}:{layout}'}:
+        for key in {'main' if cid.lower() == 'main' else cid, f'{cid}:{layout}'}:
             out.setdefault(key, []).append(rect)
             if ':' not in key:
                 out.setdefault('tracks:' + key, []).append(rect)
@@ -803,8 +819,8 @@ def fb2k_checks(res, m, skins, arch):
     gate = f'fb2k:{arch}'
     for skin in skins:
         stem = Path(m.get(skin, 'file')).stem
-        ours = all_windows(out / stem)
-        wa = {k: png for k, cls, title, png, state in all_windows(CAPTURES / skin)}
+        ours = all_windows(out / stem, skin)
+        wa = {k: png for k, cls, title, png, state in all_windows(CAPTURES / skin, skin)}
         if not ours:
             res.add(skin, gate, '-', 'fail', 'no windows captured in foobar2000', arch=arch)
             continue
@@ -849,7 +865,7 @@ def fb2k_checks(res, m, skins, arch):
                 sheet = {'sheet': diff_sheet(skin, gate + ':winamp', key, b, a, 'Winamp', rects, pts, counted)} if n and not dup else {}
                 score(res, skin, gate + ':winamp', key, n / counted if counted else 0.0, m.get(skin, 'fb2k.' + key),
                       tol=100.0 * tol / counted if counted else 0.0, arch=arch, winamp=str(wa[key]), image=str(png), **sheet)
-            elif key != 'about':  # an about page without skin.about.group: Winamp shows none to capture
+            elif key != 'prefs-about':  # an about page without skin.about.group: Winamp shows none to capture
                 res.add(skin, gate + ':winamp', key, 'info', 'no such window in the Winamp capture', arch=arch, image=str(png))
         if focus:  # inconclusive, not a regression
             for i in res.items[first:]:
@@ -1127,14 +1143,14 @@ def cmd_stabilize(args):
     changed = 0
     for skin in skins:
         stem = Path(m.get(skin, 'file')).stem
-        first = {key: png for key, cls, title, png, state in all_windows(runs[0] / stem) if png}
+        first = {key: png for key, cls, title, png, state in all_windows(runs[0] / stem, skin) if png}
         for key, png in first.items():
             old_rects = set(fb2k_masks(m, skin, key))
             old_tol = int(m.get(skin, 'tolerance.fb2k.' + key, 0))
             boxes, worst = [], 0
             a = pngimg.load(png)
             for other in runs[1:]:
-                pngs = {k2: p2 for k2, c2, t2, p2, st2 in all_windows(other / stem) if p2}
+                pngs = {k2: p2 for k2, c2, t2, p2, st2 in all_windows(other / stem, skin) if p2}
                 if key in pngs:
                     n, _, bx = pngimg.diff(a, pngimg.load(pngs[key]), sorted(old_rects))
                     boxes += bx

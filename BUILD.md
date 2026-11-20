@@ -62,7 +62,9 @@ Winamp capture as `plan.txt`; classic skins get windowshade of the main window a
 skin declares is open at start in both programs (Winamp: its saved `activated` windows in `studio.xnf`;
 foobar2000: our saved open windows in a per-run copy of the profile template), so all of them are tested, not
 just the default ones. The plan also lists looping animations (`#animated`: masked in foobar2000 comparisons,
-which run in real time) and whether the skin declares an about page (`#about`: only then is it captured and
+which run in real time), embedded web pages and component buckets (`#browser`, `#bucket`: masked in Winamp
+comparisons; Winamp shows the page in Internet Explorer and its plug-ins in the Thinger) and whether the skin
+declares an about page (`#about`: only then is it captured and
 compared). `recapture --plan-only` refreshes those lines without running Winamp.
 
 Every skin is also captured with tracks loaded (window keys `tracks:<window>`): the first four `.mp3` files of
@@ -119,9 +121,11 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
   foobar2000 captures change between runs, `stabilize <skin>`, then `fb2k both <skin>` and `accept`.
 - foobar2000 results depend on the profile templates (window sizes, options): after `fb2k-setup`, run
   `check --fb2k both` and `accept --all --gate fb2k`.
-- Window names: harness gates use container ids (`main`, `eq`, `main:shade` for a mode capture, `about`,
-  `pledit-frame` for our stand-in of a Winamp window); foobar2000 gates use `main`, `eq`, `pledit` (classic) or
-  the window title.
+- Window names (keys in `skins.txt`, golden and diff file names) are the same in every gate: `main`, `eq`,
+  `pledit` (classic), else the skin's container id (`thinger`, `ctsbig`; Winamp and foobar2000 windows are matched
+  to it by title through the plan's `#container` lines), `<id>:<layout>` for a mode capture (`main:shade`),
+  `prefs-about` for the about page in Preferences, `tracks:` before any of them for the tracks state, and
+  `pledit-frame` for the harness's stand-in of a Winamp window.
 
 ## Build (Windows)
 
