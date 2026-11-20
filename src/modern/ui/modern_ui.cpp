@@ -209,9 +209,24 @@ struct LayoutWindow {
         int sb_last_pos = -1, sb_last_range = -1;
     };
     std::vector<Embedded> embedded;
+    // The skin's Edit boxes: a Win32 EDIT each (Wasabi's EditWnd), in an owned popup over the box.
+    struct EditHost {
+        Ref<GuiObject> obj; // EditBox
+        HWND host = nullptr, edit = nullptr;
+        WNDPROC prev = nullptr;
+        HBRUSH brush = nullptr;
+        COLORREF brush_color = CLR_INVALID;
+        RECT placed{};
+        bool shown = false;
+        int rev = -1;
+        DWORD style = 0;
+        EditBox* box() const { return obj && obj->alive() ? static_cast<EditBox*>(obj.get()) : nullptr; }
+    };
+    std::vector<std::unique_ptr<EditHost>> edits;
 };
 
 constexpr wchar_t host_class[] = L"foo_winamp_skins_modern_host";
+constexpr wchar_t edit_host_class[] = L"foo_winamp_skins_modern_edit";
 constexpr char playlist_component_guid[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}";
 
 // The first WindowHolder of a layout (an element window's content).
@@ -683,6 +698,8 @@ private:
     }
 
     void destroy_embedded(LayoutWindow& w) {
+        for (auto& e : w.edits) destroy_edit(*e);
+        w.edits.clear();
         for (auto& e : w.embedded) {
             if (e.element) {
                 const auto& cfg = e.element->config();
@@ -714,8 +731,174 @@ private:
     }
 
     // Creates the playlist popups on first show and keeps them over their placeholders.
+    static void collect_edits(Group& g, std::vector<EditBox*>& out) {
+        for (const auto& c : g.children) {
+            if (auto* e = dynamic_cast<EditBox*>(c.get())) out.push_back(e);
+            else if (auto* sub = dynamic_cast<Group*>(c.get())) collect_edits(*sub, out);
+        }
+    }
+
+    static void destroy_edit(LayoutWindow::EditHost& e) {
+        if (e.host && IsWindow(e.host)) DestroyWindow(e.host); // its EDIT with it
+        if (e.brush) DeleteObject(e.brush);
+        e.host = e.edit = nullptr;
+        e.brush = nullptr;
+    }
+
+    static DWORD edit_style(const EditBox& b) {
+        // EditWnd::onInit
+        return WS_CHILD | WS_VISIBLE | (b.autohscroll ? ES_AUTOHSCROLL : 0) | (b.multiline ? ES_MULTILINE | ES_AUTOVSCROLL : 0) |
+               (b.password ? ES_PASSWORD : 0) | (b.vscroll ? WS_VSCROLL : 0);
+    }
+
+    void sync_edits(LayoutWindow& w) {
+        Layout* l = w.layout;
+        std::vector<EditBox*> found;
+        if (l->shown && !m_unloading) collect_edits(*l, found);
+        auto& v = w.edits;
+        for (auto it = v.begin(); it != v.end();) {
+            EditBox* b = (*it)->box();
+            if (b && std::find(found.begin(), found.end(), b) != found.end() && (*it)->style == edit_style(*b)) {
+                ++it;
+                continue;
+            }
+            destroy_edit(**it);
+            it = v.erase(it);
+        }
+        for (EditBox* b : found) {
+            if (std::any_of(v.begin(), v.end(), [&](const auto& e) { return e->box() == b; })) continue;
+            auto e = std::make_unique<LayoutWindow::EditHost>();
+            e->obj = b;
+            e->style = edit_style(*b);
+            e->host = CreateWindowExW(WS_EX_TOOLWINDOW, edit_host_class, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, w.wnd,
+                                      nullptr, core_api::get_my_instance(), nullptr);
+            if (!e->host) continue;
+            e->edit = CreateWindowExW(0, L"EDIT", L"", e->style, 0, 0, 1, 1, e->host, HMENU(1), core_api::get_my_instance(), nullptr);
+            if (!e->edit) {
+                destroy_edit(*e);
+                continue;
+            }
+            SetWindowLongPtrW(e->host, GWLP_USERDATA, LONG_PTR(e.get()));
+            SetWindowLongPtrW(e->edit, GWLP_USERDATA, LONG_PTR(e.get()));
+            e->prev = WNDPROC(SetWindowLongPtrW(e->edit, GWLP_WNDPROC, LONG_PTR(s_edit_proc)));
+            SendMessageW(e->edit, WM_SETFONT, WPARAM(GetStockObject(ANSI_VAR_FONT)), FALSE);
+            SendMessageW(e->edit, EM_LIMITTEXT, 0x7ffe - 2, 0);
+            v.push_back(std::move(e));
+        }
+        for (auto& e : v) {
+            EditBox* b = e->box();
+            if (!b) continue;
+            if (e->rev != b->text_rev) {
+                e->rev = b->text_rev;
+                SetWindowTextW(e->edit, b->text.c_str());
+            }
+            if (b->select_all) {
+                b->select_all = false;
+                PostMessageW(e->edit, EM_SETSEL, 0, -1);
+            }
+            if (const COLORREF bg = b->background(); bg != e->brush_color) {
+                if (e->brush) DeleteObject(e->brush);
+                e->brush = CreateSolidBrush(bg);
+                e->brush_color = bg;
+                InvalidateRect(e->edit, nullptr, TRUE);
+            }
+            const RECT r = b->rect();
+            const bool show = l->shown && IsWindowVisible(w.wnd) && !IsIconic(w.wnd) && b->is_visible() && r.right > r.left &&
+                              r.bottom > r.top;
+            if (!show) {
+                if (e->shown) ShowWindow(e->host, SW_HIDE);
+                e->shown = false;
+                continue;
+            }
+            const RECT target{l->screen_x + r.left, l->screen_y + r.top, l->screen_x + r.right, l->screen_y + r.bottom};
+            if (e->shown && EqualRect(&target, &e->placed)) continue;
+            SetWindowPos(e->host, nullptr, target.left, target.top, target.right - target.left, target.bottom - target.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            MoveWindow(e->edit, 0, 0, target.right - target.left, target.bottom - target.top, TRUE);
+            e->placed = target;
+            e->shown = true;
+        }
+    }
+
+    static LayoutWindow::EditHost* edit_host_of(HWND wnd) {
+        return reinterpret_cast<LayoutWindow::EditHost*>(GetWindowLongPtrW(wnd, GWLP_USERDATA));
+    }
+
+    // EditWnd::wndProc: colors and the control's notifications.
+    static LRESULT CALLBACK s_edit_host_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
+        LayoutWindow::EditHost* e = edit_host_of(wnd);
+        EditBox* b = e ? e->box() : nullptr;
+        if (!b) return DefWindowProcW(wnd, msg, wp, lp);
+        switch (msg) {
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORSTATIC: {
+            HDC dc = HDC(wp);
+            SetTextColor(dc, b->foreground());
+            SetBkColor(dc, b->background());
+            return LRESULT(e->brush ? e->brush : GetStockObject(BLACK_BRUSH));
+        }
+        case WM_COMMAND:
+            if (HWND(lp) != e->edit) break;
+            switch (HIWORD(wp)) {
+            case EN_CHANGE: {
+                Ref<GuiObject> keep(e->obj);
+                const int n = GetWindowTextLengthW(e->edit);
+                std::wstring t(size_t(n) + 1, L'\0');
+                t.resize(size_t(GetWindowTextW(e->edit, t.data(), n + 1)));
+                SetTimer(wnd, 1, 350, nullptr); // EditWnd's IDLETIME
+                b->edited(t);
+                return 0;
+            }
+            case EN_SETFOCUS:
+                if (b->autoselect) SendMessageW(e->edit, EM_SETSEL, 0, -1);
+                return 0;
+            case EN_KILLFOCUS: // EditWnd::onLoseFocus: autoenter fakes an Enter
+                if (b->autoenter) {
+                    Ref<GuiObject> keep(e->obj);
+                    b->enter();
+                }
+                return 0;
+            }
+            break;
+        case WM_TIMER:
+            if (wp == 1) {
+                KillTimer(wnd, 1);
+                Ref<GuiObject> keep(e->obj);
+                b->idle();
+                return 0;
+            }
+            break;
+        }
+        return DefWindowProcW(wnd, msg, wp, lp);
+    }
+
+    // EditWnd::editWndProc: Enter and Escape.
+    static LRESULT CALLBACK s_edit_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
+        LayoutWindow::EditHost* e = edit_host_of(wnd);
+        if (!e || !e->prev) return DefWindowProcW(wnd, msg, wp, lp);
+        const WNDPROC prev = e->prev;
+        if (msg == WM_CHAR) {
+            EditBox* b = e->box();
+            if (wp == VK_RETURN) {
+                if (b) {
+                    Ref<GuiObject> keep(e->obj);
+                    b->enter();
+                }
+                return 0;
+            }
+            if (wp == VK_ESCAPE && b) {
+                Ref<GuiObject> keep(e->obj);
+                b->abort();
+            } else if (wp == VK_TAB && b && b->multiline) {
+                return 0;
+            }
+        }
+        return CallWindowProcW(prev, wnd, msg, wp, lp);
+    }
+
     void sync_embedded(LayoutWindow& w) {
         Layout* l = w.layout;
+        sync_edits(w);
         if (w.embedded.empty() && l->shown && !m_unloading)
             if (const GUID g = element_of(l->container); g != pfc::guid_null)
                 if (GuiObject* h = find_window_holder(*l)) {
@@ -2232,6 +2415,13 @@ private:
         hc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         hc.lpszClassName = host_class;
         RegisterClassExW(&hc);
+        WNDCLASSEXW ec{};
+        ec.cbSize = sizeof(ec);
+        ec.lpfnWndProc = s_edit_host_proc;
+        ec.hInstance = core_api::get_my_instance();
+        ec.hCursor = LoadCursorW(nullptr, IDC_IBEAM);
+        ec.lpszClassName = edit_host_class;
+        RegisterClassExW(&ec);
     }
 
     static LRESULT CALLBACK s_app_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {

@@ -509,12 +509,39 @@ protected:
     bool apply_param(const std::string& name, const std::string& value) override;
 };
 
-// Unsupported windows (browser, component, windowholder, edit...): an inert placeholder.
+// Wasabi's Edit (edit/wasabi:edit/wasabi:editbox; widgets/edit.cpp over wnd/wndclass/editwnd.cpp): a Win32 EDIT.
+// The UI puts a real one over it (an owned popup, as layered windows can't show child windows); this
+// object keeps the text and paints the same box for the window surface (the harness, screenshots).
+class EditBox : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    std::wstring text;
+    int text_rev = 0;        // bumped when the skin sets the text; the UI copies it into the control
+    bool multiline = false, vscroll = false, autohscroll = true, autoenter = false, password = false;
+    bool autoselect = false, idle_enabled = true, autourl = false;
+    bool select_all = false; // selectAll(): the UI selects the control's text
+    void set_text(const std::wstring& t);
+    // Colors as gen_ff's EditWnd (WASABI_EDITWND_LISTCOLORS): the list's colors when the skin has a
+    // wasabi.list.background color, else Winamp's black box; the text there is the list text color
+    // (Winamp's came out black, unreadable).
+    COLORREF background() const;
+    COLORREF foreground() const;
+    // From the UI's control: typing, Enter, Escape, the idle timer.
+    void edited(const std::wstring& t);
+    void enter();
+    void abort();
+    void idle();
+    void paint(Surface& s, int alpha) override;
+
+protected:
+    bool apply_param(const std::string& n, const std::string& v) override;
+};
+
+// Unsupported windows (browser, component, windowholder...): an inert placeholder.
 class Placeholder : public GuiObject {
 public:
     using GuiObject::GuiObject;
     bool reports_params() const override { return false; } // the object itself is reported as a stub
-    std::wstring text; // Edit
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
     bool wants_hand_cursor(POINT p) const override {

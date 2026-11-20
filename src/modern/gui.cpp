@@ -1851,4 +1851,88 @@ void ThemesList::advance(int n) {
     invalidate();
 }
 
+// --- EditBox -----------------------------------------------------------------------------------
+
+bool EditBox::apply_param(const std::string& n, const std::string& v) {
+    // Edit::setXuiParam
+    if (n == "text") set_text(widen(v));
+    else if (n == "action") autourl = to_lower(trim(v)) == "mb_url"; // ACTION_MB_URL: Enter opens the url
+    else if (n == "multiline") multiline = parse_int(v) != 0;
+    else if (n == "vscroll") vscroll = parse_int(v) != 0;
+    else if (n == "autohscroll") autohscroll = parse_int(v) != 0;
+    else if (n == "autoenter") autoenter = parse_int(v) != 0;
+    else if (n == "password") password = parse_int(v) != 0;
+    else if (n == "autoselect") autoselect = parse_int(v) != 0;
+    else return GuiObject::apply_param(n, v);
+    return true;
+}
+
+void EditBox::set_text(const std::wstring& t) {
+    text = t.substr(0, 0x7ffe - 2); // Edit's buffer (BUFSIZE - 1, its last char a terminator)
+    ++text_rev;
+    invalidate();
+}
+
+COLORREF EditBox::background() const {
+    COLORREF c = RGB(0, 0, 0);
+    if (m_engine) m_engine->skin().themed_color("wasabi.list.background", c, "Text");
+    return c;
+}
+
+COLORREF EditBox::foreground() const {
+    COLORREF c = RGB(196, 255, 196);
+    if (m_engine) m_engine->skin().themed_color("wasabi.list.text", c, "Text");
+    return c;
+}
+
+void EditBox::edited(const std::wstring& t) {
+    if (t == text) return;
+    text = t;
+    invalidate();
+    fire("oneditupdate");
+}
+
+void EditBox::enter() {
+    Ref<ScriptObject> keep(this);
+    // Edit::onEnter: an mb_url edit opens its address in the minibrowser (ours: the host's, as navigateUrl)
+    if (autourl && !text.empty() && m_engine) m_engine->host().navigate_url(text);
+    fire("onenter");
+}
+
+void EditBox::abort() { fire("onabort"); }
+
+void EditBox::idle() {
+    if (idle_enabled) fire("onidleeditupdate");
+}
+
+// The control's font: EditWnd sets the stock ANSI_VAR_FONT.
+static void edit_font(std::string& face, int& size) {
+    LOGFONTW lf{};
+    if (GetObjectW(GetStockObject(ANSI_VAR_FONT), sizeof(lf), &lf)) {
+        face = narrow(lf.lfFaceName);
+        size = std::abs(lf.lfHeight);
+    }
+    if (face.empty()) face = "MS Sans Serif";
+    if (size <= 0) size = 13;
+}
+
+void EditBox::paint(Surface& s, int a) {
+    if (!m_engine || IsRectEmpty(&m_rect)) return;
+    const COLORREF bg = background();
+    s.fill(m_rect, premul(uint8_t(a), GetRValue(bg), GetGValue(bg), GetBValue(bg)));
+    if (text.empty()) return;
+    Text style(m_engine, cls::Text, nullptr);
+    edit_font(style.font, style.font_size);
+    style.color = foreground();
+    style.valign = "top";
+    style.wrap = multiline;
+    style.antialias = false;
+    std::wstring shown = password ? std::wstring(text.size(), L'*') : text;
+    if (!multiline) {
+        const size_t nl = shown.find_first_of(L"\r\n");
+        if (nl != std::wstring::npos) shown.resize(nl);
+    }
+    m_engine->draw_text(s, RECT{m_rect.left + 1, m_rect.top, m_rect.right, m_rect.bottom}, shown, style, a, 0);
+}
+
 } // namespace wsz::modern

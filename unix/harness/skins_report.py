@@ -17,12 +17,21 @@ f=os.path.join(wa_src,'Wasabi','api','skin','skinelem.cpp')
 if os.path.exists(f): elem_attrs={m.lower() for m in re.findall(r'L"([A-Za-z_]+)"',open(f,encoding='latin1').read())}
 # attributes only one class reads (its own XML param table), so on other tags Winamp ignores them
 one_class={'alphabackground':'layout'}  # Wasabi/api/wndmgr/layout.cpp
+# tags whose whole XML param table is known: their own plus GuiObject's (anything else is ignored there)
+def table(*files):
+    s=set()
+    for p in files:
+        p=os.path.join(wa_src,'Wasabi',p)
+        if os.path.exists(p): s|={m.lower() for m in re.findall(r'\{\s*[A-Z_0-9]+\s*,\s*L"([A-Za-z_0-9]+)"',open(p,encoding='latin1').read())}
+    return s
+closed={'edit':table('api/skin/widgets/edit.cpp','api/wnd/wndclass/guiobjwnd.cpp')}
 def typo(item):
     # tag.attr[=value]: a plain tag's attribute Winamp doesn't know either (wasabi:* objects come from
     # Winamp's XML and scripts, which take more)
     tag,_,rest=item.partition('.')
     owner=one_class.get(rest.split('=')[0])
     if owner and ':' not in tag: return tag!=owner
+    if tag in closed and closed[tag]: return rest.split('=')[0] not in closed[tag]
     known=elem_attrs if tag in elem_tags else wa_attrs
     return bool(wa_attrs) and ':' not in tag and rest.split('=')[0] not in known
 skins={};cur=None
@@ -33,7 +42,7 @@ for l in open(sys.argv[1],encoding='utf-8',errors='replace'):
         if m.group(2)=='FAILED': skins[cur].append('load failed')
         continue
     if cur and l.startswith('  '): skins[cur].append(l.strip())
-stubs={'eqvis':'eqvis','albumart':'albumart','edit':r'(?:wasabi:)?edit(?:box)?','list':r'(?:wasabi:)?list|tree|guilist','frame':r'wasabi:frame|frame|groupxfade','mouseredir':'mouseredir','nstatesbutton':'nstatesbutton'}
+stubs={'eqvis':'eqvis','albumart':'albumart','list':r'(?:wasabi:)?list|tree|guilist','frame':r'wasabi:frame|frame|groupxfade','mouseredir':'mouseredir','nstatesbutton':'nstatesbutton'}
 rx={k:re.compile(r'<\s*(?:'+v+r')[\s/>]',re.I) for k,v in stubs.items()}
 # keep the Manual/Shot marks of an existing SKINS.txt (columns located by its header line)
 manual=set();shot=set()

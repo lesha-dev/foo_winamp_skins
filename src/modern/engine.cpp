@@ -87,7 +87,7 @@ bool engine_fires(const std::string& lname) {
         "oneqpreampchanged", "onframe", "onhidelayout", "onleavearea", "onleftbuttondblclk", "onleftbuttondown",
         "onleftbuttonup", "onleftclick", "onmousemove", "onnotify", "onpause", "onplay", "onpostedposition", "onresize",
         "onresume", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
-        "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onstop",
+        "onabort", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onstop",
         "onswitchtolayout", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
@@ -823,7 +823,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     } else if (tag == "browser") {
         o = new Placeholder(this, cls::Browser, parent);
     } else if (tag == "edit" || tag == "wasabi:edit" || tag == "wasabi:editbox") {
-        o = new Placeholder(this, cls::Edit, parent);
+        o = new EditBox(this, cls::Edit, parent);
     } else if (tag == "windowholder" || tag == "component") {
         o = new Placeholder(this, cls::WindowHolder, parent);
     } else if (tag == "componentbucket") {

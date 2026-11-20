@@ -114,9 +114,11 @@ bool is_skin_window(const std::wstring& cls) {
     return cls == L"foo_winamp_skins_main" || cls == L"foo_winamp_skins_child" || cls == L"foo_winamp_skins_modern_layout";
 }
 
-// The modern UI's hosts of embedded UI elements (the playlist, a library viewer...): popups owned by their layout
-// window, captured as part of it.
-bool is_host_window(const std::wstring& cls) { return cls == L"foo_winamp_skins_modern_host"; }
+// The modern UI's hosts of embedded UI elements (the playlist, a library viewer...) and of the skin's Edit boxes:
+// popups owned by their layout window, captured as part of it.
+bool is_host_window(const std::wstring& cls) {
+    return cls == L"foo_winamp_skins_modern_host" || cls == L"foo_winamp_skins_modern_edit";
+}
 
 // A skin window with the host popups it owns drawn in, as on screen, with its transparency (grab_transparent:
 // the hosts are above it, so they're in). Off-screen: opaque (opaque = true), PrintWindow only (the screen can

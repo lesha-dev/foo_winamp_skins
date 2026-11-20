@@ -716,8 +716,15 @@ void register_widgets() {
     });
 
     // Edit (placeholder keeps the text)
-    register_method(cls::Edit, "settext", FN { UNUSED; if (auto* p = dynamic_cast<Placeholder*>(&self)) p->text = A(0).s; return none(); });
-    register_method(cls::Edit, "gettext", FN { UNUSED; auto* p = dynamic_cast<Placeholder*>(&self); return str(p ? p->text : L""); });
+    // Edit (widgets/edit.cpp)
+    register_method(cls::Edit, "settext", FN { UNUSED; if (auto* p = dynamic_cast<EditBox*>(&self)) p->set_text(A(0).s); return none(); });
+    register_method(cls::Edit, "gettext", FN { UNUSED; auto* p = dynamic_cast<EditBox*>(&self); return str(p ? p->text : L""); });
+    register_method(cls::Edit, "setautoenter", FN { UNUSED; if (auto* p = dynamic_cast<EditBox*>(&self)) p->autoenter = A(0).i != 0; return none(); });
+    register_method(cls::Edit, "getautoenter", FN { UNUSED; auto* p = dynamic_cast<EditBox*>(&self); return num(p && p->autoenter ? 1 : 0); });
+    register_method(cls::Edit, "setidleenabled", FN { UNUSED; if (auto* p = dynamic_cast<EditBox*>(&self)) p->idle_enabled = A(0).i != 0; return none(); });
+    register_method(cls::Edit, "getidleenabled", FN { UNUSED; auto* p = dynamic_cast<EditBox*>(&self); return num(p && p->idle_enabled ? 1 : 0); });
+    register_method(cls::Edit, "enter", FN { UNUSED; if (auto* p = dynamic_cast<EditBox*>(&self)) p->enter(); return none(); });
+    register_method(cls::Edit, "selectall", FN { UNUSED; if (auto* p = dynamic_cast<EditBox*>(&self)) p->select_all = true; return none(); });
 
     // CheckBox (wasabi stand-in)
     register_method(cls::CheckBox, "setchecked", FN { UNUSED; if (auto* w = dynamic_cast<WasabiObject*>(&self)) { w->checked = A(0).to_bool(); w->invalidate(); } return none(); });
