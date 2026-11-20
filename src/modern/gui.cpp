@@ -319,6 +319,12 @@ bool Group::apply_param(const std::string& n, const std::string& v) {
     if (n == "background") {
         background = v;
         background_bmp = load_bmp(m_engine, v);
+        draw_background = true; // Wasabi: setBaseTexture + setDrawBackground(1)
+        invalidate();
+        return true;
+    }
+    if (n == "drawbackground") {
+        draw_background = parse_int(v) != 0; // WTOI
         invalidate();
         return true;
     }
@@ -433,7 +439,7 @@ void Group::add_shape(std::vector<uint8_t>& mask, const RECT& area, int min_alph
 }
 
 void Group::paint(Surface& s, int a) {
-    if (const BitmapRef& bg = base_texture()) s.draw(bg, m_rect, a);
+    if (const BitmapRef& bg = base_texture(); bg && draw_background) s.draw(bg, m_rect, a);
     // The layout is a top-level window: Wasabi clips only virtual child groups to their shape (BaseWnd::paintTree).
     if (class_id() == cls::Layout || !background_has_holes()) {
         paint_children(s, a);
@@ -500,6 +506,7 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
         desktop_alpha = true; // as Wasabi: setWantDesktopAlpha(1)
         alpha_background = v;
         alpha_background_bmp = load_bmp(m_engine, v);
+        draw_background = true; // Wasabi: setDrawBackground(1)
         invalidate();
     }
     else if (n == "lockto") lock_to_main = true;

@@ -143,6 +143,9 @@ public:
     std::string groupdef_id;
     std::string background; // image id
     BitmapRef background_bmp;
+    // Wasabi's drawbackground: background= turns it on, drawbackground= sets it (in attribute order); off,
+    // the background still shapes the group (region, hit test) but isn't painted (Group::onPaint).
+    bool draw_background = false;
     // What is drawn as the background (and sizes and shapes it): Wasabi's getBaseTexture.
     virtual const BitmapRef& base_texture() const { return background_bmp; }
     int default_w = 0, default_h = 0; // from groupdef w/h
