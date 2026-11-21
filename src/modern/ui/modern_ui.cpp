@@ -1074,10 +1074,18 @@ private:
             GuiObject* h = e.holder.get();
             if (!e.playlist || !h || !h->alive() || !h->is_visible()) continue;
             const RECT r = h->rect();
-            w.surface.fill(r, fill);
+            GuiObject* st = e.status.get();
+            const bool in_status = st && st->alive() && st->is_visible() && st->width() > 0 && st->height() > 0;
+            // Our button bar under the list (no status bar to hold it) keeps the frame's art behind it, as
+            // other skin areas: filled only where the frame has no art. Filling it too made the bar copy the
+            // list's background or the frame's art depending on when it last repainted (Juke_Box_1950).
+            RECT list = r;
+            if (!in_status) list.bottom = std::max(list.top, list.bottom - bar_h);
+            w.surface.fill(list, fill);
+            if (list.bottom < r.bottom) w.surface.fill_under(RECT{r.left, list.bottom, r.right, r.bottom}, fill);
             // Down to the status bar only behind the skin: its art stays (Nokia's panel edge), its holes
             // don't show the desktop (Alyson).
-            if (GuiObject* st = e.status.get(); st && st->alive() && st->is_visible() && st->width() > 0 && st->rect().top > r.bottom)
+            if (in_status && st->rect().top > r.bottom)
                 w.surface.fill_under(RECT{r.left, r.bottom, r.right, st->rect().top}, fill);
         }
     }
