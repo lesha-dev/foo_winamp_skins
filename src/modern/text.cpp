@@ -460,6 +460,9 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "valign") {
         valign = to_lower(v);
         if (!valign.empty() && valign != "top" && valign != "center" && valign != "bottom") unsupported_value(n, v);
+        // Wasabi's Text tests valign against tataki's ALIGN_CENTER (1) and skinparse's ALIGN_TOP (0); "bottom" parses
+        // to skinparse's ALIGN_BOTTOM, also 1: it centres.
+        if (valign == "bottom") valign = "center";
     }
     else if (n == "bold") {
         bold = parse_bool(v);
