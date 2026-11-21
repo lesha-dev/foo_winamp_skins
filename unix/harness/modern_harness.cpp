@@ -897,13 +897,15 @@ struct PlanStep {
     }
 };
 
-// The looping animations of a layout (autoplay + autoreplay AnimatedLayers): their rects. They never settle;
-// comparisons mask them ("#animated").
+// The looping animations of a layout (autoplay + autoreplay AnimatedLayers) and its scrolling tickers (a
+// title wider than its text box): their rects. They never settle; comparisons mask them ("#animated").
 std::vector<RECT> looping_rects(Layout& l) {
     std::vector<RECT> out;
     each_object(l, [&](GuiObject* o) {
         auto* a = dynamic_cast<AnimatedLayer*>(o);
         if (a && a->autoplay && a->autoreplay && a->frame_count() >= 2) out.push_back(a->rect());
+        auto* t = dynamic_cast<Text*>(o);
+        if (t && t->ticker && t->drawn_width() > t->width()) out.push_back(t->rect());
     });
     return out;
 }
