@@ -345,6 +345,12 @@ constexpr char cfg_shuffle[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};shuffle";
 // Wasabi's UIOptions: the mode all Vis objects follow (0 off, 1 spectrum, 2 oscilloscope)
 constexpr char cfg_sa_mode[] = "{9149c445-3c30-4e04-8433-5a518ed0fdde};spectrum analyzer mode";
 
+// Button actions whose lit state follows their own setting (EQ on/auto, repeat, shuffle), not a window.
+inline bool own_state_action(const std::string& a) {
+    return a == "eq_toggle" || a == "eq_auto" || a == "repeat" || a == "toggle_repeat" || a == "shuffle" ||
+           a == "toggle_shuffle";
+}
+
 class Button : public GuiObject {
 public:
     using GuiObject::GuiObject;

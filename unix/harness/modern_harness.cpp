@@ -508,11 +508,13 @@ std::wstring find_skin(const std::wstring& dir, const std::wstring& name) {
     return {};
 }
 
-// Toggle buttons bound to a window ("action=TOGGLE param=pl") lit while it's open, as the real UI's
-// sync_toggle_buttons keeps them (Wasabi's Button::onShowWindow/onHideWindow). Winamp's own windows that
-// Winamp had open in the capture (no window of the skin's: its library, playlist, video, AVS) count as open.
+// Buttons whose param names a window ("action=TOGGLE param=pl", but any action: Wasabi's Button::onShowWindow/
+// onHideWindow compare only the param) lit while it's open, as the real UI's sync_toggle_buttons keeps them.
+// Winamp's own windows that Winamp had open in the capture (no window of the skin's: its library, playlist,
+// video, AVS) count as open. A param naming no window leaves other actions' buttons as they are.
 void sync_toggle_buttons(Engine& e, const std::set<std::string>& open_aliases) {
-    auto open = [&](const std::string& param) {
+    auto open = [&](const std::string& param, bool* known = nullptr) {
+        if (known) *known = true;
         const std::string alias = window_alias(param);
         if (!alias.empty() && open_aliases.count(alias)) return true;
         std::string id = trim(param);
@@ -523,14 +525,22 @@ void sync_toggle_buttons(Engine& e, const std::set<std::string>& open_aliases) {
         else if (alias == "vis") ids = {"avs", "vis"};
         else if (alias == "video") ids = {"video"};
         else if (alias == "eq") ids = {"eq"};
+        bool any = false;
         for (const std::string& i : ids)
-            if (Container* c = e.find_container(i); c && c->visible) return true;
+            if (Container* c = e.find_container(i)) {
+                any = true;
+                if (c->visible) return true;
+            }
+        if (known) *known = any;
         return false;
     };
     std::function<void(Group&)> walk = [&](Group& g) {
         for (const auto& o : g.children) {
-            if (auto* b = dynamic_cast<Button*>(o.get()); b && b->cfgattrib.empty() && b->action == "toggle") {
-                const bool on = open(b->param);
+            if (auto* b = dynamic_cast<Button*>(o.get()); b && b->cfgattrib.empty() && !b->param.empty() &&
+                                                         !own_state_action(b->action)) {
+                bool known = true;
+                const bool on = open(b->param, &known);
+                if (!known && b->action != "toggle") continue;
                 if (b->activated != on) {
                     b->activated = on;
                     b->invalidate();

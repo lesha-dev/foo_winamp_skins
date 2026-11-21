@@ -1476,7 +1476,9 @@ private:
         }
     }
 
-    // Toggle buttons bound to a window ("action=TOGGLE param=pl") light up while it's open.
+    // Buttons whose param names a window light up while it's open: "action=TOGGLE param=pl", but any action
+    // (Wasabi's Button::onShowWindow/onHideWindow compare only the param). A param naming no window leaves
+    // other actions' buttons as they are.
     void sync_toggle_buttons() {
         if (!m_engine) return;
         m_engine->sync_cfg_objects(); // cfgattrib= (as Wasabi's onReloadConfig)
@@ -1487,8 +1489,9 @@ private:
         for (const auto& o : g.children) {
             if (auto* b = dynamic_cast<Button*>(o.get())) {
                 if (!b->cfgattrib.empty()) continue; // Engine::sync_cfg_objects
-                if (b->action == "toggle") {
+                if (!own_state_action(b->action) && !b->param.empty()) {
                     Container* t = find_toggle_target(to_lower(b->param));
+                    if (!t && b->action != "toggle") continue;
                     const bool on = t && t->visible;
                     if (b->activated != on) {
                         b->activated = on;
