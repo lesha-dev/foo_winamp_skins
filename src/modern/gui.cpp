@@ -1,6 +1,7 @@
 #include "modern/gui.h"
 #include "modern/engine.h"
 
+#include <cstring>
 #include <algorithm>
 #include <cmath>
 
@@ -1786,11 +1787,38 @@ ThemesList::ThemesList(Engine* e, Group* parent) : GuiObject(e, cls::GuiList, pa
     m_style->antialias = true;
 }
 
+namespace {
+// Wasabi's ListWnd sorts with WCSICMP: CompareStringW (en-US, NORM_IGNORECASE) in its default word sort.
+// Hyphens and apostrophes are ignored (they only break ties), punctuation sorts before digits and digits
+// before letters, in the Windows sort table's order ("-Grey" sorts as "Grey", "_Xbox" before it).
+int word_sort_weight(unsigned char c) {
+    static const char symbols[] = " !\"#$%&()*,./:;?@[\\]^_`{|}~+<=>";
+    if (const char* f = c ? std::strchr(symbols, c) : nullptr) return 1 + int(f - symbols);
+    if (c >= '0' && c <= '9') return 100 + (c - '0');
+    if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    if (c >= 'a' && c <= 'z') return 200 + (c - 'a');
+    return 300 + c;
+}
+
+bool word_sort_less(const std::string& a, const std::string& b) {
+    auto key = [](const std::string& s, bool all) {
+        std::vector<int> k;
+        for (unsigned char c : s)
+            if (all || (c != '-' && c != '\''))
+                k.push_back(word_sort_weight(c));
+        return k;
+    };
+    const auto ka = key(a, false), kb = key(b, false);
+    if (ka != kb) return ka < kb;
+    return key(a, true) < key(b, true);
+}
+} // namespace
+
 std::vector<std::string> ThemesList::items() const {
     std::vector<std::string> v;
     if (!m_engine) return v;
     for (const auto& s : m_engine->skin().gamma_sets()) v.push_back(s.id);
-    std::stable_sort(v.begin(), v.end(), [](const std::string& a, const std::string& b) { return to_lower(a) < to_lower(b); });
+    std::stable_sort(v.begin(), v.end(), [](const std::string& a, const std::string& b) { return word_sort_less(a, b); });
     return v;
 }
 
