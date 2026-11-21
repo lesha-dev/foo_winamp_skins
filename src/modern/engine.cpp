@@ -1094,12 +1094,31 @@ void Engine::render(Layout& l, Surface& s) {
             const RECT& r = layer->rect();
             const int lw = r.right - r.left, lh = r.bottom - r.top;
             const int iw = layer->image.width(), ih = layer->image.height();
-            for (int y = std::max<int>(r.top, 0); y < std::min<int>(r.bottom, s.height()); ++y)
-                for (int x = std::max<int>(r.left, 0); x < std::min<int>(r.right, s.width()); ++x) {
-                    const int ix = layer->tile ? (x - r.left) % iw : (x - r.left) * iw / std::max(1, lw);
-                    const int iy = layer->tile ? (y - r.top) % ih : (y - r.top) * ih / std::max(1, lh);
-                    if (layer->image.pixel(ix, iy) >> 24) s.data()[size_t(y) * s.width() + x] = 0;
+            if (lw <= 0 || lh <= 0 || iw <= 0 || ih <= 0) continue;
+            const int x_lo = std::max<int>(r.left, 0), x_hi = std::min<int>(r.right, s.width());
+            const int y_lo = std::max<int>(r.top, 0), y_hi = std::min<int>(r.bottom, s.height());
+            // Layer::getRegion: a stretched layer's bitmap region is scaled with RegionI::scale(w, h, TRUE) - each
+            // rect's left/top (int)(v * s - 1), right/bottom (int)(v * s + 0.99999), on both axes even when only
+            // one is stretched - then clipped to the layer; at its own size (or tiled) it is the bitmap's.
+            const float sx = float(lw) / float(iw), sy = float(lh) / float(ih);
+            if (layer->tile || (sx == 1.0f && sy == 1.0f)) {
+                for (int y = y_lo; y < y_hi; ++y)
+                    for (int x = x_lo; x < x_hi; ++x)
+                        if (layer->image.pixel((x - r.left) % iw, (y - r.top) % ih) >> 24) s.data()[size_t(y) * s.width() + x] = 0;
+                continue;
+            }
+            for (int by = 0; by < ih; ++by) {
+                const int y0 = std::max<int>(y_lo, r.top + int(double(by) * sy - 1));
+                const int y1 = std::min<int>(y_hi, r.top + int(double(by + 1) * sy + 0.99999));
+                if (y0 >= y1) continue;
+                for (int bx = 0; bx < iw; ++bx) {
+                    if (!(layer->image.pixel(bx, by) >> 24)) continue;
+                    const int x0 = std::max<int>(x_lo, r.left + int(double(bx) * sx - 1));
+                    const int x1 = std::min<int>(x_hi, r.left + int(double(bx + 1) * sx + 0.99999));
+                    for (int y = y0; y < y1; ++y)
+                        for (int x = x0; x < x1; ++x) s.data()[size_t(y) * s.width() + x] = 0;
                 }
+            }
         }
     };
     // Without desktop alpha Wasabi gives the window the region of the base texture's fully opaque pixels
