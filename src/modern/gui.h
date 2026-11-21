@@ -81,6 +81,9 @@ public:
 
     // Rendering into the layout surface. Visibility and alpha are applied by the caller.
     virtual void paint(Surface& s, int alpha) {}
+    // Wasabi creates some objects as real child windows (setVirtual(0), e.g. every LabelWnd): Windows draws
+    // them above all of the layout's virtual objects, whatever their XML order (Engine::render).
+    virtual bool own_window() const { return false; }
     int effective_alpha() const;
 
     // Hit testing in layout coordinates.
@@ -672,6 +675,7 @@ class ThemesList : public GuiObject {
 public:
     ThemesList(Engine* e, Group* parent);
     void paint(Surface& s, int alpha) override;
+    bool own_window() const override { return true; } // a ListWnd: LabelWnd is never virtual
     bool on_mouse_down(POINT p, MouseButton b) override;
     void on_mouse_up(POINT p, MouseButton b) override;
     void on_mouse_move(POINT p) override;

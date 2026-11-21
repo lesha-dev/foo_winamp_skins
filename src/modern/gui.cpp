@@ -384,7 +384,7 @@ void Group::update_rect(const RECT& p) {
 
 void Group::paint_children(Surface& s, int a) {
     for (auto& c : children) {
-        if (!c->visible || c->alpha <= 0) continue;
+        if (!c->visible || c->alpha <= 0 || c->own_window()) continue; // those: Engine::render
         if (auto* g = dynamic_cast<Group*>(c.get()); g && g->unsized()) {
             g->paint(s, a * c->alpha / 255);
             continue;

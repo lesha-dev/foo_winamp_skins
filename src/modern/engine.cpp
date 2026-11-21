@@ -1104,6 +1104,23 @@ void Engine::render(Layout& l, Surface& s) {
     if (s.width() != w || s.height() != h) s.resize(w, h);
     else s.clear();
     l.paint(s, 255);
+    // Objects that are real child windows in Wasabi (GuiObject::own_window) go on top of everything else.
+    std::function<void(Group&, int)> windows = [&](Group& g, int a) {
+        for (const auto& c : g.children) {
+            if (!c->visible || c->alpha <= 0) continue;
+            const int ca = a * c->alpha / 255;
+            if (auto* sub = dynamic_cast<Group*>(c.get())) {
+                windows(*sub, ca);
+            } else if (c->own_window()) {
+                const RECT& r = c->rect();
+                if (r.right <= r.left || r.bottom <= r.top) continue;
+                s.push_clip(r);
+                c->paint(s, ca);
+                s.pop_clip();
+            }
+        }
+    };
+    windows(l, 255);
     // Wasabi's subtracting region layers (sysregion -1/-2, e.g. a frame's rounded-corner masks): the
     // window is transparent where their image is opaque.
     std::function<void(Group&)> cut = [&](Group& g) {

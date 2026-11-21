@@ -116,7 +116,7 @@ std::unique_ptr<SkinData> SkinData::load(const std::wstring& path) {
         {"wasabi.list.column.background", RGB(102, 102, 102), "text backgrounds"},
         {"wasabi.list.column.text", RGB(255, 255, 255), "text"},
         {"wasabi.list.item.selected.fg", RGB(255, 255, 255), "text"},
-        {"wasabi.list.column.separator", RGB(128, 128, 128), ""},
+        {"wasabi.list.column.separator", RGB(128, 128, 128), "backgrounds"},
         {"wasabi.itemlist.outline.current", RGB(255, 255, 0), ""},
         {"wasabi.itemlist.outline.focus", RGB(0, 128, 128), ""},
         {"wasabi.itemlist.selborder", RGB(64, 64, 196), ""},
@@ -673,6 +673,10 @@ bool SkinData::themed_color(const std::string& id, COLORREF& out, const std::str
         key = a->second;
     }
     auto it = m_colors.find(key);
+    // Winamp always loads its system element aliases: an old name the skin doesn't define gets the system
+    // color of the new one (studio.list.column.separator -> wasabi.list.column.separator).
+    if (it == m_colors.end())
+        if (const char* to = system_alias(key)) it = m_colors.find(to);
     if (it == m_colors.end()) return false;
     out = filter_color(it->second.color, it->second.gammagroup.empty() ? default_group : it->second.gammagroup);
     return true;
