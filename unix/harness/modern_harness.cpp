@@ -911,7 +911,7 @@ std::vector<RECT> looping_rects(Layout& l) {
 // Simulated ms from now until the shown windows stop changing (which windows, their layouts and pixels; looping
 // animations left out), looked at every 100 ms over horizon_ms; -1 when they still change in its last second
 // (an endless animation: a clock, a script's timer).
-int quiet_after(Engine& e, int horizon_ms = 10000) {
+int quiet_after(Engine& e, int horizon_ms = 10000, bool* low_res_last = nullptr) {
     auto snapshot = [&] {
         uint64_t h = 1469598103934665603ull;
         auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
@@ -932,20 +932,31 @@ int quiet_after(Engine& e, int horizon_ms = 10000) {
     };
     uint64_t prev = snapshot();
     int last = 0;
+    bool lr_last = false;
+    const long long runs = e.low_res_timer_runs();
     for (int ms = 100; ms <= horizon_ms; ms += 100) {
         run_for(e, 0.1, true);
         const uint64_t h = snapshot();
-        if (h != prev) last = ms;
+        if (h != prev) {
+            last = ms;
+            lr_last = e.low_res_timer_runs() != runs; // a low precision timer ran before it (and may have led to it)
+        }
         prev = h;
     }
+    if (low_res_last) *low_res_last = lr_last;
     return last > horizon_ms - 1000 ? -1 : last;
 }
 
 // How long the capture tools wait before capturing: until the windows stop changing, plus 0.1 s (an
 // endless animation counts as none: it's masked).
+// When a low precision timer (1 s or more: Wasabi checks those only every few multiplexer ticks) ran before
+// the last change, one check interval more: when it fires, and so whatever it starts, depends on where the
+// start or click falls between the checks, which differs between this run, a replay, foobar2000 and Winamp.
 int settle_wait(Engine& e) {
-    const int q = quiet_after(e);
-    return (q < 0 ? 0 : q) + 100;
+    bool low_res = false;
+    const int q = quiet_after(e, 10000, &low_res);
+    const int slack = low_res && q > 0 ? int(Engine::timer_tick_ms * (Engine::timer_slices / Engine::timer_low_res_div) + 0.5) : 0;
+    return (q < 0 ? 0 : q) + slack + 100;
 }
 
 struct Probe {

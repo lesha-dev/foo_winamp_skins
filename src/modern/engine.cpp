@@ -1050,15 +1050,37 @@ void Engine::tick_object(GuiObject& o, double t) {
 void Engine::tick() {
     const double t = now();
     poll_eq();
-    // Timers
-    std::vector<Ref<ScriptObject>> due;
-    for (Timer* tm : m_timers)
-        if (tm->running && tm->alive() && t >= tm->next) due.emplace_back(tm);
-    for (const auto& r : due) {
-        auto* tm = static_cast<Timer*>(r.get());
-        if (!tm->running || !tm->alive()) continue;
-        tm->next = t + std::max(tm->delay, 10) / 1000.0;
-        fire(tm, "ontimer", nullptr, 0);
+    // Timers, as Wasabi's multiplexer runs them (TimerMultiplexer::onServerTimer): each tick its slice's timers,
+    // each rescheduled delay / resolution slices on (the next one when that is its own slice); every
+    // slices / LOW_RES_DIV slices the low precision ones that are due. onTimer once per run (skips only counted).
+    const long long last_tick = timer_tick_at(t);
+    if (m_timer_tick < 0) m_timer_tick = last_tick - 1;
+    for (long long n = std::max(m_timer_tick + 1, last_tick - 100); n <= last_tick; ++n) {
+        m_timer_tick = n;
+        const long long now_ms = static_cast<long long>(t * 1000.0);
+        const bool low_res = (n % timer_slices) % (timer_slices / timer_low_res_div) == 0;
+        std::vector<Ref<ScriptObject>> due;
+        for (Timer* tm : m_timers) {
+            if (!tm->running || !tm->alive()) continue;
+            if (std::max(tm->delay, 0) >= timer_max_delay_ms ? low_res && tm->next_ms < now_ms : tm->next_tick <= n)
+                due.emplace_back(tm);
+        }
+        for (const auto& r : due) {
+            auto* tm = static_cast<Timer*>(r.get());
+            if (!tm->running || !tm->alive()) continue;
+            const int d = std::max(tm->delay, 0);
+            if (d >= timer_max_delay_ms) {
+                tm->lost += double((now_ms - tm->next_ms) / d);
+                const int skip = int(tm->lost);
+                tm->lost -= skip;
+                tm->next_ms += static_cast<long long>(d) * (skip + 1);
+                ++m_low_res_runs;
+            } else {
+                const int k = (d / timer_resolution_ms) % timer_slices;
+                tm->next_tick = n + (k == 0 ? 1 : k);
+            }
+            fire(tm, "ontimer", nullptr, 0);
+        }
     }
     // Objects
     std::vector<Ref<Layout>> layouts;

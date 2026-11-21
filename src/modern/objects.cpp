@@ -21,7 +21,16 @@ void Timer::kill() {
 void Timer::start() {
     if (!m_engine || !alive()) return;
     running = true;
-    next = m_engine->now() + std::max(delay, 10) / 1000.0;
+    // TimerMultiplexer::addTimer / distribute: into the slice delay / resolution after the next one to run;
+    // low precision ones due delay ms from now.
+    const double t = m_engine->now();
+    const int d = std::max(delay, 0);
+    if (d >= Engine::timer_max_delay_ms) {
+        next_ms = static_cast<long long>(t * 1000.0) + d;
+        lost = 0;
+    } else {
+        next_tick = m_engine->timer_tick_at(t) + 1 + (d / Engine::timer_resolution_ms) % Engine::timer_slices;
+    }
     m_engine->register_timer(this);
 }
 

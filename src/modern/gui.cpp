@@ -13,8 +13,6 @@ BitmapRef load_bmp(Engine* e, const std::string& id) { return e->skin().bitmap(i
 
 int clamp255(int v) { return std::clamp(v, 0, 255); }
 
-void ease(int& out, int a, int b, double f) { out = a + int(std::lround((b - a) * f)); }
-
 } // namespace
 
 // --- GuiObject ---------------------------------------------------------------------------------
@@ -263,19 +261,37 @@ void GuiObject::goto_target() {
     if (!target.has_w) target.w1 = target.w0;
     if (!target.has_h) target.h1 = target.h0;
     if (!target.has_a) target.a1 = alpha;
-    target.t0 = m_engine ? m_engine->now() : 0;
+    // guiobject_gotoTarget: start_time = 0, the target timer (20 ms) set: its first run is the next tick
+    target.t0 = -1;
+    target.next_tick = m_engine ? m_engine->timer_tick_at(m_engine->now()) + 1 : 0;
     target.active = true;
 }
 
 bool GuiObject::step_target(double now) {
     if (!target.active) return false;
-    const double f = target.speed <= 0 ? 1.0 : std::min(1.0, (now - target.t0) / target.speed);
-    int nx, ny, nw, nh, na;
-    ease(nx, target.x0, target.x1, f);
-    ease(ny, target.y0, target.y1, f);
-    ease(nw, target.w0, target.w1, f);
-    ease(nh, target.h0, target.h1, f);
-    ease(na, target.a0, target.a1, f);
+    // GuiObjectI::onTargetTimer, on the multiplexer's ticks: n = elapsed * 256 / (250 * speed) ms (MulDiv,
+    // rounded), 0 on the first run, at most 255; a sine ease of n / 255; positions truncated.
+    if (m_engine) {
+        const long long tick = m_engine->timer_tick_at(now);
+        if (tick < target.next_tick) return true; // nothing until its timer runs
+        target.next_tick = tick + 1;
+        now = double(tick) * Engine::timer_tick_ms / 1000.0; // when that tick ran
+    }
+    const int ttime = std::max(0, 250 * target.speed);
+    int n;
+    if (target.t0 < 0) {
+        n = 0;
+        target.t0 = now;
+    } else {
+        const long long el = std::llround((now - target.t0) * 1000.0);
+        n = ttime == 0 ? 255 : int(std::min<long long>(255, (el * 256 + ttime / 2) / ttime));
+    }
+    if (ttime == 0) n = 255;
+    const float s = float(std::sin((float(n) / 255) * 3.14159265358979f - 3.14159265358979f / 2) / 2 + 0.5);
+    auto lerp = [s](int a, int b) { return int(float(b - a) * s + float(a)); };
+    const int nx = lerp(target.x0, target.x1), ny = lerp(target.y0, target.y1), nw = lerp(target.w0, target.w1),
+              nh = lerp(target.h0, target.h1), na = lerp(target.a0, target.a1);
+    const double f = n >= 255 ? 1.0 : 0.0;
     if (class_id() == cls::Layout) {
         auto* l = static_cast<Layout*>(this);
         if (target.has_x || target.has_y) {
@@ -818,7 +834,8 @@ void AnimatedLayer::on_init() {
     }
     if (autoplay) {
         playing = true;
-        next_tick = 0;
+        frame = start_frame; // AnimatedLayer::play: gotoFrame(startframe)
+        next_tick = -1;
     }
 }
 
@@ -837,24 +854,45 @@ void AnimatedLayer::paint(Surface& s, int a) {
 
 bool AnimatedLayer::tick(double now) {
     if (!playing || !is_visible()) return false;
-    if (now < next_tick) return false;
-    next_tick = now + speed / 1000.0;
+    // setTimer(TIMER_ANIM, speed) on the multiplexer (Engine::tick has the rules): the first run in the slice
+    // speed / resolution after the next tick, then every speed / resolution ticks (at least one); a run late
+    // by a whole period or more counts skips, and AnimatedLayer::timerCallback steps skipped + 1 frames.
+    const int d = std::max(speed, 1);
+    const int k = (d / Engine::timer_resolution_ms) % Engine::timer_slices;
+    const long long tick = m_engine->timer_tick_at(now);
+    if (next_tick < 0) {
+        next_tick = tick + 1 + k;
+        last_run = -1;
+        lost = 0;
+        return false;
+    }
+    if (tick < next_tick) return false;
+    next_tick = tick + (k == 0 ? 1 : k);
+    const double t = double(tick) * Engine::timer_tick_ms; // ms
+    const double spent = last_run < 0 ? 0 : t - last_run;
+    last_run = t;
+    if (spent > d) lost += (std::floor(spent) - d) / double(d);
+    const int skipped = int(lost);
+    lost -= skipped;
     const int n = frame_count();
     const int first = std::clamp(start_frame, 0, std::max(0, n - 1));
     const int last = end_frame < 0 ? n - 1 : std::clamp(end_frame, 0, std::max(0, n - 1));
     const int dir = last >= first ? 1 : -1;
-    if (frame == last) {
-        if (!autoreplay) {
-            playing = false;
-            fire("onstop");
-            return false;
+    const int old = frame;
+    for (int i = 0; i < skipped + 1; ++i) {
+        if (frame == last) {
+            if (!autoreplay) {
+                playing = false;
+                fire("onstop");
+                break;
+            }
+            frame = first; // no onFrame for the wrap
+        } else {
+            frame += dir;
+            if (frame != old) fire("onframe", {Value::of_int(frame)});
         }
-        frame = first;
-    } else {
-        frame += dir;
     }
-    fire("onframe", {Value::of_int(frame)});
-    return true;
+    return frame != old;
 }
 
 // --- Button ------------------------------------------------------------------------------------

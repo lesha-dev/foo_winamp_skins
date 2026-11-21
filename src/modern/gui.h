@@ -110,8 +110,11 @@ public:
         int x0, y0, w0, h0, a0;
         int x1, y1, w1, h1, a1;
         bool has_x = false, has_y = false, has_w = false, has_h = false, has_a = false;
-        double speed = 0.2; // seconds
-        double t0 = 0;
+        // GuiObjectI (guiobj.cpp): setTargetSpeed(s) keeps int(s * 4), in 250 ms units (4: 1 s by default); the
+        // move runs on a 20 ms timer, i.e. every multiplexer tick, timed from its first run.
+        int speed = 4;
+        long long next_tick = 0; // the multiplexer tick of its next step
+        double t0 = -1;          // the first step's time (s), -1 before it
     } target;
     void goto_target();
     bool step_target(double now); // true while animating
@@ -301,7 +304,10 @@ public:
     int frame = 0, start_frame = 0, end_frame = -1, speed = 200;
     int frame_w = 0, frame_h = 0;
     bool playing = false, autoreplay = true, autoplay = false;
-    double next_tick = 0;
+    // Its frame timer (speed ms) on Wasabi's multiplexer: the tick of its next run (-1: (re)started at the next
+    // tick()), the time of its last run and the runs lost to late ticks (TimerMultiplexer::runTimer's skip).
+    long long next_tick = -1;
+    double last_run = -1, lost = 0;
     int frame_count() const;
     uint32_t pixel_at(POINT p) const override;
     int auto_width() const override;

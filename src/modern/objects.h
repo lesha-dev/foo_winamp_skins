@@ -26,7 +26,11 @@ public:
     void kill() override;
     int delay = 0; // ms
     bool running = false;
-    double next = 0;
+    // Wasabi's timer multiplexer (Src/timer/timermul.cpp): delays under 1 s run on a wheel of slices, one per
+    // tick of the multiplexer's resolution; longer ones are checked every few ticks.
+    long long next_tick = 0; // wheel: the multiplexer tick it runs on
+    long long next_ms = 0;   // low precision: when it's due (ms of the engine clock)
+    double lost = 0;         // low precision: ticks missed, carried over
     void start();
     void stop();
 };

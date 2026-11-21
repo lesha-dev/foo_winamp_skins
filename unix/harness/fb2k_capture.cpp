@@ -7,7 +7,8 @@
 // <fb2k_dir> must be a portable install (portable_mode_enabled) used only for tests: before each skin its
 // profile folder is replaced by a copy of <profile_template> (which selects the UI, Winamp Skins or Winamp
 // Modern Skins, and holds the component under test), then foobar2000 is started with "/winamp_skin:<skin>"
-// (and "/winamp_skin_clock:12:00:00", so clocks don't change between runs)
+// (and "/winamp_skin_clock:<time>": the time of Winamp's screenshot of the state that start is for, from the
+// plan's "#clock" lines, so clocks show Winamp's time with nothing left to animate; 12:00:00 without one)
 // and given --wait seconds (default 4). Output per skin: <out_dir>\<skin stem>\NN_<title>_WxH.png for every
 // visible window of the component (with the UI elements it hosts drawn in), and windows.txt in winamp_capture's format ("#workarea<TAB>l,t,r,b", then
 // "NN<TAB>class<TAB>title<TAB>x,y WxH<TAB>ex=<ex-style><TAB>saved|failed|other"); other visible windows
@@ -216,7 +217,9 @@ std::map<std::wstring, int> g_tracks_pos;    // "#tracks_pos": where the tracks 
 // A fresh profile from the template, foobar2000 started with the skin; after the component says the skin is
 // loaded, the skin's settle time (the plan's measure, else --wait).
 
-bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, int wait_ms, Launched& l, const std::wstring& extra = L"") {
+// state: the capture this start is for ("start", "tracks", "<id>:<layout>"): its clock is the one set.
+bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, int wait_ms, Launched& l, const std::wstring& extra = L"",
+            const std::wstring& state = L"start") {
     const fs::path exe = fb2k / L"foobar2000.exe";
     if (!close_running(exe)) {
         fprintf(stderr, "the test foobar2000 doesn't close: stopped\n");
@@ -226,8 +229,19 @@ bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, in
         fprintf(stderr, "can't restore the profile from %s\n", utf8(tmpl.wstring()).c_str());
         return false;
     }
-    // the clock first: the skin then loads with it (modern skins' clocks show 12:00 on every run)
-    std::wstring cmd = L"\"" + exe.wstring() + L"\" /winamp_skin_clock:12:00:00 \"/winamp_skin:" + skin.wstring() + L"\"" + extra;
+    // the clock first: the skin then loads with it. Winamp's time of the capture this start is for, less the start's
+    // settle time and a second for loading, so that a clock that animates its changes (FlipClock) has no change left
+    // to animate when it's set exactly after the load (clock_then_wait); 12:00 without one
+    const auto st = g_settle.find(skin.stem().wstring());
+    const int settle_ms = st != g_settle.end() ? st->second : wait_ms;
+    std::wstring clock_arg = L" /winamp_skin_clock:12:00:00";
+    if (const int at = clock_of(skin, state); at >= 0) {
+        const int day = 24 * 3600 * 1000, v = ((at - settle_ms - 1000) % day + day) % day;
+        wchar_t arg[64];
+        swprintf(arg, 64, L" \"/winamp_skin_clock:%02d:%02d:%02d.%03d\"", v / 3600000, v / 60000 % 60, v / 1000 % 60, v % 1000);
+        clock_arg = arg;
+    }
+    std::wstring cmd = L"\"" + exe.wstring() + L"\"" + clock_arg + L" \"/winamp_skin:" + skin.wstring() + L"\"" + extra;
     park_cursor();
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -255,8 +269,7 @@ bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, in
     }
     const ULONGLONG t1 = GetTickCount64();
     // the skin's settle time (the plan's measure, else --wait) after it's loaded
-    const auto st = g_settle.find(skin.stem().wstring());
-    clock_then_wait(fb2k, clock_of(skin, L"start"), st != g_settle.end() ? st->second : wait_ms);
+    clock_then_wait(fb2k, clock_of(skin, state), settle_ms);
     if (getenv("FB2K_CAPTURE_TIMES")) printf("  start: loaded after %llu ms, settled after %llu more\n", t1 - t0, GetTickCount64() - t1);
     return true;
 }
@@ -412,7 +425,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             for (const PlanStep& st : m.steps) fresh |= dirty.count(st.id) || (!st.target.empty() && dirty.count(st.target));
             if (fresh) {
                 l = std::make_unique<Launched>();
-                if (!launch(fb2k, tmpl, skin, wait_ms, *l)) return false;
+                if (!launch(fb2k, tmpl, skin, wait_ms, *l, L"", m.id + L":" + m.layout)) return false;
                 dirty.clear();
                 ++launches;
             }
@@ -490,7 +503,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             forward(fb2k, tracks_arg);
         } else {
             l = std::make_unique<Launched>();
-            if (!launch(fb2k, g_tracks_profile.empty() ? tmpl : g_tracks_profile, skin, wait_ms, *l, tracks_arg)) return false;
+            if (!launch(fb2k, g_tracks_profile.empty() ? tmpl : g_tracks_profile, skin, wait_ms, *l, tracks_arg, L"tracks")) return false;
             ++launches;
         }
         const std::wstring ev_name = L"Local\\skintest_tracks_" + std::to_wstring(l->pi.dwProcessId);

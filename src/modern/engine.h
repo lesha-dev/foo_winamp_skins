@@ -7,6 +7,7 @@
 #include "modern/script.h"
 #include "modern/skin_data.h"
 
+#include <cmath>
 #include <functional>
 #include <map>
 #include <memory>
@@ -180,6 +181,23 @@ private:
     std::vector<std::unique_ptr<Script>> m_skin_scripts;
     std::set<Script*> m_live_scripts;
     std::vector<Timer*> m_timers;
+    long long m_timer_tick = -1; // the last multiplexer tick run
+    long long m_low_res_runs = 0; // low precision timer runs so far (the harness's settle measure)
+public:
+    long long low_res_timer_runs() const { return m_low_res_runs; }
+private:
+public:
+    // Wasabi's timer multiplexer: ticks every DEFAULT_TIMERRESOLUTION ms (gen_ff: 33), a wheel of
+    // MAX_TIMER_DELAY / resolution slices; delays of MAX_TIMER_DELAY or more are low precision, checked when
+    // the slice number is a multiple of slices / LOW_RES_DIV.
+    static constexpr int timer_resolution_ms = 33, timer_max_delay_ms = 1000, timer_low_res_div = 4;
+    static constexpr int timer_slices = timer_max_delay_ms / timer_resolution_ms;
+    // The multiplexer's SetTimer(resolution) as Windows runs it: rounded up to its 15.625 ms clock tick
+    // (64 Hz), so a tick every 46.875 ms while the slices still count 33 ms (measured on Winamp: 3Sat's
+    // fade, a step per tick, loses ~64 alpha a second).
+    static constexpr double timer_tick_ms = 15.625 * ((timer_resolution_ms * 64 + 999) / 1000);
+    long long timer_tick_at(double t) const { return static_cast<long long>(std::floor(t * 1000.0 / timer_tick_ms)); }
+private:
     std::vector<Ref<ScriptObject>> m_instances; // NEW'd objects
     Script* m_current = nullptr;
     LARGE_INTEGER m_freq{}, m_t0{};

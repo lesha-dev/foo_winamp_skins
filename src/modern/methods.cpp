@@ -360,7 +360,7 @@ void register_object() {
     register_method(cls::GuiObject, "settargetw", FN { UNUSED; auto& t = gui(self).target; t.w1 = A(0).to_int(); t.has_w = true; return none(); });
     register_method(cls::GuiObject, "settargeth", FN { UNUSED; auto& t = gui(self).target; t.h1 = A(0).to_int(); t.has_h = true; return none(); });
     register_method(cls::GuiObject, "settargeta", FN { UNUSED; auto& t = gui(self).target; t.a1 = std::clamp(A(0).to_int(), 0, 255); t.has_a = true; return none(); });
-    register_method(cls::GuiObject, "settargetspeed", FN { UNUSED; gui(self).target.speed = A(0).to_double(); return none(); });
+    register_method(cls::GuiObject, "settargetspeed", FN { UNUSED; gui(self).target.speed = int(A(0).to_double() * 4.0); return none(); });
     register_method(cls::GuiObject, "gototarget", FN {
         UNUSED;
         GuiObject& g = gui(self);
@@ -599,8 +599,10 @@ void register_widgets() {
     register_method(cls::AnimatedLayer, "play", FN {
         UNUSED;
         auto& l = static_cast<AnimatedLayer&>(self);
+        // AnimatedLayer::play: gotoFrame(startframe), its timer started, onPlay
+        l.frame = l.start_frame;
         l.playing = true;
-        l.next_tick = 0;
+        l.next_tick = -1;
         l.fire("onplay");
         return none();
     });
@@ -637,7 +639,14 @@ void register_widgets() {
     register_method(cls::AnimatedLayer, "getcurframe", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).frame); });
     register_method(cls::AnimatedLayer, "setstartframe", FN { UNUSED; static_cast<AnimatedLayer&>(self).start_frame = A(0).to_int(); return none(); });
     register_method(cls::AnimatedLayer, "setendframe", FN { UNUSED; static_cast<AnimatedLayer&>(self).end_frame = A(0).to_int(); return none(); });
-    register_method(cls::AnimatedLayer, "setspeed", FN { UNUSED; static_cast<AnimatedLayer&>(self).speed = std::max(1, A(0).to_int()); return none(); });
+    register_method(cls::AnimatedLayer, "setspeed", FN {
+        UNUSED;
+        // AnimatedLayer::setSpeed: a playing one's timer is set again
+        auto& l = static_cast<AnimatedLayer&>(self);
+        l.speed = std::max(1, A(0).to_int());
+        if (l.playing) l.next_tick = -1;
+        return none();
+    });
     register_method(cls::AnimatedLayer, "setautoreplay", FN { UNUSED; static_cast<AnimatedLayer&>(self).autoreplay = A(0).to_bool(); return none(); });
     register_method(cls::AnimatedLayer, "getdirection", FN {
         UNUSED;
@@ -736,7 +745,14 @@ void register_widgets() {
 
 void register_utility() {
     // Timer
-    register_method(cls::Timer, "setdelay", FN { UNUSED; static_cast<modern::Timer&>(self).delay = A(0).to_int(); return none(); });
+    register_method(cls::Timer, "setdelay", FN {
+        UNUSED;
+        // STimer::setDelay: a running timer is set again with the new delay
+        auto& tm = static_cast<modern::Timer&>(self);
+        tm.delay = A(0).to_int();
+        if (tm.running) tm.start();
+        return none();
+    });
     register_method(cls::Timer, "getdelay", FN { UNUSED; return num(static_cast<modern::Timer&>(self).delay); });
     register_method(cls::Timer, "start", FN { UNUSED; static_cast<modern::Timer&>(self).start(); return none(); });
     register_method(cls::Timer, "stop", FN { UNUSED; static_cast<modern::Timer&>(self).stop(); return none(); });
