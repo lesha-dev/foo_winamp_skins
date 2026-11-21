@@ -1214,11 +1214,21 @@ private:
     }
     std::wstring song_info() override {
         if (!playback_control::get()->is_playing()) return {};
-        return format("[%bitrate%kbps ]$if($strcmp(%channels%,2),stereo,$if($strcmp(%channels%,1),mono,%channels%ch)) [$div(%samplerate%,1000)kHz]");
+        // gen_ff's Core::getSongInfoText: "<br>kbps", " mono" / " stereo" / " <n> Channels", " <sr/1000, 1 decimal>kHz";
+        // nothing while neither rate is known.
+        const int sr = samplerate(), br = bitrate(), ch = channels();
+        if (sr == 0 && br == 0) return {};
+        std::wstring t = std::to_wstring(br) + L"kbps";
+        if (ch == 1) t += L" mono";
+        else if (ch == 2) t += L" stereo";
+        else if (ch > 2) t += L" " + std::to_wstring(ch) + L" Channels";
+        wchar_t khz[32];
+        swprintf(khz, 32, L" %.1fkHz", float(sr) / 1000.0f);
+        return t + khz;
     }
     int bitrate() override { return _wtoi(format("%bitrate%").c_str()); }
     int samplerate() override { return _wtoi(format("%samplerate%").c_str()); }
-    int channels() override { return _wtoi(format("%channels%").c_str()); }
+    int channels() override { return _wtoi(format("$info(channels)").c_str()); } // %channels% is "stereo"/"mono" text
     // System.getPlayItemMetaDataString: gen_ff asks Winamp for the playing file's extended info
     // (getCustomMetaData -> IPC_GET_EXTENDED_FILE_INFOW): its tags by name, "length" in ms, "bitrate" in
     // kbps, "vbr" and "stereo" as "1"/"0", "filename" the path. From the now playing track's info: a track

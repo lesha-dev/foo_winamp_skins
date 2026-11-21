@@ -692,7 +692,7 @@ void register_widgets() {
         if (t.text != A(0).s) {
             t.text = A(0).s; // wins over the display while set; "" brings the display back (as Winamp)
             t.invalidate();
-            t.fire("ontextchanged", {str(t.shown_text())});
+            t.notify_text_changed();
         }
         return none();
     });

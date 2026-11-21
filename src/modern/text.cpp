@@ -680,8 +680,18 @@ void Text::on_mouse_up(POINT p, MouseButton b) {
     if (m_engine) ticker_next = m_engine->now() + 1.0; // a moment before scrolling on from there
 }
 
+void Text::notify_text_changed() {
+    std::wstring t = shown_text();
+    if (t.size() == last_notified.size() &&
+        std::equal(t.begin(), t.end(), last_notified.begin(), [](wchar_t a, wchar_t b) { return towlower(a) == towlower(b); }))
+        return;
+    last_notified = t;
+    fire("ontextchanged", {Value::of_string(t)});
+}
+
 bool Text::tick(double now) {
     if (!alternate.empty() && now >= alternate_until) alternate.clear(); // shown again below
+    notify_text_changed();
     if (!is_visible()) return false;
     bool dirty = false;
     { // display content, script text and expiring alternate text all change on their own

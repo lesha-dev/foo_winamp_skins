@@ -449,6 +449,10 @@ public:
     bool show_len = false;
     std::string timer_off_style;
     std::wstring last_shown;
+    // Text::onTextChanged: fires the script event when the printed text changed (case-insensitively) since
+    // the last time; display-driven changes too, shown or hidden.
+    void notify_text_changed();
+    std::wstring last_notified;
     std::wstring shown_text() const;
     // shown_text as drawn and sized (forceupcase / forcelocase); getText still gives shown_text.
     std::wstring drawn_text() const;
