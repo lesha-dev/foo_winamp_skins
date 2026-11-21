@@ -1174,6 +1174,15 @@ void Slider::set_position(int pos, bool from_user) {
     else if (action == "eq_band") h.set_eq_band(parse_int(param, 1) - 1, pos);
 }
 
+// SVolBar / SPanBar / SEQPreamp::onInit take the player's value (before the group starts its scripts, which
+// may read getPosition in onScriptLoaded).
+void Slider::on_init() {
+    GuiObject::on_init();
+    if (cfgattrib.empty() && (action == "volume" || action == "pan" || action == "eq_preamp" ||
+                              (action == "eq_band" && to_lower(param) == "preamp")))
+        sync_from_player();
+}
+
 void Slider::sync_from_player() {
     if (!m_engine || (action.empty() && cfgattrib.empty())) return;
     if (dragging) return; // as Wasabi (getSeekStatus): the player doesn't move a held thumb

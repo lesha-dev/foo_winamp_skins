@@ -413,6 +413,7 @@ public:
     bool wants_capture() const override { return true; }
     // Pulls the bound value from the player (volume, seek, ...).
     void sync_from_player();
+    void on_init() override;
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;
