@@ -386,7 +386,13 @@ void Group::paint_children(Surface& s, int a) {
     for (auto& c : children) {
         if (!c->visible || c->alpha <= 0 || c->own_window()) continue; // those: Engine::render
         if (auto* g = dynamic_cast<Group*>(c.get()); g && g->unsized()) {
+            // Still a window: BaseWnd::paintTree gives each child its rect ANDed with its parent's update
+            // region, so what lies left of or above the group (an off-screen slider at x=-100) is cut.
+            const RECT& gr = g->rect();
+            if (gr.right <= gr.left || gr.bottom <= gr.top) continue;
+            s.push_clip(gr);
             g->paint(s, a * c->alpha / 255);
+            s.pop_clip();
             continue;
         }
         const RECT& r = c->rect();
