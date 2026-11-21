@@ -2804,6 +2804,10 @@ void set_test_clock(int time_of_day_ms) {
     if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->set_wall_clock(time_of_day_ms);
 }
 
+void set_test_vis_off() {
+    if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->cfg_set(cfg_sa_mode, 0);
+}
+
 GUID window_default(const char* which) {
     const std::string w = which;
     if (w == "library") return find_element_of(ui_element_subclass_media_library_viewers, "Album List");

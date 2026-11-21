@@ -16,6 +16,8 @@ std::wstring skin_path();
 void set_skin(const std::wstring& path);
 // Tests: skins read this time of day (ms since midnight) from now on instead of the real one (-1: real).
 void set_test_clock(int time_of_day_ms);
+// Tests: the visualizer off in the running skin (Wasabi's spectrum analyzer mode 0), as the tracks state is captured.
+void set_test_vis_off();
 // The modern UI is the running user interface.
 bool active();
 // The running skin's About page (Winamp's skin.about.group) drawn at w x h; false when the modern UI

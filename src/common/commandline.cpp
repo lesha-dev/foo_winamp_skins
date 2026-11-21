@@ -10,13 +10,15 @@
 // the matching UI runs, else it's remembered for that UI's next start. "/winamp_skin_clock:HH:MM[:SS[.mmm]]" makes
 // modern skins read that time of day from now on (until foobar2000 exits), so clocks show the same in every
 // test run. "/winamp_skin_prefs:about" opens Preferences on the modern UI's Current skin page (the skin's about
-// page). Used by the test tools (unix/harness/fb2k_capture) with a clean profile; harmless otherwise.
+// page). "/winamp_skin_vis:off" turns the running UI's visualizer off (the tracks state is captured that way, in the
+// same foobar2000 as the start). Used by the test tools (unix/harness/fb2k_capture) with a clean profile; harmless otherwise.
 namespace wsz {
 namespace {
 
 constexpr char prefix[] = "/winamp_skin:";
 constexpr char clock_prefix[] = "/winamp_skin_clock:";
 constexpr char prefs_token[] = "/winamp_skin_prefs:about";
+constexpr char vis_off_token[] = "/winamp_skin_vis:off";
 
 bool is_modern(const std::wstring& path) {
     const DWORD attr = GetFileAttributesW(path.c_str());
@@ -43,6 +45,11 @@ public:
     result on_token(const char* token) override {
         if (_stricmp(token, prefs_token) == 0) { // Preferences on the modern UI's Current skin page (its about page)
             ui_control::get()->show_preferences(guids::prefs_modern_skin_page);
+            return RESULT_PROCESSED;
+        }
+        if (_stricmp(token, vis_off_token) == 0) {
+            if (MainWindow* w = MainWindow::instance()) w->set_vis_mode(VisMode::off);
+            else modern_ui::set_test_vis_off();
             return RESULT_PROCESSED;
         }
         if (_strnicmp(token, clock_prefix, sizeof(clock_prefix) - 1) == 0) {

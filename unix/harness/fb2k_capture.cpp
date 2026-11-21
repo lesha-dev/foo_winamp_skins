@@ -17,9 +17,10 @@
 // (capture_util.h), each entry from a fresh start: M<n>_<title>_<layout>_WxH.png and modes.txt ("id<TAB>layout
 // <TAB>png"), as winamp_capture. For skins the plan marks "#about" (declaring skin.about.group): Preferences opened on
 // the modern UI's Current skin page ("/winamp_skin_prefs:about") and its about area saved as about_WxH.png.
-// --tracks: one more start with "/skintest_tracks:<folder>" (the foo_skintest component in the profile: four
-// tracks, the third paused at 0:05, the first selected, the second focused), every window saved as T<NN>_*.png
-// and listed in tracks.txt.
+// --tracks: the tracks state, "/skintest_tracks:<folder>" (the foo_skintest component in the profile: four tracks,
+// the third paused at 0:05 or the plan's "#tracks_pos", the first selected, the second focused), every window
+// saved as T<NN>_*.png and listed in tracks.txt. In the running foobar2000 when no mode capture changed a window
+// there ("/winamp_skin_vis:off" and the tracks forwarded to it), else in one more start from --tracks-profile.
 // A running foobar2000 from <fb2k_dir> is closed first; others are left alone.
 
 #include "capture_util.h"
@@ -169,6 +170,19 @@ int g_forward_ms = 150; // how long the last forwarded /winamp_skin_clock took
 int clock_of(const fs::path& skin, const std::wstring& state) {
     const auto it = g_clock.find(skin.stem().wstring() + L"|" + state);
     return it == g_clock.end() ? -1 : it->second;
+}
+
+// Hands command-line tokens to the running foobar2000: a second foobar2000.exe forwards them to it and exits.
+void forward(const fs::path& fb2k, const std::wstring& args) {
+    std::wstring cmd = L"\"" + (fb2k / L"foobar2000.exe").wstring() + L"\"" + args;
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, fb2k.c_str(), &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, 10000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
 }
 
 // Waits wait_ms before a capture, with foobar2000's test clock set (forwarded to the running one) so that it shows
@@ -390,9 +404,9 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     // The plan: each entry's clicks, then the window captured in its new layout. Entries run on in the same
     // foobar2000 while they click only windows no earlier entry changed (Winamp's captures start fresh each
     // time; this gives the same state, faster); otherwise a fresh start.
+    std::set<std::wstring> dirty; // container ids changed in the running foobar2000
     if (const auto it = g_plan.find(skin.stem().wstring()); it != g_plan.end()) {
         std::ofstream mlog(out / L"modes.txt", std::ios::binary | std::ios::trunc);
-        std::set<std::wstring> dirty; // container ids changed in this process
         for (const PlanEntry& m : it->second) {
             bool fresh = dirty.count(m.id) > 0;
             for (const PlanStep& st : m.steps) fresh |= dirty.count(st.id) || (!st.target.empty() && dirty.count(st.target));
@@ -466,12 +480,19 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     // With tracks (--tracks): foo_skintest's state, every window again as T<NN>_*.png and tracks.txt.
     int tn = 0, tsaved = 0;
     if (!g_tracks.empty()) {
-        l = std::make_unique<Launched>();
         const auto tp = g_tracks_pos.find(skin.stem().wstring());
         const std::wstring pos_arg = tp != g_tracks_pos.end() ? L" \"/skintest_pos:" + std::to_wstring(tp->second) + L"\"" : L"";
-        if (!launch(fb2k, g_tracks_profile.empty() ? tmpl : g_tracks_profile, skin, wait_ms, *l, pos_arg + L" \"/skintest_tracks:" + g_tracks + L"\""))
-            return false;
-        ++launches;
+        const std::wstring tracks_arg = pos_arg + L" \"/skintest_tracks:" + g_tracks + L"\"";
+        if (dirty.empty() && l && l->pi.hProcess && WaitForSingleObject(l->pi.hProcess, 0) == WAIT_TIMEOUT) {
+            // the running foobar2000 still shows the start (no mode changed a window): the visualizer off, as the
+            // tracks profile has it, and the tracks added to it; no second start
+            forward(fb2k, L" /winamp_skin_vis:off");
+            forward(fb2k, tracks_arg);
+        } else {
+            l = std::make_unique<Launched>();
+            if (!launch(fb2k, g_tracks_profile.empty() ? tmpl : g_tracks_profile, skin, wait_ms, *l, tracks_arg)) return false;
+            ++launches;
+        }
         const std::wstring ev_name = L"Local\\skintest_tracks_" + std::to_wstring(l->pi.dwProcessId);
         HANDLE ev = nullptr;
         for (int i = 0; i < 100 && !ev; ++i)
