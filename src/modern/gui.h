@@ -70,6 +70,9 @@ public:
     bool sysregion_off = false;
     bool region_subtract = false; // sysregion="-1"/"-2": its opaque pixels are cut out of the window
     int regionop = 0; // sysregion value as given (Wasabi's region op); 1: its shape adds to its parent group's
+    bool regionop_given = false; // sysregion / regionop set in the XML
+    // The region op Wasabi uses: the given one; a Group without one takes OR from its children (region_op below).
+    virtual int region_op() const { return regionop; }
     std::string dblclick_action, dblclick_param;
     std::vector<uint8_t> region_mask; // per-pixel drawing clip (setRegion / setRegionFromMap), empty = none
 
@@ -137,6 +140,9 @@ class Group : public GuiObject {
 public:
     Group(Engine* e, ClassId c, Group* parent) : GuiObject(e, c, parent) {}
     ~Group() override;
+    // Group::invalidateWindowRegion (autoregionop): without a sysregion of its own, a group (not a layout) is
+    // OR when any of its objects has a region op, else none.
+    int region_op() const override;
     void kill() override;
 
     std::vector<Ref<GuiObject>> children;

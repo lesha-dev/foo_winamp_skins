@@ -110,6 +110,7 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
         sysregion_off = r == 0;
         region_subtract = r < 0;
         regionop = r;
+        regionop_given = true;
         if (r > 2) unsupported_value(n, v);
     }
     else if (n == "dblclickaction") {
@@ -466,16 +467,23 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
     };
     std::vector<uint8_t> and_mask;
     for (auto& c : children) {
-        if (!c->visible || c->alpha <= 0 || c->regionop != 2) continue;
+        if (!c->visible || c->alpha <= 0 || c->region_op() != 2) continue;
         if (and_mask.empty()) and_mask.assign(mask.size(), 0);
         child_shape(*c, and_mask);
     }
     if (!and_mask.empty())
         for (size_t i = 0; i < mask.size(); ++i) mask[i] &= and_mask[i];
     for (auto& c : children)
-        if (c->visible && c->alpha > 0 && c->regionop == 1) child_shape(*c, mask);
+        if (c->visible && c->alpha > 0 && c->region_op() == 1) child_shape(*c, mask);
     for (size_t i = 0; i < mask.size(); ++i)
         if (mask[i]) out[i] = 1;
+}
+
+int Group::region_op() const {
+    if (regionop_given || class_id() == cls::Layout) return regionop;
+    for (const auto& c : children)
+        if (c->region_op() != 0) return 1;
+    return 0;
 }
 
 void Group::paint(Surface& s, int a) {
