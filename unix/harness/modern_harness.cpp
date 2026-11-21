@@ -1141,6 +1141,8 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                     each_object(*l, [&](GuiObject* o) {
                         auto* a = dynamic_cast<AnimatedLayer*>(o);
                         if (!a || !a->autoplay || !a->autoreplay || a->frame_count() < 2) return;
+                        // hidden (itself or a group around it, e.g. a panel a script hides at load): nothing shows
+                        if (!a->is_visible()) return;
                         const RECT r = a->rect();
                         // only where its frames differ (4x4 blocks merged into rects): a window-sized animation
                         // (WinAMPloid's flashing glow) leaves the rest of the window compared
