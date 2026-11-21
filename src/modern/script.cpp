@@ -531,7 +531,9 @@ Value Script::run(int offset, const Value* args, int nargs) {
             case op_cmplt: m_complete = true; break;
             case op_not: {
                 Slot v = pop();
-                push(Value::of_bool(!v.v.to_bool()));
+                // VCPU's OPCODE_NOT: a string is "false" only when null or empty (no number parsing), so
+                // `if (!getParam())` tests for a missing param.
+                push(Value::of_bool(v.v.type == VType::String ? v.v.s.empty() : !v.v.to_bool()));
                 break;
             }
             case op_incs:
