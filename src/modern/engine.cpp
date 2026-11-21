@@ -819,7 +819,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     } else if (tag == "layoutstatus") {
         o = new Placeholder(this, cls::LayoutStatus, parent);
     } else if (tag == "eqvis") {
-        o = new Placeholder(this, cls::EqVis, parent);
+        o = new EqVis(this, cls::EqVis, parent);
     } else if (tag == "browser") {
         o = new Placeholder(this, cls::Browser, parent);
     } else if (tag == "edit" || tag == "wasabi:edit" || tag == "wasabi:editbox") {
@@ -1033,6 +1033,8 @@ void Engine::tick_object(GuiObject& o, double t) {
         if (tx->tick(t)) invalidate(tx);
     } else if (auto* v = dynamic_cast<Vis*>(&o)) {
         if (v->tick(t)) invalidate(v);
+    } else if (auto* ev = dynamic_cast<EqVis*>(&o)) {
+        if (ev->tick()) invalidate(ev);
     } else if (auto* s = dynamic_cast<Slider*>(&o)) {
         if (!s->dragging) s->sync_from_player();
     } else if (auto* cb = dynamic_cast<ComponentBucket*>(&o)) {
@@ -1166,6 +1168,26 @@ void Engine::on_volume_changed() { fire_system("onvolumechanged", {Value::of_int
 void Engine::on_seek() { fire_system("onseek", {Value::of_int(m_host.position_ms())}); }
 
 void Engine::on_eq_changed() { poll_eq(); }
+
+// Core::setEqBand / setEQPreamp (gen_ff wa2core.cpp): the value clamped to -127..127, kept as the current one
+// (the poll after it then sees no change) and sent as onEqBandChanged / onEqPreAmpChanged at once, even when
+// unchanged (skins re-set every band in onScriptLoaded to place their sliders, e.g. Apill).
+void Engine::script_set_eq_band(int band, int value) {
+    band = std::clamp(band, 0, 9);
+    value = std::clamp(value, -127, 127);
+    m_eq_seen[band] = value;
+    m_host.set_eq_band(band, value);
+    m_eq_seen[band] = m_host.eq_band(band);
+    fire_system("oneqbandchanged", {Value::of_int(band), Value::of_int(value)});
+}
+
+void Engine::script_set_eq_preamp(int value) {
+    value = std::clamp(value, -127, 127);
+    m_eq_seen[10] = value;
+    m_host.set_eq_preamp(value);
+    m_eq_seen[10] = m_host.eq_preamp();
+    fire_system("oneqpreampchanged", {Value::of_int(value)});
+}
 
 // As Winamp's core callbacks: one event per band / preamp that changed, and on/off on its own.
 void Engine::poll_eq() {

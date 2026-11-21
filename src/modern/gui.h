@@ -6,6 +6,7 @@
 #include "modern/thinger_icons.h"
 #include "modern/surface.h"
 
+#include <array>
 #include <map>
 #include <memory>
 #include <string>
@@ -558,6 +559,24 @@ public:
 
 private:
     RECT link_rect() const; // Browser: where its url is drawn as a link (layout coordinates)
+};
+
+// Wasabi's EQVis (SEQVis): the equalizer's curve, a spline through the ten bands, over a line for the preamp.
+class EqVis : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    void paint(Surface& s, int alpha) override;
+    bool tick(); // true when the EQ changed since the last paint
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    std::array<int, 11> values() const; // the ten bands and the preamp, -127..127
+    COLORREF m_top = RGB(255, 255, 255), m_middle = RGB(255, 255, 255), m_bottom = RGB(255, 255, 255);
+    COLORREF m_preamp = RGB(0x88, 0x88, 0x88);
+    std::array<int, 11> m_drawn{};
+    bool m_drawn_valid = false;
 };
 
 // Wasabi's Rect: a rectangle in a color, filled or as its edges.

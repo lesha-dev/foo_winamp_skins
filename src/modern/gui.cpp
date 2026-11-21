@@ -1395,6 +1395,92 @@ void RectObject::paint(Surface& s, int a) {
     if (m_edges & 1) s.fill(RECT{r.left, r.top, r.left + t, r.bottom}, c);
 }
 
+// --- EqVis -------------------------------------------------------------------------------------
+
+bool EqVis::apply_param(const std::string& n, const std::string& v) {
+    if (n == "colortop") m_engine->skin().color(v, m_top);
+    else if (n == "colormiddle") m_engine->skin().color(v, m_middle);
+    else if (n == "colorbottom") m_engine->skin().color(v, m_bottom);
+    else if (n == "colorpreamp") m_engine->skin().color(v, m_preamp);
+    else if (n == "gamma") return GuiObject::apply_param("alpha", v); // SEQVis: the old name of alpha
+    else return GuiObject::apply_param(n, v);
+    invalidate();
+    return true;
+}
+
+std::array<int, 11> EqVis::values() const {
+    std::array<int, 11> v{};
+    Host& h = m_engine->host();
+    for (int b = 0; b < 10; ++b) v[size_t(b)] = h.eq_band(b);
+    v[10] = h.eq_preamp();
+    return v;
+}
+
+bool EqVis::tick() {
+    return m_drawn_valid && values() != m_drawn;
+}
+
+namespace {
+
+// Kochanek-Bartels (TCB) spline through keys[0..n-1] (one float per key) at position t, as SEQVis evaluates it.
+float tcb_point(const float* keys, int n, float tension, float continuity, float bias, float t) {
+    const float a = (1 - tension) * (1 + continuity) * (1 + bias);
+    const float b = (1 - tension) * (1 - continuity) * (1 - bias);
+    const float c = (1 - tension) * (1 - continuity) * (1 + bias);
+    const float d = (1 - tension) * (1 + continuity) * (1 - bias);
+    const int k0 = int(t);
+    const int km = ((k0 - 1) % n + n) % n, k1 = (k0 + 1) % n, k2 = (k0 + 2) % n;
+    const float f = t - float(int(t)), f2 = f * f, f3 = f2 * f;
+    const float p_m = keys[km], p0 = keys[k0], p1 = keys[k1], p2 = keys[k2];
+    // the cubic's coefficients for the four neighbouring keys
+    const float c3 = -a / 2 * p_m + (4 + a - b - c) / 2 * p0 + (-4 + b + c - d) / 2 * p1 + d / 2 * p2;
+    const float c2 = a * p_m + (-6 - 2 * a + 2 * b + c) / 2 * p0 + (6 - 2 * b - c + d) / 2 * p1 - d / 2 * p2;
+    const float c1 = -a / 2 * p_m + (a - b) / 2 * p0 + b / 2 * p1;
+    return c3 * f3 + c2 * f2 + c1 * f + p0;
+}
+
+} // namespace
+
+void EqVis::paint(Surface& s, int a) {
+    const std::array<int, 11> v = values();
+    m_drawn = v;
+    m_drawn_valid = true;
+    const int w = std::max(1, width()), h = std::max(1, height());
+    // SEQVis::onResize: a color per row, top to middle over the first half, middle to bottom after (16.16 steps).
+    const int half = std::max(1, h / 2);
+    auto ramp = [&](COLORREF from, COLORREF to, int i) {
+        auto ch = [&](int c0, int c1) { return int(((int64_t(c0) << 16) + (int64_t(c1 - c0) << 16) * i / half) >> 16) & 0xFF; };
+        return RGB(ch(GetRValue(from), GetRValue(to)), ch(GetGValue(from), GetGValue(to)), ch(GetBValue(from), GetBValue(to)));
+    };
+    std::vector<COLORREF> row_color(static_cast<size_t>(h));
+    for (int i = 0; i < h; ++i) row_color[size_t(i)] = i < half ? ramp(m_top, m_middle, i) : ramp(m_middle, m_bottom, i - half);
+    // SEQVis::DrawEQVis, into a w x h picture (row 0 at the top), shown 1:1 through the "Vis/Eq" gamma group.
+    std::vector<COLORREF> pic(size_t(w) * h, CLR_INVALID);
+    const int preamp_row = std::clamp(int((127 + v[10]) * float(h) / 256.0f), 0, h - 1);
+    for (int x = 0; x < w; ++x) pic[size_t(preamp_row) * w + x] = m_preamp;
+    float keys[12];
+    for (int b = 0; b < 10; ++b) keys[b + 1] = float(127 - v[size_t(b)]) * float(h) / 256.0f;
+    keys[0] = keys[1];
+    keys[11] = keys[10];
+    int last = -1;
+    for (int x = 0; x < w; ++x) {
+        const float p = tcb_point(keys, 12, 0.1f, 0.0f, 0.0f, 1.0f + float(x) / (float(w) * 11.0f / 100.0f));
+        const int row = std::clamp(int(p), 0, h - 1);
+        const int from = last == -1 ? row : std::min(row, last), to = last == -1 ? row : std::max(row, last);
+        for (int y = from; y <= to; ++y) pic[size_t(y) * w + x] = row_color[size_t(y)];
+        last = row;
+    }
+    const SkinData& skin = m_engine->skin();
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const COLORREF c = pic[size_t(y) * w + x];
+            if (c == CLR_INVALID) continue;
+            const COLORREF f = skin.filter_color(c, "Vis/Eq");
+            s.fill(RECT{m_rect.left + x, m_rect.top + y, m_rect.left + x + 1, m_rect.top + y + 1},
+                   premul(uint8_t(a), GetRValue(f), GetGValue(f), GetBValue(f)));
+        }
+}
+
 // --- ComponentBucket ---------------------------------------------------------------------------
 
 namespace {

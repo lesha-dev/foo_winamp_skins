@@ -25,6 +25,7 @@ def table(*files):
         if os.path.exists(p): s|={m.lower() for m in re.findall(r'\{\s*[A-Z_0-9]+\s*,\s*L"([A-Za-z_0-9]+)"',open(p,encoding='latin1').read())}
     return s
 closed={'edit':table('api/skin/widgets/edit.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'eqvis':table('api/skin/widgets/seqvis.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         # skin/skinelem.cpp: Font::installBitmapFont's arguments
         'bitmapfont':{'id','file','charwidth','charheight','hspacing','vspacing','allowmapping'}}
 def typo(item):
@@ -44,7 +45,7 @@ for l in open(sys.argv[1],encoding='utf-8',errors='replace'):
         if m.group(2)=='FAILED': skins[cur].append('load failed')
         continue
     if cur and l.startswith('  '): skins[cur].append(l.strip())
-stubs={'eqvis':'eqvis','albumart':'albumart','list':r'(?:wasabi:)?list|tree|guilist','frame':r'wasabi:frame|frame|groupxfade','mouseredir':'mouseredir','nstatesbutton':'nstatesbutton'}
+stubs={'albumart':'albumart','list':r'(?:wasabi:)?list|tree|guilist','frame':r'wasabi:frame|frame|groupxfade','mouseredir':'mouseredir','nstatesbutton':'nstatesbutton'}
 rx={k:re.compile(r'<\s*(?:'+v+r')[\s/>]',re.I) for k,v in stubs.items()}
 # keep the Manual/Shot marks of an existing SKINS.txt (columns located by its header line)
 manual=set();shot=set()

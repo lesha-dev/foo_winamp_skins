@@ -79,6 +79,9 @@ public:
     void on_volume_changed();
     void on_seek();
     void on_eq_changed();
+    // System.setEqBand / setEqPreAmp: Winamp's Core sends the change callback on every call, changed or not.
+    void script_set_eq_band(int band, int value);
+    void script_set_eq_preamp(int value);
 
     // Script support.
     void log(const std::string& msg);
