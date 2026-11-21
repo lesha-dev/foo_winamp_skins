@@ -417,7 +417,8 @@ def harness_checks(res, m, skins, batch=True):
             key = key[len('fb2k.harness.'):] + '-frame'
         seen[skin].add(key)
         ours_png = out / skin / 'ours' / ntpath.basename(ours)
-        golden_check(res, skin, 'golden', key, ours_png, GOLDENS / skin / ours_png.name)
+        # mask.golden.<window>: parts left out of the harness golden (a looping animation the engine's timing moves)
+        golden_check(res, skin, 'golden', key, ours_png, GOLDENS / skin / ours_png.name, m.masks(skin, 'golden', key))
         if not wa:  # a layout Winamp has no capture of: regression (golden) only
             continue
         rects = m.masks(skin, 'winamp', key) + animated_masks(skin).get(key, []) + winamp_only_masks(skin, key, winamp_png)

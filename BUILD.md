@@ -49,7 +49,7 @@ Checks ("gates") per skin:
 
 | Gate | What must hold | Skins |
 |---|---|---|
-| `golden` | the harness render of every window and layout the skin declares is identical to the accepted one | modern |
+| `golden` | the harness render of every window and layout the skin declares is identical to the accepted one (outside `mask.golden.<window>` in `skins.txt`: looping animations whose frame the engine's timing moves) | modern |
 | `winamp` | each Winamp capture (windows open at start, every window and layout clicks reach, the about page) differs from the harness render by no more than the accepted % (`winamp.<window>`) | modern |
 | `batch` | the harness report (warnings, script errors, unsupported attributes) has no lines that aren't in the accepted one (`..\skintest\batch\<skin>.txt`) | modern |
 | `fb2k:x64`, `fb2k:x86` | the DLL in a test foobar2000, the same windows, layouts (replaying the Winamp capture's click plan) and the about page in Preferences: each identical to the accepted capture (masks and tolerance from `skins.txt`), and differing from Winamp by no more than `fb2k.<window>` | both |
