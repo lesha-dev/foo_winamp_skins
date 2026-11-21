@@ -625,10 +625,15 @@ private:
 // skin's winamp.thinger.* bitmaps when it has them (Winamp took them from its own files), else with our
 // own icons (thinger_icons.h). CB_PREV/CB_NEXT buttons scroll it while held, CB_PREVPAGE/CB_NEXTPAGE by
 // a page.
-class ComponentBucket : public GuiObject {
+// ComponentBucket2: wndtype="buck" (the default) holds Winamp's own items (here the host's); any other type the
+// skin's groupdefs declaring windowtype=<type>, as child groups in a row (GroupWndCreateSvc).
+class ComponentBucket : public Group {
 public:
     ComponentBucket(Engine* e, Group* parent);
     void paint(Surface& s, int alpha) override;
+    void on_init() override;
+    void update_rect(const RECT& parent) override;
+    GuiObject* hit_child(POINT p) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
     void on_mouse_up(POINT p, MouseButton b) override;
     void on_mouse_move(POINT p) override;
@@ -666,7 +671,13 @@ private:
     BitmapRef skin_bitmap(const Host::BucketItem& it, const char* suffix) const;
     BitmapRef own_icon(const Host::BucketItem& it, IconState st) const;
 
+    SIZE group_size(const Group& g) const; // its suggested size, scaled to the bucket like an icon
+    void layout_groups();                   // the skin's item groups at their slots (onResize)
+    bool own_items() const { return m_wndtype == "buck"; }
+
     std::vector<Host::BucketItem> m_items;
+    std::string m_wndtype = "buck";
+    std::vector<Group*> m_groups; // the skin's items (children), wndtype other than "buck"
     int m_lmargin = 2, m_rmargin = 2, m_spacing = 2;
     bool m_vertical = false;
     int m_scroll = 0;

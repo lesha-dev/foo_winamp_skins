@@ -708,6 +708,20 @@ void Engine::hide(Layout* l) {
     l->fire("onsetvisible", {Value::of_bool(false)});
 }
 
+Group* Engine::add_group(const XmlNode& def, Group& parent) {
+    Ref<Group> g(new Group(this, cls::Group, &parent));
+    g->groupdef_id = to_lower(def.get("id"));
+    g->tag = "group";
+    for (const auto& [k, v] : def.attrs)
+        if (k != "id" && k != "xuitag" && k != "windowtype") g->set_param(k, v);
+    fill_group(*g, def);
+    g->on_init();
+    if (!g->w_set) g->w = g->default_w;
+    if (!g->h_set) g->h = g->default_h;
+    parent.children.push_back(g);
+    return g.get();
+}
+
 GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     static const TagClass simple[] = {
         {"layer", cls::Layer},

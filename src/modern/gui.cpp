@@ -1563,8 +1563,51 @@ bool same_items(const std::vector<Host::BucketItem>& a, const std::vector<Host::
 
 } // namespace
 
-ComponentBucket::ComponentBucket(Engine* e, Group* parent) : GuiObject(e, cls::ComponentBucket, parent) {
+ComponentBucket::ComponentBucket(Engine* e, Group* parent) : Group(e, cls::ComponentBucket, parent) {
     refresh_items();
+}
+
+void ComponentBucket::on_init() {
+    Group::on_init();
+    if (own_items() || !m_engine) return;
+    m_items.clear();
+    for (const XmlNode* def : m_engine->skin().groupdefs_of_type(m_wndtype))
+        if (Group* g = m_engine->add_group(*def, *this)) m_groups.push_back(g);
+}
+
+SIZE ComponentBucket::group_size(const Group& g) const {
+    SIZE sz{g.w, g.h};
+    const int across = m_vertical ? sz.cx : sz.cy, room = m_vertical ? width() : height();
+    const double r = across > 0 && room > 0 ? double(room) / across : 1.0;
+    if (std::abs(r - 1.0) > 0.1) sz = {LONG(sz.cx * r), LONG(sz.cy * r)};
+    return sz;
+}
+
+void ComponentBucket::layout_groups() {
+    int p = m_lmargin - m_scroll;
+    for (Group* g : m_groups) {
+        const SIZE sz = group_size(*g);
+        g->rx = g->ry = g->rw = g->rh = 0;
+        if (!m_vertical) g->x = p, g->y = (height() - sz.cy) / 2;
+        else g->x = (width() - sz.cx) / 2, g->y = p;
+        g->w = sz.cx, g->h = sz.cy;
+        g->w_set = g->h_set = true;
+        g->update_rect(m_rect);
+        p += (m_vertical ? sz.cy : sz.cx) + m_spacing;
+    }
+}
+
+void ComponentBucket::update_rect(const RECT& parent) {
+    Group::update_rect(parent);
+    layout_groups();
+}
+
+GuiObject* ComponentBucket::hit_child(POINT p) {
+    if (!visible || !PtInRect(&m_rect, p)) return nullptr;
+    for (auto it = children.rbegin(); it != children.rend(); ++it)
+        if ((*it)->visible)
+            if (GuiObject* h = (*it)->hit_child(p)) return h;
+    return hit(p) ? this : nullptr;
 }
 
 bool ComponentBucket::apply_param(const std::string& n, const std::string& v) {
@@ -1572,14 +1615,14 @@ bool ComponentBucket::apply_param(const std::string& n, const std::string& v) {
     else if (n == "rightmargin") m_rmargin = parse_int(v);
     else if (n == "spacing") m_spacing = parse_int(v);
     else if (n == "vertical") m_vertical = parse_bool(v);
-    else if (n == "wndtype") return ignored(n, "only Winamp's own bucket items exist here");
-    else return GuiObject::apply_param(n, v);
+    else if (n == "wndtype") m_wndtype = to_lower(trim(v));
+    else return Group::apply_param(n, v);
     invalidate();
     return true;
 }
 
 void ComponentBucket::refresh_items() {
-    if (m_engine) m_items = m_engine->host().bucket_items();
+    if (m_engine && own_items()) m_items = m_engine->host().bucket_items();
 }
 
 BitmapRef ComponentBucket::skin_bitmap(const Host::BucketItem& it, const char* suffix) const {
@@ -1640,6 +1683,10 @@ std::vector<ComponentBucket::Slot> ComponentBucket::slots() const {
 
 int ComponentBucket::max_extent() const {
     int p = m_lmargin;
+    for (const Group* g : m_groups) {
+        const SIZE sz = group_size(*g);
+        p += (m_vertical ? sz.cy : sz.cx) + m_spacing;
+    }
     for (const auto& it : m_items) {
         const SIZE sz = item_size(it);
         p += (m_vertical ? sz.cy : sz.cx) + m_spacing;
@@ -1655,6 +1702,7 @@ void ComponentBucket::set_scroll(int v) {
     m_scroll = v;
     m_page_t0 = -1;
     clamp_scroll();
+    layout_groups();
     invalidate();
 }
 
@@ -1670,8 +1718,9 @@ std::wstring ComponentBucket::hover_text() const {
 }
 
 void ComponentBucket::paint(Surface& s, int a) {
-    if (!m_engine || m_items.empty()) return;
+    if (!m_engine) return;
     s.push_clip(m_rect);
+    paint_children(s, a); // the skin's item groups
     for (const Slot& sl : slots()) {
         if (sl.r.right <= m_rect.left || sl.r.left >= m_rect.right || sl.r.bottom <= m_rect.top || sl.r.top >= m_rect.bottom) continue;
         const Host::BucketItem& it = m_items[sl.index];
@@ -1729,7 +1778,7 @@ void ComponentBucket::on_mouse_leave() {
 
 bool ComponentBucket::tick(double now) {
     bool dirty = false;
-    if (m_engine) {
+    if (m_engine && own_items()) {
         auto items = m_engine->host().bucket_items();
         if (!same_items(items, m_items)) {
             m_items = std::move(items);
@@ -1754,6 +1803,7 @@ bool ComponentBucket::tick(double now) {
         if (n >= 1.0) m_page_t0 = -1;
         dirty = true;
     }
+    if (dirty) layout_groups();
     return dirty;
 }
 

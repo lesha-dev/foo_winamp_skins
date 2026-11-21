@@ -474,6 +474,7 @@ void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
         } else if (c.tag == "groupdef") {
             const std::string id = to_lower(c.get("id"));
             if (!id.empty()) m_groupdefs[id] = &c;
+            if (!c.get("windowtype").empty()) m_typed_groupdefs.push_back(&c);
             const std::string xui = to_lower(c.get("xuitag"));
             if (!xui.empty() && !id.empty()) m_xuitags[xui] = id;
             // groupdefs may carry their own <elements>
@@ -733,6 +734,16 @@ void SkinData::add_groupdef(std::unique_ptr<XmlNode> def) {
 const XmlNode* SkinData::groupdef(const std::string& id) const {
     auto it = m_groupdefs.find(to_lower(id));
     return it == m_groupdefs.end() ? nullptr : it->second;
+}
+
+std::vector<const XmlNode*> SkinData::groupdefs_of_type(const std::string& type) const {
+    std::vector<const XmlNode*> out;
+    for (const XmlNode* d : m_typed_groupdefs) {
+        if (!iequals(d->get("windowtype"), type)) continue;
+        const XmlNode* latest = groupdef(d->get("id"));
+        out.push_back(latest ? latest : d);
+    }
+    return out;
 }
 
 std::string SkinData::xui_group(const std::string& tag) const {

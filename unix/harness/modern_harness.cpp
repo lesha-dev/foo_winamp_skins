@@ -1196,7 +1196,11 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                 for (const auto& l : c->layouts)
                     each_object(*l, [&](GuiObject* o) {
                         // shown only: a browser on a hidden tab (Mini_Me's User Guide) leaves the rest compared
-                        const bool bucket = dynamic_cast<ComponentBucket*>(o) != nullptr;
+                        // a bucket with the skin's own contents (wndtype other than "buck": Loonatics' characters) is
+                        // drawn the same in both programs: compared
+                        std::string wt = o->get_param("wndtype");
+                        std::transform(wt.begin(), wt.end(), wt.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+                        const bool bucket = dynamic_cast<ComponentBucket*>(o) != nullptr && (wt.empty() || wt == "buck");
                         if ((o->class_id() != cls::Browser && !bucket) || !o->is_visible()) return;
                         const RECT r = o->rect();
                         out << (bucket ? "#bucket\t" : "#browser\t") << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << r.left << ',' << r.top << ','

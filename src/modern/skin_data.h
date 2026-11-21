@@ -102,6 +102,9 @@ public:
     bool bitmap_average(const std::string& id, COLORREF& out) const;
 
     const XmlNode* groupdef(const std::string& id) const;
+    // GuiTree::enumGroupDefOfType: the groupdefs declaring windowtype=<type>, in definition order, each as its
+    // latest definition of that id.
+    std::vector<const XmlNode*> groupdefs_of_type(const std::string& type) const;
     // Registers a group definition made by the engine (kept alive by the skin).
     void add_groupdef(std::unique_ptr<XmlNode> def);
     // Groupdef id for a custom XUI tag (<groupdef xuitag="..."/>), or empty.
@@ -139,6 +142,7 @@ private:
     std::map<std::string, std::string> m_aliases;
     double m_format_version = 0;
     std::map<std::string, const XmlNode*> m_groupdefs;
+    std::vector<const XmlNode*> m_typed_groupdefs; // with a windowtype, in definition order
     std::vector<std::unique_ptr<XmlNode>> m_added; // add_groupdef
     std::map<std::string, std::string> m_xuitags;
     std::vector<const XmlNode*> m_containers;

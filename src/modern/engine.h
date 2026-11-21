@@ -127,6 +127,9 @@ public:
     GuiObject* create_object(const XmlNode& node, Group* parent);
     // Fills a group from a groupdef (children + scripts). Scripts are loaded but not started.
     void fill_group(Group& g, const XmlNode& def, int depth = 0);
+    // A groupdef instantiated as a child group of parent (as System.newGroup, attached): its attributes, content
+    // and scripts (started with the layout's).
+    Group* add_group(const XmlNode& def, Group& parent);
     // Wasabi:StandardFrame:* behaviour: content group inside the frame, shade on titlebar double-click.
     // `content`: the content groupdef when not given as the frame's "content" XUI parameter.
     void setup_standard_frame(Group& frame, const char* margins, const std::string& content_id = {});

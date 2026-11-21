@@ -63,7 +63,7 @@ skin declares is open at start in both programs (Winamp: its saved `activated` w
 foobar2000: our saved open windows in a per-run copy of the profile template), so all of them are tested, not
 just the default ones. The plan also lists looping animations (`#animated`: the 4x4 blocks their frames differ at, as rects; masked in
 foobar2000 comparisons, which run in real time), embedded web pages and component buckets (`#browser`, `#bucket`: masked in Winamp
-comparisons; Winamp shows the page in Internet Explorer and its plug-ins in the Thinger) and whether the skin
+comparisons; Winamp shows the page in Internet Explorer and its plug-ins in the Thinger; a Thinger with the skin's own contents, `wndtype` other than `buck`, is compared) and whether the skin
 declares an about page (`#about`: only then is it captured and
 compared). `recapture --plan-only` refreshes those lines without running Winamp.
 
