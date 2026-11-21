@@ -615,9 +615,17 @@ void Text::paint(Surface& s, int a) {
                 px += fixw;
             }
         };
-        part(mins, x);
-        part(L":", x + wm);
-        part(secs, x + wm + wc);
+        // Right-aligned, Wasabi draws seconds, colon, minutes (that order decides the overlap when timecolonwidth
+        // is narrower than the colon's cell); otherwise minutes, colon, seconds.
+        if (saved_align == "right") {
+            part(secs, x + wm + wc);
+            part(L":", x + wm);
+            part(mins, x);
+        } else {
+            part(mins, x);
+            part(L":", x + wm);
+            part(secs, x + wm + wc);
+        }
         align = saved_align;
         shadow_x = sx, shadow_y = sy;
         shadow = saved_shadow;
