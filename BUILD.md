@@ -50,7 +50,7 @@ Checks ("gates") per skin:
 | Gate | What must hold | Skins |
 |---|---|---|
 | `golden` | the harness render of every window and layout the skin declares is identical to the accepted one (outside `mask.golden.<window>` in `skins.txt`: looping animations whose frame the engine's timing moves) | modern |
-| `winamp` | each Winamp capture (windows open at start, every window and layout clicks reach, the about page) differs from the harness render by no more than the accepted % (`winamp.<window>`) | modern |
+| `winamp` | each Winamp capture (windows open at start, every window and layout clicks reach, the about page) is the same as the harness render (0%, masks aside); the accepted % (`winamp.<window>`) is only shown, to tell a regression from an improvement | modern |
 | `batch` | the harness report (warnings, script errors, unsupported attributes) has no lines that aren't in the accepted one (`..\skintest\batch\<skin>.txt`) | modern |
 | `fb2k:x64`, `fb2k:x86` | the DLL in a test foobar2000, the same windows, layouts (replaying the Winamp capture's click plan) and the about page in Preferences: each identical to the accepted capture (masks and tolerance from `skins.txt`), and differing from Winamp by no more than `fb2k.<window>` | both |
 
@@ -77,8 +77,9 @@ with their accepted capture); the classic time display, which blinks while pause
 the same settings: `fb2k-setup` copies Winamp's Settings.clean values (title bitmap font, playlist font and size,
 time display, double size, volume) into ours, title scrolling is off in both, and the main title format is Winamp's (classic: our default, `<n>. <artist> - <title> (<length>)  ***  `; modern: `<artist> - <title>`).
 
-Accepted % values only go down: a higher result fails, a lower one is reported for `accept`. A skin with
-`status = pending` is reported but never fails a run.
+A window against Winamp passes only at 0% (outside masks); any difference fails and writes its sheet to `runs/diffs`, whatever was
+accepted. The accepted % is shown next to it (worse, improved or as accepted). Goldens may change when results against Winamp
+improve. A skin with `status = pending` is reported but never fails a run.
 
 | Command | |
 |---|---|

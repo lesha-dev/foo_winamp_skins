@@ -570,14 +570,16 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     for (int i = 0; i < 100 && std::abs(int(SendMessageW(main, WM_USER, 0, 105)) - pos_ms) > 300; ++i) Sleep(20); // IPC_GETOUTPUTTIME: there
     printf("  tracks: playing entry %d, state %d (3: paused), at %d ms\n", int(SendMessageW(main, WM_USER, 0, 125)), int(SendMessageW(main, WM_USER, 0, 104)),
            int(SendMessageW(main, WM_USER, 0, 105)));
-    // classic playlist editor: the first track selected (click), the second focused but not (ctrl+click twice)
+    // Winamp's playlist editor: the first track selected (click), the second focused but not (ctrl+click twice).
+    // Its window from IPC_GETWND (IPC_GETWND_PE): with a modern skin it's a child of the skin's frame, not a
+    // top-level window. It keeps its classic geometry there (the list from y 20: IPC_PE_GETIDXFROMPOINT).
     std::vector<Found> wins;
     std::pair<DWORD, std::vector<Found>*> ctx{pi.dwProcessId, &wins};
-    EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
-    for (const auto& f : wins) {
-        wchar_t cls[64] = {};
-        GetClassNameW(f.hwnd, cls, 64);
-        if (wcscmp(cls, L"Winamp PE") != 0) continue;
+    struct Pe { HWND hwnd; };
+    std::vector<Pe> pes;
+    if (HWND pe = reinterpret_cast<HWND>(SendMessageW(main, WM_USER, 1, 260)); pe && IsWindow(pe)) pes.push_back({pe});
+    else fwprintf(stderr, L"  tracks: no playlist editor window\n");
+    for (const auto& f : pes) {
         const int h = pe_row_height(f.hwnd, pi.dwProcessId);
         if (h <= 0) { fwprintf(stderr, L"  tracks: no playlist row height\n"); break; }
         auto click = [&](int row, WPARAM keys) {

@@ -306,17 +306,22 @@ def pct(share):
 
 
 def score(res, skin, gate, key, share, accepted, tol=0.0, **extra):
-    """Ratchet: a share above the accepted value fails, below it is reported as an improvement to accept (tol: the
-    window's own run-to-run variation, in %)."""
+    """A window against Winamp passes only when it's the same (0%, masks aside; tol: the window's own run-to-run
+    variation, in %). Anything else fails, whatever was accepted before: the accepted value (skins.txt) is only
+    shown, to tell a regression from an improvement."""
     value = pct(share)
-    if accepted is None:
-        res.add(skin, gate, key, 'new', f'{value:.2f}% differ (no accepted value)', share=share, **extra)
-    elif value > float(accepted) + 0.005 + tol:
-        res.add(skin, gate, key, 'fail', f'{value:.2f}% differ (accepted {float(accepted):.2f}%)', share=share, **extra)
-    elif value < float(accepted) - 0.005 - tol:
-        res.add(skin, gate, key, 'info', f'improved: {value:.2f}% differ (accepted {float(accepted):.2f}%): accept to keep it', share=share, **extra)
-    else:
+    if value <= 0.005 + tol:
         res.add(skin, gate, key, 'pass', f'{value:.2f}%', share=share, **extra)
+        return
+    if accepted is None:
+        was = ''
+    elif value > float(accepted) + 0.005 + tol:
+        was = f' (worse: accepted {float(accepted):.2f}%)'
+    elif value < float(accepted) - 0.005 - tol:
+        was = f' (improved: accepted {float(accepted):.2f}%)'
+    else:
+        was = f' (as accepted)'
+    res.add(skin, gate, key, 'fail', f'{value:.2f}% differ{was}', share=share, **extra)
 
 
 def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, sheet=True, **extra):
