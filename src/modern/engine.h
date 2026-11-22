@@ -70,7 +70,7 @@ public:
 
     // Draws a layout (premultiplied ARGB, layout size).
     void render(Layout& l, Surface& s);
-    // Draws a groupdef on its own at w x h, scripts not run (the skin's about page, skin.about.group).
+    // Draws a groupdef on its own at w x h over opaque black, scripts not run (the skin's about page, skin.about.group).
     // False when the skin has no such group.
     bool render_group(const std::string& id, int w, int h, Surface& s);
 

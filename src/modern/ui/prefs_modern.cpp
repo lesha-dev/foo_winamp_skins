@@ -134,7 +134,7 @@ private:
         InvalidateRect(list, nullptr, FALSE);
     }
 
-    // The skin's skin.about.group (drawn as it is, over the page background where it's transparent), else
+    // The skin's skin.about.group (opaque: black where it's transparent, as Winamp's window hosting it), else
     // its <skininfo> text, as Winamp.
     void draw_about(HWND page, HDC dc, const RECT& rc) {
         HBRUSH bg = reinterpret_cast<HBRUSH>(SendMessageW(page, WM_CTLCOLORDLG, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(page)));

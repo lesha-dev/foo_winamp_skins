@@ -1219,6 +1219,9 @@ bool Engine::render_group(const std::string& id, int w, int h, Surface& s) {
     l->layout_now();
     render(*l, s);
     l->kill();
+    // Over black, opaque: the window hosting it starts each paint cleared to black (BaseWnd::prepareFrameBuffer),
+    // so what the group leaves transparent shows black (premultiplied pixels over black: their colour as it is).
+    for (size_t i = 0, n = size_t(s.width()) * s.height(); i < n; ++i) s.data()[i] |= 0xFF000000u;
     return true;
 }
 
