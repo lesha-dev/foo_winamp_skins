@@ -524,12 +524,15 @@ double compare_images(const Surface& wa, const Surface& ours, const std::wstring
 
 // The container for a captured window: same name, else Winamp's main window (titled with the
 // Winamp version or the song), else an unused one with a layout of that size.
-Container* match_container(Engine& e, const CapturedWindow& c, const std::vector<Container*>& used) {
+// by_size: else a free container with a layout of the window's size (titles first, for every window: a size alone
+// would give one window's container to another of the same size, Winamp's 320x200 playlist More_Blogz's colorwnd).
+Container* match_container(Engine& e, const CapturedWindow& c, const std::vector<Container*>& used, bool by_size) {
     auto free = [&](Container* x) { return std::find(used.begin(), used.end(), x) == used.end() && !x->dynamic; };
     for (const auto& x : e.containers())
         if (free(x.get()) && !x->name.empty() && narrow(x->name) == c.title) return x.get();
     if (c.title.rfind("Winamp", 0) == 0)
         if (Container* m = e.find_container("main"); m && free(m)) return m;
+    if (!by_size) return nullptr;
     for (const auto& x : e.containers())
         if (free(x.get()))
             for (const auto& l : x->layouts)
@@ -703,16 +706,29 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             // Winamp's windows only: close what the skin opened by default, open the captured ones.
             std::vector<Container*> used;
             std::vector<std::pair<const CapturedWindow*, Container*>> pairs;
-            for (const auto& c : caps) {
+            // by title first for every window, then the rest: Winamp's own windows (its playlist, library, ...) in
+            // the skin's generic frame, as our UI opens its stand-ins (the playlist with the status bar: the command
+            // buttons; the others without), else a container of the window's size
+            std::vector<Container*> matched(caps.size(), nullptr);
+            for (size_t i = 0; i < caps.size(); ++i) {
+                const auto& c = caps[i];
                 if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title))) continue;
-                Container* m = match_container(e, c, used);
-                // Winamp's own windows (its playlist, library, ...) in the skin's generic frame, as our UI opens
-                // its stand-ins: the playlist with the status bar (the command buttons), the others without.
-                if (!m)
-                    if (const std::string a = winamp_window_alias(c.title); !a.empty() && a != "eq")
-                        m = e.open_component("fb2k.harness." + a, widen(c.title), a == "pledit");
-                if (m) used.push_back(m);
-                pairs.push_back({&c, m});
+                if ((matched[i] = match_container(e, c, used, false))) used.push_back(matched[i]);
+            }
+            for (size_t i = 0; i < caps.size(); ++i) {
+                const auto& c = caps[i];
+                if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title)) || matched[i]) continue;
+                Container* m = nullptr;
+                if (const std::string a = winamp_window_alias(c.title); !a.empty() && a != "eq")
+                    m = e.open_component("fb2k.harness." + a, widen(c.title), a == "pledit");
+                else
+                    m = match_container(e, c, used, true);
+                if ((matched[i] = m)) used.push_back(m);
+            }
+            for (size_t i = 0; i < caps.size(); ++i) {
+                const auto& c = caps[i];
+                if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title))) continue;
+                pairs.push_back({&c, matched[i]});
             }
             for (const auto& c : e.containers())
                 if (c->visible && std::find(used.begin(), used.end(), c.get()) == used.end()) c->hide();

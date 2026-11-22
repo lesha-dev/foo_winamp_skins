@@ -404,6 +404,14 @@ def diff_sheet(skin, gate, key, cur, ref, what, rects=(), pts=None, counted=None
     return str(p)
 
 
+def missing_sheet(skin, gate, key, wa_png):
+    """The sheet of a window Winamp shows and we don't: Winamp's capture next to nothing (all of it differs)."""
+    if not wa_png or not Path(wa_png).exists():
+        return {}
+    a = pngimg.load(str(wa_png))
+    return {'sheet': diff_sheet(skin, gate, key, (a[0], a[1], bytearray(a[0] * a[1] * 4)), a, 'Winamp')}
+
+
 # --- harness checks (modern skins: golden, winamp, batch) --------------------------------------------------
 
 def harness_checks(res, m, skins, batch=True):
@@ -436,7 +444,7 @@ def harness_checks(res, m, skins, batch=True):
             key = key[len('#nomatch:'):]
             seen[skin].add(key)
             score(res, skin, 'winamp', key, 1.0, m.get(skin, 'winamp.' + key), detail='no matching window or layout in the skin',
-                  winamp=str(winamp_png))
+                  winamp=str(winamp_png), **missing_sheet(skin, 'winamp', key, winamp_png))
             continue
         if key.startswith('fb2k.harness.'):  # our stand-in frame for a Winamp window (library, playlist editor)
             key = key[len('fb2k.harness.'):] + '-frame'
@@ -933,7 +941,8 @@ def fb2k_checks(res, m, skins, arch):
                     i['state'], i['msg'] = 'info', 'inconclusive (no focus): ' + i['msg']
         for key in wa:  # Winamp shows it, foobar2000 doesn't: 100% different until fixed or accepted
             if key not in seen and not (m.kind(skin) == 'modern' and is_playlist(key)) and key.split(':')[-1] not in WINAMP_OWN:
-                score(res, skin, gate + ':winamp', key, 1.0, m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000')
+                score(res, skin, gate + ':winamp', key, 1.0, m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
+                      **missing_sheet(skin, gate + ':winamp', key, wa[key]))
 
 
 # --- commands ------------------------------------------------------------------------------------------
