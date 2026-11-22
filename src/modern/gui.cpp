@@ -1285,7 +1285,8 @@ bool Status::apply_param(const std::string& n, const std::string& v) {
 void Status::paint(Surface& s, int a) {
     const int st = m_engine ? m_engine->host().play_status() : 0;
     const BitmapRef& b = st == 1 ? playing : st == -1 ? paused : stopped;
-    if (b) s.draw(b, m_rect, a);
+    // SStatus::onPaint: stretchToRect, alpha 255 (only the bitmap's own): its alpha="" takes no effect
+    if (b) s.draw(b, m_rect, alpha > 0 ? std::min(255, a * 255 / alpha) : a);
 }
 
 bool Grid::apply_param(const std::string& n, const std::string& v) {
