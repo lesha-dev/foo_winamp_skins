@@ -1077,10 +1077,10 @@ struct Probe {
         return out;
     }
     // The clicks that turn the visualizer off, as a user would, from a settled start: the capture tools replay them
-    // before setting up the tracks state, in Winamp and foobar2000 alike. A click on a Vis moves every Vis to its
-    // next mode (Wasabi's SAWnd: the global "Spectrum analyzer mode"), and only a change of that mode at run time
-    // reaches a Vis with its own (mode="1" in the XML, a script's setMode): a start with the mode set to off
-    // leaves those on in Winamp. Scripts that handle the click (-Flo-'s own modes) run as they do there. Each
+    // before setting up the tracks state, in Winamp and foobar2000 alike. A click on a Vis moves that Vis to its
+    // next mode (Wasabi's SAWnd; the others keep theirs: Vis::on_mouse_down), and a start with the global mode off
+    // leaves a Vis with its own (mode="1" in the XML, a script's setMode) on in Winamp: each shown Vis still on is
+    // clicked until it's off. A Vis under a layer (Max_Payne's player.eq.cuts) can't be clicked, in Winamp either. Scripts that handle the click (-Flo-'s own modes) run as they do there. Each
     // step's wait: settle_wait after it. False when 12 clicks don't turn every Vis off, or a click changes a
     // window, or nothing shown is on (none to click: Juke_Box_1950's appears later): the tools then start the
     // tracks state with the visualizer off instead.

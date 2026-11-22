@@ -314,7 +314,8 @@ static void prepare_settings(const fs::path& settings, const fs::path& skin_src,
 }
 
 // Winamp's start-up prompts that would block it (e.g. ml_pmp asking whether a removable drive is a portable
-// player): answered No.
+// player): answered No. Internet Explorer's "Script Error" dialogs (a skin's browser object showing a page whose
+// scripts fail, Shark_by_HH's): closed, as they'd cover the skin's windows in the captures. Called before every capture.
 static void dismiss_prompts(DWORD pid) {
     std::vector<Found> wins;
     std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
@@ -323,6 +324,11 @@ static void dismiss_prompts(DWORD pid) {
     for (const auto& f : wins) {
         wchar_t cls[64] = {};
         GetClassNameW(f.hwnd, cls, 64);
+        if (wcscmp(cls, L"Internet Explorer_TridentDlgFrame") == 0) {
+            PostMessageW(f.hwnd, WM_CLOSE, 0, 0);
+            dismissed = true;
+            continue;
+        }
         if (wcscmp(cls, L"#32770") != 0 || window_text(f.hwnd) != L"Winamp Portable Music Player Support") continue;
         if (HWND no = GetDlgItem(f.hwnd, IDNO)) SendMessageW(no, BM_CLICK, 0, 0);
         else PostMessageW(f.hwnd, WM_CLOSE, 0, 0);
@@ -456,6 +462,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
             }
             Sleep(static_cast<DWORD>(st.settle_ms + kRealTimeMargin));
         }
+        if (ok) dismiss_prompts(pi.dwProcessId);
         if (HWND now = ok ? find_window(pi.dwProcessId, m.id, m.name) : nullptr) {
             bring_to_front(now);
             RECT r;
@@ -585,6 +592,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         click(1, MK_CONTROL);
     }
     if (HWND m2 = find_window(pi.dwProcessId, L"main", L"")) bring_to_front(m2);
+    dismiss_prompts(pi.dwProcessId);
     // the skin's settle time for this state, plus one poll of Wasabi's SeekBar (sseeker.cpp: it shows the thumb and
     // moves it on a 500 ms timer, not on the change itself; foobar2000's is immediate)
     const auto st = g_settle_tracks.find(skin_src.stem().wstring());
@@ -746,6 +754,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         return true;
     }
     wait_started(pi, skin_src, wait_ms);
+    dismiss_prompts(pi.dwProcessId);
     if (HWND main = find_window(pi.dwProcessId, L"main", L"")) bring_to_front(main); // drawn active, as in fb2k_capture
 
     std::vector<Found> wins;

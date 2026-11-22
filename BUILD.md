@@ -111,10 +111,11 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
   `Winamp.ini` `sa` (classic); foobar2000: `/winamp_skin_vis:off` to the running one, or a second profile for the
   tracks state (`fb2k_capture --tracks-profile`) with our `sa_mode` / `vis_mode` off; the harness: `SA=` (default spectrum).
   Modern skins with a vis that keeps its own mode (`mode="1"` in the XML, a script's `setMode`) ignore a start with the
-  mode off in Winamp (only a change at run time reaches them), so where `modern_harness --modes` finds clicks on the
-  visualizer that turn every Vis off, the plan lists them (`#vis_off<TAB>skin<TAB>steps`, steps as the click plan's):
+  mode off in Winamp (a click changes only the vis clicked), so where `modern_harness --modes` finds clicks on the
+  visualizers that turn every shown Vis off, the plan lists them (`#vis_off<TAB>skin<TAB>steps`, steps as the click plan's):
   both capture tools start the tracks state with it on, as the start state, and click it off before adding the tracks.
-  Skins without the line (no clickable vis, nothing on, or clicks that never turn it off: -Flo-, 3Sat) keep the settings.
+  Skins without the line (no clickable vis, nothing on, or clicks that never turn it off: -Flo-, 3Sat; Max_Payne's vis
+  is under a layer, which takes the clicks in Winamp too) keep the settings.
 - Media Library, Video and AVS windows (Winamp's own, or a skin's frame titled for them) are not tested: Winamp
   starts with them closed (as foobar2000, so the skins' buttons for them match), and the capture tools list any shown in `windows.txt` as `skipped` without a screenshot, the harness doesn't render them.
 - Every check that finds a window differing from its golden or from Winamp writes a sheet, current | reference |
