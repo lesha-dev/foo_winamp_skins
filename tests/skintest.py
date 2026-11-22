@@ -729,6 +729,18 @@ def open_all_template(template, dest, m, skins, sa_mode='1'):
     return dest
 
 
+# The skins the UIs load at start (cfg_skin_path, cfg_modern_skin_path): none in the test profiles. With one saved,
+# foobar2000 first shows that skin (the template's last, e.g. Nokia_3300) until "/winamp_skin:" replaces it.
+SKIN_PATH_VARS = ('cfg_var.28B0B177-A606-48EC-93D5-AAC347F74B47', 'cfg_var.4FDBB154-DE14-4F47-B061-52BFB61509D7')
+
+
+def no_saved_skin(template):
+    db = sqlite3.connect(template / 'config.sqlite')
+    db.executemany('DELETE FROM configStrings WHERE name = ?', [(v,) for v in SKIN_PATH_VARS])
+    db.commit()
+    db.close()
+
+
 VIS_MODE_VAR = 'cfg_var.D5B14C0F-9F24-4DF7-A5FD-7C9DFDDB4772'  # vis_mode (classic): spectrum 0, oscilloscope 1, off 2
 
 
@@ -781,6 +793,7 @@ def fb2k_capture(m, skins, arch, out, clear=True):
         pdb = dll.with_suffix('.pdb')
         if pdb.exists():
             shutil.copy2(pdb, d / pdb.name)
+        no_saved_skin(t)
     # foo_skintest (unix/harness/foo_skintest.cpp): sets up the tracks state
     helper = REPO / 'unix' / f'build-{arch}' / 'foo_skintest.dll'
     if not helper.exists() or helper.stat().st_mtime < (REPO / 'unix' / 'harness' / 'foo_skintest.cpp').stat().st_mtime:
