@@ -941,28 +941,6 @@ void Engine::setup_standard_frame(Group& frame, const char* margins, const std::
         auto it = frame.xui_params.find(k);
         return it == frame.xui_params.end() ? std::string() : it->second;
     };
-    // Native fill: Winamp's built-in frame painted its own background; the skin's frame parts can be
-    // transparent inside (e.g. the status bar area). Tile the skin's frame texture behind everything; without
-    // one, Winamp shows its system skin's texture: ours instead (frame_background, our own gray gradient).
-    const char* tex = nullptr;
-    for (const char* t : {"wasabi.frame.basetexture", "component.basetexture"})
-        if (!tex && m_skin->bitmap(t)) tex = t;
-    if (BitmapRef own = tex ? BitmapRef() : frame_background(); tex || own) {
-        Ref<Layer> fill(new Layer(this, cls::Layer, &frame));
-        fill->tag = "layer";
-        fill->id = "native.frame.fill";
-        fill->tile = true;
-        fill->ghost = true;
-        if (tex) fill->set_image(tex);
-        else fill->image = own;
-        fill->set_param("x", "2");
-        fill->set_param("y", "2");
-        fill->set_param("w", "-4");
-        fill->set_param("h", "-4");
-        fill->set_param("relatw", "1");
-        fill->set_param("relath", "1");
-        frame.children.insert(frame.children.begin(), fill);
-    }
     // Winamp's frames place the content (and set up shade) from their script's onSetXuiParam, with the
     // client margins in the script's param: a skin's own frame script does it (start_script passes the XUI
     // params), so ours would be a second, wrongly placed copy. The margins here are Winamp's system frame's.
