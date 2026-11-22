@@ -240,9 +240,10 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     // position): +1 px centred, +2 right-aligned, never clipped to its middle.
     const int over_pen = skin_text && tw > rw ? (st.align == "center" ? 1 : st.align == "right" ? 2 : 0) : 0;
     int x;
+    const bool centred = !(tw > rw && (st.ticker || skin_text)) && st.align == "center";
     if (st.ticker && tw > rw) x = r.left - scroll + over_pen;
     else if (skin_text && tw > rw) x = r.left + over_pen;
-    else if (st.align == "center") x = r.left + (rw - tw) / 2;
+    else if (centred) x = r.left + (rw - tw) / 2;
     else if (st.align == "right") x = r.right - tw;
     else x = r.left;
     x += st.offset_x;
@@ -254,6 +255,11 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
         const int cw = def->charwidth, ch = def->charheight;
         if (!img || cw <= 0 || ch <= 0) return;
         const int adv = cw + def->hspacing;
+        // BitmapFont::do_textOut: each line starts hspacing / 2 in; right-aligned it ends there past the box
+        // (x2 - n * adv + hs / 2), centred it's halfway to that (x + (hs / 2 + w - n * adv) / 2)
+        const int pad = def->hspacing / 2;
+        if (centred) x = r.left + (pad + rw - tw) / 2 + st.offset_x;
+        else x += pad;
         if (st.wrap && adv > 0) {
             // Word wrap from the top, as Winamp's bitmap fonts do: whole words per line, a word longer
             // than a line is cut.
@@ -270,9 +276,9 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
                 std::wstring line = text.substr(i, end - i);
                 while (!line.empty() && line.back() == L' ') line.pop_back();
                 const int lw = int(line.size()) * adv;
-                int lx = r.left + st.offset_x;
-                if (st.align == "center") lx += (rw - lw) / 2;
-                else if (st.align == "right") lx = r.right - lw + st.offset_x;
+                int lx = r.left + st.offset_x + pad;
+                if (st.align == "center") lx = r.left + st.offset_x + (pad + rw - lw) / 2;
+                else if (st.align == "right") lx = r.right - lw + st.offset_x + pad;
                 for (wchar_t c : line) {
                     int col, row;
                     bitmap_glyph(c, col, row);
