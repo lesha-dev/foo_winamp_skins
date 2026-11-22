@@ -242,6 +242,7 @@ struct LayoutWindow {
         std::unique_ptr<PlaylistList> list;
         // Not the playlist: a UI element in its own generic window (element_container), no bar or scrollbar.
         bool playlist = true;
+        bool no_bar = false; // gen_ff's <PlaylistEditor>: the list alone, no command bar
         GUID guid{};
         RECT placed{};        // screen rect last applied
         bool shown = false;
@@ -993,7 +994,8 @@ private:
                 SetTimer(e.sb, sb_poll_timer, 100, nullptr); // follows the list's own scrolling
                 // gen_ff adds the playlist's commands to its layout's status bar whatever noshowcmdbar says
                 // (Wasabi stores it but never reads it).
-                e.status = find_layout_status(*l);
+                e.no_bar = h->tag == "playlisteditor";
+                if (!e.no_bar) e.status = find_layout_status(*l);
                 w.embedded.push_back(std::move(e));
             }
             for (auto& e : w.embedded) { // for painting the bar and the scrollbar
@@ -1040,7 +1042,9 @@ private:
             GuiObject* st = e.status.get();
             const bool in_status = st && st->alive() && st->is_visible() && st->width() > 0 && st->height() > 0;
             RECT bar = list;
-            if (in_status) {
+            if (e.no_bar) {
+                bar = RECT{list.left, list.bottom, list.right, list.bottom};
+            } else if (in_status) {
                 bar = st->rect();
             } else {
                 list.bottom = std::max(list.top, list.bottom - bar_h);
@@ -1059,7 +1063,7 @@ private:
                 if (e.list) e.list->set_rect(r);
                 RedrawWindow(e.wnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
             }
-            if (place(e.bar, bar, e.bar_placed, e.bar_shown, show)) InvalidateRect(e.bar, nullptr, FALSE);
+            if (place(e.bar, bar, e.bar_placed, e.bar_shown, show && !e.no_bar)) InvalidateRect(e.bar, nullptr, FALSE);
             if (place(e.sb, sb, e.sb_placed, e.sb_shown, show)) InvalidateRect(e.sb, nullptr, FALSE);
         }
     }
@@ -1134,7 +1138,7 @@ private:
             // other skin areas: filled only where the frame has no art. Filling it too made the bar copy the
             // list's background or the frame's art depending on when it last repainted (Juke_Box_1950).
             RECT list = r;
-            if (!in_status) list.bottom = std::max(list.top, list.bottom - bar_h);
+            if (!in_status && !e.no_bar) list.bottom = std::max(list.top, list.bottom - bar_h);
             w.surface.fill(list, fill);
             if (list.bottom < r.bottom) w.surface.fill_under(RECT{r.left, list.bottom, r.right, r.bottom}, fill);
             // Down to the status bar only behind the skin: its art stays (Nokia's panel edge), its holes
@@ -1432,6 +1436,25 @@ private:
         return m_sa_ok;
     }
     int vu_meter(bool right) override { return m_vu.get(right); }
+
+    // Our playlist's command bar sits in that status bar (bar_in_status): the button of that label clicked, after
+    // the script returns (its menu runs a modal loop).
+    void status_command(GuiObject& status, const std::wstring& name) override {
+        static const wchar_t* const names[5] = {L"Add", L"Rem", L"Sel", L"Misc", L"List"};
+        int i = 0;
+        while (i < 5 && _wcsicmp(names[i], name.c_str()) != 0) ++i;
+        if (i == 5) return;
+        for (auto& [l, w] : m_windows)
+            for (auto& e : w->embedded)
+                if (e.playlist && e.bar && e.status.get() == &status)
+                    fb2k::inMainThread([bar = e.bar, i] {
+                        if (!IsWindow(bar) || !bar_in_status(bar)) return;
+                        HDC dc = GetDC(bar);
+                        const RECT r = bar_button(bar, dc, i);
+                        ReleaseDC(bar, dc);
+                        bar_click(bar, POINT{(r.left + r.right) / 2, (r.top + r.bottom) / 2});
+                    });
+    }
 
     void action(const std::string& action_in, const std::string& param, Layout* from) override {
         const std::string a = to_lower(action_in);

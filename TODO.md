@@ -5,6 +5,12 @@
 - classic seekbar smooth switch
 - force set border to nested panel
 - support skins with classicPro plugin
+- Merge both skin lists into one
+- Show modern preview in list
+
+- Test random classic skins
+- Prepare classic release with fixes (DPI too)
+- 
 
 ## Common features
 - [x] snap while resizing

@@ -1,4 +1,5 @@
 #include "modern/skin_data.h"
+#include "modern/thinger_icons.h"
 
 #include <algorithm>
 #include <cstring>
@@ -165,6 +166,17 @@ std::unique_ptr<SkinData> SkinData::load(const std::wstring& path) {
     }
     s->expand(*s->m_doc, 0);
     s->collect(*s->m_doc, true);
+    { // document order: each element's start and end (after its descendants), for groupdef_before
+        size_t n = 0;
+        auto number = [&](auto&& self, const XmlNode& node) -> void {
+            const size_t start = n++;
+            for (const auto& ch : node.children) self(self, *ch);
+            s->m_doc_pos[&node] = {start, n++};
+            if (node.tag == "groupdef" && !node.get("id").empty()) s->m_groupdef_history[to_lower(node.get("id"))].push_back({start, &node});
+        };
+        number(number, *s->m_doc);
+        for (auto& [id, defs] : s->m_groupdef_history) std::sort(defs.begin(), defs.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    }
     if (!s->m_gamma_sets.empty()) s->m_gamma = s->m_gamma_sets.front().id;
     return s;
 }
@@ -626,7 +638,15 @@ BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir
         h = d->h;
     } else {
         path = resolve(id_or_file, dir);
-        if (!raw(path)) return ref;
+        if (!raw(path)) {
+            // Winamp's own window texture (system-elements.xml / standardframe-elements.xml: window/background.png,
+            // 498x394; component.basetexture an elementalias of wasabi.frame.basetexture), when the skin has none:
+            // ours instead, the same size (a layout sized by its background comes out as in Winamp)
+            const std::string key = to_lower(id_or_file);
+            if (key == "component.basetexture") return bitmap("wasabi.frame.basetexture");
+            if (key == "wasabi.frame.basetexture" || key == "wasabi.basetexture" || key == "studio.basetexture") return frame_background();
+            return ref;
+        }
     }
     const Bitmap* img = image(path, gamma);
     if (!img) return ref;
@@ -729,6 +749,21 @@ COLORREF SkinData::button_text() const {
 void SkinData::add_groupdef(std::unique_ptr<XmlNode> def) {
     m_groupdefs[to_lower(def->get("id"))] = def.get();
     m_added.push_back(std::move(def));
+}
+
+const XmlNode* SkinData::groupdef_before(const std::string& id, size_t pos) const {
+    const std::string key = to_lower(id);
+    auto it = m_groupdef_history.find(key);
+    if (it == m_groupdef_history.end()) return groupdef(key); // made by the engine (add_groupdef)
+    const XmlNode* found = nullptr;
+    for (const auto& [start, def] : it->second)
+        if (start < pos) found = def;
+    return found;
+}
+
+size_t SkinData::doc_end(const XmlNode& n) const {
+    auto it = m_doc_pos.find(&n);
+    return it == m_doc_pos.end() ? SIZE_MAX : it->second.second;
 }
 
 const XmlNode* SkinData::groupdef(const std::string& id) const {

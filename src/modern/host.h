@@ -12,6 +12,7 @@
 namespace wsz::modern {
 
 class Layout;
+class GuiObject;
 
 class Host {
 public:
@@ -58,6 +59,8 @@ public:
     // Winamp-style actions from buttons and scripts: PLAY, PAUSE, STOP, PREV, NEXT, EJECT, CLOSE,
     // MINIMIZE, TOGGLE (param: window), MENU, PREFS, ... `param` as given in the skin.
     virtual void action(const std::string& /*action*/, const std::string& /*param*/, Layout* /*from*/) {}
+    // LayoutStatus.callme(name): its command button of that name pushed (StatusBar::fakeButtonPush), if it has one.
+    virtual void status_command(GuiObject& /*status*/, const std::wstring& /*name*/) {}
 
     // Persistent script storage (getPrivateString/Int and friends).
     virtual std::wstring get_private(const std::wstring& section, const std::wstring& key, const std::wstring& def) { return def; }

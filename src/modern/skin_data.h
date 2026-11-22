@@ -101,7 +101,15 @@ public:
     // Average opaque color of a skin bitmap (as themed); false when it has none.
     bool bitmap_average(const std::string& id, COLORREF& out) const;
 
+    // The skin defines that bitmap itself (bitmap() also gives ours for Winamp's own window texture).
+    bool defines_bitmap(const std::string& id) const { return bitmap_def(id) != nullptr; }
     const XmlNode* groupdef(const std::string& id) const;
+    // The definition of that id as the parser had it at a point of the document (Wasabi builds a static
+    // container's layout at its </layout>: GuiTree::getGroupDef then knows the groupdefs read so far): the last
+    // one starting before `pos` (a doc_end()); none yet: nullptr.
+    const XmlNode* groupdef_before(const std::string& id, size_t pos) const;
+    // A node's end in document order (includes expanded): after all its descendants.
+    size_t doc_end(const XmlNode& n) const;
     // GuiTree::enumGroupDefOfType: the groupdefs declaring windowtype=<type>, in definition order, each as its
     // latest definition of that id.
     std::vector<const XmlNode*> groupdefs_of_type(const std::string& type) const;
@@ -142,6 +150,8 @@ private:
     std::map<std::string, std::string> m_aliases;
     double m_format_version = 0;
     std::map<std::string, const XmlNode*> m_groupdefs;
+    std::map<std::string, std::vector<std::pair<size_t, const XmlNode*>>> m_groupdef_history; // every definition, by start
+    std::map<const XmlNode*, std::pair<size_t, size_t>> m_doc_pos; // start, end in document order
     std::vector<const XmlNode*> m_typed_groupdefs; // with a windowtype, in definition order
     std::vector<std::unique_ptr<XmlNode>> m_added; // add_groupdef
     std::map<std::string, std::string> m_xuitags;

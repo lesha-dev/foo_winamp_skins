@@ -304,7 +304,7 @@ bool WasabiContainer::apply_param(const std::string& n, const std::string& v) {
 void WasabiContainer::build() {
     if (!m_engine) return;
     auto add_page = [&](const std::string& gid, int left, int top, int w, int h) -> Group* {
-        const XmlNode* def = m_engine->skin().groupdef(trim(gid));
+        const XmlNode* def = m_engine->groupdef(trim(gid));
         if (!def) return nullptr;
         Ref<Group> g(new Group(m_engine, cls::Group, this));
         g->groupdef_id = to_lower(trim(gid));
@@ -327,7 +327,7 @@ void WasabiContainer::build() {
     } else {
         for (const auto& gid : split(get_param("children"), ';')) {
             if (trim(gid).empty()) continue;
-            const XmlNode* def = m_engine->skin().groupdef(trim(gid));
+            const XmlNode* def = m_engine->groupdef(trim(gid));
             if (Group* g = add_page(gid, 2, tab_h + 2, -4, -tab_h - 4)) { // under the tab bar, inside the 2 px panel border
                 tab_names.push_back(widen(def->get("name", trim(gid))));
                 g->visible = tab_names.size() == 1;

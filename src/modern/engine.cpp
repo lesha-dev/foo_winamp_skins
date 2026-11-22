@@ -126,6 +126,10 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
     }
 }
 
+const XmlNode* Engine::groupdef(const std::string& id) const {
+    return m_groupdef_limit == SIZE_MAX ? m_skin->groupdef(id) : m_skin->groupdef_before(id, m_groupdef_limit);
+}
+
 Ref<Container> Engine::build_container(const XmlNode& cn) {
     Ref<Container> c(new Container(this));
     c->id = cn.get("id");
@@ -154,8 +158,12 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
         if (const XmlNode* def = m_skin->groupdef(ln->get("id"))) {
             (void)def;
         }
+        // a static container's layout is made at its </layout>, with the groupdefs read so far
+        // (SkinParser::_onXmlEndElement: curLayout->init); a dynamic one later, with all of them
+        const size_t saved_limit = std::exchange(m_groupdef_limit, c->dynamic ? SIZE_MAX : m_skin->doc_end(*ln));
         fill_group(*l, *ln);
         l->on_init();
+        m_groupdef_limit = saved_limit;
         // no size: its default (a background's size), else Wasabi's suggested 320x200 (BaseWnd; Layout takes it
         // when w or h is unset), then the minimum/maximum
         if (!l->w_set) l->w = l->default_w > 0 ? l->default_w : 320;
@@ -754,7 +762,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
             {"static", "wasabi.standardframe.static", "5,15,-10,-20"},
         };
         for (const auto& f : frames)
-            if (tag.compare(21, std::string::npos, f.kind) == 0 && m_skin->groupdef(f.group)) {
+            if (tag.compare(21, std::string::npos, f.kind) == 0 && groupdef(f.group)) {
                 xui_group = f.group;
                 frame_margins = f.margins;
             }
@@ -765,7 +773,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         std::vector<const XmlNode*> chain{&def};
         for (int i = 0; i < 8; ++i) {
             const std::string base = chain.back()->get("inherit_group");
-            const XmlNode* b = base.empty() ? nullptr : m_skin->groupdef(base);
+            const XmlNode* b = base.empty() ? nullptr : groupdef(base);
             if (!b || std::find(chain.begin(), chain.end(), b) != chain.end()) break;
             chain.push_back(b);
         }
@@ -779,8 +787,8 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
             chain.back()->get("inherit_params") != "0") {
             g.set_param("sysregion", "1");
             const char* tex = nullptr;
-            for (const char* t : {"wasabi.frame.basetexture", "component.basetexture"})
-                if (!tex && m_skin->bitmap(t)) tex = t;
+            for (const char* t : {"wasabi.frame.basetexture", "component.basetexture"}) // the skin's own first
+                if (!tex && m_skin->defines_bitmap(t)) tex = t;
             if (tex) {
                 g.set_param("background", tex);
             } else if (BitmapRef own = frame_background()) {
@@ -806,7 +814,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     };
     if (tag == "group") {
         Ref<Group> g(new Group(this, cls::Group, parent));
-        content = m_skin->groupdef(n.get("id"));
+        content = groupdef(n.get("id"));
         if (content) {
             g->groupdef_id = to_lower(n.get("id"));
             groupdef_attrs(*g, *content);
@@ -816,7 +824,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = g;
     } else if (!xui_group.empty()) {
         Ref<Group> g(new Group(this, cls::Group, parent));
-        content = m_skin->groupdef(xui_group);
+        content = groupdef(xui_group);
         g->groupdef_id = xui_group;
         if (content) groupdef_attrs(*g, *content);
         for (const auto& [k, v] : n.attrs) g->xui_params[k] = v;
@@ -859,6 +867,11 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new EditBox(this, cls::Edit, parent);
     } else if (tag == "windowholder" || tag == "component") {
         o = new Placeholder(this, cls::WindowHolder, parent);
+    } else if (tag == "playlisteditor") {
+        // gen_ff's PlaylistEditor (wa2pledit.cpp): a list of the playlist (number, title, length, no headers) and
+        // nothing else: hosted like the playlist component, without its command bar
+        o = new Placeholder(this, cls::WindowHolder, parent);
+        o->set_param("param", "guid:pl");
     } else if (tag == "componentbucket") {
         o = new ComponentBucket(this, parent);
     } else if (tag == "rect") {
@@ -949,7 +962,7 @@ void Engine::setup_standard_frame(Group& frame, const char* margins, const std::
             if (s->listens("onsetxuiparam")) return;
     const std::string content = content_id.empty() ? param("content") : content_id;
     if (!content.empty()) {
-        if (const XmlNode* def = m_skin->groupdef(content)) {
+        if (const XmlNode* def = groupdef(content)) {
             Ref<Group> g(new Group(this, cls::Group, &frame));
             g->groupdef_id = to_lower(content);
             g->tag = "group";
@@ -980,7 +993,7 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
     // inherit_group: the named group's content comes first.
     const std::string base = def.get("inherit_group");
     if (!base.empty() && depth < 8) {
-        if (const XmlNode* b = m_skin->groupdef(base); b && b != &def) fill_group(g, *b, depth + 1);
+        if (const XmlNode* b = groupdef(base); b && b != &def) fill_group(g, *b, depth + 1);
     }
     for (const auto& cp : def.children) {
         const XmlNode& c = *cp;

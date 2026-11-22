@@ -457,6 +457,9 @@ void register_object() {
     });
 
     // Group
+    // XuiStatus::callme -> StatusBar::fakeButtonPush: the command button named so (no case), else nothing (Winamp
+    // registers no "{system}" command, which the frame scripts' system menu button asks for)
+    register_method(cls::LayoutStatus, "callme", FN { UNUSED; e.host().status_command(static_cast<GuiObject&>(self), A(0).s); return none(); });
     register_method(cls::Group, "getobject", FN {
         UNUSED;
         auto& g = static_cast<Group&>(self);

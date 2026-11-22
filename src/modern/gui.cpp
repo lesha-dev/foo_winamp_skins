@@ -1437,6 +1437,7 @@ void Placeholder::paint(Surface& s, int a) {
     }
     // The skin has none (Winamp then used its own files): the skin's frame texture instead.
     for (const char* id : {"wasabi.frame.basetexture", "component.basetexture", "wasabi.list.background"}) {
+        if (!m_engine->skin().defines_bitmap(id)) continue; // the skin's own art only
         if (BitmapRef b = m_engine->skin().bitmap(id)) {
             s.tile(b, m_rect, a);
             return;

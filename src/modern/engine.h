@@ -40,6 +40,9 @@ public:
     const std::vector<Ref<Container>>& containers() const { return m_containers; }
     Container* find_container(const std::string& id) const;
     Container* new_container(const std::string& id);
+    // A groupdef as the object being built sees it: while a static container's layout is built, as Wasabi had it
+    // at that </layout> (SkinData::groupdef_before), else its latest definition.
+    const XmlNode* groupdef(const std::string& id) const;
     // A window for a host component (a foobar2000 UI element): a new copy of the skin's generic container
     // (hold="@all@", "resizable_status" preferred, as Winamp picks it), or else a standard frame around a
     // WindowHolder built here. Hidden; an existing one with that id is returned as is.
@@ -176,6 +179,7 @@ public:
 private:
     void send_notifies(GuiObject& o);
     Ref<Container> build_container(const XmlNode& cn);
+    size_t m_groupdef_limit = SIZE_MAX; // groupdef(): the document position a layout is built at
     const XmlNode& generic_container(bool status);
     std::unique_ptr<XmlNode> m_generic[2]; // open_component's own containers: without, with a status bar
     void tick_object(GuiObject& o, double now);
