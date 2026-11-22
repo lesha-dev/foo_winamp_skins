@@ -63,6 +63,8 @@ public:
     int samplerate() override { return idle ? 0 : 44100; }
     int channels() override { return idle ? 0 : 2; }
     int volume() override { return 200; }
+    int vu = 0; // the VU meter (0..255): 0 unless the tracks state is simulated (settle_tracks)
+    int vu_meter(bool) override { return idle ? 0 : vu; }
     void set_volume(int v) override { if (!quiet) printf("set_volume %d\n", v); }
     int eq[11] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}; // bands 0..9, preamp; Winamp's 0 dB (level 31) reads 1
     int eq_band(int b) override { return b >= 0 && b < 10 ? eq[b] : 0; }
@@ -1023,8 +1025,10 @@ struct Probe {
         }
         return out;
     }
-    // The tracks state (the capture tools' --tracks: a track started, then paused at 0:05), from a settled start:
-    // settle_wait after it's reached.
+    // The tracks state as the capture tools set it up (a track played for 0.3 s, paused, moved to 0:05), from a
+    // settled start: settle_wait after it's reached. The VU meter has a level while playing and keeps one at the
+    // paused position (Winamp's export_vu_get: the level decoded for the output time), so what scripts drive from
+    // it (3Sat's speaker) and what starts with playback are waited for.
     int settle_tracks(const std::wstring& path) {
         settle(path, {});
         host.sa_mode = 0; // the visualizer off in the tracks state, as the capture tools set it
@@ -1033,11 +1037,13 @@ struct Probe {
         host.pos_ms = 0;
         host.len_ms = 30000;
         host.title_text = L"3. Visualizer test - Tones";
+        host.vu = 150; // made-up levels (150 playing, 80 paused), not measured: only so VU-driven parts change
         e->on_title_changed();
         e->on_play_status_changed();
-        run_for(*e, 0.1, true);
+        run_for(*e, 0.3, true);
         host.status = -1;
         host.pos_ms = 5000;
+        host.vu = 80;
         e->on_play_status_changed();
         e->on_seek();
         return settle_wait(*e);

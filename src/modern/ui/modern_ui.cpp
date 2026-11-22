@@ -23,6 +23,8 @@
 
 #include <cmath>
 #include <map>
+#include <memory>
+#include <thread>
 
 namespace wsz::modern_ui {
 
@@ -105,13 +107,12 @@ std::wstring wide(const char* s) { return pfc::stringcvt::string_wide_from_utf8(
 // a loudness-following peak, squared and smoothed (fast attack, slow release), 0..255.
 class VuMeter {
 public:
-    int get(bool right) {
-        update();
-        return m_ok ? m_out[right ? 1 : 0] : 0;
-    }
+    VuMeter() : m_self(std::make_shared<VuMeter*>(this)) {}
+    ~VuMeter() { *m_self = nullptr; }
+    // Winamp computes the level as it decodes, whether a skin reads it or not (classic_vis.cpp calcVuData), so a
+    // skin that starts reading while paused gets what was last played: updated every UI tick.
+    int get(bool right) const { return m_ok ? m_out[right ? 1 : 0] : 0; }
     void release() { m_stream.release(); }
-
-private:
     void update() {
         if (!m_stream.is_valid()) {
             try {
@@ -120,8 +121,20 @@ private:
                 return;
             }
         }
+        auto pc = playback_control::get();
+        // paused: the level stays (vu.cpp vu_get: the data at the output time, which doesn't move); foobar2000's
+        // stream has no time then. Moved while paused (foobar2000 reports no seek then): Winamp's decoder goes on
+        // filling its buffer from the new place, so vu_get finds the first block there: decoded here.
+        if (pc->is_paused()) {
+            const double pos = pc->playback_get_position();
+            // (from the last place seen playing: the seek can come before the first paused tick)
+            if (m_at >= 0 && std::abs(pos - m_at) > 0.25) decode_at(pos);
+            m_at = pos;
+            return;
+        }
+        m_at = pc->is_playing() ? pc->playback_get_position() : -1;
         double t;
-        if (!m_stream.is_valid() || !playback_control::get()->is_playing() || !m_stream->get_absolute_time(t)) {
+        if (!m_stream.is_valid() || !pc->is_playing() || !m_stream->get_absolute_time(t)) {
             m_ok = false;
             return;
         }
@@ -131,24 +144,65 @@ private:
         for (int guard = 0; m_done + block <= t && guard < 64; ++guard, m_done += block) {
             if (!m_stream->get_chunk_absolute(m_chunk, m_done, block)) continue;
             if (m_chunk.get_sample_rate()) m_rate = m_chunk.get_sample_rate();
-            const size_t n = std::min<size_t>(m_chunk.get_sample_count(), 576);
-            const unsigned ch = std::max(1u, m_chunk.get_channels());
-            const audio_sample* d = m_chunk.get_data();
-            if (!d) continue;
-            for (int c = 0; c < 2; ++c) {
-                const unsigned k = ch > 1 ? unsigned(c) : 0u;
-                double sum = 0;
-                for (size_t i = 0; i < n; ++i) sum += double(d[i * ch + k]) * d[i * ch + k];
-                float rms = float(std::sqrt(sum)); // ippsNorm_L2: not divided by the count
-                m_peak[c] = 0.855f * m_peak[c] + 0.095f * rms + 0.5f;
-                rms = 10.0f * rms / m_peak[c];
-                float db = rms * rms;
-                db = db < m_hist[c] ? db * 0.2f + m_hist[c] * 0.8f : db * 0.75f + m_hist[c] * 0.25f;
-                m_hist[c] = db;
-                m_out[c] = int(std::clamp(db, 0.0f, 255.0f));
-            }
+            if (const audio_sample* d = m_chunk.get_data()) feed(d, std::min<size_t>(m_chunk.get_sample_count(), 576), std::max(1u, m_chunk.get_channels()));
         }
     }
+
+private:
+    // one block of calcVuData
+    void feed(const audio_sample* d, size_t n, unsigned ch) {
+        for (int c = 0; c < 2; ++c) {
+            const unsigned k = ch > 1 ? unsigned(c) : 0u;
+            double sum = 0;
+            for (size_t i = 0; i < n; ++i) sum += double(d[i * ch + k]) * d[i * ch + k];
+            float rms = float(std::sqrt(sum)); // ippsNorm_L2: not divided by the count
+            m_peak[c] = 0.855f * m_peak[c] + 0.095f * rms + 0.5f;
+            rms = 10.0f * rms / m_peak[c];
+            float db = rms * rms;
+            db = db < m_hist[c] ? db * 0.2f + m_hist[c] * 0.8f : db * 0.75f + m_hist[c] * 0.25f;
+            m_hist[c] = db;
+            m_out[c] = int(std::clamp(db, 0.0f, 255.0f));
+        }
+    }
+
+    // The first 576 samples of the playing track at pos, decoded in a worker, then fed in the main thread
+    // (the latest request only).
+    void decode_at(double pos) {
+        metadb_handle_ptr track;
+        if (!playback_control::get()->get_now_playing(track)) return;
+        const unsigned gen = ++m_gen;
+        std::weak_ptr<VuMeter*> self = m_self;
+        std::thread([track, pos, gen, self] {
+            try {
+                abort_callback_dummy abort;
+                input_decoder::ptr dec;
+                input_entry::g_open_for_decoding(dec, nullptr, track->get_path(), abort);
+                dec->initialize(track->get_subsong_index(), input_flag_simpledecode, abort);
+                dec->seek(pos, abort);
+                audio_chunk_impl chunk;
+                std::vector<audio_sample> buf;
+                unsigned ch = 0;
+                while (buf.size() < size_t(576) * std::max(1u, ch) && dec->run(chunk, abort)) {
+                    if (!ch) ch = std::max(1u, chunk.get_channels());
+                    if (chunk.get_channels() != ch) break;
+                    buf.insert(buf.end(), chunk.get_data(), chunk.get_data() + chunk.get_sample_count() * ch);
+                }
+                if (!ch || buf.empty()) return;
+                fb2k::inMainThread([self, gen, ch, buf = std::move(buf)] {
+                    auto p = self.lock();
+                    VuMeter* m = p ? *p : nullptr;
+                    if (!m || gen != m->m_gen || !playback_control::get()->is_paused()) return;
+                    m->feed(buf.data(), std::min<size_t>(buf.size() / ch, 576), ch);
+                    m->m_ok = true;
+                });
+            } catch (...) {
+            }
+        }).detach();
+    }
+
+    std::shared_ptr<VuMeter*> m_self;
+    unsigned m_gen = 0;
+    double m_at = -1; // the playback position at the last update
     visualisation_stream_v2::ptr m_stream;
     audio_chunk_impl m_chunk;
     unsigned m_rate = 44100;
@@ -2485,6 +2539,7 @@ private:
 
     void tick() {
         if (!m_engine) return;
+        m_vu.update();
         m_engine->tick();
         for (auto& [l, w] : m_windows)
             if (w->dirty && l->shown) present(*w);
