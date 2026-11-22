@@ -912,6 +912,7 @@ bool Button::apply_param(const std::string& n, const std::string& v) {
     else if (n == "hoverimage") hover = load_bmp(m_engine, hover_id = v);
     else if (n == "downimage") down = load_bmp(m_engine, down_id = v);
     else if (n == "activeimage") active = load_bmp(m_engine, v);
+    else if (n == "center_image") center_image = parse_int(v) != 0; // WTOI
     else if (n == "autotoggle" && toggle) autotoggle = parse_int(v) != 0; // WTOI
     else if (n == "action") {
         action = to_lower(v);
@@ -938,7 +939,19 @@ void Button::paint(Surface& s, int a) {
     if (pressed && hovered && down) b = &down;
     else if (activated && active) b = &active;
     else if (hovered && hover) b = &hover;
-    if (*b) s.draw(*b, m_rect, a);
+    if (!*b) return;
+    if (!center_image) {
+        s.draw(*b, m_rect, a);
+        return;
+    }
+    // ButtonWnd::onPaint with center_bitmap: every state at the normal image's size (getWidth/getHeight), centred,
+    // 1 px right and down while pushed; what's outside the button is clipped
+    const int iw = image ? image.width() : b->width(), ih = image ? image.height() : b->height();
+    const int off = pressed && hovered ? 1 : 0;
+    const int x = m_rect.left + (width() - iw) / 2 + off, y = m_rect.top + (height() - ih) / 2 + off;
+    s.push_clip(m_rect);
+    s.draw(*b, RECT{x, y, x + iw, y + ih}, a);
+    s.pop_clip();
 }
 
 bool Button::hit(POINT p) const {

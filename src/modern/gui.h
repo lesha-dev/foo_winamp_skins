@@ -360,6 +360,7 @@ public:
     bool activated = false;
     bool toggle = false; // ToggleButton
     bool autotoggle = true; // ToggleButton's autotoggle=0: a click keeps the state (onToggle still fires)
+    bool center_image = false; // center_image="1": the image at its own size, centred (ButtonWnd's center_bitmap)
     int cfgval = 1;      // ToggleButton: the cfgattrib value when on
     // NStatesButton (nstates > 1): clicks cycle the states; state N shows <image>N, <downimage>N and
     // <hoverimage>N unless autoelements="0"; cfgvals="a;b;..." are the states' cfgattrib values (else N).
