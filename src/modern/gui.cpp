@@ -2005,10 +2005,21 @@ void ThemesList::paint(Surface& s, int a) {
     const COLORREF head_bg = col({v1 ? "wasabi.list.column.background" : "studio.list.column.background"}, missing);
     const COLORREF head_fg = col({v1 ? "wasabi.list.column.text" : "studio.list.column.text"}, missing);
     const COLORREF head_sep = col({v1 ? "wasabi.list.column.frame.bottom" : "studio.list.column.separator"}, missing);
-    fill(m_rect, bg);
     const auto v = items();
     const Scrollbar sb = scrollbar(int(v.size()));
     const LONG right = m_rect.right - sb.width;
+    // ScrlBkgWnd::drawBackground: that bitmap tiled (wantTileBg's default) from the top of the client area (under
+    // the column headers, drawn above it), moved up by the scroll position modulo its height; without one, black
+    fill(m_rect, bg);
+    BitmapRef lb = m_engine->skin().bitmap("wasabi.list.background");
+    if (!lb) lb = m_engine->skin().bitmap("studio.list.background");
+    if (lb && lb.height() > 0) {
+        const int top0 = items_top();
+        const int off = (std::clamp(m_top, 0, max_top(int(v.size()))) * row_h()) % lb.height();
+        s.push_clip(RECT{m_rect.left, top0, right, m_rect.bottom});
+        s.tile(lb, RECT{m_rect.left, top0 - off, right, m_rect.bottom}, a);
+        s.pop_clip();
+    }
     s.push_clip(RECT{m_rect.left, m_rect.top, right, m_rect.bottom});
     // the column header
     const RECT hr{m_rect.left, m_rect.top, right, m_rect.top + list_header_h};

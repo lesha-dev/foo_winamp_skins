@@ -153,7 +153,7 @@ def diff_points(a, b, rects=(), threshold=24):
             counted += 1
             if x >= aw or y >= ah or x >= bw or y >= bh:  # against transparent (premultiplied: all zero)
                 q = ap[(y * aw + x) * 4:(y * aw + x) * 4 + 4] if x < aw and y < ah else bp[(y * bw + x) * 4:(y * bw + x) * 4 + 4]
-                if max(q) > threshold:
+                if q and max(q) > threshold:  # outside both images: nothing either side
                     pts.append((x, y))
                 continue
             i, j = (y * aw + x) * 4, (y * bw + x) * 4

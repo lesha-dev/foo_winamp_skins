@@ -26,6 +26,7 @@
 #include <set>
 #include "modern/objects.h"
 #include "modern/engine.h"
+#include "modern/list_colors.h"
 
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -145,6 +146,38 @@ bool write_png(const Surface& s, const std::wstring& path, bool keep_alpha = fal
     fr->Commit();
     enc->Commit();
     return true;
+}
+
+// What the real UI shows in a layout's playlist holders (modern_ui: our playlist list, filled with the skin's playlist
+// background; under it, or in the frame's status bar, Winamp's command buttons), as far as a harness can: the list
+// area filled, the bar strip filled only where the skin leaves it transparent. No rows (idle), no buttons.
+void paint_playlist_standin(Group& root, Engine& e, Surface& s) {
+    std::vector<GuiObject*> holders;
+    GuiObject* status = nullptr;
+    std::function<void(Group&)> walk = [&](Group& g) {
+        for (const auto& c : g.children) {
+            if (c->is_a(cls::LayoutStatus) && !status && to_lower(c->get_param("includeonly")).find("{system}") == std::string::npos) status = c.get();
+            if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+            else if (c->is_a(cls::WindowHolder)) {
+                const std::string ref = to_lower(c->get_param("param") + ";" + c->get_param("hold") + ";" + c->get_param("component"));
+                if (ref.find("45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d") != std::string::npos || ref.find("guid:pl") != std::string::npos) holders.push_back(c.get());
+            }
+        }
+    };
+    walk(root);
+    if (holders.empty()) return;
+    const COLORREF bg = playlist_colors(e.skin()).background;
+    const uint32_t fill = premul(255, GetRValue(bg), GetGValue(bg), GetBValue(bg));
+    const bool in_status = status && status->is_visible() && status->width() > 0 && status->height() > 0;
+    for (GuiObject* h : holders) {
+        if (!h->is_visible() || h->width() <= 0 || h->height() <= 0) continue;
+        const RECT r = h->rect();
+        RECT list = r;
+        if (!in_status && h->tag != "playlisteditor") list.bottom = std::max(list.top, list.bottom - 16); // bar_h
+        s.fill(list, fill);
+        if (list.bottom < r.bottom) s.fill_under(RECT{r.left, list.bottom, r.right, r.bottom}, fill);
+        if (in_status && status->rect().top > r.bottom) s.fill_under(RECT{r.left, r.bottom, r.right, status->rect().top}, fill);
+    }
 }
 
 void run_for(Engine& e, double seconds, bool simulated = false) {
@@ -726,6 +759,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 Surface wa, ours;
                 if (!read_png(c->png, wa) || !m->current) continue;
                 e.render(*m->current, ours);
+                paint_playlist_standin(*m->current, e, ours);
                 const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(m->id) + L".png");
                 // A stand-in frame: Winamp's playlist or library content isn't drawn here (the UI hosts
                 // foobar2000's), so it's listed for its frame and title but kept out of the totals.
@@ -763,6 +797,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 // as long as the capture tools wait after the click (Neptune's shade shows "Volume:" for a second)
                 run_for(e, std::max(100, plan_mode_settle_ms(cap_dir + L"\\plan.txt", name, f[0], f[1])) / 1000.0, true);
                 e.render(*l, ours);
+                paint_playlist_standin(*l, e, ours);
                 const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(m->id + "_" + f[1]) + L".png");
                 record(m->id + ":" + f[1], cap_dir + L"\\" + widen(f[2]), ours, false, share);
                 rendered.insert(m->id + ":" + f[1]);
@@ -813,6 +848,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     run_for(e, 0.1, true);
                     Surface ours;
                     e.render(*l, ours);
+                    paint_playlist_standin(*l, e, ours);
                     record(c->id + ":" + l->id, L"", ours, false, 0);
                     rendered.insert(c->id + ":" + l->id);
                 }

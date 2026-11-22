@@ -15,6 +15,7 @@
     <ClCompile Include="src\modern\methods.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\objects.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\script.cpp"><Filter>Source Files\modern</Filter></ClCompile>
+    <ClCompile Include="src\modern\list_colors.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\skin_data.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\surface.cpp"><Filter>Source Files\modern</Filter></ClCompile>
     <ClCompile Include="src\modern\freetype_text.cpp"><Filter>Source Files\modern</Filter></ClCompile>
@@ -88,6 +89,7 @@
     <ClInclude Include="src\modern\objects.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\script.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\script_object.h"><Filter>Source Files\modern</Filter></ClInclude>
+    <ClInclude Include="src\modern\list_colors.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\skin_data.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\surface.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\xml.h"><Filter>Source Files\modern</Filter></ClInclude>

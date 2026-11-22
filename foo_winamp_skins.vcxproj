@@ -131,6 +131,7 @@ exit /b 0</Command>
     <ClInclude Include="src\modern\objects.h" />
     <ClInclude Include="src\modern\script.h" />
     <ClInclude Include="src\modern\script_object.h" />
+    <ClInclude Include="src\modern\list_colors.h" />
     <ClInclude Include="src\modern\skin_data.h" />
     <ClInclude Include="src\modern\surface.h" />
     <ClInclude Include="src\modern\xml.h" />
@@ -178,6 +179,7 @@ exit /b 0</Command>
     <ClCompile Include="src\modern\methods.cpp" />
     <ClCompile Include="src\modern\objects.cpp" />
     <ClCompile Include="src\modern\script.cpp" />
+    <ClCompile Include="src\modern\list_colors.cpp" />
     <ClCompile Include="src\modern\skin_data.cpp" />
     <ClCompile Include="src\modern\surface.cpp" />
     <ClCompile Include="src\modern\freetype_text.cpp" />
