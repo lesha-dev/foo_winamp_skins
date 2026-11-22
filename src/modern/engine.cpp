@@ -769,6 +769,25 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
             if (!b || std::find(chain.begin(), chain.end(), b) != chain.end()) break;
             chain.push_back(b);
         }
+        // A skin's own standard frame group still takes the attributes of Winamp's built-in one of that id
+        // (SkinParser::parseGroup: inherit_params defaults to 1, the earlier groupdef's params first, even with
+        // inherit_content="0"): sysregion="1" and background="wasabi.frame.basetexture", which shows wherever the
+        // frame's parts leave a gap. Without the skin's own texture that's Winamp's system skin art: ours instead.
+        const std::string root = to_lower(chain.back()->get("id"));
+        if ((root == "wasabi.standardframe.statusbar" || root == "wasabi.standardframe.nostatusbar" || root == "wasabi.standardframe.modal" ||
+             root == "wasabi.standardframe.static") &&
+            chain.back()->get("inherit_params") != "0") {
+            g.set_param("sysregion", "1");
+            const char* tex = nullptr;
+            for (const char* t : {"wasabi.frame.basetexture", "component.basetexture"})
+                if (!tex && m_skin->bitmap(t)) tex = t;
+            if (tex) {
+                g.set_param("background", tex);
+            } else if (BitmapRef own = frame_background()) {
+                g.background_bmp = own;
+                g.draw_background = true;
+            }
+        }
         for (auto it = chain.rbegin(); it != chain.rend(); ++it)
             for (const auto& [k, v] : (*it)->attrs)
                 if (k != "id" && k != "xuitag" && k != "inherit_group") g.set_param(k, v);
