@@ -122,6 +122,8 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
   difference (red: differing pixels, blue: masked, magenta: outside one image), each labelled, to
   `..\skintest\runs\diffs\[<skin>]_<window>_<src>_<dst>.png` (src `engine`: the harness render, or `fb2k-x64`/`fb2k-x86`; dst `golden` or `winamp`); a window that doesn't differ has none (old sheets of the
   checked skins and gates are removed first).
+  Modern skins' playlists, never checked against Winamp, still get their sheet against Winamp's playlist in
+  `runs/diffs/playlists` (same names), for a look.
 - On a failure: `show <skin>`; fix it, or `accept <skin> --gate <gate>` when the change is intended.
 - A newly supported skin: `add <skin>`, review its numbers and `show` crops, `accept <skin>`. If its
   foobar2000 captures change between runs, `stabilize <skin>`, then `fb2k both <skin>` and `accept`.

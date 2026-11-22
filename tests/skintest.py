@@ -49,6 +49,8 @@ FB2K_GOLDENS = DATA / 'fb2k_goldens'
 RUNS = DATA / 'runs'
 LAST = RUNS / 'last.json'
 DIFFS = RUNS / 'diffs'  # [<skin>]_<window>_<src>_<dst>.png: current | reference | difference, only where they differ
+PLAYLIST_DIFFS = DIFFS / 'playlists'  # the same for modern skins' playlists against Winamp's: not checked, for a look
+PLAYLIST_SHEETS = []  # the ones this run wrote
 
 IS_WIN = os.name == 'nt'
 GATES = ('golden', 'winamp', 'batch', 'fb2k')
@@ -279,6 +281,8 @@ class Results:
         sheets = sum(1 for i in self.items if i.get('sheet'))
         if sheets:
             print(f'{sheets} difference sheets (current | reference | difference): {DIFFS}')
+        if PLAYLIST_SHEETS:
+            print(f'{len(PLAYLIST_SHEETS)} playlist difference sheets (not checked): {PLAYLIST_DIFFS}')
         print(f"skintest: {skins} skins, {len(self.items)} checks: {n['pass']} passed, {n['fail']} failed, {n['new']} new, {n['info']} info"
               f"{f', {pend} of them for pending skins (not counted)' if pend else ''} - {verdict} in {time.time() - started:.1f} s")
         return 1 if bad else 0
@@ -362,9 +366,25 @@ def clear_sheets(skin, gates):
     if not DIFFS.exists():
         return
     ends = tuple('_{}_{}.png'.format(*sheet_sources(g)) for g in gates)
-    for f in DIFFS.iterdir():
-        if f.name.startswith(f'[{skin}]_') and f.name.endswith(ends):
-            f.unlink()
+    for d in (DIFFS, PLAYLIST_DIFFS):
+        if d.exists():
+            for f in d.iterdir():
+                if f.name.startswith(f'[{skin}]_') and f.name.endswith(ends):
+                    f.unlink()
+
+
+def playlist_sheet(skin, gate, key, png, wa_png, rects):
+    """A modern skin's playlist against Winamp's: never checked (foobar2000's playlist differs by design), but its
+    difference sheet goes to diffs/playlists, for a look."""
+    a, b = pngimg.load(wa_png), pngimg.load(png)
+    pts, counted = pngimg.diff_points(a, b, rects)
+    if not pts:
+        return
+    p = PLAYLIST_DIFFS / sheet_path(skin, gate, key).name
+    PLAYLIST_DIFFS.mkdir(parents=True, exist_ok=True)
+    share = f' ({100.0 * len(pts) / counted:.2f}%)' if counted else ''
+    pngimg.save(p, *pngimg.sheet(b, a, [sheet_sources(gate)[0], 'Winamp', f'difference: {len(pts)} px{share}'], rects, pts=pts))
+    PLAYLIST_SHEETS.append(p)
 
 
 def diff_sheet(skin, gate, key, cur, ref, what, rects=(), pts=None, counted=None):
@@ -886,7 +906,11 @@ def fb2k_checks(res, m, skins, arch):
             golden_check(res, skin, gate + ':golden', key, png, golden, rects, tol,
                          sheet=not as_idle(key, png, golden, gdir / (fname(key[len('tracks:'):]) + '.png'), rects), arch=arch)
             if m.kind(skin) == 'modern' and is_playlist(key, title):
-                continue  # modern playlists: compared with their own accepted capture only
+                # modern playlists: compared with their own accepted capture only; their sheet against Winamp's
+                # playlist goes to diffs/playlists (not a check)
+                if wa.get(key) and not as_idle(key, png, wa[key], wa.get(key[len('tracks:'):]), rects):
+                    playlist_sheet(skin, gate + ':winamp', key, png, wa[key], rects + winamp_only_masks(skin, key, wa[key]))
+                continue
             if key in wa and wa[key]:
                 rects = rects + winamp_only_masks(skin, key, wa[key])  # web pages (Winamp's IE, our link), Thinger icons
                 a, b = pngimg.load(wa[key]), pngimg.load(png)
