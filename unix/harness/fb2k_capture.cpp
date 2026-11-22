@@ -21,7 +21,10 @@
 // --tracks: the tracks state, "/skintest_tracks:<folder>" (the foo_skintest component in the profile: four tracks,
 // the third paused at 0:05 or the plan's "#tracks_pos", the first selected, the second focused), every window
 // saved as T<NN>_*.png and listed in tracks.txt. In the running foobar2000 when no mode capture changed a window
-// there ("/winamp_skin_vis:off" and the tracks forwarded to it), else in one more start from --tracks-profile.
+// there (the visualizer turned off and the tracks forwarded to it), else in one more start: from the profile, the
+// visualizer turned off by the plan's "#vis_off" clicks (as winamp_capture), or from --tracks-profile (the
+// visualizer saved off) for skins without them. The visualizer off in the running foobar2000: those clicks too, else
+// "/winamp_skin_vis:off".
 // A running foobar2000 from <fb2k_dir> is closed first; others are left alone.
 
 #include "capture_util.h"
@@ -212,6 +215,7 @@ void clock_then_wait(const fs::path& fb2k, int at, int wait_ms) {
 }
 
 std::map<std::wstring, int> g_settle_tracks; // "#settle_tracks": the wait after the tracks state is set up
+std::map<std::wstring, std::vector<PlanStep>> g_vis_off; // "#vis_off": the clicks that turn the visualizer off
 std::map<std::wstring, int> g_tracks_pos;    // "#tracks_pos": where the tracks state is paused (ms; else 0:05)
 
 // A fresh profile from the template, foobar2000 started with the skin; after the component says the skin is
@@ -496,10 +500,33 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
         const auto tp = g_tracks_pos.find(skin.stem().wstring());
         const std::wstring pos_arg = tp != g_tracks_pos.end() ? L" \"/skintest_pos:" + std::to_wstring(tp->second) + L"\"" : L"";
         const std::wstring tracks_arg = pos_arg + L" \"/skintest_tracks:" + g_tracks + L"\"";
+        // the visualizer off by the plan's clicks, as winamp_capture (a skin's own mode gives way only to a change at
+        // run time), from the start state
+        const auto vo = g_vis_off.find(skin.stem().wstring());
+        auto vis_off_clicks = [&] {
+            const auto st0 = g_settle.find(skin.stem().wstring());
+            Sleep(static_cast<DWORD>(vis_off_extra_ms(st0 != g_settle.end() ? st0->second : wait_ms)));
+            for (const PlanStep& st : vo->second) {
+                HWND w = find_window(l->pi.dwProcessId, st.id, st.name);
+                if (!w) {
+                    fprintf(stderr, "%s: no window %s (visualizer off)\n", utf8(skin.filename().wstring()).c_str(), utf8(st.name).c_str());
+                    break;
+                }
+                post_click(w, st);
+                clock_then_wait(fb2k, -1, st.settle_ms);
+            }
+        };
         if (dirty.empty() && l && l->pi.hProcess && WaitForSingleObject(l->pi.hProcess, 0) == WAIT_TIMEOUT) {
             // the running foobar2000 still shows the start (no mode changed a window): the visualizer off, as the
             // tracks profile has it, and the tracks added to it; no second start
-            forward(fb2k, L" /winamp_skin_vis:off");
+            if (vo != g_vis_off.end()) vis_off_clicks();
+            else forward(fb2k, L" /winamp_skin_vis:off");
+            forward(fb2k, tracks_arg);
+        } else if (vo != g_vis_off.end()) {
+            l = std::make_unique<Launched>();
+            if (!launch(fb2k, tmpl, skin, wait_ms, *l, L"", L"tracks")) return false;
+            ++launches;
+            vis_off_clicks();
             forward(fb2k, tracks_arg);
         } else {
             l = std::make_unique<Launched>();
@@ -558,6 +585,7 @@ int wmain(int argc, wchar_t** argv) {
             g_settle = read_settle(argv[i]);
             g_settle_tracks = read_settle(argv[i], "#settle_tracks");
             g_tracks_pos = read_settle(argv[i], "#tracks_pos");
+            g_vis_off = read_vis_off(argv[i]);
             std::ifstream pl{fs::path(argv[i])};
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();

@@ -599,10 +599,11 @@ void register_widgets() {
     register_method(cls::AnimatedLayer, "play", FN {
         UNUSED;
         auto& l = static_cast<AnimatedLayer&>(self);
-        // AnimatedLayer::play: gotoFrame(startframe), its timer started, onPlay
+        // AnimatedLayer::play: gotoFrame(startframe), its timer started unless it runs already (startTimer:
+        // timerset), onPlay
         l.frame = l.start_frame;
+        if (!l.playing) l.next_tick = -1;
         l.playing = true;
-        l.next_tick = -1;
         l.fire("onplay");
         return none();
     });

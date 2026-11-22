@@ -705,7 +705,8 @@ def open_all_template(template, dest, m, skins, sa_mode='1'):
     shutil.rmtree(dest, ignore_errors=True)
     shutil.copytree(template, dest)
     # the visualizer, as winamp_capture sets Wasabi's "Spectrum analyzer mode" (modern_ui.cpp cfg_sa_mode): the
-    # spectrum without tracks ('1'), off with them ('0')
+    # spectrum without tracks ('1'), off with them ('0'; skins with the plan's "#vis_off" clicks start from the
+    # start's template instead and are clicked off: fb2k_capture)
     store = {'sa_mode': sa_mode}
     for s in skins:
         pf = CAPTURES / s / 'plan.txt'
@@ -817,7 +818,7 @@ def fb2k_capture(m, skins, arch, out, clear=True):
             pf = CAPTURES / s / 'plan.txt'
             if pf.exists():
                 lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines()
-                          if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t', '#settle_tracks\t', '#tracks_pos\t')))]
+                          if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t', '#settle_tracks\t', '#tracks_pos\t', '#vis_off\t')))]
             stem = Path(m.get(s, 'file')).stem
             lines += [f'#clock\t{stem}\t{state}\t{at}' for state, at in capture_times(CAPTURES / s).items()]
         plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
@@ -1130,8 +1131,14 @@ def cmd_show(args):
             print(f"{i['gate']} {i['key']}: {i['msg'] or i['state']} (no images)")
             continue
         a, b = pngimg.load(ref), pngimg.load(img)
-        gate = 'fb2k' if i['gate'].startswith('fb2k') else 'winamp'
-        rects = fb2k_masks(m, args.skin, i['key']) if gate == 'fb2k' else m.masks(args.skin, gate, i['key'])
+        # the masks the check used
+        g, key = i['gate'], i['key']
+        if g.startswith('fb2k'):
+            rects = fb2k_masks(m, args.skin, key) + (winamp_only_masks(args.skin, key, ref) if g.endswith('winamp') else [])
+        elif g == 'golden':
+            rects = m.masks(args.skin, 'golden', key)
+        else:
+            rects = m.masks(args.skin, 'winamp', key) + animated_masks(args.skin).get(key, []) + winamp_only_masks(args.skin, key, ref)
         _, _, boxes = pngimg.diff(a, b, rects)
         what = 'golden' if i['gate'].endswith('golden') else 'Winamp'
         print(f"{i['gate']} {i['key']}: {i['msg']}")

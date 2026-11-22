@@ -340,6 +340,34 @@ inline std::map<std::wstring, int> read_settle(const std::wstring& path, const s
     return out;
 }
 
+// steps "id|name|kind|x|y|target id|target name|settle ms" joined by ";"
+inline std::vector<PlanStep> parse_steps(const std::wstring& s) {
+    std::vector<PlanStep> out;
+    for (const std::wstring& st : split_w(s, L';')) {
+        const std::vector<std::wstring> p = split_w(st, L'|');
+        if (p.size() < 5) continue;
+        out.push_back({p[0], p[1], p[2], p.size() > 5 ? p[5] : L"", p.size() > 6 ? p[6] : L"", _wtoi(p[3].c_str()), _wtoi(p[4].c_str()),
+                       p.size() > 7 && _wtoi(p[7].c_str()) > 0 ? _wtoi(p[7].c_str()) : 100});
+    }
+    return out;
+}
+
+// The plan's "#vis_off<TAB>skin<TAB>steps" lines: the clicks that turn the skin's visualizer off, replayed before
+// the tracks state is set up (Winamp and foobar2000 then start it with the visualizer on, as the start state).
+// Skins without one start the tracks state with it off.
+inline std::map<std::wstring, std::vector<PlanStep>> read_vis_off(const std::wstring& path) {
+    std::map<std::wstring, std::vector<PlanStep>> out;
+    std::ifstream in(path, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("#vis_off\t", 0) != 0) continue;
+        const std::vector<std::wstring> f = split_w(widen(line), L'\t');
+        if (f.size() >= 3)
+            if (std::vector<PlanStep> s = parse_steps(f[2]); !s.empty()) out[f[1]] = std::move(s);
+    }
+    return out;
+}
+
 inline std::map<std::wstring, std::vector<PlanEntry>> read_plan(const std::wstring& path) {
     std::map<std::wstring, std::vector<PlanEntry>> plan;
     std::ifstream in(path, std::ios::binary);
@@ -348,14 +376,7 @@ inline std::map<std::wstring, std::vector<PlanEntry>> read_plan(const std::wstri
         if (line.empty() || line[0] == '#') continue;
         const std::vector<std::wstring> f = split_w(widen(line), L'\t');
         if (f.size() < 5) continue;
-        PlanEntry e{f[1], f[2], f[3], {}};
-        for (const std::wstring& st : split_w(f[4], L';')) {
-            const std::vector<std::wstring> p = split_w(st, L'|');
-            if (p.size() < 5) continue;
-            e.steps.push_back({p[0], p[1], p[2], p.size() > 5 ? p[5] : L"", p.size() > 6 ? p[6] : L"", _wtoi(p[3].c_str()), _wtoi(p[4].c_str()),
-                               p.size() > 7 && _wtoi(p[7].c_str()) > 0 ? _wtoi(p[7].c_str()) : 100});
-        }
-        plan[f[0]].push_back(std::move(e));
+        plan[f[0]].push_back(PlanEntry{f[1], f[2], f[3], parse_steps(f[4])});
     }
     return plan;
 }
@@ -474,3 +495,9 @@ template <class F> void settle(DWORD pid, F is_ours, int min_ms, int quiet_ms, i
         Sleep(50);
     }
 }
+
+// More wait before the plan's "#vis_off" clicks, on top of the start wait: in real time a long start (an intro
+// animation that a script then fades out and hides, The_ATL's spinner) ends later than the harness measures
+// (Wasabi's timers run late, the animation starts after the window shows), and while it still covers the
+// visualizer, the click goes to it (a Layer takes clicks over its whole rect).
+inline int vis_off_extra_ms(int start_wait_ms) { return start_wait_ms / 5; }

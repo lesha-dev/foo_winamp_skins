@@ -194,6 +194,7 @@ static std::map<std::wstring, std::vector<PlanEntry>> g_plan; // by skin file st
 static std::set<std::wstring> g_about; // the plan's "#about<TAB>skin" lines: skins declaring skin.about.group
 static std::map<std::wstring, int> g_settle; // the plan's "#settle" lines: the wait after the start, by skin stem
 static std::map<std::wstring, int> g_settle_tracks; // "#settle_tracks": the wait after the tracks state is set up
+static std::map<std::wstring, std::vector<PlanStep>> g_vis_off; // "#vis_off": the clicks that turn the visualizer off
 static std::map<std::wstring, int> g_tracks_pos;    // "#tracks_pos": where the tracks state is paused (ms; else 0:05)
 
 // Added to the plan's waits (after the start and after a click): they're the harness's simulated time, Winamp runs
@@ -521,10 +522,21 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     std::sort(files.begin(), files.end());
     if (files.size() < 4) { fwprintf(stderr, L"fewer than 4 .mp3 files in %ls\n", g_tracks.c_str()); return; }
     files.resize(4);
+    // the visualizer off: by the plan's clicks where it has them (started on, as the start state: a skin's own
+    // mode, mode="1" or a script's, gives way only to a change at run time), else started off
+    const auto vo = g_vis_off.find(skin_src.stem().wstring());
     PROCESS_INFORMATION pi;
-    if (!launch(winamp, skin_src, wait_ms, pi, true)) return;
+    if (!launch(winamp, skin_src, wait_ms, pi, vo == g_vis_off.end())) return;
     HWND main = winamp_main(pi.dwProcessId);
     if (!main) { quit(pi); return; }
+    if (vo != g_vis_off.end()) Sleep(static_cast<DWORD>(vis_off_extra_ms(start_wait(skin_src, wait_ms))));
+    if (vo != g_vis_off.end())
+        for (const PlanStep& st : vo->second) {
+            HWND w = find_window(pi.dwProcessId, st.id, st.name);
+            if (!w) { fwprintf(stderr, L"%ls: no window for %ls (visualizer off)\n", skin_src.filename().c_str(), st.name.c_str()); break; }
+            post_click(w, st);
+            Sleep(static_cast<DWORD>(st.settle_ms + kRealTimeMargin));
+        }
     // four tracks, the third playing, paused (straight away: barely a sound) at 0:05
     SendMessageW(main, WM_USER, 0, 101); // IPC_DELETE
     for (const auto& f : files) {
@@ -813,6 +825,7 @@ int wmain(int argc, wchar_t** argv) {
             g_settle = read_settle(argv[i]);
             g_settle_tracks = read_settle(argv[i], "#settle_tracks");
             g_tracks_pos = read_settle(argv[i], "#tracks_pos");
+            g_vis_off = read_vis_off(argv[i]);
             std::ifstream pl{fs::path(argv[i])};
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();

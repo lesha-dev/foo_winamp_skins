@@ -106,6 +106,8 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
         // SkinParser::parseRegionOp: or, and, sub, sub2, else a number
         const std::string k = to_lower(trim(v));
         const int r = k == "or" ? 1 : k == "and" ? 2 : k == "sub" ? -1 : k == "sub2" ? -2 : parse_int(v, 1);
+        // Layer::setRegionOp: a layer given a region op is clicked by its image's shape, no longer its rect
+        if (!regionop && r && dynamic_cast<Layer*>(this)) rectrgn = false;
         sysregion_off = r == 0;
         region_subtract = r < 0;
         regionop = r;
@@ -781,7 +783,8 @@ void Layer::paint(Surface& s, int a) {
 
 bool Layer::hit(POINT p) const {
     if (!GuiObject::hit(p)) return false;
-    // move="1" doesn't make transparent pixels solid: as in Wasabi, the image's shape takes the click.
+    // Wasabi's Layer takes clicks over its whole rect (setRectRgn(1)), transparent pixels too, unless it has a
+    // region op or rectrgn="0" (BaseWnd::ptInRegion): then its image's shape.
     if (rectrgn || !resize_mode.empty() || !image) return true;
     return (pixel_at(p) >> 24) != 0;
 }

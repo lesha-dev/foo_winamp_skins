@@ -121,6 +121,12 @@ public:
     bool cfg_known(const std::string& key);
     bool cfg_get(const std::string& key, int& value);
     void cfg_set(const std::string& key, int value);
+    // A Vis clicked to its next mode: stored as the global mode without the other Vis objects following (SAWnd);
+    // a change from elsewhere (our menus, preferences) still reaches them all.
+    void set_sa_mode_from_vis(int mode) {
+        m_sa_mode_seen = mode;
+        cfg_set(cfg_sa_mode, mode);
+    }
     void sync_cfg_objects(); // buttons and checkboxes show their cfgattrib values
 
     // Builds an object (and its subtree) from XML into `parent`. Null for unknown tags.

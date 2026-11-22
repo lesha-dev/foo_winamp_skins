@@ -66,7 +66,7 @@ public:
     std::wstring tooltip;
     std::string cursor; // cursor element id or a Windows IDC_* name
     std::string resize_mode; // layer resize="bottomright"...: drag resizes the layout
-    bool rectrgn = false;
+    bool rectrgn = false; // clicked over its whole rect (Wasabi's rectrgn; Layer: on until a region op)
     bool sysregion_off = false;
     bool region_subtract = false; // sysregion="-1"/"-2": its opaque pixels are cut out of the window
     int regionop = 0; // sysregion value as given (Wasabi's region op); 1: its shape adds to its parent group's
@@ -281,7 +281,7 @@ public:
 
 class Layer : public GuiObject {
 public:
-    using GuiObject::GuiObject;
+    Layer(Engine* e, ClassId c, Group* parent) : GuiObject(e, c, parent) { rectrgn = true; } // Layer::Layer: setRectRgn(1)
     std::string image_id;
     BitmapRef image;
     bool tile = false;

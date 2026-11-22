@@ -787,12 +787,13 @@ bool Vis::apply_param(const std::string& n, const std::string& v) {
 
 bool Vis::on_mouse_down(POINT p, MouseButton b) {
     GuiObject::on_mouse_down(p, b);
-    // As Wasabi: unless the script handled the press, the next mode, stored as the global one (which
-    // every Vis then follows).
+    // As Wasabi: unless the script handled the press, the next mode, stored as the global one. The other Vis
+    // objects keep theirs: SAWnd::viewer_onEvent compares the changed attribute's name (wide) as a narrow
+    // string, so it never matches; only a Vis made later starts with it.
     if (b == MouseButton::left && m_engine && !m_engine->last_fire_handled) {
         mode = mode + 1 > 2 ? 0 : mode + 1;
         invalidate();
-        m_engine->cfg_set(cfg_sa_mode, mode);
+        m_engine->set_sa_mode_from_vis(mode);
     }
     return true;
 }

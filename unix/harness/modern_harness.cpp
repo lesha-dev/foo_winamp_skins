@@ -96,7 +96,9 @@ public:
         return true;
     }
     void set_cfg_attrib(const std::string& key, int v) override {
-        if (key == cfg_sa_mode) sa_mode = v;
+        if (key != cfg_sa_mode || sa_mode == v) return;
+        sa_mode = v;
+        if (engine) engine->sync_cfg_objects(); // every Vis follows, as in the real UI
     }
     void log(const std::string& m) override { log_lines.push_back(m); }
     // SWITCH and TOGGLE as the real UI does them (the rest are player actions: ignored)
@@ -659,6 +661,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
         host.work_area = work_area;
         try {
             Engine e(host, SkinData::load(skin));
+            host.engine = &e;
             e.use_simulated_clock();
             // the time of day Winamp's screenshot shows after the settle wait (its "t=" in windows.txt)
             if (const int at = capture_time_ms(cap_dir); at >= 0)
@@ -896,6 +899,8 @@ void each_object(Group& g, const std::function<void(GuiObject*)>& f) {
 // stretches with a resized window), "#bucket<TAB>..." in the same form for each component bucket (the Thinger:
 // Winamp's plug-in icons, ours foobar2000's windows) and "#about<TAB>skin" when
 // the skin declares skin.about.group.
+// "#vis_off<TAB>skin<TAB>steps": the clicks (steps as above) that turn the visualizer off, replayed before the
+// tracks state is set up (no line: it starts with the visualizer off instead).
 // Waits: "#settle<TAB>skin<TAB>ms" after the start, "#settle_tracks<TAB>skin<TAB>ms" after the tracks state is
 // set up, and each step's 8th field after that click: how long the capture tools wait before capturing
 // (settle_wait).
@@ -925,8 +930,8 @@ std::vector<RECT> looping_rects(Layout& l) {
 // Simulated ms from now until the shown windows stop changing (which windows, their layouts and pixels; looping
 // animations left out), looked at every 100 ms over horizon_ms; -1 when they still change in its last second
 // (an endless animation: a clock, a script's timer).
-int quiet_after(Engine& e, int horizon_ms = 10000, bool* low_res_last = nullptr) {
-    auto snapshot = [&] {
+// A hash of the shown windows (which windows, their layouts and pixels; looping animations left out).
+uint64_t windows_hash(Engine& e) {
         uint64_t h = 1469598103934665603ull;
         auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
         for (const auto& c : e.containers()) {
@@ -943,7 +948,10 @@ int quiet_after(Engine& e, int horizon_ms = 10000, bool* low_res_last = nullptr)
             for (size_t i = 0, n = size_t(s.width()) * s.height(); i < n; ++i) mix(px[i]);
         }
         return h;
-    };
+}
+
+int quiet_after(Engine& e, int horizon_ms = 10000, bool* low_res_last = nullptr) {
+    auto snapshot = [&] { return windows_hash(e); };
     uint64_t prev = snapshot();
     int last = 0;
     bool lr_last = false;
@@ -1015,6 +1023,49 @@ struct Probe {
         }
         return true;
     }
+    // The visualizers' areas (container id, rect) in the tracks state reached after the steps (from a settled
+    // start; as settle_tracks). Bare: no steps but as much time (a ticker crossing the areas has scrolled as far)
+    // and every Vis hidden: what the areas show with no visualizer at all.
+    std::vector<uint32_t> area_pixels(const std::wstring& path, const std::vector<PlanStep>& steps, const std::vector<std::pair<std::string, RECT>>& areas, bool bare) {
+        double until = 0;
+        if (bare) {
+            Probe timed;
+            timed.area_pixels(path, steps, {}, false);
+            until = timed.m_steps_done_at;
+        }
+        start(path);
+        settle_wait(*e);
+        for (const PlanStep& st : bare ? std::vector<PlanStep>{} : steps) {
+            if (!step(st)) return {};
+            settle_wait(*e);
+        }
+        if (bare && e->now() < until) run_for(*e, until - e->now(), true);
+        m_steps_done_at = e->now();
+        if (bare)
+            for (const auto& c : e->containers())
+                if (c->current) each_object(*c->current, [&](GuiObject* o) {
+                    if (dynamic_cast<Vis*>(o)) o->visible = false;
+                });
+        host.idle = false;
+        host.status = 1;
+        host.vu = 150;
+        e->on_play_status_changed();
+        run_for(*e, 0.3, true);
+        host.status = -1;
+        host.vu = 80;
+        e->on_play_status_changed();
+        settle_wait(*e);
+        std::vector<uint32_t> v;
+        for (const auto& [id, r] : areas) {
+            Container* c = e->find_container(id);
+            if (!c || !c->visible || !c->current) continue;
+            Surface srf;
+            e->render(*c->current, srf);
+            for (int y = std::max(0, int(r.top)); y < std::min(srf.height(), int(r.bottom)); ++y)
+                for (int x = std::max(0, int(r.left)); x < std::min(srf.width(), int(r.right)); ++x) v.push_back(srf.data()[size_t(y) * srf.width() + x]);
+        }
+        return v;
+    }
     // settle_wait after the start (first) and after each step, in a fresh engine.
     std::vector<int> settle(const std::wstring& path, const std::vector<PlanStep>& steps) {
         start(path);
@@ -1025,13 +1076,75 @@ struct Probe {
         }
         return out;
     }
+    // The clicks that turn the visualizer off, as a user would, from a settled start: the capture tools replay them
+    // before setting up the tracks state, in Winamp and foobar2000 alike. A click on a Vis moves every Vis to its
+    // next mode (Wasabi's SAWnd: the global "Spectrum analyzer mode"), and only a change of that mode at run time
+    // reaches a Vis with its own (mode="1" in the XML, a script's setMode): a start with the mode set to off
+    // leaves those on in Winamp. Scripts that handle the click (-Flo-'s own modes) run as they do there. Each
+    // step's wait: settle_wait after it. False when 12 clicks don't turn every Vis off, or a click changes a
+    // window, or nothing shown is on (none to click: Juke_Box_1950's appears later): the tools then start the
+    // tracks state with the visualizer off instead.
+    bool vis_off(const std::wstring& path, std::vector<PlanStep>& out) {
+        start(path);
+        settle_wait(*e);
+        const auto before = state();
+        auto shown_vis = [&](bool on_only) {
+            std::vector<std::pair<Container*, Vis*>> v;
+            for (const auto& c : e->containers()) {
+                if (c->dynamic || !c->visible || !c->current) continue;
+                each_object(*c->current, [&](GuiObject* o) {
+                    // shown only: each Vis keeps its own mode (SAWnd), so a hidden one (a closed panel's) stays as it is
+                    if (auto* vis = dynamic_cast<Vis*>(o); vis && vis->is_visible() && (!on_only || vis->mode != 0)) v.push_back({c.get(), vis});
+                });
+            }
+            return v;
+        };
+        PlanStep last;
+        std::vector<std::pair<std::string, RECT>> areas; // where the visualizers were on at the start
+        for (const auto& [c, vis] : shown_vis(true)) areas.push_back({c->id, vis->rect()});
+        for (int n = 0; n <= 12; ++n) {
+            const auto on = shown_vis(true);
+            // no Vis on: off once the areas look as with no visualizer at all; while the clicks show something else
+            // there instead (-Flo-'s script cycles through animations before its "none"), the same click again
+            if (on.empty() && (n == 0 || Probe().area_pixels(path, out, areas, false) == Probe().area_pixels(path, out, areas, true))) return n > 0;
+            if (n == 12) break;
+            // a shown Vis, preferably one still on, clicked where it's on top (else at its middle: what's there gets the click)
+            std::vector<std::pair<Container*, Vis*>> order = on;
+            for (const auto& cv : shown_vis(false)) order.push_back(cv);
+            PlanStep st;
+            bool found = false;
+            for (const auto& [c, vis] : order) {
+                if (on.empty()) break;
+                if (!vis->is_visible()) continue;
+                POINT pt{};
+                if (!click_point(*c->current, vis, pt)) {
+                    const RECT r = vis->rect();
+                    pt = POINT{(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+                    if (!c->current->hit_child(pt)) continue;
+                }
+                st = PlanStep{c->id, narrow(c->name), "click", "", "", pt};
+                found = true;
+                break;
+            }
+            if (!found && on.empty()) {
+                st = last;
+                found = true;
+            }
+            if (!found || !step(st)) return false;
+            last = st;
+            st.settle_ms = settle_wait(*e);
+            if (state() != before) return false;
+            out.push_back(st);
+        }
+        return false;
+    }
     // The tracks state as the capture tools set it up (a track played for 0.3 s, paused, moved to 0:05), from a
-    // settled start: settle_wait after it's reached. The VU meter has a level while playing and keeps one at the
+    // settled start (the visualizer turned off by vis_steps' clicks, else by its setting): settle_wait after it's reached. The VU meter has a level while playing and keeps one at the
     // paused position (Winamp's export_vu_get: the level decoded for the output time), so what scripts drive from
     // it (3Sat's speaker) and what starts with playback are waited for.
-    int settle_tracks(const std::wstring& path) {
-        settle(path, {});
-        host.sa_mode = 0; // the visualizer off in the tracks state, as the capture tools set it
+    int settle_tracks(const std::wstring& path, const std::vector<PlanStep>* vis_steps) {
+        settle(path, vis_steps ? *vis_steps : std::vector<PlanStep>{});
+        if (!vis_steps) e->cfg_set(cfg_sa_mode, 0); // the visualizer off in the tracks state (foobar2000: /winamp_skin_vis:off)
         host.idle = false;
         host.status = 1;
         host.pos_ms = 0;
@@ -1048,6 +1161,7 @@ struct Probe {
         e->on_seek();
         return settle_wait(*e);
     }
+    double m_steps_done_at = 0; // area_pixels: the engine time after its steps
     std::map<std::string, std::string> state() const { // container id -> current layout ("" hidden)
         std::map<std::string, std::string> s;
         for (const auto& c : e->containers())
@@ -1217,7 +1331,16 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
             }
             // how long after the start the windows settle (the capture tools wait that long)
             out << "#settle\t" << narrow(name) << '\t' << Probe().settle(path, {})[0] << "\r\n";
-            out << "#settle_tracks\t" << narrow(name) << '\t' << Probe().settle_tracks(path) << "\r\n";
+            // the clicks that turn the visualizer off before the tracks state ("#vis_off<TAB>skin<TAB>steps", steps
+            // as above); no line: the tools start the tracks state with it off instead
+            std::vector<PlanStep> vis_steps;
+            const bool vis_ok = Probe().vis_off(path, vis_steps);
+            if (vis_ok) {
+                std::string txt;
+                for (const auto& x : vis_steps) txt += (txt.empty() ? "" : ";") + x.text();
+                out << "#vis_off\t" << narrow(name) << '\t' << txt << "\r\n";
+            }
+            out << "#settle_tracks\t" << narrow(name) << '\t' << Probe().settle_tracks(path, vis_ok ? &vis_steps : nullptr) << "\r\n";
             // the skin's about page (skin.about.group): captured in Preferences only when declared
             {
                 Surface about;
