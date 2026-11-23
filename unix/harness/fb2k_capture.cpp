@@ -538,18 +538,38 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
         for (int i = 0; i < 100 && !ev; ++i)
             if (!(ev = OpenEventW(SYNCHRONIZE, FALSE, ev_name.c_str()))) Sleep(100);
         if (ev) {
-            WaitForSingleObject(ev, 10000);
+            WaitForSingleObject(ev, 10000); // set once paused and moved
             CloseHandle(ev);
-            const auto st = g_settle_tracks.find(skin.stem().wstring()); // the skin's settle time for this state
-            clock_then_wait(fb2k, clock_of(skin, L"tracks"), st != g_settle_tracks.end() ? st->second : wait_ms);
-            // classic skins: the paused time display caught shown (it blinks), as winamp_capture does
-            if (_wcsicmp(skin.extension().c_str(), L".wal") != 0)
+            const ULONGLONG t_pause = GetTickCount64();
+            const bool classic = _wcsicmp(skin.extension().c_str(), L".wal") != 0;
+            // modern skins: the skin's settle time for this state. Classic skins: the paused time display caught as it
+            // switches to shown (it blinks), watched straight away, as winamp_capture does
+            const auto st = g_settle_tracks.find(skin.stem().wstring());
+            if (!classic) clock_then_wait(fb2k, clock_of(skin, L"tracks"), st != g_settle_tracks.end() ? st->second : wait_ms);
+            if (classic)
                 for (const auto& f : windows_of(l->pi.dwProcessId))
                     if (class_of(f.hwnd) == L"foo_winamp_skins_main") {
-                        if (!wait_time_shown(f.hwnd)) fwprintf(stderr, L"  tracks: the time display didn't blink\n");
+                        const ULONGLONG t_watch = GetTickCount64() - t_pause;
+        std::string trace;
+        if (!wait_time_shown(f.hwnd, 4000, &trace)) fwprintf(stderr, L"  tracks: the time display didn't blink\n");
+                        printf("  tracks: time display shown %llu ms after the pause (watched from %llu:%s)\n", GetTickCount64() - t_pause, t_watch, trace.c_str());
                         break;
                     }
             capture_windows(l->pi, out, L"T", L"tracks.txt", tn, tsaved);
+            // classic skins: the playlist editor windowshaded in this state too, as winamp_capture does
+            if (HWND pe = classic ? find_window(l->pi.dwProcessId, L"pledit", L"Winamp Playlist Editor") : nullptr; pe && shade_window(pe)) {
+                RECT r;
+                GetWindowRect(pe, &r);
+                wchar_t name[200];
+                swprintf(name, 200, L"TM0_%ls_shade_%ldx%ld.png", sanitize(window_text(pe)).c_str(), r.right - r.left, r.bottom - r.top);
+                bool opaque = false;
+                if (capture_with_hosts(pe, r, windows_of(l->pi.dwProcessId), (out / name).wstring(), opaque)) {
+                    std::ofstream ml(out / L"modes.txt", std::ios::binary | std::ios::app);
+                    ml << "tracks:pledit\tshade\t" << utf8(name) << "\r\n";
+                }
+            } else if (classic) {
+                fwprintf(stderr, L"  tracks: the playlist editor didn't windowshade\n");
+            }
         } else {
             std::ifstream lg(fb2k / L"profile" / L"skintest.log");
             std::string steps, ln;

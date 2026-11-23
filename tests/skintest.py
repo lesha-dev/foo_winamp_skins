@@ -1009,11 +1009,12 @@ def winamp_capture(m, skins, wait):
         if r is None or r.returncode != 0:
             raise SetupError('modern_harness --modes failed')
         lines = plan.read_text(encoding='utf-8', errors='replace').splitlines()
-    for s in skins:  # classic: windowshade of the main window and equalizer (double-click on the title bar)
+    for s in skins:  # classic: windowshade of the main window, equalizer and playlist editor (double-click on the title bar)
         if m.kind(s) == 'classic':
             stem = Path(m.get(s, 'file')).stem
             lines += [f'{stem}\tmain\tmain\tshade\tmain|main|dblclick|100|5||',
                       f'{stem}\teq\tWinamp Equalizer\tshade\teq|Winamp Equalizer|dblclick|100|5||',
+                      f'{stem}\tpledit\tWinamp Playlist Editor\tshade\tpledit|Winamp Playlist Editor|dblclick|100|5||',
                       f'#tracks_pos\t{stem}\t{CLASSIC_TRACKS_POS_MS}']
     plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
     args = [winpath(WINAMP), winpath(CAPTURES), '--close-running', '--wait', str(wait), '--modes', winpath(plan), '--tracks', winpath(TRACKS)]

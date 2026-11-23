@@ -416,43 +416,75 @@ inline bool bring_to_front(HWND h) {
     return GetForegroundWindow() == h;
 }
 
-// Classic skins, paused: the time display blinks, in Winamp every 1.2 s (main_timer.cpp: 12 ticks of 100 ms, the
-// phase flipped by any redraw), in ours every 1 s; neither phase is known from outside. Waits until it has just
-// switched to shown (its digits drawn), so both programs are caught alike with a second to capture in: the time
-// area (classic main window 36,26 63x13) watched every 20 ms; of its two looks, the one with more pixels off its
-// most common colour is the shown one. Returns false if it didn't blink within max_ms.
-inline bool wait_time_shown(HWND main, int max_ms = 4000) {
+// Classic skins: the time display's area (classic main window 36,26 63x13, BGRA rows) as on screen, the window
+// brought to front.
+inline std::vector<BYTE> time_area(HWND main) {
     bring_to_front(main);
     RECT wr{};
     GetWindowRect(main, &wr);
     const RECT area{wr.left + 36, wr.top + 26, wr.left + 36 + 63, wr.top + 26 + 13};
     HDC screen = GetDC(nullptr);
-    auto sample = [&] {
-        std::vector<BYTE> px;
-        grab_screen(screen, area, px);
-        return px;
-    };
-    auto ink = [](const std::vector<BYTE>& px) {
-        std::map<uint32_t, int> n;
-        for (size_t i = 0; i + 3 < px.size(); i += 4) ++n[px[i] | px[i + 1] << 8 | px[i + 2] << 16];
-        int most = 0;
-        for (const auto& [c, k] : n) most = (std::max)(most, k);
-        return int(px.size() / 4) - most;
-    };
-    const ULONGLONG end = GetTickCount64() + max_ms;
-    auto next_change = [&](const std::vector<BYTE>& from, std::vector<BYTE>& to) {
-        while (GetTickCount64() < end) {
-            Sleep(20);
-            to = sample();
-            if (to != from) return true;
-        }
-        return false;
-    };
-    std::vector<BYTE> a = sample(), b, c;
-    bool ok = next_change(a, b);
-    if (ok && ink(b) < ink(a)) ok = next_change(b, c); // just went blank: the next switch shows it
+    std::vector<BYTE> px;
+    grab_screen(screen, area, px);
     ReleaseDC(nullptr, screen);
-    return ok;
+    return px;
+}
+
+// Classic skins, paused: the time display blinks, in Winamp every 1.2 s (main_timer.cpp: 12 ticks of 100 ms, the
+// phase flipped by any redraw), in ours every 1 s; neither phase is known from outside. Called right after the
+// pause (no settle wait before it), it waits until the display has just switched to shown (its digits drawn): in
+// Winamp its second appearance after the pause (hidden again 0.2 s after it), and both programs are caught alike
+// with a second to capture in. Shown or hidden, from the last two digit cells (x 78 and 90, 9x13): the tracks
+// state is paused at 0:0<n> with n > 0, so shown they differ ("0" and "n"); hidden, both are the numbers bitmap's
+// blank cell (more than 8 pixels with a channel off by more than 24, as the comparisons count). Watched every
+// 20 ms. Returns false if it didn't blink within max_ms.
+inline bool wait_time_shown(HWND main, int max_ms = 4000, std::string* trace = nullptr) {
+    auto shown = [](const std::vector<BYTE>& px) {
+        if (px.size() < 63 * 13 * 4) return true;
+        int n = 0;
+        for (int y = 0; y < 13; ++y)
+            for (int x = 0; x < 9; ++x) {
+                const BYTE* a = &px[(y * 63 + 42 + x) * 4];
+                const BYTE* b = &px[(y * 63 + 54 + x) * 4];
+                n += std::abs(a[0] - b[0]) > 24 || std::abs(a[1] - b[1]) > 24 || std::abs(a[2] - b[2]) > 24;
+            }
+        return n > 8;
+    };
+    const ULONGLONG t0 = GetTickCount64(), end = t0 + max_ms;
+    bool was = shown(time_area(main));
+    if (trace) *trace += was ? " shown" : " hidden";
+    while (GetTickCount64() < end) {
+        Sleep(20);
+        const bool now = shown(time_area(main));
+        if (now == was) continue;
+        if (trace) *trace += " +" + std::to_string(GetTickCount64() - t0) + (now ? "ms shown" : "ms hidden");
+        was = now;
+        if (now) return true;
+    }
+    return false;
+}
+
+// Windowshade by a double-click on a window's title bar (as the plan's classic "shade" entries); waits until its
+// size has changed and stayed the same for 100 ms (Winamp resizes a window in steps). False if it didn't change.
+inline bool shade_window(HWND w) {
+    RECT r0{};
+    GetWindowRect(w, &r0);
+    post_click(w, PlanStep{L"", L"", L"dblclick", L"", L"", 100, 5});
+    auto height = [&] {
+        RECT r{};
+        GetWindowRect(w, &r);
+        return r.bottom - r.top;
+    };
+    for (int i = 0; i < 60 && height() == r0.bottom - r0.top; ++i) Sleep(50); // 3 s at most
+    for (int i = 0, steady = 0; i < 60 && steady < 2; ++i) {
+        RECT a{}, b{};
+        GetWindowRect(w, &a);
+        Sleep(50);
+        GetWindowRect(w, &b);
+        steady = EqualRect(&a, &b) ? steady + 1 : 0;
+    }
+    Sleep(100); // repaint
+    return height() != r0.bottom - r0.top;
 }
 
 // Waits until the windows of process pid that pass is_ours look the same (rects and pixels) for quiet_ms, after

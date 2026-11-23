@@ -536,6 +536,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     if (!launch(winamp, skin_src, wait_ms, pi, vo == g_vis_off.end())) return;
     HWND main = winamp_main(pi.dwProcessId);
     if (!main) { quit(pi); return; }
+    const bool classic = _wcsicmp(skin_src.extension().c_str(), L".wal") != 0;
     if (vo != g_vis_off.end()) Sleep(static_cast<DWORD>(vis_off_extra_ms(start_wait(skin_src, wait_ms))));
     if (vo != g_vis_off.end())
         for (const PlanStep& st : vo->second) {
@@ -564,6 +565,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     for (int i = 0; i < 150 && SendMessageW(main, WM_USER, 1, 126) == 0; ++i) Sleep(20);
     Sleep(250);
     SendMessageW(main, WM_COMMAND, 40046, 0); // pause
+    const ULONGLONG t_pause = GetTickCount64();
     const auto tp = g_tracks_pos.find(skin_src.stem().wstring());
     const int pos_ms = tp != g_tracks_pos.end() ? tp->second : 5000;
     SendMessageW(main, WM_USER, pos_ms, 106);   // IPC_JUMPTOTIME
@@ -595,14 +597,18 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     }
     if (HWND m2 = find_window(pi.dwProcessId, L"main", L"")) bring_to_front(m2);
     dismiss_prompts(pi.dwProcessId);
-    // the skin's settle time for this state, plus one poll of Wasabi's SeekBar (sseeker.cpp: it shows the thumb and
-    // moves it on a 500 ms timer, not on the change itself; foobar2000's is immediate)
+    // modern skins: the skin's settle time for this state, plus one poll of Wasabi's SeekBar (sseeker.cpp: it shows
+    // the thumb and moves it on a 500 ms timer, not on the change itself; foobar2000's is immediate). Classic skins:
+    // the paused time display caught as it switches to shown (it blinks), watched straight away: its second
+    // appearance after the pause (a settle wait first would let it pass)
     const auto st = g_settle_tracks.find(skin_src.stem().wstring());
-    Sleep(static_cast<DWORD>((st != g_settle_tracks.end() ? st->second : wait_ms) + 500));
-    // classic skins: the paused time display caught shown (it blinks)
-    const bool classic = _wcsicmp(skin_src.extension().c_str(), L".wal") != 0;
-    if (HWND m3 = classic ? find_window(pi.dwProcessId, L"main", L"") : nullptr)
-        if (!wait_time_shown(m3)) fwprintf(stderr, L"  tracks: the time display didn't blink\n");
+    if (!classic) Sleep(static_cast<DWORD>((st != g_settle_tracks.end() ? st->second : wait_ms) + 500));
+    if (HWND m3 = classic ? find_window(pi.dwProcessId, L"main", L"") : nullptr) {
+        const ULONGLONG t_watch = GetTickCount64() - t_pause;
+        std::string trace;
+        if (!wait_time_shown(m3, 4000, &trace)) fwprintf(stderr, L"  tracks: the time display didn't blink\n");
+        printf("  tracks: time display shown %llu ms after the pause (watched from %llu:%s)\n", GetTickCount64() - t_pause, t_watch, trace.c_str());
+    }
     wins.clear();
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
     std::ofstream log(out / L"tracks.txt", std::ios::binary | std::ios::trunc);
@@ -631,6 +637,22 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         ++n;
     }
     printf("%s: tracks state, %d windows\n", utf8(skin_src.filename().wstring()).c_str(), n);
+    // classic skins: the playlist editor windowshaded in this state too (its title and time), as modes.txt's
+    // "tracks:pledit<TAB>shade"
+    if (classic && !pes.empty() && shade_window(pes[0].hwnd)) {
+        RECT r;
+        GetWindowRect(pes[0].hwnd, &r);
+        wchar_t name[200];
+        swprintf(name, 200, L"TM0_%ls_shade_%ldx%ld.png", sanitize(window_text(pes[0].hwnd)).c_str(), r.right - r.left, r.bottom - r.top);
+        bool opaque = false;
+        const std::string at = local_time_ms();
+        if (capture_transparent(pes[0].hwnd, r, (out / name).wstring(), opaque)) {
+            std::ofstream ml(out / L"modes.txt", std::ios::binary | std::ios::app);
+            ml << "tracks:pledit\tshade\t" << utf8(name) << "\tt=" << at << "\r\n";
+        }
+    } else if (classic) {
+        fwprintf(stderr, L"  tracks: the playlist editor didn't windowshade\n");
+    }
     quit(pi);
 }
 

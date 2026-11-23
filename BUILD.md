@@ -58,7 +58,7 @@ Playlist editors are left out of the harness and of every Winamp comparison (foo
 Winamp's by design); they are checked only against their own accepted foobar2000 capture. Windows and layouts:
 `modern_harness --modes` clicks every visible object in a fresh engine, two clicks deep, and records what opens
 or switches (TOGGLE/SWITCH buttons, double-click actions, the skin's scripts) as a click plan, kept with the
-Winamp capture as `plan.txt`; classic skins get windowshade of the main window and equalizer. Every window the
+Winamp capture as `plan.txt`; classic skins get windowshade of the main window, equalizer and playlist editor (the playlist editor's also in the tracks state: `tracks:pledit:shade`). Every window the
 skin declares is open at start in both programs (Winamp: its saved `activated` windows in `studio.xnf`;
 foobar2000: our saved open windows in a per-run copy of the profile template), so all of them are tested, not
 just the default ones. The plan also lists looping animations (`#animated`: the 4x4 blocks their frames differ at, as rects; masked in
@@ -73,7 +73,7 @@ focused but not selected, the fourth neither, so main windows show the track hea
 state. Winamp is driven by its IPC and clicks in the classic playlist editor (`winamp_capture --tracks`);
 foobar2000 by `foo_skintest.dll` (`unix/harness/foo_skintest.cpp`, a test-only component installed into the
 test profiles: `/skintest_tracks:<folder>`). Classic playlists are compared with Winamp too (modern ones only
-with their accepted capture); the classic time display, which blinks while paused, is caught shown by both capture tools (they watch it switch). Both programs use
+with their accepted capture); the classic time display, which blinks while paused, is caught shown by both capture tools: watched from the pause (no settle wait for classic skins), caught as it switches to shown (its last two digit cells differ: `0` and the paused second), in Winamp its second appearance after the pause. Both programs use
 the same settings: `fb2k-setup` copies Winamp's Settings.clean values (title bitmap font, playlist font and size,
 time display, double size, volume) into ours, title scrolling is off in both, and the main title format is Winamp's (classic: our default, `<n>. <artist> - <title> (<length>)  ***  `; modern: `<artist> - <title>`).
 
