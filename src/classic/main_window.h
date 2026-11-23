@@ -136,7 +136,6 @@ private:
     void update_title_formats();
     HFONT m_title_font = nullptr, m_title_font2x = nullptr; // playlist font for the non-bitmap title (1x, window scale)
     void update_title_fonts();
-    static void title_font_colors(const Skin& skin, COLORREF& fg, COLORREF& bg);
     void skin_changed(); // propagate m_skin to all windows
 
     int m_scale = 1;

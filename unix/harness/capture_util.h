@@ -434,34 +434,44 @@ inline std::vector<BYTE> time_area(HWND main) {
 // phase flipped by any redraw), in ours every 1 s; neither phase is known from outside. Called right after the
 // pause (no settle wait before it), it waits until the display has just switched to shown (its digits drawn): in
 // Winamp its second appearance after the pause (hidden again 0.2 s after it), and both programs are caught alike
-// with a second to capture in. Shown or hidden, from the last two digit cells (x 78 and 90, 9x13): the tracks
-// state is paused at 0:0<n> with n > 0, so shown they differ ("0" and "n"); hidden, both are the numbers bitmap's
-// blank cell (more than 8 pixels with a channel off by more than 24, as the comparisons count). Watched every
-// 20 ms. Returns false if it didn't blink within max_ms.
+// with a second to capture in. The area is watched every 20 ms for its two looks; the shown one is told by the four
+// digit cells (x 48, 60, 78 and 90, 9x13): the tracks state is paused at 0:0<n> with n > 0, so shown they read
+// "00:0n", the last cell standing out from the three equal ones. Its score: pixels differing (a channel off by more
+// than 24, as the comparisons count) between the last two cells, less the most between the first three; hidden
+// (blank cells, or the background without them) it's lower. Cells are compared with each other rather than to a
+// fixed threshold: a numbers bitmap shorter than 13 px leaves the background, unequal, under its digits.
+// Returns false if it didn't blink within max_ms.
 inline bool wait_time_shown(HWND main, int max_ms = 4000, std::string* trace = nullptr) {
-    auto shown = [](const std::vector<BYTE>& px) {
-        if (px.size() < 63 * 13 * 4) return true;
+    auto differ = [](const std::vector<BYTE>& px, int xa, int xb) { // digit cells at area x xa and xb
         int n = 0;
         for (int y = 0; y < 13; ++y)
             for (int x = 0; x < 9; ++x) {
-                const BYTE* a = &px[(y * 63 + 42 + x) * 4];
-                const BYTE* b = &px[(y * 63 + 54 + x) * 4];
+                const BYTE* a = &px[(y * 63 + xa + x) * 4];
+                const BYTE* b = &px[(y * 63 + xb + x) * 4];
                 n += std::abs(a[0] - b[0]) > 24 || std::abs(a[1] - b[1]) > 24 || std::abs(a[2] - b[2]) > 24;
             }
-        return n > 8;
+        return n;
+    };
+    auto score = [&](const std::vector<BYTE>& px) {
+        if (px.size() < 63 * 13 * 4) return 0;
+        return differ(px, 42, 54) - (std::max)(differ(px, 12, 24), differ(px, 24, 42));
     };
     const ULONGLONG t0 = GetTickCount64(), end = t0 + max_ms;
-    bool was = shown(time_area(main));
-    if (trace) *trace += was ? " shown" : " hidden";
-    while (GetTickCount64() < end) {
-        Sleep(20);
-        const bool now = shown(time_area(main));
-        if (now == was) continue;
-        if (trace) *trace += " +" + std::to_string(GetTickCount64() - t0) + (now ? "ms shown" : "ms hidden");
-        was = now;
-        if (now) return true;
-    }
-    return false;
+    auto next_change = [&](const std::vector<BYTE>& from, std::vector<BYTE>& to) {
+        while (GetTickCount64() < end) {
+            Sleep(20);
+            to = time_area(main);
+            if (to != from) {
+                if (trace) *trace += " +" + std::to_string(GetTickCount64() - t0) + "ms score " + std::to_string(score(from)) + "->" + std::to_string(score(to));
+                return true;
+            }
+        }
+        return false;
+    };
+    std::vector<BYTE> a = time_area(main), b, c;
+    bool ok = next_change(a, b);
+    if (ok && score(b) < score(a)) ok = next_change(b, c); // just hidden: the next switch shows it
+    return ok;
 }
 
 // Windowshade by a double-click on a window's title bar (as the plan's classic "shade" entries); waits until its

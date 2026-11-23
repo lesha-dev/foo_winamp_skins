@@ -680,7 +680,10 @@ def png_size(path):
 
 # Classic skins, idle: Winamp's title area shows its own name and version ("Winamp 5.9.2 Build 10042"), ours
 # nothing. (Paused, the time display blinks: the capture tools catch it shown, capture_util.h wait_time_shown.)
-CLASSIC_MASKS = {'main': [(111, 23, 155, 14)]}
+# Windowshaded, Winamp's main window stays 39 px tall (Windows' minimum height; ours is 14): rows 14-38 are cut away
+# by its shade region, unless the skin's region.txt [WindowShade] is taller (Ace_Attorney_-_Justice_For_All, CC-801):
+# then Winamp shows the unshaded window's old picture there, a Winamp bug not copied.
+CLASSIC_MASKS = {'main': [(111, 23, 155, 14)], 'main:shade': [(0, 14, 275, 25)]}
 
 # Classic skins: where the tracks state is paused ("#tracks_pos", else 0:05). Winamp places the seek thumb from whole
 # seconds (position * 256 / length, the 22.5 s third track as 22), ours from the exact ones: at 3.08 s both give the
