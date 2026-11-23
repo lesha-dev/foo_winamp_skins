@@ -88,6 +88,7 @@ class PrefsInstance : public preferences_page_instance {
         std::vector<skins_folder::Entry> skins;
         std::wstring pending; // skin path applied on Apply; empty = no skin
         std::wstring folder;  // skins folder applied on Apply
+        std::wstring fallback; // classic: fallback skin path applied on Apply; empty = none
         // classic preview: the main window drawn from the skin
         std::unique_ptr<Skin> classic;
         Canvas canvas;
@@ -118,13 +119,15 @@ public:
         if (t.kind == Kind::classic) {
             config::random_skin = random_checked();
             config::random_skin_on_play = random_on_play();
-            if (_wcsicmp(t.pending.c_str(), wide(config::skin_path.get()).c_str()) != 0) {
+            const bool fallback_changed = fallback_differs(t);
+            if (fallback_changed) config::fallback_skin_path = utf8(t.fallback);
+            if (fallback_changed || _wcsicmp(t.pending.c_str(), wide(config::skin_path.get()).c_str()) != 0) {
                 MainWindow* w = MainWindow::instance();
                 if (t.pending.empty()) {
                     if (w) w->unload_skin();
                     else config::skin_path = "";
                 } else {
-                    if (w) w->load_skin(utf8(t.pending), true);
+                    if (w) w->load_skin(utf8(t.pending), true); // again for a new fallback
                     else config::skin_path = utf8(t.pending);
                 }
             }
@@ -181,6 +184,7 @@ private:
         Tab& t = m_tab;
         t.pending = t.kind == Kind::classic ? wide(config::skin_path.get()) : modern_ui::skin_path();
         t.folder = skins_folder::path(t.kind);
+        if (t.kind == Kind::classic) t.fallback = wide(config::fallback_skin_path.get());
         uSetDlgItemText(t.wnd, IDC_FOLDER, utf8(t.folder));
         init_folder_buttons(t);
         refresh_list(t, true);
@@ -189,6 +193,7 @@ private:
             CheckDlgButton(t.wnd, IDC_RANDOM_SKIN, config::random_skin.get() ? BST_CHECKED : BST_UNCHECKED);
             CheckRadioButton(t.wnd, IDC_RANDOM_STARTUP, IDC_RANDOM_PLAY, config::random_skin_on_play.get() ? IDC_RANDOM_PLAY : IDC_RANDOM_STARTUP);
             update_random_enabled();
+            update_fallback_button(t);
         }
     }
 
@@ -219,10 +224,10 @@ private:
             if (code == BN_CLICKED) refresh_list(t);
             break;
         case IDC_SET_FALLBACK:
-            if (code == BN_CLICKED && !m_pending.empty()) {
-                m_fallback = is_fallback(m_pending) ? std::wstring() : m_pending;
-                refresh_list(true);
-                load_preview();
+            if (code == BN_CLICKED && !t.pending.empty()) {
+                t.fallback = is_fallback(t, t.pending) ? std::wstring() : t.pending;
+                refresh_list(t, true);
+                load_preview(t);
                 changed();
             }
             break;
@@ -256,14 +261,14 @@ private:
         HWND tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
             CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, t.wnd, nullptr, core_api::get_my_instance(), nullptr);
         if (tip) m_dark.AddCtrlAuto(tip);
-        if (tip) {
+        if (tip && t.kind == Kind::classic) {
             SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, 360);
             SendMessageW(tip, TTM_SETDELAYTIME, TTDT_AUTOPOP, 30000);
             TTTOOLINFOW ti = {};
             ti.cbSize = sizeof(ti);
             ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
-            ti.hwnd = m_wnd;
-            ti.uId = reinterpret_cast<UINT_PTR>(GetDlgItem(m_wnd, IDC_FALLBACK_HELP));
+            ti.hwnd = t.wnd;
+            ti.uId = reinterpret_cast<UINT_PTR>(GetDlgItem(t.wnd, IDC_FALLBACK_HELP));
             ti.lpszText = const_cast<wchar_t*>(
                 L"The fallback skin stands in for the parts other skins don't provide, as Winamp's own built-in "
                 L"skin does in Winamp.\n\n"
@@ -308,9 +313,12 @@ private:
         SendMessageW(list, WM_SETREDRAW, FALSE, 0);
         const LRESULT top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
         SendMessageW(list, LB_RESETCONTENT, 0, 0);
+        const LRESULT top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
         int sel = -1;
         for (size_t i = 0; i < t.skins.size(); ++i) {
-            SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t.skins[i].name.c_str()));
+            std::wstring label = t.skins[i].name;
+            if (is_fallback(t, t.skins[i].path)) label += L" (fallback)";
+            SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
             if (!t.pending.empty() && _wcsicmp(t.skins[i].path.c_str(), t.pending.c_str()) == 0) sel = static_cast<int>(i);
         }
         SendMessageW(list, LB_SETCURSEL, static_cast<WPARAM>(sel), 0);
@@ -327,6 +335,20 @@ private:
         changed();
     }
 
+    static bool is_fallback(const Tab& t, const std::wstring& path) {
+        return t.kind == Kind::classic && !t.fallback.empty() && _wcsicmp(path.c_str(), t.fallback.c_str()) == 0;
+    }
+    static bool fallback_differs(const Tab& t) {
+        return t.kind == Kind::classic && _wcsicmp(t.fallback.c_str(), wide(config::fallback_skin_path.get()).c_str()) != 0;
+    }
+
+    void update_fallback_button(Tab& t) {
+        HWND btn = GetDlgItem(t.wnd, IDC_SET_FALLBACK);
+        if (!btn) return;
+        SetWindowTextW(btn, is_fallback(t, t.pending) ? L"Unset Fallback" : L"Set as Fallback");
+        EnableWindow(btn, !t.pending.empty());
+    }
+
     void load_preview(Tab& t) {
         t.classic.reset();
         t.shot = {};
@@ -335,7 +357,7 @@ private:
             info = "No skin selected.";
         } else if (t.kind == Kind::classic) {
             try {
-                t.classic = Skin::load(utf8(t.pending));
+                t.classic = Skin::load(utf8(t.pending), utf8(t.fallback));
                 info = t.classic->readme().c_str();
                 if (!t.classic->warnings().empty()) info << (info.is_empty() ? "[" : "\n\n[") << t.classic->warnings().size() << " warning(s), see console after applying]";
             } catch (const std::exception& e) {
@@ -360,6 +382,7 @@ private:
         }
         uSetDlgItemText(t.wnd, IDC_SKIN_INFO, to_crlf(info));
         InvalidateRect(GetDlgItem(t.wnd, IDC_PREVIEW), nullptr, FALSE);
+        if (t.kind == Kind::classic) update_fallback_button(t);
     }
 
     void draw_preview(Tab& t, HDC dc, const RECT& rc) {
@@ -452,7 +475,7 @@ private:
         if (!m_wnd) return false;
         if (folder_changed(t)) return true;
         if (t.kind == Kind::modern) return _wcsicmp(t.pending.c_str(), modern_ui::skin_path().c_str()) != 0;
-        return random_checked() != config::random_skin.get() || random_on_play() != config::random_skin_on_play.get()
+        return random_checked() != config::random_skin.get() || random_on_play() != config::random_skin_on_play.get() || fallback_differs(t)
             || _wcsicmp(t.pending.c_str(), wide(config::skin_path.get()).c_str()) != 0;
     }
 

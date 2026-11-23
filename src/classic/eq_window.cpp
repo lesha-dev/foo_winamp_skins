@@ -4,6 +4,7 @@
 #include "common/config.h"
 #include "classic/main_window.h"
 #include "common/player.h"
+#include "classic/text_font.h"
 
 #include <array>
 #include <cmath>

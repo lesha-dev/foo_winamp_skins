@@ -771,9 +771,25 @@ def open_all_template(template, dest, m, skins, sa_mode='1'):
 SKIN_PATH_VARS = ('cfg_var.28B0B177-A606-48EC-93D5-AAC347F74B47', 'cfg_var.4FDBB154-DE14-4F47-B061-52BFB61509D7')
 
 
+# fallback_skin_path (src/common/guids.h cfg_fallback_skin_path): where a classic skin's missing files come from.
+# Winamp takes them from its own built-in skin: the test profiles get that skin, winamp_default.wsz in
+# skins_classic (the bitmaps built into Winamp's winamp.exe; test data only, never in git or shipped), also tested.
+FALLBACK_SKIN_VAR = 'cfg_var.6A4C81FC-D322-427A-A863-94B298B5D861'
+FALLBACK_SKIN = SKIN_DIRS['classic'] / 'winamp_default.wsz'
+
+
+def fallback_skin():
+    if not FALLBACK_SKIN.exists():
+        raise SetupError(f'no {FALLBACK_SKIN}: Winamp\'s built-in classic skin, the fallback skin of the tests')
+    return FALLBACK_SKIN
+
+
 def no_saved_skin(template):
+    """A profile template as every test run starts it: no skin remembered (the run's is passed on the command line),
+    the fallback skin set."""
     db = sqlite3.connect(template / 'config.sqlite')
     db.executemany('DELETE FROM configStrings WHERE name = ?', [(v,) for v in SKIN_PATH_VARS])
+    db.execute('INSERT OR REPLACE INTO configStrings(name, value) VALUES(?, ?)', (FALLBACK_SKIN_VAR, winpath(fallback_skin())))
     db.commit()
     db.close()
 
