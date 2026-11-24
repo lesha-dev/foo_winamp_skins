@@ -617,7 +617,11 @@ void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
                 gg.boost = g->get_int("boost") != 0;
                 set.groups[to_lower(g->get("id"))] = gg;
             }
-            m_gamma_sets.push_back(std::move(set));
+            // A set whose id (no case) came before is that one, emptied and filled again in its place
+            // (GammaMgr: resetGammaSet + newGammaSet): Shark_by_HH's two "XP - Sea Blue" are one theme.
+            auto same = std::find_if(m_gamma_sets.begin(), m_gamma_sets.end(), [&](const GammaSet& s) { return iequals(s.id, set.id); });
+            if (same != m_gamma_sets.end()) same->groups = std::move(set.groups);
+            else m_gamma_sets.push_back(std::move(set));
         } else if (c.tag == "layout" || c.tag == "group") {
             // inside containers: definitions only matter for nested groupdefs
             collect(c, false);
