@@ -65,6 +65,8 @@ public:
     // Persistent script storage (getPrivateString/Int and friends).
     virtual std::wstring get_private(const std::wstring& section, const std::wstring& key, const std::wstring& def) { return def; }
     virtual void set_private(const std::wstring&, const std::wstring&, const std::wstring&) {}
+    // The classic skin standing in for Winamp's built-in art (config::fallback_skin_path); empty: none.
+    virtual std::wstring fallback_skin_path() { return {}; }
 
     // Windows: one per visible layout.
     virtual void show_layout(Layout*) {}

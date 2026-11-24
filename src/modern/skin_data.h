@@ -123,6 +123,14 @@ public:
     const std::vector<GammaSet>& gamma_sets() const { return m_gamma_sets; }
     // Active color theme; empty = the first set.
     void set_gamma_set(const std::string& id);
+    // Winamp's system skin defines the bitmap font wasabi.font.default (fonts/default-font.png: the top 155x18 of
+    // its classic text.bmp, white glyphs on transparent). A skin that doesn't define it gets it from the fallback
+    // classic skin's text.bmp (its raw file); without one, or without its text.bmp, it stays the TrueType default.
+    void provide_default_font(const std::vector<uint8_t>* text_bmp);
+    // Winamp's studio.component.title (its system skin's fonts/titlebar-font.png: 10x11 cells, hspacing -3), when
+    // the skin doesn't define it: the fallback classic skin's gen.bmp title letters (gen_bmp: its raw file), A-Z
+    // only (other characters blank); without one it stays the TrueType default.
+    void provide_title_font(const std::vector<uint8_t>* gen_bmp);
     const std::string& gamma_set() const { return m_gamma; }
 
 private:
@@ -161,6 +169,7 @@ private:
     std::string m_gamma;
     // image cache: path|gammagroup -> decoded (gamma applied)
     mutable std::map<std::string, std::shared_ptr<Bitmap>> m_images;
+    std::map<std::string, Bitmap> m_generated; // "$fallback#..." images (provide_default_font)
 };
 
 } // namespace wsz::modern

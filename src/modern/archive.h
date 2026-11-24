@@ -11,8 +11,9 @@ namespace wsz::modern {
 
 class Archive {
 public:
-    // Loads every file of a .wal/.zip or a directory tree. Throws std::runtime_error on failure.
-    static std::unique_ptr<Archive> load(const std::wstring& path);
+    // Loads every file of a .wal/.zip or a directory tree. Throws std::runtime_error on failure. The root is the
+    // directory of the shallowest root_file (a classic skin: "text.bmp"), which must be there.
+    static std::unique_ptr<Archive> load(const std::wstring& path, const std::string& root_file = "skin.xml");
 
     // Path relative to the skin root ("xml/player.xml"); case-insensitive, '\\' or '/', "." and ".." resolved.
     // Null when missing.

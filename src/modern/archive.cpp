@@ -93,7 +93,7 @@ std::string join_path(const std::string& dir, const std::string& rel) {
     return normalize_path(dir + rel);
 }
 
-std::unique_ptr<Archive> Archive::load(const std::wstring& path) {
+std::unique_ptr<Archive> Archive::load(const std::wstring& path, const std::string& root_file) {
     auto a = std::make_unique<Archive>();
     const DWORD attr = GetFileAttributesW(path.c_str());
     if (attr == INVALID_FILE_ATTRIBUTES) throw std::runtime_error("not found: " + narrow(path));
@@ -121,7 +121,8 @@ std::unique_ptr<Archive> Archive::load(const std::wstring& path) {
     // Root: the shallowest skin.xml.
     size_t best = std::string::npos;
     for (const auto& [name, data] : a->m_files) {
-        if (name == "skin.xml" || (name.size() > 9 && name.compare(name.size() - 9, 9, "/skin.xml") == 0)) {
+        const size_t n = root_file.size();
+        if (name == root_file || (name.size() > n && name[name.size() - n - 1] == '/' && name.compare(name.size() - n, n, root_file) == 0)) {
             const size_t depth = std::count(name.begin(), name.end(), '/');
             if (depth < best) {
                 best = depth;
@@ -129,7 +130,7 @@ std::unique_ptr<Archive> Archive::load(const std::wstring& path) {
             }
         }
     }
-    if (best == std::string::npos) throw std::runtime_error("skin.xml not found");
+    if (best == std::string::npos) throw std::runtime_error(root_file + " not found");
     return a;
 }
 

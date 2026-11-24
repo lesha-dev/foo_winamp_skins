@@ -1,4 +1,5 @@
 #include "modern/engine.h"
+#include "modern/archive.h"
 #include "modern/objects.h"
 
 #include <algorithm>
@@ -289,6 +290,20 @@ void Engine::start() {
     if (m_started) return;
     m_started = true;
     for (const auto& g : m_skin->gaps()) m_param_gaps.insert(g); // definitions we don't apply
+    // Winamp's own fonts from the fallback classic skin: wasabi.font.default from its text.bmp, the A-Z of
+    // studio.component.title from its gen.bmp (SkinData::provide_default_font / provide_title_font).
+    std::unique_ptr<Archive> fallback;
+    if (const std::wstring fb = m_host.fallback_skin_path(); !fb.empty()) {
+        for (const char* root : {"main.bmp", "text.bmp", "gen.bmp"}) { // a classic skin may lack main.bmp
+            try {
+                fallback = Archive::load(fb, root);
+                break;
+            } catch (const std::exception&) {
+            }
+        }
+    }
+    m_skin->provide_default_font(fallback ? fallback->find("text.bmp") : nullptr);
+    m_skin->provide_title_font(fallback ? fallback->find("gen.bmp") : nullptr);
     // The color theme chosen for this skin last time.
     const std::wstring theme = m_host.get_private(L"foo_winamp_skins", L"colortheme:" + m_skin->file_name(), L"");
     for (const auto& s : m_skin->gamma_sets())

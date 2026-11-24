@@ -1218,6 +1218,7 @@ private:
     std::wstring get_private(const std::wstring& section, const std::wstring& key, const std::wstring& def) override {
         return m_store.get(skin_key() + section + L"/" + key, def);
     }
+    std::wstring fallback_skin_path() override { return wide(config::fallback_skin_path.get()); }
     void set_private(const std::wstring& section, const std::wstring& key, const std::wstring& value) override {
         m_store.set(skin_key() + section + L"/" + key, value);
     }

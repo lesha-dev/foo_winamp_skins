@@ -83,6 +83,11 @@ public:
         spec[75] = scope[0] & 0xFF;
         return true;
     }
+    // skintest passes the fallback skin of its foobar2000 profiles (WSZ_FALLBACK_SKIN)
+    std::wstring fallback_skin_path() override {
+        const wchar_t* p = _wgetenv(L"WSZ_FALLBACK_SKIN");
+        return p ? p : L"";
+    }
     std::wstring get_private(const std::wstring& s, const std::wstring& k, const std::wstring& d) override {
         auto it = store.find(s + L"/" + k);
         return it == store.end() ? d : it->second;

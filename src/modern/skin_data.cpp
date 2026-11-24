@@ -662,13 +662,110 @@ const BitmapDef* SkinData::bitmap_def(const std::string& id) const {
     return it == m_bitmaps.end() ? nullptr : &it->second;
 }
 
+void SkinData::provide_default_font(const std::vector<uint8_t>* text_bmp) {
+    if (font("wasabi.font.default") || !text_bmp) return;
+    Bitmap src = decode_bitmap(text_bmp->data(), text_bmp->size());
+    if (src.w < 155 || src.h < 18) return;
+    // White where the glyphs are, transparent elsewhere: the background is the cells' most common colour.
+    std::map<uint32_t, int> count;
+    for (int y = 0; y < 18; ++y)
+        for (int x = 0; x < 155; ++x) ++count[src.at(x, y) & 0xFFFFFF];
+    const uint32_t bg = std::max_element(count.begin(), count.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
+    Bitmap f;
+    f.w = 155;
+    f.h = 18;
+    f.px.resize(size_t(f.w) * f.h);
+    for (int y = 0; y < 18; ++y)
+        for (int x = 0; x < 155; ++x) f.px[size_t(y) * f.w + x] = (src.at(x, y) & 0xFFFFFF) == bg ? 0 : 0xFFFFFFFFu;
+    const std::string path = "$fallback#default-font";
+    m_generated[path] = std::move(f);
+    BitmapDef b;
+    b.file = path; // a file in Winamp (fonts/default-font.png): the theme's general group, as here
+    m_bitmaps["$fallback.font.default"] = b;
+    FontDef d;
+    d.bitmap = true;
+    d.file = "$fallback.font.default";
+    d.charwidth = 5;
+    d.charheight = 6;
+    m_fonts["wasabi.font.default"] = std::move(d);
+}
+
+void SkinData::provide_title_font(const std::vector<uint8_t>* gen_bmp) {
+    if (font("studio.component.title") || !gen_bmp) return;
+    const std::string path = "$fallback#title-font";
+    Bitmap f;
+    f.w = 310;
+    f.h = 33;
+    f.px.assign(size_t(f.w) * f.h, 0);
+    // gen.bmp's active title letters (as the classic gen windows find them, gen_frame.cpp): A-Z on the 7 px row at
+    // y=88, separated by columns mostly of the colour at x=0. Each goes into its cell (10x11, 7 px advance),
+    // centred, white with its brightness above the letters' background as alpha.
+    const Bitmap g = decode_bitmap(gen_bmp->data(), gen_bmp->size());
+    if (g.w <= 1 || g.h < 95) return;
+    {
+        constexpr int gy = 88, gh = 7;
+        const uint32_t sep = g.at(0, gy) & 0xFFFFFF;
+        auto separator = [&](int x) {
+            int n = 0;
+            for (int y = gy; y < gy + gh; ++y) n += (g.at(x, y) & 0xFFFFFF) == sep;
+            return 2 * n > gh;
+        };
+        struct L { int x, w; };
+        std::vector<L> letters;
+        for (int x = 1; int(letters.size()) < 26 && x < g.w;) {
+            int n = x;
+            while (n < g.w && !separator(n)) ++n;
+            letters.push_back({x, n - x});
+            x = n + 1;
+        }
+        auto lum = [](uint32_t p) { return int((p >> 16) & 0xFF) * 3 + int((p >> 8) & 0xFF) * 6 + int(p & 0xFF); };
+        std::map<uint32_t, int> count;
+        int fg = 0;
+        for (const L& l : letters)
+            for (int y = gy; y < gy + gh; ++y)
+                for (int x = l.x; x < l.x + l.w; ++x) {
+                    ++count[g.at(x, y) & 0xFFFFFF];
+                    fg = std::max(fg, lum(g.at(x, y)));
+                }
+        if (int(letters.size()) != 26 || count.empty()) return;
+        {
+            const uint32_t bg = std::max_element(count.begin(), count.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
+            const int lb = lum(bg);
+            if (fg <= lb) return;
+            for (int i = 0; i < 26; ++i) {
+                const L& l = letters[size_t(i)];
+                const int cx = i * 10, ox = cx + std::max(0, (7 - l.w) / 2);
+                for (int y = 0; y < gh; ++y)
+                    for (int x = 0; x < l.w && ox + x < cx + 10; ++x) {
+                        const int a = std::clamp((lum(g.at(l.x + x, gy + y)) - lb) * 255 / (fg - lb), 0, 255);
+                        f.px[size_t(y + 1) * f.w + ox + x] = uint32_t(a) * 0x01010101u;
+                    }
+            }
+        }
+    }
+    m_generated[path] = std::move(f);
+    BitmapDef b;
+    b.file = path; // a file in Winamp (fonts/titlebar-font.png): the theme's general group
+    m_bitmaps["$fallback.title.font"] = b;
+    FontDef d;
+    d.bitmap = true;
+    d.file = "$fallback.title.font";
+    d.charwidth = 10;
+    d.charheight = 11;
+    d.hspacing = -3;
+    m_fonts["studio.component.title"] = std::move(d);
+}
+
 const Bitmap* SkinData::image(const std::string& path, const std::string& gammagroup) const {
     const std::string key = path + "|" + gammagroup;
     auto it = m_images.find(key);
     if (it != m_images.end()) return it->second.get();
     std::shared_ptr<Bitmap> img;
-    if (path.rfind("$solid#", 0) == 0 || path.rfind("$polygon#", 0) == 0) {
-        Bitmap b = path[1] == 's' ? solid_image(path) : polygon_image(path);
+    if (path.rfind("$solid#", 0) == 0 || path.rfind("$polygon#", 0) == 0 || path.rfind("$fallback#", 0) == 0) {
+        Bitmap b;
+        if (path[1] == 's') b = solid_image(path);
+        else if (path[1] == 'p') b = polygon_image(path);
+        else if (auto g = m_generated.find(path); g != m_generated.end()) b = g->second;
         if (!b.empty()) {
             apply_gamma(b, gamma_for(gammagroup)); // ApplySkinFilters, as for files
             img = std::make_shared<Bitmap>(std::move(b));

@@ -153,6 +153,8 @@ def tool(name):
 
 def run_tool(name, args, timeout, env=None):
     cmd = [str(tool(name))] + [str(a) for a in args]
+    if name == 'modern_harness' and FALLBACK_SKIN.exists():  # as the foobar2000 profiles (no_saved_skin)
+        env = dict(env or {}, WSZ_FALLBACK_SKIN=winpath(FALLBACK_SKIN))
     e = dict(os.environ)
     if env:
         e.update(env)
