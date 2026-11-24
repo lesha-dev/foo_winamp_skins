@@ -1,38 +1,34 @@
 # TODO
 
+- [~] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.
+
 ## Now
+- make diffs 0
 - check all playlists
-- classic seekbar smooth switch
-- force set border to nested panel
+- take next 
+
+## Next
 - support skins with classicPro plugin
 - Merge both skin lists into one
 - Show modern preview in list
 
-- Test random classic skins
-- Prepare classic release with fixes (DPI too)
-- 
-
-## Common features
-- [x] snap while resizing
-
 ## Backlog
-- [ ] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.
-- [ ] Rename default panels
 - [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel
 - [ ] New panels are opened somewhere over the display edge and one below the other
-- [ ] Support AIMP skins
 - [ ] Lock: hide close button, disable resize
 - [ ] Hacks for Default UI and Columns UI
       - [ ] Pick up current Playlist layout for Default UI's Playlist
       - [ ] Force fonts and colors to Columns UI
+      - force set border to nested panel
 - [ ] When there are too many skins, there's no way to fit them into menu
-- [ ] Show any visualization in its panel
+- [ ] Rename default panels
+- [ ] Show any visualization in classic panel
 
 ## Low priority
-- [ ] (On request) Tray icon and notifications: tray/notifications are per-UI (Default UI's settings are private to foo_ui_std), so this needs our own options (minimize/close behaviour, tray icon mode, notifications).
-- [ ] (On request) "Show now playing" does nothing (would show the tray notification).
+- [ ] Support AIMP skins
 
 ## Done
+- [x] snap while resizing
 - [x] EQ: AUTO button is a toggle only (no per-track presets, keyed by file path, applied on track start): declined, see README. Preset load/save is via .feq files.
 - [x] PR into Columns UI to support colors override
 - [x] Check compatibility with Columns UI
