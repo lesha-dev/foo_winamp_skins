@@ -313,7 +313,6 @@ private:
         SendMessageW(list, WM_SETREDRAW, FALSE, 0);
         const LRESULT top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
         SendMessageW(list, LB_RESETCONTENT, 0, 0);
-        const LRESULT top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
         int sel = -1;
         for (size_t i = 0; i < t.skins.size(); ++i) {
             std::wstring label = t.skins[i].name;

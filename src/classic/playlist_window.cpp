@@ -2,6 +2,7 @@
 #include "classic/playlist_window.h"
 #include "common/config.h"
 #include "common/docking.h"
+#include "common/dpi.h"
 #include "classic/main_window.h"
 #include "common/player.h"
 #include "common/playlist_actions.h"
@@ -956,6 +957,9 @@ void PlaylistWindow::render_normal(Canvas& c) {
         // The sign cell is 3 px, but Winamp's cleared state (start, stop, the pause blink) put a 5 px blank there
         // that stays at x+7..x+8 until the window is fully repainted.
         c.blit(font, 142, 0, 5, 6, x + 4, y);
+        // Likewise the cleared state's blanks stay under the digits; they show where text.bmp is too short for the
+        // digits' bottom row (e.g. My_First_Sony_2, 11 px high: the blank's dot at (146,5) shows below them).
+        for (int dx : { 9, 14, 22, 27 }) c.blit(font, 142, 0, 5, 6, x + dx, y);
         c.blit(font, m_time_negative ? 75 : 142, m_time_negative ? 6 : 0, 3, 6, x + (m >= 100 ? 0 : 4), y);
         if (m >= 100) digit(m / 100, 4);
         digit(m / 10 % 10, 9);
@@ -1028,14 +1032,14 @@ void PlaylistWindow::render_list(Canvas& c) {
             // which turns it another color on a selected row).
             GdiFlush();
             const uint32_t fc = to_bgrx(col.normal);
-            const int right = r.x + r.w - 1, bottom = y + m_row_h - 1;
-            for (int x = r.x; x <= right; ++x) {
+            const int frame_right = r.x + r.w - 1, frame_bottom = y + m_row_h - 1;
+            for (int x = r.x; x <= frame_right; ++x) {
                 if ((x + y) & 1) c.set_pixel(x, y, fc);
-                if ((x + bottom) & 1) c.set_pixel(x, bottom, fc);
+                if ((x + frame_bottom) & 1) c.set_pixel(x, frame_bottom, fc);
             }
-            for (int yy = y + 1; yy < bottom; ++yy) {
+            for (int yy = y + 1; yy < frame_bottom; ++yy) {
                 if ((r.x + yy) & 1) c.set_pixel(r.x, yy, fc);
-                if ((right + yy) & 1) c.set_pixel(right, yy, fc);
+                if ((frame_right + yy) & 1) c.set_pixel(frame_right, yy, fc);
             }
         }
     }

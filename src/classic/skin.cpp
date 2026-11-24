@@ -314,7 +314,11 @@ std::unique_ptr<Skin> Skin::load(const char* path_utf8, const char* fallback_utf
     std::unique_ptr<Skin> skin(new Skin());
     skin->m_path = path_utf8;
     skin->load_from(files);
-    if (skin->bitmap(SkinBitmap::main).empty()) throw std::runtime_error("not a Winamp 2 skin (main.bmp missing or unreadable)");
+    // As Winamp, a missing main.bmp doesn't reject the skin (Winamp substitutes its own): the fallback skin's stands
+    // in, else black. E.g. ViperAmp (its background is a Main.jpg, which Winamp doesn't read either) and green_ghost
+    // (region-only, region.txt hides it). Only an archive with no skin bitmap at all is refused.
+    if (std::all_of(skin->m_bitmaps.begin(), skin->m_bitmaps.end(), [](const Image& i) { return i.empty(); }))
+        throw std::runtime_error("not a Winamp 2 skin (no skin bitmaps found)");
     if (fallback_utf8 && *fallback_utf8 && pfc::stricmp_ascii(fallback_utf8, path_utf8) != 0) {
         try {
             skin->use_fallback(*load(fallback_utf8));
@@ -349,7 +353,10 @@ void Skin::use_fallback(const Skin& fb) {
         }
     }
     if (no_digits) take(B::nums_ex);
-    if (!own_balance && !take(B::balance)) bm[static_cast<size_t>(B::balance)] = bm[static_cast<size_t>(B::volume)];
+    // As Winamp (draw.cpp): with a skin loaded, balance is its balance.bmp or else the volume slider in use - here
+    // the fallback's volume.bmp, never the fallback's balance.bmp (Winamp's built-in balance art is only for no
+    // skin). Cut from x 9 as always, its rounded ends don't show (e.g. GO_CYCLONES, Tron_set, van_halen).
+    if (!own_balance) bm[static_cast<size_t>(B::balance)] = bm[static_cast<size_t>(B::volume)];
 }
 
 void Skin::load_from(FileMap& files) {
