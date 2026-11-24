@@ -89,6 +89,31 @@ void Surface::draw(const BitmapRef& b, const RECT& dst, int alpha) {
     draw(b, RECT{0, 0, b.width(), b.height()}, dst, alpha);
 }
 
+namespace {
+
+// A bitmap pixel blitted as Winamp's (32-bit, MMX) SkinBitmap::blitAlpha / stretchToRectAlpha: Blenders::
+// BLEND_ADJ2_MMX (no global alpha) dst * (255 - a) >> 8 + src, BLEND_ADJ3_MMX (global alpha w) (dst * (256 - e) +
+// src * w) >> 8 with e = ((a + 1) * w >> 8) + 1, saturating. Every pixel of the image's rectangle is blended, the
+// transparent ones too: they take 1 off each channel of what's below, alpha included (Shark_by_HH's overlays
+// leave its window slightly see-through).
+inline uint32_t blit_px(uint32_t d, uint32_t s, int w) {
+    const uint32_t sa = s >> 24;
+    uint32_t out = 0;
+    if (w == 255) {
+        if (sa == 255) return s;
+        const uint32_t v = 255 - sa;
+        for (int sh = 0; sh < 32; sh += 8)
+            out |= std::min<uint32_t>((((d >> sh) & 0xFF) * v >> 8) + ((s >> sh) & 0xFF), 255) << sh;
+    } else {
+        const uint32_t v = 256 - ((((sa + 1) * uint32_t(w)) >> 8) + 1);
+        for (int sh = 0; sh < 32; sh += 8)
+            out |= std::min<uint32_t>(std::min<uint32_t>(((d >> sh) & 0xFF) * v + ((s >> sh) & 0xFF) * uint32_t(w), 0xFFFF) >> 8, 255) << sh;
+    }
+    return out;
+}
+
+} // namespace
+
 void Surface::draw(const BitmapRef& b, const RECT& sr, const RECT& dst, int alpha) {
     if (!b || alpha <= 0) return;
     const int sw = sr.right - sr.left, sh = sr.bottom - sr.top;
@@ -109,7 +134,7 @@ void Surface::draw(const BitmapRef& b, const RECT& sr, const RECT& dst, int alph
         for (int x = c.left; x < c.right; ++x) {
             const int sx = ox + (dw == sw ? (x - dst.left) : int((int64_t(x - dst.left) * dxv) >> 16));
             if (sx < 0 || sx >= img.w || sx >= b.src.right) continue;
-            row[x] = over(row[x], srow[sx], alpha);
+            row[x] = blit_px(row[x], srow[sx], std::min(alpha, 255));
         }
     }
 }
@@ -127,6 +152,26 @@ void Surface::fill(const RECT& r, uint32_t argb) {
     const RECT c = intersect(m_clip, r);
     for (int y = c.top; y < c.bottom; ++y)
         for (int x = c.left; x < c.right; ++x) m_px[size_t(y) * m_w + x] = over(m_px[size_t(y) * m_w + x], argb);
+}
+
+void Surface::fill_rect_alpha(const RECT& r, COLORREF color, int alpha) {
+    const RECT c = intersect(m_clip, r);
+    alpha = std::clamp(alpha, 0, 255);
+    const uint32_t cr = GetRValue(color), cg = GetGValue(color), cb = GetBValue(color);
+    const uint32_t keep = uint32_t(255 - alpha);
+    const uint32_t add = ((cr * alpha / 255) << 16) | ((cg * alpha / 255) << 8) | (cb * alpha / 255);
+    for (int y = c.top; y < c.bottom; ++y)
+        for (int x = c.left; x < c.right; ++x) {
+            uint32_t& p = m_px[size_t(y) * m_w + x];
+            if (alpha == 255) {
+                p = (p & 0xFF000000u) | (cr << 16) | (cg << 8) | cb;
+                continue;
+            }
+            uint32_t out = keep << 24;
+            for (int sh = 0; sh < 24; sh += 8)
+                out |= std::min<uint32_t>((((p >> sh) & 0xFF) * keep + 127) / 255 + ((add >> sh) & 0xFF), 255) << sh;
+            p = out;
+        }
 }
 
 void Surface::fill_under(const RECT& r, uint32_t argb) {

@@ -454,6 +454,8 @@ def harness_checks(res, m, skins, batch=True):
         golden_check(res, skin, 'golden', key, ours_png, GOLDENS / skin / ours_png.name, m.masks(skin, 'golden', key))
         if not wa:  # a layout Winamp has no capture of: regression (golden) only
             continue
+        if m.kind(skin) == 'modern' and is_playlist(key):
+            continue  # a modern skin's playlist (by its key, as the foobar2000 gate tells them): not compared with Winamp's
         rects = m.masks(skin, 'winamp', key) + animated_masks(skin).get(key, []) + winamp_only_masks(skin, key, winamp_png)
         extra = {}
         if rects or share > 0:

@@ -1462,17 +1462,17 @@ bool RectObject::apply_param(const std::string& n, const std::string& v) {
 }
 
 void RectObject::paint(Surface& s, int a) {
-    const uint32_t c = premul(uint8_t(a), GetRValue(m_color), GetGValue(m_color), GetBValue(m_color));
+    // ScriptRect::onPaint: Canvas::fillRectAlpha, which replaces the alpha below (Surface::fill_rect_alpha)
     const RECT& r = m_rect;
     if (m_filled) {
-        s.fill(r, c);
+        s.fill_rect_alpha(r, m_color, a);
         return;
     }
     const int t = m_thickness;
-    if (m_edges & 4) s.fill(RECT{r.left, r.top, r.right, r.top + t}, c);
-    if (m_edges & 8) s.fill(RECT{r.left, r.bottom - t, r.right, r.bottom}, c);
-    if (m_edges & 2) s.fill(RECT{r.right - t, r.top + 1, r.right, r.bottom - 1}, c);
-    if (m_edges & 1) s.fill(RECT{r.left, r.top, r.left + t, r.bottom}, c);
+    if (m_edges & 4) s.fill_rect_alpha(RECT{r.left, r.top, r.right, r.top + t}, m_color, a);
+    if (m_edges & 8) s.fill_rect_alpha(RECT{r.left, r.bottom - t, r.right, r.bottom}, m_color, a);
+    if (m_edges & 2) s.fill_rect_alpha(RECT{r.right - t, r.top + 1, r.right, r.bottom - 1}, m_color, a);
+    if (m_edges & 1) s.fill_rect_alpha(RECT{r.left, r.top, r.left + t, r.bottom}, m_color, a);
 }
 
 // --- EqVis -------------------------------------------------------------------------------------

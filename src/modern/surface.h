@@ -57,6 +57,10 @@ public:
     // Repeats the bitmap to fill dst.
     void tile(const BitmapRef& b, const RECT& dst, int alpha = 255);
     void fill(const RECT& r, uint32_t argb_premul);
+    // Canvas::fillRectAlpha (nsutil_image_FillRectAlpha_RGB32, Intel IPP), as Winamp's <rect>: alpha 255 sets the
+    // color and keeps what's below's alpha; else what's below is scaled by 255 - alpha, its alpha set to 255 - alpha
+    // (ippiAlphaPremulC_8u_AC4IR), and the color times alpha added.
+    void fill_rect_alpha(const RECT& r, COLORREF color, int alpha);
     // Fills behind what is there: shows only where the surface is (partly) transparent.
     void fill_under(const RECT& r, uint32_t argb_premul);
     // Blends another surface at (x, y).
