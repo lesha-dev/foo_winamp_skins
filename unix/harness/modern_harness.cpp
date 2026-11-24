@@ -1013,8 +1013,12 @@ int quiet_after(Engine& e, int horizon_ms = 10000, bool* low_res_last = nullptr)
     int last = 0;
     bool lr_last = false;
     const long long runs = e.low_res_timer_runs();
-    for (int ms = 100; ms <= horizon_ms; ms += 100) {
+    const double start = e.now();
+    for (int step = 1; step * 100 <= horizon_ms; ++step) {
         run_for(e, 0.1, true);
+        // the simulated time passed: a run_for ends on a timer tick, a little past its 0.1 s (ATL's spinner fade,
+        // over at 8.5 s, counted 7.9 s after 79 steps)
+        const int ms = int(std::lround((e.now() - start) * 1000));
         const uint64_t h = snapshot();
         if (h != prev) {
             last = ms;

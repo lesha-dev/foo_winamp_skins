@@ -33,6 +33,8 @@ public:
     std::string id;
     std::string tag; // xml tag it was created from
     Group* parent() const { return m_parent; }
+    // onSetVisible(v) to the visible children (and theirs), as Wasabi's windows pass it on (GuiObject::set_visible)
+    void notify_children_visible(bool v);
     Layout* layout() const;
 
     // XML parameters. set_param applies and records; returns false if unknown to the object.

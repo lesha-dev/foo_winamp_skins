@@ -760,7 +760,9 @@ void Engine::show(Layout* l) {
     m_host.show_layout(l);
     Value a = Value::of_object(l);
     fire_system("onshowlayout", {a});
-    l->fire("onsetvisible", {Value::of_bool(true)});
+    Ref<Layout> keep(l);
+    l->notify_children_visible(true);
+    if (l->alive()) l->fire("onsetvisible", {Value::of_bool(true)});
 }
 
 void Engine::hide(Layout* l) {
@@ -769,7 +771,9 @@ void Engine::hide(Layout* l) {
     m_host.hide_layout(l);
     Value a = Value::of_object(l);
     fire_system("onhidelayout", {a});
-    l->fire("onsetvisible", {Value::of_bool(false)});
+    Ref<Layout> keep(l);
+    l->notify_children_visible(false);
+    if (l->alive()) l->fire("onsetvisible", {Value::of_bool(false)});
 }
 
 Group* Engine::add_group(const XmlNode& def, Group& parent) {

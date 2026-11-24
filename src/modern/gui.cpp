@@ -200,11 +200,27 @@ bool GuiObject::is_visible() const {
     return true;
 }
 
+// BaseWnd::onSetVisible: a window's children with their own visible flag set get it first (each its own children
+// before itself), then GuiObjectWnd::onSetVisible fires the window's own script event.
+void GuiObject::notify_children_visible(bool v) {
+    auto* g = dynamic_cast<Group*>(this);
+    if (!g) return;
+    const std::vector<Ref<GuiObject>> kids = g->children;
+    for (const auto& c : kids) {
+        if (!c->alive() || !c->visible) continue;
+        c->notify_children_visible(v);
+        if (c->alive()) c->fire("onsetvisible", {Value::of_bool(v)});
+    }
+}
+
 void GuiObject::set_visible(bool v) {
     if (visible == v) return;
     visible = v;
     invalidate();
-    if (m_parent || class_id() != cls::Layout) fire("onsetvisible", {Value::of_bool(v)});
+    if (m_parent || class_id() != cls::Layout) {
+        notify_children_visible(v);
+        if (alive()) fire("onsetvisible", {Value::of_bool(v)});
+    }
 }
 
 int GuiObject::effective_alpha() const { return alpha; }
@@ -386,7 +402,9 @@ void Group::update_rect(const RECT& p) {
 
 void Group::paint_children(Surface& s, int a) {
     for (auto& c : children) {
-        if (!c->visible || c->alpha <= 0 || c->own_window()) continue; // those: Engine::render
+        // BaseWnd::paintTree paints every visible child whatever its alpha (the widgets' blits draw nothing at
+        // alpha 0), and SStatus paints without alpha: a Status with alpha="0" still shows (WinAMPloid's eyelids).
+        if (!c->visible || (c->alpha <= 0 && !c->is_a(cls::Status)) || c->own_window()) continue; // those: Engine::render
         if (auto* g = dynamic_cast<Group*>(c.get()); g && g->unsized()) {
             // Still a window: BaseWnd::paintTree gives each child its rect ANDed with its parent's update
             // region, so what lies left of or above the group (an off-screen slider at x=-100) is cut.
@@ -1298,8 +1316,10 @@ bool Status::apply_param(const std::string& n, const std::string& v) {
 void Status::paint(Surface& s, int a) {
     const int st = m_engine ? m_engine->host().play_status() : 0;
     const BitmapRef& b = st == 1 ? playing : st == -1 ? paused : stopped;
-    // SStatus::onPaint: stretchToRect, alpha 255 (only the bitmap's own): its alpha="" takes no effect
-    if (b) s.draw(b, m_rect, alpha > 0 ? std::min(255, a * 255 / alpha) : a);
+    // SStatus::onPaint: stretchToRect, alpha 255 (only the bitmap's own): neither its alpha="" nor its parents'
+    // take effect
+    (void)a;
+    if (b) s.draw(b, m_rect, 255);
 }
 
 bool Grid::apply_param(const std::string& n, const std::string& v) {
