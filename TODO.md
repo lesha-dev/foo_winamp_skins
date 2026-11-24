@@ -4,13 +4,13 @@
 
 ## Now
 - make diffs 0
-- check all playlists
-- take next 
+- check all playlists -> move to general tests
+- take next skin with lowest unsupported index
 
 ## Next
-- support skins with classicPro plugin
-- Merge both skin lists into one
+- Merge both skin lists into one, remove second mode
 - Show modern preview in list
+- support skins with classicPro plugin
 
 ## Backlog
 - [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel
