@@ -2,6 +2,9 @@
 #include "modern/thinger_icons.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 
@@ -67,6 +70,107 @@ Bitmap solid_image(const std::string& key) {
     b.w = w;
     b.h = h;
     b.px.assign(size_t(w) * h, (a << 24) | (r << 16) | (g << 8) | bl);
+    return b;
+}
+
+// Wasabi's $polygon generator (imgldr/imggen/poly.cpp, Draw::drawPointList): w x h (0 or missing: 1) of
+// bgcolor= (SkinParser::parseColor) with bgalpha= (default 0), then each "x,y;x,y;...=r,g,b[,a]" of points=
+// ("|"-separated; a coordinate with a "." is a fraction of w / h) filled as a convex polygon in that color
+// (parseColorAlpha: "r,g,b[,a]" / "#rrggbb[aa]", white, black, else magenta; none: opaque white).
+std::string polygon_key(const XmlNode& c) {
+    int w = c.get_int("w", 1), h = c.get_int("h", 1);
+    if (w == 0) w = 1;
+    if (h == 0) h = 1;
+    COLORREF bg = 0;
+    if (const std::string bs = trim(c.get("bgcolor")); !bs.empty()) {
+        bg = RGB(255, 0, 255);
+        if (iequals(bs, "white")) bg = RGB(255, 255, 255);
+        else if (iequals(bs, "black")) bg = RGB(0, 0, 0);
+        else parse_rgb(bs, bg);
+    }
+    const int a = c.get_int("bgalpha", 0) & 0xFF;
+    return "$polygon#" + std::to_string(w) + "," + std::to_string(h) + "," + std::to_string(bg) + "," + std::to_string(a) + "#" +
+           c.get("points");
+}
+
+namespace {
+
+uint32_t premultiplied(uint32_t r, uint32_t g, uint32_t b, uint32_t a) {
+    if (a != 255) {
+        r = (r * a) >> 8;
+        g = (g * a) >> 8;
+        b = (b * a) >> 8;
+    }
+    return (a << 24) | (r << 16) | (g << 8) | b;
+}
+
+// Abrash's convex polygon fill, as Wasabi's: per scan line from the top vertex down to (not including) the
+// bottom one, the first pixel not left of the left edge up to the last one left of the right edge.
+void fill_convex(Bitmap& b, const std::vector<POINT>& pts, uint32_t color) {
+    if (pts.empty()) return;
+    int top = pts[0].y, bottom = pts[0].y;
+    for (const POINT& p : pts) {
+        top = std::min<int>(top, p.y);
+        bottom = std::max<int>(bottom, p.y);
+    }
+    auto ceil_div = [](int64_t n, int64_t d) { return n >= 0 ? (n + d - 1) / d : -((-n) / d); };
+    for (int y = std::max(top, 0); y < std::min(bottom, b.h); ++y) {
+        int64_t lo = INT64_MAX, hi = INT64_MIN;
+        for (size_t i = 0; i < pts.size(); ++i) {
+            POINT p = pts[i], q = pts[(i + 1) % pts.size()];
+            if (p.y == q.y) continue;
+            if (p.y > q.y) std::swap(p, q);
+            if (y < p.y || y >= q.y) continue;
+            const int64_t x = ceil_div(int64_t(p.x) * (q.y - p.y) + int64_t(y - p.y) * (q.x - p.x), q.y - p.y);
+            lo = std::min(lo, x);
+            hi = std::max(hi, x);
+        }
+        if (lo == INT64_MAX) continue;
+        const int64_t x0 = std::max<int64_t>(lo, 0), x1 = std::min<int64_t>(hi - 1, b.w - 1);
+        for (int64_t x = x0; x <= x1; ++x) b.px[size_t(y) * b.w + size_t(x)] = color;
+    }
+}
+
+} // namespace
+
+Bitmap polygon_image(const std::string& key) {
+    Bitmap b;
+    const size_t sep = key.find('#', 9);
+    if (sep == std::string::npos) return b;
+    const auto p = split(key.substr(9, sep - 9), ',');
+    if (p.size() != 4) return b;
+    const int w = parse_int(p[0]), h = parse_int(p[1]);
+    if (w <= 0 || h <= 0 || int64_t(w) * h > (1 << 26)) return b;
+    const COLORREF bg = COLORREF(std::stoul(p[2]));
+    b.w = w;
+    b.h = h;
+    b.px.assign(size_t(w) * h, premultiplied(GetRValue(bg), GetGValue(bg), GetBValue(bg), uint32_t(parse_int(p[3]))));
+    const std::string points = key.substr(sep + 1);
+    if (trim(points).empty()) return b;
+    for (const std::string& poly : split(points, '|')) {
+        const size_t eq = poly.find('=');
+        const std::string cs = trim(eq == std::string::npos ? std::string("255,255,255,255") : poly.substr(eq + 1));
+        uint32_t color = premultiplied(255, 0, 255, 255);
+        if (iequals(cs, "white")) color = 0xFFFFFFFF;
+        else if (iequals(cs, "black") || cs.empty()) color = 0xFF000000;
+        else if (cs.find(',') != std::string::npos) {
+            int r = 0, g = 0, bl = 0, a = 255;
+            if (sscanf_s(cs.c_str(), "%d,%d,%d,%d", &r, &g, &bl, &a) >= 3) color = premultiplied(r & 0xFF, g & 0xFF, bl & 0xFF, a & 0xFF);
+        } else if (cs[0] == '#') {
+            unsigned r = 0, g = 0, bl = 0, a = 255;
+            if (sscanf_s(cs.c_str(), "#%02x%02x%02x%02x", &r, &g, &bl, &a) >= 3) color = premultiplied(r & 0xFF, g & 0xFF, bl & 0xFF, a & 0xFF);
+        }
+        std::vector<POINT> pts;
+        for (const std::string& pt : split(eq == std::string::npos ? poly : poly.substr(0, eq), ';')) {
+            if (pts.size() >= 32) break;
+            const auto xy = split(pt, ',');
+            auto coord = [](const std::string& s, int size) {
+                return s.find('.') != std::string::npos ? int(std::floor(std::atof(s.c_str()) * size + .5f)) : std::atoi(s.c_str());
+            };
+            pts.push_back({coord(xy.size() > 0 ? xy[0] : "0", w), coord(xy.size() > 1 ? xy[1] : "0", h)});
+        }
+        fill_convex(b, pts, color);
+    }
     return b;
 }
 
@@ -402,12 +506,12 @@ void SkinData::read_elements(const XmlNode& elements) {
         } else if (c.tag == "bitmap") {
             if (id.empty()) continue;
             // Wasabi's image generators (imgldr/imggen: $solid, $gradient, $polygon, ...) draw the bitmap
-            // from color=/points=/mode=... attributes; we have $solid.
+            // from color=/points=/mode=... attributes; we have $solid and $polygon.
             const std::string f = trim(c.get("file"));
-            const bool solid = iequals(f, "$solid");
-            if (!f.empty() && f[0] == '$' && !solid) m_gaps.insert("param value: bitmap.file=" + to_lower(f).substr(0, 40));
+            const bool solid = iequals(f, "$solid"), polygon = iequals(f, "$polygon");
+            if (!f.empty() && f[0] == '$' && !solid && !polygon) m_gaps.insert("param value: bitmap.file=" + to_lower(f).substr(0, 40));
             BitmapDef d;
-            d.file = solid ? solid_key(c) : resolve(c.get("file"), c.dir);
+            d.file = solid ? solid_key(c) : polygon ? polygon_key(c) : resolve(c.get("file"), c.dir);
             d.x = c.get_int("x", -1);
             d.y = c.get_int("y", -1);
             d.w = c.get_int("w", -1);
@@ -559,8 +663,8 @@ const Bitmap* SkinData::image(const std::string& path, const std::string& gammag
     auto it = m_images.find(key);
     if (it != m_images.end()) return it->second.get();
     std::shared_ptr<Bitmap> img;
-    if (path.rfind("$solid#", 0) == 0) {
-        Bitmap b = solid_image(path);
+    if (path.rfind("$solid#", 0) == 0 || path.rfind("$polygon#", 0) == 0) {
+        Bitmap b = path[1] == 's' ? solid_image(path) : polygon_image(path);
         if (!b.empty()) {
             apply_gamma(b, gamma_for(gammagroup)); // ApplySkinFilters, as for files
             img = std::make_shared<Bitmap>(std::move(b));

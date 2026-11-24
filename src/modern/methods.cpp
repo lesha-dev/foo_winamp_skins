@@ -439,11 +439,11 @@ void register_object() {
     });
     register_method(cls::GuiObject, "init", FN {
         UNUSED;
-        // Group/GuiObject.init(parent group): attaches a newGroup() result.
+        // GuiObject.init(parent group): attaches a newGroup() result or a NEW'd GUI object.
         GuiObject& g = gui(self);
         auto* parent = dynamic_cast<Group*>(A(0).obj());
         auto* grp = dynamic_cast<Group*>(&g);
-        if (!parent || !grp || g.parent()) return none();
+        if (!parent || g.parent()) return none();
         // reparent
         struct Access : GuiObject {
             static void set_parent(GuiObject& o, Group* p) { static_cast<Access&>(o).m_parent = p; }
@@ -451,7 +451,7 @@ void register_object() {
         Access::set_parent(g, parent);
         parent->children.emplace_back(&g);
         g.update_rect(parent->rect());
-        e.start_scripts(*grp);
+        if (grp) e.start_scripts(*grp);
         g.invalidate();
         return none();
     });

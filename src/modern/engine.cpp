@@ -662,8 +662,30 @@ Value Engine::call(Script* s, ScriptObject* self, ClassId declared, const std::s
 }
 
 ScriptObject* Engine::instantiate(ClassId c, Script*) {
-    // GUI objects come from XML only.
-    if (c < 0 || class_derives(c, cls::GuiObject) || c == cls::Container) return nullptr;
+    if (c < 0 || c == cls::Container) return nullptr;
+    if (class_derives(c, cls::GuiObject)) {
+        // NEW of a GUI class (GuiObject_ScriptMethods::init): a detached object, which the script sets up with
+        // setXmlParam and attaches with init(group), e.g. Nitrous_Audio_CTI's "DEMO VERSION" text.
+        Ref<GuiObject> g;
+        switch (c) {
+        case cls::Text: g = new Text(this, c, nullptr); g->tag = "text"; break;
+        case cls::Layer: g = new Layer(this, c, nullptr); g->tag = "layer"; break;
+        case cls::AnimatedLayer: g = new AnimatedLayer(this, c, nullptr); g->tag = "animatedlayer"; break;
+        case cls::Button: g = new Button(this, c, nullptr); g->tag = "button"; break;
+        case cls::ToggleButton: {
+            auto* b = new Button(this, c, nullptr);
+            b->toggle = true;
+            g = b;
+            g->tag = "togglebutton";
+            break;
+        }
+        case cls::Slider: g = new Slider(this, c, nullptr); g->tag = "slider"; break;
+        default: return nullptr;
+        }
+        g->on_init();
+        m_instances.emplace_back(g.get());
+        return g.get();
+    }
     ScriptObject* o = nullptr;
     switch (c) {
     case cls::Timer: o = new Timer(this); break;
@@ -684,6 +706,11 @@ void Engine::destroy_instance(ScriptObject* o) {
     if (it == m_instances.end()) return; // only NEW'd objects can be deleted
     Ref<ScriptObject> keep = *it;
     m_instances.erase(it);
+    if (auto* g = dynamic_cast<GuiObject*>(o); g && g->parent()) {
+        g->invalidate();
+        auto& c = g->parent()->children;
+        c.erase(std::remove_if(c.begin(), c.end(), [&](const Ref<GuiObject>& r) { return r.get() == g; }), c.end());
+    }
     o->kill();
 }
 
