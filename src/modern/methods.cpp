@@ -307,8 +307,8 @@ void register_object() {
         const Layout* l = gui(self).layout();
         return num(gui(self).is_visible() && (!l || l->shown) ? 1 : 0);
     });
-    register_method(cls::GuiObject, "getleft", FN { UNUSED; return num(layout_left(gui(self))); });
-    register_method(cls::GuiObject, "gettop", FN { UNUSED; return num(layout_top(gui(self))); });
+    register_method(cls::GuiObject, "getleft", FN { UNUSED; return num(e.unplaced(gui(self)) ? 0 : layout_left(gui(self))); });
+    register_method(cls::GuiObject, "gettop", FN { UNUSED; return num(e.unplaced(gui(self)) ? 0 : layout_top(gui(self))); });
     {
         register_method(cls::ComponentBucket, "getmaxwidth", FN {
             UNUSED;
@@ -329,8 +329,8 @@ void register_object() {
         register_method(cls::ComponentBucket, "getnumchildren", FN { UNUSED; auto* b = dynamic_cast<ComponentBucket*>(&self); return num(b ? b->count() : 0); });
         register_method(cls::ComponentBucket, "enumchildren", FN { UNUSED; return obj(nullptr); }); // items aren't skin objects
     }
-    register_method(cls::GuiObject, "getwidth", FN { UNUSED; return num(gui(self).width()); });
-    register_method(cls::GuiObject, "getheight", FN { UNUSED; return num(gui(self).height()); });
+    register_method(cls::GuiObject, "getwidth", FN { UNUSED; return num(e.unplaced(gui(self)) ? 0 : gui(self).width()); });
+    register_method(cls::GuiObject, "getheight", FN { UNUSED; return num(e.unplaced(gui(self)) ? 0 : gui(self).height()); });
     register_method(cls::GuiObject, "getguix", FN { UNUSED; return num(gui(self).x); });
     register_method(cls::GuiObject, "getguiy", FN { UNUSED; return num(gui(self).y); });
     register_method(cls::GuiObject, "getguiw", FN { UNUSED; return num(gui(self).w); });

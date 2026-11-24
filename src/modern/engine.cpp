@@ -409,9 +409,18 @@ void Engine::send_notifies(GuiObject& o) {
     }
 }
 
+bool Engine::unplaced(const GuiObject& o) const {
+    if (!starting || o.class_id() == cls::Layout) return false; // a layout is a real window, sized at its init
+    for (const GuiObject* p = &o; p; p = p->parent())
+        if (p == starting) return true;
+    return false;
+}
+
 void Engine::start_scripts(Group& g) {
     Ref<GuiObject> keep(&g);
+    Group* prev = std::exchange(starting, &g);
     start_group_scripts(g);
+    starting = prev;
     if (g.is_a(cls::Layout) && g.alive()) send_notifies(g);
 }
 

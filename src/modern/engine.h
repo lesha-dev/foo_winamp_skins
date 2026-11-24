@@ -164,6 +164,13 @@ public:
 
     // Mouse state for the window being handled.
     GuiObject* captured = nullptr;
+    // The layout (or script-attached group) whose scripts are starting: Wasabi starts a group's scripts in its
+    // onInit (Group::reloadDefaults), before the layout's first resize places anything, so its objects are still
+    // at 0,0 with no size (BaseWnd rx/ry, client rect) - see unplaced().
+    Group* starting = nullptr;
+    // An object of the group whose scripts are starting: getLeft/getTop/getWidth/getHeight read 0 (KidsWB's
+    // volume.maki offsets its region by -getTop() in onScriptLoaded).
+    bool unplaced(const GuiObject& o) const;
     GuiObject* hovered = nullptr;
 
     // Skin-wide ConfigItems (Config.newItem / getItem).
