@@ -2014,7 +2014,7 @@ void ThemesList::paint(Surface& s, int a) {
     BitmapRef lb = m_engine->skin().bitmap("wasabi.list.background");
     if (!lb) lb = m_engine->skin().bitmap("studio.list.background");
     if (lb && lb.height() > 0) {
-        const int top0 = items_top();
+        const int top0 = m_rect.top + list_header_h; // the client area: the items start Y_SHIFT below
         const int off = (std::clamp(m_top, 0, max_top(int(v.size()))) * row_h()) % lb.height();
         s.push_clip(RECT{m_rect.left, top0, right, m_rect.bottom});
         s.tile(lb, RECT{m_rect.left, top0 - off, right, m_rect.bottom}, a);
