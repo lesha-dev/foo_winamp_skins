@@ -50,7 +50,7 @@
     <ClCompile Include="src\common\skins_folder.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\taskbar_buttons.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\text_font.cpp"><Filter>Source Files</Filter></ClCompile>
-    <ClCompile Include="src\classic\ui_module.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="src\common\ui_host.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\common\tooltip.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\classic\element_window.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="src\common\hosted_element.cpp"><Filter>Source Files</Filter></ClCompile>
@@ -80,6 +80,7 @@
     <ClInclude Include="src\modern\archive.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\thinger_icons.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\common\prefs_simple.h"><Filter>Source Files</Filter></ClInclude>
+    <ClInclude Include="src\common\ui_host.h"><Filter>Source Files</Filter></ClInclude>
     <ClInclude Include="src\modern\ui\modern_ui.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\ui\playlist_list.h"><Filter>Source Files\modern</Filter></ClInclude>
     <ClInclude Include="src\modern\engine.h"><Filter>Source Files\modern</Filter></ClInclude>

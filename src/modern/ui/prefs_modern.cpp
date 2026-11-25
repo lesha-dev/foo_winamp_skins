@@ -10,7 +10,7 @@
 
 #include <foobar2000/SDK/coreDarkMode.h>
 
-// Display > Winamp Skins > Modern > Options (Default windows); > Current Skin: the skin's own about page (as
+// Display > Winamp Skins > Modern (Default windows); > Current Skin: the skin's own about page (as
 // Winamp's), > Themes: its color themes (as Winamp's Color Themes tab), > Options: the skin's own options
 // (not supported yet).
 namespace wsz {
@@ -86,7 +86,7 @@ private:
         }
         if (GetDlgItem(m_wnd, IDC_THEME_LIST)) fill_themes();
         if (GetDlgItem(m_wnd, IDC_SKIN_OPTIONS_TEXT)) {
-            const wchar_t* text = !modern_ui::active() ? L"The modern interface isn't running."
+            const wchar_t* text = !modern_ui::active() ? L"No modern skin is running."
                                 : modern_ui::skin_has_options() ? L"WIP"
                                 : L"No options available for this skin.";
             SetDlgItemTextW(m_wnd, IDC_SKIN_OPTIONS_TEXT, text);
@@ -165,7 +165,7 @@ private:
             SetDIBitsToDevice(dc, rc.left, rc.top, s.width(), s.height(), 0, 0, 0, s.height(), px.data(), &bi, DIB_RGB_COLORS);
             return;
         }
-        std::wstring text = modern_ui::active() ? modern_ui::skin_info_text() : L"The modern interface isn't running.";
+        std::wstring text = modern_ui::active() ? modern_ui::skin_info_text() : L"No modern skin is running.";
         if (text.empty()) return;
         for (size_t i = 0; (i = text.find(L'\n', i)) != std::wstring::npos; i += 2) text.insert(i, 1, L'\r');
         RECT r = rc;
@@ -211,7 +211,7 @@ private:
     fb2k::CCoreDarkModeHooks m_dark;
 };
 
-// Options (IDD_PREFS_MODERN_GENERAL): Default windows, what opens for Winamp's own Media Library, Video
+// Modern (IDD_PREFS_MODERN_GENERAL): Default windows, what opens for Winamp's own Media Library, Video
 // and AVS windows (config::modern_window_*): any Default UI element or Columns UI panel, or nothing.
 class OptionsInstance : public preferences_page_instance {
 public:
@@ -351,9 +351,9 @@ private:
     bool m_simple;
 };
 
-class OptionsPage : public ModernPage<guids::prefs_modern_page, guids::prefs_modern_skins_page, IDD_PREFS_MODERN_GENERAL> {
+class OptionsPage : public ModernPage<guids::prefs_modern_skins_page, guids::prefs_page, IDD_PREFS_MODERN_GENERAL> {
 public:
-    OptionsPage() : ModernPage("Options", 0.0, true) {}
+    OptionsPage() : ModernPage("Modern", 2.0, true) {}
     preferences_page_instance::ptr instantiate(fb2k::hwnd_t parent, preferences_page_callback::ptr cb) override {
         auto obj = fb2k::service_new<OptionsInstance>(cb);
         obj->create(parent);

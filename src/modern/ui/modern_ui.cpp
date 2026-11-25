@@ -19,6 +19,7 @@
 #include "modern/list_colors.h"
 #include "modern/ui/playlist_list.h"
 #include "modern/ui/modern_ui.h"
+#include "common/ui_host.h"
 
 #include <shellapi.h>
 
@@ -332,14 +333,10 @@ void find_playlist_holders(Group& g, std::vector<GuiObject*>& out) {
     }
 }
 
-class ModernUI : public user_interface_v2, private Host {
+// The modern engine, run by the user interface (common/ui_host.cpp) while a modern skin is selected.
+class ModernUI : private Host {
 public:
-
-    // user_interface
-    const char* get_name() override { return "Winamp Modern Skins"; }
-    GUID get_guid() override { return guids::modern_ui_module; }
-
-    fb2k::hwnd_t init(HookProc_t hook) override {
+    void init(user_interface::HookProc_t hook) {
         g_ui = this;
         m_hook = hook;
         m_callbacks = std::make_unique<Callbacks>(*this); // registering needs fb2k services: not before init
@@ -365,10 +362,9 @@ public:
             update_playlist_view_font();
         });
         load_skin(wide(cfg_skin.get()));
-        return m_app;
     }
 
-    void shutdown() override {
+    void shutdown() {
         config::remove_options_listener(this);
         unload_skin();
         if (m_pl_font) DeleteObject(m_pl_font);
@@ -383,23 +379,19 @@ public:
         g_ui = nullptr;
     }
 
-    void activate() override {
+    void activate() {
         for (auto& [l, w] : m_windows) {
             if (IsIconic(w->wnd)) ShowWindow(w->wnd, SW_RESTORE);
         }
         if (HWND m = main_window()) SetForegroundWindow(m);
     }
-    void hide() override {
+    void hide() {
         if (HWND m = main_window()) ShowWindow(m, SW_MINIMIZE);
     }
-    bool is_visible() override {
+    bool is_visible() {
         HWND m = main_window();
         return m && IsWindowVisible(m) && !IsIconic(m);
     }
-    void override_statusbar_text(const char*) override {}
-    void revert_statusbar_text() override {}
-    void show_now_playing() override {}
-    bool query_capability(const GUID&) override { return false; }
 
 private:
     // --- skin --------------------------------------------------------------------------------
@@ -570,7 +562,7 @@ private:
     // A small window to reach the menu when no skin is loaded.
     void show_placeholder() {
         if (m_placeholder) return;
-        m_placeholder = CreateWindowExW(WS_EX_APPWINDOW, layout_class, L"foobar2000 - Winamp Modern Skins",
+        m_placeholder = CreateWindowExW(WS_EX_APPWINDOW, layout_class, L"foobar2000 - Winamp Skins",
                                         WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT, 360, 120,
                                         nullptr, nullptr, core_api::get_my_instance(), nullptr); // unowned: the process's main window
         ShowWindow(m_placeholder, SW_SHOW);
@@ -1929,14 +1921,14 @@ private:
                 AppendMenuW(menu, MF_STRING | (c->visible ? MF_CHECKED : 0), id_window_first + UINT(windows.size()), label.c_str());
                 windows.push_back(c->id);
             }
-        const auto skins = skins_folder::list_modern();
+        const auto skins = skins_folder::list(); // both kinds: a classic one switches engines
         HMENU skins_menu = CreatePopupMenu();
         for (size_t i = 0; i < skins.size() && i <= id_skin_last - id_skin_first; ++i) {
             const bool cur = _wcsicmp(skins[i].path.c_str(), m_skin_path.c_str()) == 0;
             AppendMenuW(skins_menu, MF_STRING | (cur ? MF_CHECKED : 0) | ((i && i % 40 == 0) ? MF_MENUBARBREAK : 0),
                         id_skin_first + UINT(i), skins[i].name.c_str());
         }
-        if (skins.empty()) AppendMenuW(skins_menu, MF_STRING | MF_GRAYED, 0, L"(no .wal skins in the skins folder)");
+        if (skins.empty()) AppendMenuW(skins_menu, MF_STRING | MF_GRAYED, 0, L"(skins folder is empty)");
         AppendMenuW(skins_menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(skins_menu, MF_STRING, id_open_folder, L"Open skins &folder");
         AppendMenuW(skins_menu, MF_STRING | (m_engine ? 0 : MF_GRAYED), id_reload, L"&Reload skin");
@@ -2005,9 +1997,9 @@ private:
         DestroyMenu(menu);
         if (cmd >= id_skin_first && cmd <= id_skin_last && cmd - id_skin_first < skins.size()) {
             const std::wstring path = skins[cmd - id_skin_first].path;
-            fb2k::inMainThread([this, path] { switch_skin(path); });
+            fb2k::inMainThread([path] { ui_host::select_skin(path); });
         } else if (cmd == id_open_folder) {
-            skins_folder::open_in_explorer(skins_folder::Kind::modern);
+            skins_folder::open_in_explorer();
         } else if (cmd == id_autoscroll) {
             config::autoscroll = !config::autoscroll.get(); // shared with the classic skins
         } else if (cmd == id_reload) {
@@ -2578,7 +2570,7 @@ private:
             RECT r;
             GetClientRect(wnd, &r);
             SetBkMode(dc, TRANSPARENT);
-            DrawTextW(dc, L"No modern skin loaded.\nRight-click to choose one (.wal files in the skins folder).", -1, &r,
+            DrawTextW(dc, L"No skin loaded.\nRight-click to choose one from the skins folder.", -1, &r,
                       DT_CENTER | DT_VCENTER | DT_WORDBREAK);
             EndPaint(wnd, &ps);
             return 0;
@@ -2868,7 +2860,7 @@ private:
         return DefWindowProcW(wnd, msg, wp, lp);
     }
 
-    HookProc_t m_hook = nullptr;
+    user_interface::HookProc_t m_hook = nullptr;
     std::unique_ptr<Callbacks> m_callbacks;
     HWND m_app = nullptr;
     HWND m_placeholder = nullptr;
@@ -2891,7 +2883,7 @@ private:
     bool m_unloading = false;
 };
 
-user_interface_factory<ModernUI> g_modern_ui_factory;
+std::unique_ptr<ModernUI> g_engine; // while it runs (start, stop)
 
 class always_on_top_notify : public config_object_notify {
 public:
@@ -2904,6 +2896,26 @@ public:
 FB2K_SERVICE_FACTORY(always_on_top_notify);
 
 } // namespace
+
+void start(user_interface::HookProc_t hook) {
+    if (g_engine) return;
+    g_engine = std::make_unique<ModernUI>();
+    g_engine->init(hook);
+}
+
+void stop() {
+    if (!g_engine) return;
+    g_engine->shutdown();
+    g_engine.reset();
+}
+
+void activate() {
+    if (g_engine) g_engine->activate();
+}
+void hide() {
+    if (g_engine) g_engine->hide();
+}
+bool is_visible() { return g_engine && g_engine->is_visible(); }
 
 std::wstring skin_path() { return wide(cfg_skin.get()); }
 

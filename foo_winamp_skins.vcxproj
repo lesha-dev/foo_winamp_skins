@@ -123,6 +123,7 @@ exit /b 0</Command>
     <ClInclude Include="src\modern\archive.h" />
     <ClInclude Include="src\modern\thinger_icons.h" />
     <ClInclude Include="src\common\prefs_simple.h" />
+    <ClInclude Include="src\common\ui_host.h" />
     <ClInclude Include="src\modern\ui\modern_ui.h" />
     <ClInclude Include="src\modern\ui\playlist_list.h" />
     <ClInclude Include="src\modern\engine.h" />
@@ -167,7 +168,7 @@ exit /b 0</Command>
     <ClCompile Include="src\common\skins_folder.cpp" />
     <ClCompile Include="src\classic\taskbar_buttons.cpp" />
     <ClCompile Include="src\classic\text_font.cpp" />
-    <ClCompile Include="src\classic\ui_module.cpp" />
+    <ClCompile Include="src\common\ui_host.cpp" />
     <ClCompile Include="src\common\tooltip.cpp" />
     <ClCompile Include="src\classic\element_window.cpp" />
     <ClCompile Include="src\common\hosted_element.cpp" />

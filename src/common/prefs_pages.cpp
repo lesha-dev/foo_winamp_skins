@@ -2,17 +2,16 @@
 #include "common/balance_dsp.h"
 #include "common/config.h"
 #include "common/guids.h"
-#include "common/prefs_simple.h"
+
 #include "common/resource.h"
-#include "common/version.h"
+
 #include "classic/main_window.h"
 
 #include <foobar2000/SDK/coreDarkMode.h>
 
 #include <commctrl.h>
 
-// Display > Winamp Skins (no options of its own yet) > Common Options: options of both the classic and the
-// modern skins.
+// Display > Winamp Skins > Common: options of both the classic and the modern skins.
 namespace wsz {
 namespace {
 
@@ -207,7 +206,7 @@ private:
 
 class CommonPrefsPage : public preferences_page_v3 {
 public:
-    const char* get_name() override { return "Common Options"; }
+    const char* get_name() override { return "Common"; }
     GUID get_guid() override { return guids::prefs_common_page; }
     GUID get_parent_guid() override { return guids::prefs_page; }
     double get_sort_priority() override { return -1.0; } // first under Winamp Skins
@@ -219,17 +218,6 @@ public:
     }
 };
 
-class RootPrefsPage : public preferences_page_v3 {
-public:
-    const char* get_name() override { return COMPONENT_NAME; }
-    GUID get_guid() override { return guids::prefs_page; }
-    GUID get_parent_guid() override { return preferences_page::guid_display; }
-    preferences_page_instance::ptr instantiate(fb2k::hwnd_t parent, preferences_page_callback::ptr) override {
-        return make_simple_prefs(IDD_PREFS, parent);
-    }
-};
-
-preferences_page_factory_t<RootPrefsPage> g_root_prefs_page;
 preferences_page_factory_t<CommonPrefsPage> g_common_prefs_page;
 
 } // namespace

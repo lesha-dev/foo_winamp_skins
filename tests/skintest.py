@@ -53,7 +53,7 @@ DIFFS = RUNS / 'diffs'  # [<skin>]_<window>_<src>_<dst>.png: current | reference
 IS_WIN = os.name == 'nt'
 GATES = ('golden', 'winamp', 'batch', 'fb2k')
 ARCHS = {'x64': ('foobar2000_x64', 'user-components-x64', 'x64'), 'x86': ('foobar2000_x32', 'user-components', 'Win32')}
-# foobar2000's core setting for the selected user interface (a GUID blob) and our two UIs' GUIDs (src/common/guids.h)
+# foobar2000's core setting for the selected user interface (a GUID blob)
 FB2K_UI_VAR = 'cfg_var.094A28DA-C6E8-4392-BAF1-AD0F29E5B303'
 # cfg_modern_store (src/common/guids.h): per-skin state of the modern UI - open windows, positions, layouts, the
 # skins' own script data (e.g. "first start done"). Left out of test profiles: every skin starts as on its first
@@ -86,7 +86,10 @@ FORMAT_VARS = ('cfg_var.85F29194-3EA4-434A-8835-D5395C4EA5F7', 'cfg_var.D64347C5
 # The title as Winamp shows it: classic main window "<n>. <artist> - <title> (<length>)  ***  " (our default format,
 # None), modern skins' song title "<artist> - <title>"
 MAIN_TITLE_FORMAT = {'classic': None, 'modern': '[%artist% - ]%title%'}
-UI_GUIDS = {'classic': 'd9066571-6646-4cff-be8d-7a01998ab531', 'modern': 'd72b376d-2506-4cd0-b1f5-1490fef21424'}
+# Our user interface (src/common/guids.h ui_module), for both engines; the engine it starts with (cfg_modern_engine)
+UI_GUID = 'd9066571-6646-4cff-be8d-7a01998ab531'
+ENGINE_VAR = 'cfg_var.741A3BD2-859F-4553-93C6-24ECD24BA866'
+KINDS = ('classic', 'modern')
 # what a test profile keeps of the profile it's made from (settings only: no playlists, library, other components)
 PROFILE_KEEP = ('config.sqlite', 'configuration', 'theme.fth', 'version.txt', 'config.fb2k-dsp')
 
@@ -791,9 +794,15 @@ def fb2k_masks(m, skin, key):
     return rects
 
 
+def set_ui(db, kind):
+    """A profile's user interface: ours, starting with the kind's engine."""
+    db.execute('INSERT OR REPLACE INTO configBlobs(name, value) VALUES(?, ?)', (FB2K_UI_VAR, uuid.UUID(UI_GUID).bytes_le))
+    db.execute('INSERT OR REPLACE INTO configInts(name, value) VALUES(?, ?)', (ENGINE_VAR, int(kind == 'modern')))
+
+
 def fb2k_paths(arch):
     base = DATA / f'fb2k-{arch}'
-    return base / 'install', {k: base / f'template-{k}' for k in UI_GUIDS}
+    return base / 'install', {k: base / f'template-{k}' for k in KINDS}
 
 
 def newest_dll(arch):
@@ -1501,7 +1510,7 @@ def cmd_fb2k_setup(args):
                 elif p.exists():
                     shutil.copy2(p, t / name)
             db = sqlite3.connect(t / 'config.sqlite')
-            db.execute('INSERT OR REPLACE INTO configBlobs(name, value) VALUES(?, ?)', (FB2K_UI_VAR, uuid.UUID(UI_GUIDS[kind]).bytes_le))
+            set_ui(db, kind)
             db.execute('DELETE FROM configBlobs WHERE name = ?', (MODERN_STORE_VAR,))
             # as Winamp's tests: the song title stands still (autoscroll off; Winamp: autoscrollname=0) and the
             # title formats are the defaults (Winamp's own)

@@ -5,6 +5,16 @@
 
 namespace wsz {
 
+// What the equalizer's normal (unshaded) window shows besides the EQ's state.
+struct EqDrawState {
+    bool lit = true; // title bar highlighted
+    bool close_down = false, shade_down = false, on_down = false, auto_down = false, presets_down = false;
+    int slider_down = -1; // pressed slider: 0 preamp, 1..10 bands, -1 none
+};
+
+// The equalizer's normal window, 275x116 (also the Preferences preview).
+void render_eq(Canvas& c, const Skin& skin, const EqDrawState& st);
+
 class EqWindow : public SkinWindow {
 public:
     static constexpr int width = 275, height = 116, shade_height = 14;

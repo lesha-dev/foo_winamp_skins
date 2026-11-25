@@ -288,23 +288,34 @@ void EqWindow::render(Canvas& c) {
 }
 
 void EqWindow::render_normal(Canvas& c) {
-    const Image& img = m_skin->bitmap(SkinBitmap::eqmain);
-    const Image& ex = m_skin->bitmap(SkinBitmap::eq_ex);
+    EqDrawState st;
+    st.lit = title_lit();
+    if (m_inside) {
+        st.close_down = m_pressed == Part::close;
+        st.shade_down = m_pressed == Part::shade;
+        st.on_down = m_pressed == Part::on;
+        st.auto_down = m_pressed == Part::autob;
+        st.presets_down = m_pressed == Part::presets;
+    }
+    if (m_pressed >= Part::preamp && m_pressed < Part::volume) st.slider_down = static_cast<int>(m_pressed) - static_cast<int>(Part::preamp);
+    render_eq(c, *m_skin, st);
+}
+
+void render_eq(Canvas& c, const Skin& skin, const EqDrawState& st) {
+    const Image& img = skin.bitmap(SkinBitmap::eqmain);
+    const Image& ex = skin.bitmap(SkinBitmap::eq_ex);
     c.clear(0);
     c.blit(img, bg, { 0, 0 });
-    c.blit(img, title_lit() ? title_active : title_inactive, { 0, 0 });
-    const bool down = m_inside;
+    c.blit(img, st.lit ? title_active : title_inactive, { 0, 0 });
     // Unpressed title buttons are part of the title row.
-    if (m_pressed == Part::close && down) c.blit(img, close_down, pos_close);
-    if (m_pressed == Part::shade && down) c.blit(ex, shade_btn_down, pos_shade_btn);
+    if (st.close_down) c.blit(img, close_down, pos_close);
+    if (st.shade_down) c.blit(ex, shade_btn_down, pos_shade_btn);
 
     const bool on = eq::enabled();
-    const bool on_pressed = m_pressed == Part::on && down;
-    c.blit(img, on ? (on_pressed ? on_on_down : on_on) : (on_pressed ? on_off_down : on_off), pos_on);
+    c.blit(img, on ? (st.on_down ? on_on_down : on_on) : (st.on_down ? on_off_down : on_off), pos_on);
     const bool au = config::eq_auto.get();
-    const bool au_pressed = m_pressed == Part::autob && down;
-    c.blit(img, au ? (au_pressed ? auto_on_down : auto_on) : (au_pressed ? auto_off_down : auto_off), pos_auto);
-    c.blit(img, m_pressed == Part::presets && down ? presets_down : presets_btn, pos_presets);
+    c.blit(img, au ? (st.auto_down ? auto_on_down : auto_on) : (st.auto_down ? auto_off_down : auto_off), pos_auto);
+    c.blit(img, st.presets_down ? presets_down : presets_btn, pos_presets);
 
     const eq::Values vals = eq::get();
     auto slider = [&](int x, int v, bool pressed) {
@@ -313,9 +324,9 @@ void EqWindow::render_normal(Canvas& c) {
         const int ty = band_y + thumb_offset(v);
         c.blit(img, pressed ? thumb_down : thumb, { x + 1, ty });
     };
-    slider(pos_preamp.x, vals.preamp, m_pressed == Part::preamp);
+    slider(pos_preamp.x, vals.preamp, st.slider_down == 0);
     for (int i = 0; i < eq::band_count; ++i)
-        slider(slider_x(i), vals.bands[i], static_cast<int>(m_pressed) == static_cast<int>(Part::band0) + i);
+        slider(slider_x(i), vals.bands[i], st.slider_down == i + 1);
 
     // Graph: background, preamp line, then the spline through the bands coloured per row.
     c.blit(img, graph_bg, pos_graph);

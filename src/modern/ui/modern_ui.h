@@ -7,8 +7,15 @@ namespace wsz::modern {
 class Surface;
 }
 
-// The modern UI as seen from the Preferences page.
+// The modern engine: run by the user interface (common/ui_host.cpp), seen from the Preferences pages.
 namespace wsz::modern_ui {
+
+// The engine's windows and skin, while a modern skin is selected (the user interface switches engines).
+void start(user_interface::HookProc_t hook);
+void stop();
+void activate();
+void hide();
+bool is_visible();
 
 // The selected modern skin (empty = none).
 std::wstring skin_path();
@@ -18,7 +25,7 @@ void set_skin(const std::wstring& path);
 void set_test_clock(int time_of_day_ms);
 // Tests: the visualizer off in the running skin (Wasabi's spectrum analyzer mode 0), as the tracks state is captured.
 void set_test_vis_off();
-// The modern UI is the running user interface.
+// The modern engine runs.
 bool active();
 // The running skin's About page (Winamp's skin.about.group) drawn at w x h; false when the modern UI
 // isn't running or the skin has none.

@@ -1,13 +1,15 @@
 #include "common/stdafx.h"
 #include "common/config.h"
 #include "common/guids.h"
+#include "classic/eq_window.h"
 #include "classic/main_renderer.h"
 #include "classic/main_window.h"
 #include "common/player.h"
 #include "common/resource.h"
 #include "common/skins_folder.h"
+#include "common/ui_host.h"
+#include "common/version.h"
 #include "modern/skin_data.h"
-#include "modern/ui/modern_ui.h"
 
 #include <foobar2000/SDK/coreDarkMode.h>
 
@@ -76,34 +78,33 @@ const FolderButton folder_buttons[] = {
     { IDC_REFRESH, L"\xE72C", L"\x21BB", L"R", L"Refresh skin list" },
 };
 
-// Display > Winamp Skins > Classic / Modern: the skin of one user interface, from its own folder.
+// Display > Winamp Skins: the skin, classic or modern, from the skins folder; the engine it needs runs it.
 // The selection is edited here and only takes effect on Apply.
 class PrefsInstance : public preferences_page_instance {
     using Kind = skins_folder::Kind;
 
     struct Tab {
-        explicit Tab(Kind k) : kind(k) {}
-        Kind kind;
+        Kind kind = Kind::classic; // the pending skin's
         HWND wnd = nullptr;
         std::vector<skins_folder::Entry> skins;
         std::wstring pending; // skin path applied on Apply; empty = no skin
         std::wstring folder;  // skins folder applied on Apply
-        std::wstring fallback; // classic: fallback skin path applied on Apply; empty = none
+        std::wstring fallback; // fallback classic skin path applied on Apply; empty = none
         // classic preview: the main window drawn from the skin
         std::unique_ptr<Skin> classic;
-        Canvas canvas;
+        Canvas canvas;    // its main window
+        Canvas eq_canvas; // its equalizer, below
         // modern preview: the skin's own screenshot (<skininfo><screenshot>)
         modern::BitmapRef shot;
     };
 
 public:
-    PrefsInstance(Kind kind, preferences_page_callback::ptr callback) : m_callback(callback), m_tab(kind) {}
+    explicit PrefsInstance(preferences_page_callback::ptr callback) : m_callback(callback) {}
 
     // Separate from the constructor: the dialog proc takes references, which must not happen before
     // the object is owned by a service_ptr.
     void create(HWND parent) {
-        const int id = m_tab.kind == Kind::classic ? IDD_PREFS_CLASSIC_SKINS : IDD_PREFS_MODERN_SKINS;
-        CreateDialogParamW(core_api::get_my_instance(), MAKEINTRESOURCEW(id), parent, &s_dlgproc, reinterpret_cast<LPARAM>(this));
+        CreateDialogParamW(core_api::get_my_instance(), MAKEINTRESOURCEW(IDD_PREFS), parent, &s_dlgproc, reinterpret_cast<LPARAM>(this));
     }
 
     t_uint32 get_state() override {
@@ -115,25 +116,12 @@ public:
 
     void apply() override {
         Tab& t = m_tab;
-        if (folder_changed(t)) skins_folder::set_path(t.kind, t.folder);
-        if (t.kind == Kind::classic) {
-            config::random_skin = random_checked();
-            config::random_skin_on_play = random_on_play();
-            const bool fallback_changed = fallback_differs(t);
-            if (fallback_changed) config::fallback_skin_path = utf8(t.fallback);
-            if (fallback_changed || _wcsicmp(t.pending.c_str(), wide(config::skin_path.get()).c_str()) != 0) {
-                MainWindow* w = MainWindow::instance();
-                if (t.pending.empty()) {
-                    if (w) w->unload_skin();
-                    else config::skin_path = "";
-                } else {
-                    if (w) w->load_skin(utf8(t.pending), true); // again for a new fallback
-                    else config::skin_path = utf8(t.pending);
-                }
-            }
-        } else if (_wcsicmp(t.pending.c_str(), modern_ui::skin_path().c_str()) != 0) {
-            modern_ui::set_skin(t.pending);
-        }
+        if (folder_changed(t)) skins_folder::set_path(t.folder);
+        const bool fallback_changed = fallback_differs(t);
+        if (fallback_changed) config::fallback_skin_path = utf8(t.fallback);
+        // a classic skin again for a new fallback
+        if (_wcsicmp(t.pending.c_str(), ui_host::skin_path().c_str()) != 0 || (fallback_changed && t.kind == Kind::classic && !t.pending.empty()))
+            ui_host::select_skin(t.pending);
         changed();
     }
 
@@ -182,19 +170,13 @@ private:
         m_dark.AddDialogWithControls(m_wnd);
         init_icon_font();
         Tab& t = m_tab;
-        t.pending = t.kind == Kind::classic ? wide(config::skin_path.get()) : modern_ui::skin_path();
-        t.folder = skins_folder::path(t.kind);
-        if (t.kind == Kind::classic) t.fallback = wide(config::fallback_skin_path.get());
+        t.pending = ui_host::skin_path();
+        t.folder = skins_folder::path();
+        t.fallback = wide(config::fallback_skin_path.get());
         uSetDlgItemText(t.wnd, IDC_FOLDER, utf8(t.folder));
         init_folder_buttons(t);
         refresh_list(t, true);
         load_preview(t);
-        if (t.kind == Kind::classic) {
-            CheckDlgButton(t.wnd, IDC_RANDOM_SKIN, config::random_skin.get() ? BST_CHECKED : BST_UNCHECKED);
-            CheckRadioButton(t.wnd, IDC_RANDOM_STARTUP, IDC_RANDOM_PLAY, config::random_skin_on_play.get() ? IDC_RANDOM_PLAY : IDC_RANDOM_STARTUP);
-            update_random_enabled();
-            update_fallback_button(t);
-        }
     }
 
     void on_command(Tab& t, UINT id, UINT code) {
@@ -224,19 +206,12 @@ private:
             if (code == BN_CLICKED) refresh_list(t);
             break;
         case IDC_SET_FALLBACK:
-            if (code == BN_CLICKED && !t.pending.empty()) {
+            if (code == BN_CLICKED && !t.pending.empty() && t.kind == Kind::classic) {
                 t.fallback = is_fallback(t, t.pending) ? std::wstring() : t.pending;
                 refresh_list(t, true);
                 load_preview(t);
                 changed();
             }
-            break;
-        case IDC_RANDOM_SKIN:
-            if (code == BN_CLICKED) { update_random_enabled(); changed(); }
-            break;
-        case IDC_RANDOM_STARTUP:
-        case IDC_RANDOM_PLAY:
-            if (code == BN_CLICKED) changed();
             break;
         }
     }
@@ -261,7 +236,7 @@ private:
         HWND tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
             CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, t.wnd, nullptr, core_api::get_my_instance(), nullptr);
         if (tip) m_dark.AddCtrlAuto(tip);
-        if (tip && t.kind == Kind::classic) {
+        if (tip) {
             SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, 360);
             SendMessageW(tip, TTM_SETDELAYTIME, TTDT_AUTOPOP, 30000);
             TTTOOLINFOW ti = {};
@@ -308,7 +283,7 @@ private:
 
     // `keep`: leave a selected skin that isn't in the folder selected (page opening).
     void refresh_list(Tab& t, bool keep = false) {
-        t.skins = skins_folder::list(t.kind, t.folder);
+        t.skins = skins_folder::list(t.folder);
         HWND list = GetDlgItem(t.wnd, IDC_SKIN_LIST);
         SendMessageW(list, WM_SETREDRAW, FALSE, 0);
         const LRESULT top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
@@ -335,22 +310,23 @@ private:
     }
 
     static bool is_fallback(const Tab& t, const std::wstring& path) {
-        return t.kind == Kind::classic && !t.fallback.empty() && _wcsicmp(path.c_str(), t.fallback.c_str()) == 0;
+        return !t.fallback.empty() && _wcsicmp(path.c_str(), t.fallback.c_str()) == 0;
     }
     static bool fallback_differs(const Tab& t) {
-        return t.kind == Kind::classic && _wcsicmp(t.fallback.c_str(), wide(config::fallback_skin_path.get()).c_str()) != 0;
+        return _wcsicmp(t.fallback.c_str(), wide(config::fallback_skin_path.get()).c_str()) != 0;
     }
 
     void update_fallback_button(Tab& t) {
         HWND btn = GetDlgItem(t.wnd, IDC_SET_FALLBACK);
         if (!btn) return;
         SetWindowTextW(btn, is_fallback(t, t.pending) ? L"Unset Fallback" : L"Set as Fallback");
-        EnableWindow(btn, !t.pending.empty());
+        EnableWindow(btn, !t.pending.empty() && t.kind == Kind::classic); // a modern skin can't stand in
     }
 
     void load_preview(Tab& t) {
         t.classic.reset();
         t.shot = {};
+        t.kind = t.pending.empty() ? Kind::classic : skins_folder::kind_of(t.pending);
         pfc::string8 info;
         if (t.pending.empty()) {
             info = "No skin selected.";
@@ -369,6 +345,8 @@ private:
                 st.marquee = utf8(file_title(t.pending)).get_ptr();
                 t.canvas.resize(MainWindow::base_width, MainWindow::base_height);
                 render_main(t.canvas, *t.classic, st);
+                t.eq_canvas.resize(EqWindow::width, EqWindow::height);
+                render_eq(t.eq_canvas, *t.classic, EqDrawState{});
             }
         } else {
             try {
@@ -380,8 +358,9 @@ private:
             }
         }
         uSetDlgItemText(t.wnd, IDC_SKIN_INFO, to_crlf(info));
+        SetDlgItemTextW(t.wnd, IDC_SKIN_TYPE, t.pending.empty() ? L"" : t.kind == Kind::modern ? L"Type: Modern" : L"Type: Classic");
         InvalidateRect(GetDlgItem(t.wnd, IDC_PREVIEW), nullptr, FALSE);
-        if (t.kind == Kind::classic) update_fallback_button(t);
+        update_fallback_button(t);
     }
 
     void draw_preview(Tab& t, HDC dc, const RECT& rc) {
@@ -389,19 +368,27 @@ private:
         HBRUSH bg = reinterpret_cast<HBRUSH>(SendMessageW(t.wnd, WM_CTLCOLORDLG, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(t.wnd)));
         if (!bg) bg = GetSysColorBrush(COLOR_BTNFACE);
         FillRect(dc, &rc, bg);
-        if (t.kind == Kind::modern) {
+        if (t.kind == Kind::modern && !t.pending.empty()) {
             if (t.shot) draw_shot(t.shot, dc, rc, bg);
             else draw_centered_text(dc, rc, t.pending.empty() ? L"" : L"No screenshot in this skin");
             return;
         }
         if (!t.classic) return;
+        // The main window with the equalizer below it, as Winamp stacks them.
         const int bw = MainWindow::base_width, bh = MainWindow::base_height;
-        const RECT dst = fit(rc, bw, bh);
+        const RECT all = fit(rc, bw, bh + EqWindow::height);
+        const int h = (all.bottom - all.top) * bh / (bh + EqWindow::height);
+        draw_panel(*t.classic, t.canvas, "normal", dc, { all.left, all.top, all.right, all.top + h });
+        draw_panel(*t.classic, t.eq_canvas, "equalizer", dc, { all.left, all.top + h, all.right, all.bottom });
+    }
+
+    // A window's picture at dst, shaped as its region.txt shapes the real window.
+    static void draw_panel(const Skin& skin, const Canvas& canvas, const char* region, HDC dc, const RECT& dst) {
+        const int bw = canvas.width(), bh = canvas.height();
         const int w = dst.right - dst.left, h = dst.bottom - dst.top;
-        // The skin's region.txt shapes the real main window: mask the preview the same way.
         HRGN shape = nullptr;
-        auto& regions = t.classic->regions();
-        if (auto it = regions.find("normal"); it != regions.end()) {
+        auto& regions = skin.regions();
+        if (auto it = regions.find(region); it != regions.end()) {
             std::vector<POINT> points;
             std::vector<INT> counts;
             for (auto& poly : it->second) {
@@ -412,7 +399,7 @@ private:
         }
         const int saved = SaveDC(dc);
         if (shape) SelectClipRgn(dc, shape); // inside the preview control anyway
-        t.canvas.present(dc, dst);
+        canvas.present(dc, dst);
         RestoreDC(dc, saved);
         if (shape) DeleteObject(shape);
     }
@@ -472,19 +459,10 @@ private:
     bool has_changed() const {
         const Tab& t = m_tab;
         if (!m_wnd) return false;
-        if (folder_changed(t)) return true;
-        if (t.kind == Kind::modern) return _wcsicmp(t.pending.c_str(), modern_ui::skin_path().c_str()) != 0;
-        return random_checked() != config::random_skin.get() || random_on_play() != config::random_skin_on_play.get() || fallback_differs(t)
-            || _wcsicmp(t.pending.c_str(), wide(config::skin_path.get()).c_str()) != 0;
+        return folder_changed(t) || fallback_differs(t) || _wcsicmp(t.pending.c_str(), ui_host::skin_path().c_str()) != 0;
     }
 
-    bool random_checked() const { return IsDlgButtonChecked(m_tab.wnd, IDC_RANDOM_SKIN) == BST_CHECKED; }
-    bool random_on_play() const { return IsDlgButtonChecked(m_tab.wnd, IDC_RANDOM_PLAY) == BST_CHECKED; }
-    void update_random_enabled() {
-        for (int id : { IDC_RANDOM_STARTUP, IDC_RANDOM_PLAY }) EnableWindow(GetDlgItem(m_tab.wnd, id), random_checked());
-    }
-
-    static bool folder_changed(const Tab& t) { return _wcsicmp(t.folder.c_str(), skins_folder::path(t.kind).c_str()) != 0; }
+    static bool folder_changed(const Tab& t) { return _wcsicmp(t.folder.c_str(), skins_folder::path().c_str()) != 0; }
 
     void changed() { m_callback->on_state_changed(); }
 
@@ -498,23 +476,21 @@ private:
     Tab m_tab;
 };
 
-template <skins_folder::Kind K>
+// Display > Winamp Skins itself.
 class SkinsPage : public preferences_page_v3 {
 public:
-    const char* get_name() override { return K == skins_folder::Kind::classic ? "Classic" : "Modern"; }
-    GUID get_guid() override { return K == skins_folder::Kind::classic ? guids::prefs_classic_skins_page : guids::prefs_modern_skins_page; }
-    GUID get_parent_guid() override { return guids::prefs_page; }
-    double get_sort_priority() override { return K == skins_folder::Kind::classic ? 1.0 : 2.0; }
+    const char* get_name() override { return COMPONENT_NAME; }
+    GUID get_guid() override { return guids::prefs_page; }
+    GUID get_parent_guid() override { return preferences_page::guid_display; }
     preferences_page_instance::ptr instantiate(fb2k::hwnd_t parent, preferences_page_callback::ptr callback) override {
-        auto obj = fb2k::service_new<PrefsInstance>(K, callback);
+        auto obj = fb2k::service_new<PrefsInstance>(callback);
         obj->create(parent);
         if (!obj->get_wnd()) throw exception_win32(GetLastError());
         return obj;
     }
 };
 
-preferences_page_factory_t<SkinsPage<skins_folder::Kind::classic>> g_classic_skins_page;
-preferences_page_factory_t<SkinsPage<skins_folder::Kind::modern>> g_modern_skins_page;
+preferences_page_factory_t<SkinsPage> g_skins_page;
 
 } // namespace
 } // namespace wsz

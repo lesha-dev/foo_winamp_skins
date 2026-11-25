@@ -3,12 +3,10 @@
 - [~] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.
 
 ## Now
-- speedup tests
 - ship pngs separately
 - remove fallback skin from modern
-- Shark by HH broken + resize
 - what api is not supported in current pack?
-- Merge both skin lists into one, remove second mode
+- Shark by HH broken + resize
 - Show modern preview in list
 - take next skin with lowest unsupported index
 

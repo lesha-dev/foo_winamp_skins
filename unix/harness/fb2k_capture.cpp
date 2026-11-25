@@ -5,8 +5,8 @@
 //                    [--tracks-profile template] skin ...
 //
 // <fb2k_dir> must be a portable install (portable_mode_enabled) used only for tests: before each skin its
-// profile folder is replaced by a copy of <profile_template> (which selects the UI, Winamp Skins or Winamp
-// Modern Skins, and holds the component under test), then foobar2000 is started with "/winamp_skin:<skin>"
+// profile folder is replaced by a copy of <profile_template> (which selects the UI, Winamp Skins, with its classic
+// or modern engine, and holds the component under test), then foobar2000 is started with "/winamp_skin:<skin>"
 // (and "/winamp_skin_clock:<time>": the time of Winamp's screenshot of the state that start is for, from the
 // plan's "#clock" lines, so clocks show Winamp's time with nothing left to animate; 12:00:00 without one)
 // and given --wait seconds (default 4). Output per skin: <out_dir>\<skin stem>\NN_<title>_WxH.png for every

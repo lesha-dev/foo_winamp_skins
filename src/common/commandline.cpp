@@ -3,11 +3,12 @@
 #include "common/guids.h"
 #include "common/version.h"
 #include "classic/main_window.h"
+#include "common/ui_host.h"
 #include "modern/ui/modern_ui.h"
 
 // foobar2000.exe "/winamp_skin:<path>" selects a skin from the command line (also forwarded to a running
-// foobar2000): a .wal or folder with skin.xml for the modern UI, else a classic skin. It loads at once when
-// the matching UI runs, else it's remembered for that UI's next start. "/winamp_skin_clock:HH:MM[:SS[.mmm]]" makes
+// foobar2000): a .wal or folder with skin.xml for the modern engine, else a classic skin. It loads at once when
+// our user interface runs (switching engines if needed), else it's remembered for its next start. "/winamp_skin_clock:HH:MM[:SS[.mmm]]" makes
 // modern skins read that time of day from now on (until foobar2000 exits), so clocks show the same in every
 // test run. "/winamp_skin_prefs:about" opens Preferences on the modern UI's Current skin page (the skin's about
 // page). "/winamp_skin_vis:off" turns the running UI's visualizer off (the tracks state is captured that way, in the
@@ -20,13 +21,6 @@ constexpr char clock_prefix[] = "/winamp_skin_clock:";
 constexpr char prefs_token[] = "/winamp_skin_prefs:about";
 constexpr char vis_off_token[] = "/winamp_skin_vis:off";
 
-bool is_modern(const std::wstring& path) {
-    const DWORD attr = GetFileAttributesW(path.c_str());
-    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
-        return GetFileAttributesW((path + L"\\skin.xml").c_str()) != INVALID_FILE_ATTRIBUTES;
-    const size_t dot = path.find_last_of(L'.');
-    return dot != std::wstring::npos && _wcsicmp(path.c_str() + dot, L".wal") == 0;
-}
 
 // Set when a /winamp_skin: skin is loaded (or selected for the UI's start): the event
 // "Local\\foo_winamp_skins_loaded_<pid>" that unix/harness/fb2k_capture waits for.
@@ -73,15 +67,8 @@ public:
             return RESULT_PROCESSED;
         }
         signal_loaded signal; // the test tools wait for it instead of a fixed time
-        if (is_modern(path)) {
-            modern_ui::set_skin(path);
-            if (!modern_ui::active()) FB2K_console_formatter() << COMPONENT_NAME ": /winamp_skin: the modern UI isn't running; selected for its next start";
-        } else if (MainWindow* w = MainWindow::instance()) {
-            w->load_skin(path8, false);
-        } else {
-            config::skin_path = path8;
-            FB2K_console_formatter() << COMPONENT_NAME ": /winamp_skin: the classic UI isn't running; selected for its next start";
-        }
+        if (!ui_host::active()) FB2K_console_formatter() << COMPONENT_NAME ": /winamp_skin: the Winamp Skins UI isn't running; selected for its next start";
+        ui_host::select_skin(path, false);
         return RESULT_PROCESSED;
     }
 };

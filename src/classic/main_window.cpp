@@ -11,6 +11,7 @@
 #include "classic/element_window.h"
 #include "common/player.h"
 #include "common/skins_folder.h"
+#include "common/ui_host.h"
 #include "classic/text_font.h"
 #include "common/version.h"
 
@@ -1198,7 +1199,11 @@ void MainWindow::show_context_menu(POINT pt, SkinWindow* panel) {
             if (i < playlist_manager::get()->get_playlist_count()) playlist_manager::get()->set_active_playlist(i);
         } else if (cmd >= id_skin_first && cmd <= id_skin_last) {
             const size_t i = cmd - id_skin_first;
-            if (i < skins.size()) load_skin(pfc::stringcvt::string_utf8_from_wide(skins[i].path.c_str()), true);
+            // the host: a modern skin switches engines, which destroys this window (later, not under its menu)
+            if (i < skins.size()) {
+                const std::wstring path = skins[i].path;
+                fb2k::inMainThread([path] { ui_host::select_skin(path); });
+            }
         } else if (cmd >= menu_id_stride) {
             const size_t idx = cmd / menu_id_stride - 1;
             if (idx < managers.size()) managers[idx]->execute_command(cmd - static_cast<UINT>((idx + 1) * menu_id_stride));

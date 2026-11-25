@@ -8,7 +8,7 @@ cfg_int window_y(guids::cfg_window_y, CW_USEDEFAULT);
 cfg_string skin_path(guids::cfg_skin_path, "");
 cfg_string fallback_skin_path(guids::cfg_fallback_skin_path, "");
 cfg_string skins_folder(guids::cfg_skins_folder, "");
-cfg_string modern_skins_folder(guids::cfg_modern_skins_folder, "");
+cfg_bool modern_engine(guids::cfg_modern_engine, false);
 cfg_string modern_window_library(guids::cfg_modern_window_library, "default");
 cfg_string modern_window_video(guids::cfg_modern_window_video, "");
 cfg_string modern_window_vis(guids::cfg_modern_window_vis, "default");

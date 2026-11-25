@@ -11,8 +11,8 @@ extern cfg_string skin_path;
 extern cfg_string fallback_skin_path; // classic skin whose art stands in for parts a skin lacks (Winamp's built-in art); empty = none
 extern cfg_bool random_skin;          // load a random skin from the skins folder...
 extern cfg_bool random_skin_on_play;  // ...on each new track (else on startup)
-extern cfg_string skins_folder;        // custom classic skins folder; empty = <profile>\winamp-skins
-extern cfg_string modern_skins_folder; // custom modern skins folder; empty = <profile>\winamp-modern-skins
+extern cfg_string skins_folder;       // custom skins folder (classic and modern skins); empty = <profile>\winamp-skins
+extern cfg_bool modern_engine;        // the modern engine runs (the skin in cfg_modern_skin_path), else the classic one (skin_path)
 // Modern skins: what opens for Winamp's own Media Library, Video and AVS windows (skin buttons, Thinger):
 // a UI element / Columns UI panel GUID, "" for nothing, or "default" (Album List, nothing, Spectrum).
 extern cfg_string modern_window_library;
