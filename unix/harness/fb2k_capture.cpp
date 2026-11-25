@@ -181,12 +181,18 @@ void save_playlist_parts(HWND hwnd, const RECT& r, const std::vector<Found>& all
     std::ofstream(fs::path(png).replace_extension(L".playlist.txt"), std::ios::binary | std::ios::trunc) << lines;
 }
 
+// Retried for up to 5 s: a just-closed foobar2000's files can stay locked a moment (in Windows Sandbox the mapped
+// folder keeps a deleted file pending until its last handle closes).
 bool copy_profile(const fs::path& from, const fs::path& to) {
-    std::error_code ec;
-    fs::remove_all(to, ec);
-    if (fs::exists(to)) return false;
-    fs::copy(from, to, fs::copy_options::recursive, ec);
-    return !ec;
+    for (int attempt = 0; attempt < 20; ++attempt) {
+        if (attempt) Sleep(250);
+        std::error_code ec;
+        fs::remove_all(to, ec);
+        if (fs::exists(to)) continue;
+        fs::copy(from, to, fs::copy_options::recursive, ec);
+        if (!ec) return true;
+    }
+    return false;
 }
 
 struct Launched {
@@ -399,7 +405,11 @@ void capture_about(const fs::path& exe, DWORD pid, const fs::path& out) {
 // Every visible window of the process: the component's saved as <prefix>NN_<title>_WxH.png (with the hosts of
 // embedded elements drawn in), all listed in <log_name> (winamp_capture's windows.txt format); the main window is
 // brought to the front first.
-void capture_windows(PROCESS_INFORMATION& pi, const fs::path& out, const std::wstring& prefix, const std::wstring& log_name, int& n, int& saved) {
+// first: captured before the others, and each window activated, then captured as first's time display has just
+// switched to shown (classic skins paused: the main window's and the playlist editor's time displays blink, shown a
+// second at a time, and activating the windows one by one can take longer than that).
+void capture_windows(PROCESS_INFORMATION& pi, const fs::path& out, const std::wstring& prefix, const std::wstring& log_name, int& n, int& saved,
+                     HWND first = nullptr) {
     std::ofstream log(out / log_name, std::ios::binary | std::ios::trunc);
     RECT wa{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
@@ -407,7 +417,8 @@ void capture_windows(PROCESS_INFORMATION& pi, const fs::path& out, const std::ws
     snprintf(wa_line, sizeof wa_line, "#workarea\t%ld,%ld,%ld,%ld\r\n", wa.left, wa.top, wa.right, wa.bottom);
     log << wa_line;
     front(pi.dwProcessId, log, pi);
-    const std::vector<Found> wins = windows_of(pi.dwProcessId);
+    std::vector<Found> wins = windows_of(pi.dwProcessId);
+    if (first) std::stable_partition(wins.begin(), wins.end(), [first](const Found& f) { return f.hwnd == first; });
     for (const auto& f : wins) {
         const std::wstring cls = class_of(f.hwnd), title = window_text(f.hwnd);
         if (is_host_window(cls)) continue; // in its owner's capture
@@ -423,6 +434,7 @@ void capture_windows(PROCESS_INFORMATION& pi, const fs::path& out, const std::ws
                 HWND fg = GetForegroundWindow();
                 fprintf(stderr, "  %s: not activated (foreground: %s \"%s\")\n", utf8(title).c_str(), utf8(class_of(fg)).c_str(), utf8(window_text(fg)).c_str());
             }
+            if (first && f.hwnd != first) wait_time_shown(first, 4000, nullptr, false); // first: caught shown already
             state = capture_with_hosts(f.hwnd, f.rect, wins, (out / name).wstring(), opaque) ? "saved" : "failed";
             if (state[0] == 's') save_playlist_parts(f.hwnd, f.rect, wins, (out / name).wstring());
             saved += state[0] == 's';
@@ -586,16 +598,18 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             // switches to shown (it blinks), watched straight away, as winamp_capture does
             const auto st = g_settle_tracks.find(skin.stem().wstring());
             if (!classic) clock_then_wait(fb2k, clock_of(skin, L"tracks"), st != g_settle_tracks.end() ? st->second : wait_ms);
+            HWND classic_main = nullptr;
             if (classic)
                 for (const auto& f : windows_of(l->pi.dwProcessId))
                     if (class_of(f.hwnd) == L"foo_winamp_skins_main") {
+                        classic_main = f.hwnd;
                         const ULONGLONG t_watch = GetTickCount64() - t_pause;
         std::string trace;
         if (!wait_time_shown(f.hwnd, 4000, &trace)) fwprintf(stderr, L"  tracks: the time display didn't blink\n");
                         printf("  tracks: time display shown %llu ms after the pause (watched from %llu:%s)\n", GetTickCount64() - t_pause, t_watch, trace.c_str());
                         break;
                     }
-            capture_windows(l->pi, out, L"T", L"tracks.txt", tn, tsaved);
+            capture_windows(l->pi, out, L"T", L"tracks.txt", tn, tsaved, classic_main);
             // classic skins: the playlist editor windowshaded in this state too, as winamp_capture does
             if (HWND pe = classic ? find_window(l->pi.dwProcessId, L"pledit", L"Winamp Playlist Editor") : nullptr; pe && shade_window(pe)) {
                 RECT r;

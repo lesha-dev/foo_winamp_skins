@@ -149,7 +149,61 @@ def tool(name):
     return exe
 
 
+# Windows Sandbox: the tools that take over the desktop run there while its agent (sandbox/agent.ps1, started by the
+# .wsb "skintest.py sandbox" writes) is alive, so the user's desktop stays free. SKINTEST_SANDBOX=0: never,
+# =1: required (a setup error without it).
+SANDBOX = DATA / 'sandbox'
+SANDBOX_TOOLS = ('fb2k_capture', 'winamp_capture')
+_sandbox_said = set()
+
+
+def sandbox_on():
+    want = os.environ.get('SKINTEST_SANDBOX', '')
+    if want == '0':
+        return False
+    alive = SANDBOX / 'agent.alive'
+    on = alive.exists() and abs(time.time() - alive.stat().st_mtime) < 5
+    if want == '1' and not on:
+        raise SetupError('SKINTEST_SANDBOX=1 but no sandbox agent: start the sandbox (skintest.py sandbox)')
+    return on
+
+
+def run_in_sandbox(name, exe, args, timeout, env):
+    """run_tool in the sandbox: a job for its agent, waited for; a CompletedProcess, None on timeout."""
+    if name not in _sandbox_said:
+        _sandbox_said.add(name)
+        print(f'{name}: running in Windows Sandbox', file=sys.stderr)
+    jobs = SANDBOX / 'jobs'
+    jobs.mkdir(parents=True, exist_ok=True)
+    jid = f'{os.getpid()}-{time.time_ns()}'
+    base = jobs / jid
+    # one fixed job file, rewritten (the sandbox sees new files late, new contents at once: agent.ps1)
+    (jobs / 'job.json').write_text(json.dumps({'id': jid, 'exe': exe if isinstance(exe, str) else winpath(exe),
+                                               'cmdline': subprocess.list2cmdline([str(a) for a in args]), 'env': env or {}}), encoding='utf-8')
+    end = time.time() + timeout
+    ext = base.with_suffix('.exit')
+    while not ext.exists():
+        if time.time() > end:
+            (jobs / 'cancel.txt').write_text(jid)
+            for _ in range(150):
+                if ext.exists():
+                    break
+                time.sleep(0.1)
+            return None
+        if not (SANDBOX / 'agent.alive').exists() or time.time() - (SANDBOX / 'agent.alive').stat().st_mtime > 30:
+            raise SetupError(f'{name}: the sandbox agent stopped (closed sandbox?)')
+        time.sleep(0.2)
+    time.sleep(0.1)
+    read = lambda suf: base.with_suffix(suf).read_text(encoding='utf-8', errors='replace') if base.with_suffix(suf).exists() else ''
+    r = subprocess.CompletedProcess([name] + list(args), int(read('.exit').strip() or -1), read('.out'), read('.err'))
+    for suf in ('.out', '.err', '.exit'):
+        base.with_suffix(suf).unlink(missing_ok=True)
+    return r
+
+
 def run_tool(name, args, timeout, env=None):
+    if name in SANDBOX_TOOLS and sandbox_on():
+        return run_in_sandbox(name, tool(name), args, timeout, env)
     cmd = [str(tool(name))] + [str(a) for a in args]
     if name == 'modern_harness' and FALLBACK_SKIN.exists():  # as the foobar2000 profiles (no_saved_skin)
         env = dict(env or {}, WSZ_FALLBACK_SKIN=winpath(FALLBACK_SKIN))
@@ -718,7 +772,7 @@ def png_size(path):
 # by its shade region, unless the skin's region.txt [WindowShade] is taller (Ace_Attorney_-_Justice_For_All, CC-801):
 # then Winamp shows the unshaded window's old picture there, a Winamp bug not copied.
 # With tracks, the playlist editor captured active: ours draws a dotted focus frame around the focused row
-# (12,37-254,51), Winamp doesn't; a 1 px frame over it.
+# (12,37-254,51), Winamp doesn't (by decision); a 1 px frame over it.
 CLASSIC_MASKS = {'main': [(111, 23, 155, 14)], 'main:shade': [(0, 14, 275, 25)],
                  'tracks:pledit': [(12, 37, 243, 1), (12, 51, 243, 1), (12, 37, 1, 15), (254, 37, 1, 15)]}
 
@@ -1072,17 +1126,18 @@ def find_skin_file(name):
     raise SetupError(f'{name}: no such skin in {SKIN_DIRS["modern"]} or {SKIN_DIRS["classic"]}')
 
 
-def winamp_capture(m, skins, wait, new_plans=False):
+def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
     """Winamp captures (+ the other layouts of modern skins) into skintest/winamp_captures/<skin>. Modern skins
     replay the plan stored with their last capture; it's made again (modern_harness --modes, about 10 s a skin) only
-    for skins without one or with one older than the engine's sources (src/modern), or for all with new_plans."""
+    for skins without one or with one older than the engine's sources (src/modern), or for all with new_plans;
+    stored_plans: every stored one replayed, whatever its age (a recapture for a capture tool change)."""
     modern = [s for s in skins if m.kind(s) == 'modern']
     RUNS.mkdir(parents=True, exist_ok=True)
     plan = RUNS / 'plan.txt'
     lines = []
     engine = max((f.stat().st_mtime for f in (REPO / 'src' / 'modern').rglob('*') if f.is_file()), default=0)
     stored = {s: CAPTURES / s / 'plan.txt' for s in modern
-              if not new_plans and (CAPTURES / s / 'plan.txt').exists() and (CAPTURES / s / 'plan.txt').stat().st_mtime >= engine}
+              if not new_plans and (CAPTURES / s / 'plan.txt').exists() and (stored_plans or (CAPTURES / s / 'plan.txt').stat().st_mtime >= engine)}
     for s, pf in stored.items():
         lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip()]
     fresh = [s for s in modern if s not in stored]
@@ -1108,6 +1163,8 @@ def winamp_capture(m, skins, wait, new_plans=False):
     r = run_tool('winamp_capture', args + [winpath(skin_path(m, s)) for s in skins], timeout=120 + 60 * len(skins))
     if r is None or r.returncode != 0:
         raise SetupError(f'winamp_capture failed: {"timeout" if r is None else (r.stdout + r.stderr)[-800:]}')
+    if (WINAMP / 'Settings.before-capture').exists():  # winamp_capture couldn't put the user's Settings back
+        raise SetupError(f'Winamp\'s Settings weren\'t restored: the user\'s are in {winpath(WINAMP / "Settings.before-capture")}')
     for s in skins:
         if not (CAPTURES / s / 'windows.txt').exists():
             raise SetupError(f'{s}: Winamp capture produced nothing ({(r.stdout + r.stderr)[-300:]})')
@@ -1168,7 +1225,7 @@ def cmd_recapture(args):
         refresh_plans(m, skins)
         print(f'plans of {len(skins)} skin(s) refreshed')
         return 0
-    winamp_capture(m, skins, args.wait, args.new_plans)
+    winamp_capture(m, skins, args.wait, args.new_plans, args.stored_plans)
     args.skins, args.fb2k, args.no_batch, args.verbose = skins, None, False, False
     return cmd_check(args)
 
@@ -1350,6 +1407,74 @@ def winamp_ini():
     return out
 
 
+def cmd_sandbox(args):
+    """Writes skintest/sandbox/skintest.wsb: Windows Sandbox with the workspace mapped (and subst'ed to its own
+    drive letter, so paths stay the same) and the agent started at logon. Open it on Windows to start the sandbox."""
+    ws = winpath(WS)
+    if len(ws) < 3 or ws[1:3] != ':\\':
+        raise SetupError(f'the workspace must be on a drive letter for the sandbox: {ws}')
+    if not str(DATA.resolve()).startswith(str(WS.resolve())):
+        raise SetupError(f'{DATA} is outside the workspace {WS}: not in the sandbox')
+    drive, rest = ws[0], ws[3:]
+    inside = 'C:\\m\\' + rest
+    agent = inside + '\\' + winpath(TESTS / 'sandbox' / 'agent.ps1')[len(ws) + 1:]
+    SANDBOX.mkdir(parents=True, exist_ok=True)
+    wsb = SANDBOX / 'skintest.wsb'
+    from xml.sax.saxutils import escape
+    # --workarea: the agent closes the sandbox's taskbar and sets this work area (else the sandbox keeps its own:
+    # skins sized to the screen, as -Flo-, are captured in Winamp in the sandbox too)
+    work = args.workarea or ''
+    cmd = (f'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File "{agent}" '
+           f'-Drive {drive} -Jobs "{winpath(SANDBOX / "jobs")}"' + (f' -WorkArea {work}' if work else ''))
+    wsb.write_text(f'''<Configuration>
+  <Networking>Disable</Networking>
+  <MemoryInMB>{args.memory}</MemoryInMB>
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>{escape(ws)}</HostFolder>
+      <SandboxFolder>{escape(inside)}</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>{escape(cmd)}</Command>
+  </LogonCommand>
+</Configuration>
+''', encoding='utf-8')
+    # the .wsb can't ask for a maximized window: a launcher opens it and maximizes the sandbox's window (a minimized
+    # sandbox stops drawing, and a small one is smaller than the skins' screen)
+    ps1 = SANDBOX / 'start-sandbox.ps1'
+    ps1.write_bytes(b'\xef\xbb\xbf' + f'''# Opens skintest.wsb and maximizes the Windows Sandbox window (written by skintest.py sandbox).
+$wsb = Join-Path $PSScriptRoot 'skintest.wsb'
+Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint msg, System.IntPtr wp, System.IntPtr lp);'
+$before = @(Get-Process | Where-Object {{ $_.MainWindowTitle -like '*Sandbox*' }} | ForEach-Object {{ $_.Id }})
+Start-Process $wsb
+for ($i = 0; $i -lt 240; $i++) {{
+    Start-Sleep -Milliseconds 500
+    $p = Get-Process | Where-Object {{ $_.MainWindowTitle -like '*Sandbox*' -and $_.MainWindowHandle -ne 0 -and $before -notcontains $_.Id }} | Select-Object -First 1
+    if ($p) {{ break }}
+}}
+if (-not $p) {{ exit 1 }}
+# the sandbox's desktop takes the window's size only once its session is up: wait for the agent inside (agent.alive
+# rewritten after this start), then maximize it as its title bar's button does (WM_SYSCOMMAND SC_MAXIMIZE: the
+# sandbox resizes its desktop on that, not on ShowWindow)
+$alive = Join-Path $PSScriptRoot 'agent.alive'
+$started = Get-Date
+for ($i = 0; $i -lt 360; $i++) {{
+    Start-Sleep -Milliseconds 500
+    if ((Test-Path $alive) -and (Get-Item $alive).LastWriteTime -gt $started) {{ break }}
+}}
+Start-Sleep -Seconds 2
+[W.U]::PostMessage($p.MainWindowHandle, 0x0112, [System.IntPtr]0xF030, [System.IntPtr]::Zero) | Out-Null
+'''.replace('\n', '\r\n').encode('utf-8'))
+    (SANDBOX / 'start-sandbox.cmd').write_bytes(
+        b'@powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0start-sandbox.ps1"\r\n')
+    print(f'open on Windows: {winpath(SANDBOX / "start-sandbox.cmd")} (or {winpath(wsb)}, then maximize its window)')
+    print('while the sandbox runs, fb2k_capture and winamp_capture run in it (SKINTEST_SANDBOX=0: on this desktop)')
+    return 0
+
+
 def cmd_fb2k_setup(args):
     for arch in archs_of(args.arch):
         src_dir, comp, _ = ARCHS[arch]
@@ -1427,8 +1552,12 @@ def main():
     p.add_argument('skins', nargs='*')
     p.add_argument('--plan-only', action='store_true', help='only refresh the "#" lines of the stored plans (no Winamp run)')
     p.add_argument('--kind', choices=['classic', 'modern'], help='only classic or only modern skins (e.g. after changes to src/classic or src/modern only)')
+    p.add_argument('--stored-plans', action='store_true', help='replay the stored plans even when older than src/modern (a capture tool change)')
     p.add_argument('--new-plans', action='store_true', help='make the modern skins\' click plans again (modern_harness --modes) instead of replaying the stored ones')
     p.add_argument('--wait', type=float, default=1, help="seconds after the start where the plan has no measure (#settle)")
+    p = sub.add_parser('sandbox', help='write the Windows Sandbox config that runs the capture tools off this desktop')
+    p.add_argument('--memory', type=int, default=4096, help='MB')
+    p.add_argument('--workarea', help='l,t,r,b: the sandbox without its taskbar, with this work area (e.g. another desktop\'s)')
     p = sub.add_parser('accept', help="make the last run's results the expected ones")
     p.add_argument('skins', nargs='*')
     p.add_argument('--all', action='store_true')
@@ -1457,7 +1586,7 @@ def main():
         if args.cmd == 'fb2k':
             return cmd_check(args, fb2k_only=True)
         return {'add': cmd_add, 'recapture': cmd_recapture, 'accept': cmd_accept, 'show': cmd_show, 'list': cmd_list,
-                'stabilize': cmd_stabilize, 'fb2k-setup': cmd_fb2k_setup}[args.cmd](args)
+                'stabilize': cmd_stabilize, 'fb2k-setup': cmd_fb2k_setup, 'sandbox': cmd_sandbox}[args.cmd](args)
     except SetupError as e:
         print(f'skintest: {e}', file=sys.stderr)
         return 2

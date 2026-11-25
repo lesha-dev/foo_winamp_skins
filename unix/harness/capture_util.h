@@ -426,8 +426,8 @@ inline bool bring_to_front(HWND h) {
 
 // Classic skins: the time display's area (classic main window 36,26 63x13, BGRA rows) as on screen, the window
 // brought to front.
-inline std::vector<BYTE> time_area(HWND main) {
-    bring_to_front(main);
+inline std::vector<BYTE> time_area(HWND main, bool activate = true) {
+    if (activate) bring_to_front(main);
     RECT wr{};
     GetWindowRect(main, &wr);
     const RECT area{wr.left + 36, wr.top + 26, wr.left + 36 + 63, wr.top + 26 + 13};
@@ -449,7 +449,8 @@ inline std::vector<BYTE> time_area(HWND main) {
 // (blank cells, or the background without them) it's lower. Cells are compared with each other rather than to a
 // fixed threshold: a numbers bitmap shorter than 13 px leaves the background, unequal, under its digits.
 // Returns false if it didn't blink within max_ms.
-inline bool wait_time_shown(HWND main, int max_ms = 4000, std::string* trace = nullptr) {
+// activate false: the main window's time area read where it is (not covered), the active window left as it is.
+inline bool wait_time_shown(HWND main, int max_ms = 4000, std::string* trace = nullptr, bool activate = true) {
     auto differ = [](const std::vector<BYTE>& px, int xa, int xb) { // digit cells at area x xa and xb
         int n = 0;
         for (int y = 0; y < 13; ++y)
@@ -468,7 +469,7 @@ inline bool wait_time_shown(HWND main, int max_ms = 4000, std::string* trace = n
     auto next_change = [&](const std::vector<BYTE>& from, std::vector<BYTE>& to) {
         while (GetTickCount64() < end) {
             Sleep(20);
-            to = time_area(main);
+            to = time_area(main, activate);
             if (to != from) {
                 if (trace) *trace += " +" + std::to_string(GetTickCount64() - t0) + "ms score " + std::to_string(score(from)) + "->" + std::to_string(score(to));
                 return true;
@@ -476,7 +477,7 @@ inline bool wait_time_shown(HWND main, int max_ms = 4000, std::string* trace = n
         }
         return false;
     };
-    std::vector<BYTE> a = time_area(main), b, c;
+    std::vector<BYTE> a = time_area(main, activate), b, c;
     bool ok = next_change(a, b);
     if (ok && score(b) < score(a)) ok = next_change(b, c); // just hidden: the next switch shows it
     return ok;

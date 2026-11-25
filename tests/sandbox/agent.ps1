@@ -1,0 +1,93 @@
+﻿# skintest's runner inside Windows Sandbox (started by the .wsb that "skintest.py sandbox" writes).
+# The workspace is mapped to C:\m\<its path without the drive> and subst'ed to its own drive letter, so the paths
+# skintest passes work unchanged. The sandbox's view of the mapped folder lists new files 10-20 s late (its file
+# client caches directories), but sees a file's new contents at once: so the job is one fixed file, <jobs>\job.json
+# ({"id", "exe", "cmdline", "env"}), rewritten by skintest and run when its id changes; the result is <id>.out /
+# <id>.err, then <id>.exit (written last; new files are seen at once on the host). <jobs>\cancel.txt holding the id
+# kills it. <jobs>\..\agent.alive is rewritten every second while the agent runs (skintest uses the sandbox while
+# it's fresh).
+param([string]$Drive, [string]$Jobs, [string]$WorkArea = '')
+$ErrorActionPreference = 'Continue'
+# one agent only: a second one would run every job again (two captures fighting over Winamp's Settings)
+$mutex = New-Object System.Threading.Mutex($false, 'Global\skintest-sandbox-agent')
+if (-not $mutex.WaitOne(0)) { Write-Host 'another skintest agent is running'; exit 1 }
+subst "$($Drive):" 'C:\m' 2>$null | Out-Null
+# The work area of the desktop the Winamp captures were taken on (skins size windows to it: -Flo-'s main window
+# spans its width): the sandbox's taskbar (Explorer) closed, not restarted, and the work area set to that.
+if ($WorkArea) {
+    Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoRestartShell -Value 0 -Type DWord
+    Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+    Add-Type -Namespace W -Name S -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
+[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint p, ref RECT r, uint f);
+'@
+    $wantArea = $WorkArea.Split(',') | ForEach-Object { [int]$_ }
+}
+function Keep-WorkArea {  # reapplied when it changed (a display resize resets it)
+    if (-not $WorkArea) { return }
+    $cur = New-Object W.S+RECT
+    [W.S]::SystemParametersInfo(0x30, 0, [ref]$cur, 0) | Out-Null  # SPI_GETWORKAREA
+    if ($cur.l -eq $wantArea[0] -and $cur.t -eq $wantArea[1] -and $cur.r -eq $wantArea[2] -and $cur.b -eq $wantArea[3]) { return }
+    $r = New-Object W.S+RECT
+    $r.l = $wantArea[0]; $r.t = $wantArea[1]; $r.r = $wantArea[2]; $r.b = $wantArea[3]
+    [W.S]::SystemParametersInfo(0x2F, 0, [ref]$r, 2) | Out-Null  # SPI_SETWORKAREA, SPIF_SENDCHANGE
+}
+Keep-WorkArea
+# Winamp's plug-ins need the Visual C++ 2015-2022 runtime (x86), which a fresh sandbox lacks (offline: no download):
+# installed from the vc_redist.x86.exe / vc_redist.x64.exe put next to the .wsb
+foreach ($a in 'x86', 'x64') {
+    $setup = Join-Path (Split-Path $Jobs -Parent) "vc_redist.$a.exe"
+    if (Test-Path $setup) { Start-Process -FilePath $setup -ArgumentList '/install', '/quiet', '/norestart' -Wait }
+}
+New-Item -ItemType Directory -Force -Path $Jobs | Out-Null
+$alive = Join-Path (Split-Path $Jobs -Parent) 'agent.alive'
+$jobFile = Join-Path $Jobs 'job.json'
+$cancelFile = Join-Path $Jobs 'cancel.txt'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+function Read-Shared([string]$p) {  # the file's current contents ('' if none), without locking out its writer
+    try {
+        $fs = [IO.File]::Open($p, 'Open', 'Read', 'ReadWrite,Delete')
+        $sr = New-Object IO.StreamReader($fs, $utf8)
+        try { return $sr.ReadToEnd() } finally { $sr.Close() }
+    } catch { return '' }
+}
+$last = ''
+$j0 = Read-Shared $jobFile  # a job left from before this agent started: not run
+if ($j0) { try { $last = ($j0 | ConvertFrom-Json).id } catch {} }
+$tick = [Diagnostics.Stopwatch]::StartNew()
+while ($true) {
+    if ($tick.ElapsedMilliseconds -ge 1000) { try { [IO.File]::WriteAllText($alive, (Get-Date).ToString('o')) } catch {}; Keep-WorkArea; $tick.Restart() }
+    $text = Read-Shared $jobFile
+    $j = $null
+    if ($text) { try { $j = $text | ConvertFrom-Json } catch { $j = $null } }  # half written: next poll
+    if (-not $j -or -not $j.id -or $j.id -eq $last) { Start-Sleep -Milliseconds 100; continue }
+    $last = $j.id
+    $base = Join-Path $Jobs $j.id
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $j.exe
+        $psi.Arguments = $j.cmdline
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.StandardOutputEncoding = $utf8
+        $psi.StandardErrorEncoding = $utf8
+        if ([IO.Path]::IsPathRooted($j.exe)) { $psi.WorkingDirectory = Split-Path $j.exe -Parent }
+        if ($j.env) { foreach ($p in $j.env.PSObject.Properties) { $psi.EnvironmentVariables[$p.Name] = [string]$p.Value } }
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $out = $proc.StandardOutput.ReadToEndAsync()
+        $err = $proc.StandardError.ReadToEndAsync()
+        while (-not $proc.WaitForExit(200)) {
+            if ($tick.ElapsedMilliseconds -ge 1000) { try { [IO.File]::WriteAllText($alive, (Get-Date).ToString('o')) } catch {}; $tick.Restart() }
+            if ((Read-Shared $cancelFile).Trim() -eq $j.id) { $proc.Kill(); break }
+        }
+        $proc.WaitForExit()
+        [IO.File]::WriteAllText("$base.out", $out.Result, $utf8)
+        [IO.File]::WriteAllText("$base.err", $err.Result, $utf8)
+        [IO.File]::WriteAllText("$base.exit", [string]$proc.ExitCode)
+    } catch {
+        [IO.File]::WriteAllText("$base.err", "agent: $_", $utf8)
+        [IO.File]::WriteAllText("$base.exit", '-1')
+    }
+}

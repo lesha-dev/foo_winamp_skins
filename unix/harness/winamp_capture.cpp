@@ -611,6 +611,11 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     }
     wins.clear();
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
+    // classic skins: the main window first, while its time display is shown (a second only; activating each other
+    // window first can take longer), as fb2k_capture does
+    // and each other one as the time display has just switched to shown again (the playlist editor's blinks too)
+    HWND m4 = classic ? find_window(pi.dwProcessId, L"main", L"") : nullptr;
+    if (m4) std::stable_partition(wins.begin(), wins.end(), [m4](const Found& f) { return f.hwnd == m4; });
     std::ofstream log(out / L"tracks.txt", std::ios::binary | std::ios::trunc);
     RECT wa{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
@@ -629,6 +634,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         const bool skip = untested_window(title);
         const bool fresh = !skip && GetForegroundWindow() != f.hwnd; // activated just now: its alpha may still fade
         if (!skip) bring_to_front(f.hwnd); // each window captured active (its title bar), as in fb2k_capture
+        if (!skip && m4 && f.hwnd != m4) wait_time_shown(m4, 4000, nullptr, false);
         const std::string at = local_time_ms();
         const bool ok = !skip && (classic ? capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque) // the paused time display is shown for a second only
                                      : fresh ? capture_settled(f.hwnd, f.rect, (out / name).wstring(), opaque)
@@ -847,6 +853,35 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     return true;
 }
 
+// Settings (to) replaced with a copy of from, then compared file by file; retried for up to 10 s.
+static bool same_tree(const fs::path& a, const fs::path& b) {
+    std::error_code ec;
+    size_t n = 0;
+    for (auto it = fs::recursive_directory_iterator(a, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        if (!it->is_regular_file()) continue;
+        const fs::path rel = fs::relative(it->path(), a, ec), other = b / rel;
+        std::ifstream x(it->path(), std::ios::binary), y(other, std::ios::binary);
+        if (!y) return false;
+        if (!std::equal(std::istreambuf_iterator<char>(x), {}, std::istreambuf_iterator<char>(y), {})) return false;
+        ++n;
+    }
+    for (auto it = fs::recursive_directory_iterator(b, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+        if (it->is_regular_file()) --n;
+    return !ec && n == 0;
+}
+
+static bool restore_settings(const fs::path& from, const fs::path& to) {
+    for (int attempt = 0; attempt < 40; ++attempt) {
+        if (attempt) Sleep(250);
+        std::error_code ec;
+        fs::remove_all(to, ec);
+        if (fs::exists(to)) continue;
+        fs::copy(from, to, fs::copy_options::recursive, ec);
+        if (!ec && same_tree(from, to)) return true;
+    }
+    return false;
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) {
         fwprintf(stderr, L"usage: winamp_capture <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--tracks folder] [--close-running] [skin.wal ...]\n");
@@ -897,6 +932,10 @@ int wmain(int argc, wchar_t** argv) {
     // The Settings as they are now (after a running Winamp has saved them), put back at the end.
     if (!wait_for_no_winamp()) return 1;
     const fs::path kept = winamp / L"Settings.before-capture";
+    if (fs::exists(kept)) { // an interrupted capture: kept holds the user's Settings, Settings a test's: restore them
+        if (!restore_settings(kept, winamp / L"Settings")) { fwprintf(stderr, L"can't restore Settings from Settings.before-capture (left from an interrupted capture)\n"); return 1; }
+        printf("restored Settings from Settings.before-capture (left from an interrupted capture)\n");
+    }
     fs::remove_all(kept, ec);
     fs::copy(winamp / L"Settings", kept, fs::copy_options::recursive, ec);
     if (ec) { fwprintf(stderr, L"can't save Settings.before-capture\n"); return 1; }
@@ -908,9 +947,13 @@ int wmain(int argc, wchar_t** argv) {
     fs::create_directories(out, ec);
     for (const auto& s : skins)
         if (!run_skin(winamp, fs::absolute(s), out, wait_ms)) break;
-    // Leave the last skin's state out of the user's next normal run: the Settings found at the start.
-    fs::remove_all(winamp / L"Settings", ec);
-    fs::copy(kept, winamp / L"Settings", fs::copy_options::recursive, ec);
-    if (!ec) fs::remove_all(kept, ec);
+    // Leave the last skin's state out of the user's next normal run: the Settings found at the start. Retried for
+    // up to 10 s and checked file by file: a just-ended Winamp's files can stay locked a moment (in Windows Sandbox
+    // the mapped folder keeps deleted files pending), and a half restore must not pass for a whole one.
+    if (!restore_settings(kept, winamp / L"Settings")) {
+        fwprintf(stderr, L"can't restore Settings: the user's are in Settings.before-capture\n");
+        return 1;
+    }
+    fs::remove_all(kept, ec);
     return 0;
 }
