@@ -402,8 +402,10 @@ def harness_checks(res, m, skins, batch=True):
     if not skins:
         return
     out = RUNS / 'harness'
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
+    for s in skins:  # only these skins' renders: other skins' last results stay acceptable
+        shutil.rmtree(out / s, ignore_errors=True)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / 'results.tsv').unlink(missing_ok=True)  # this run's lines only
     r = run_tool('modern_harness', ['--compare', winpath(SKIN_DIRS['modern']), winpath(CAPTURES), winpath(out)] + skins, timeout=60 + 30 * len(skins))
     if r is None or r.returncode != 0:
         raise SetupError(f'modern_harness --compare failed: {"timeout" if r is None else r.stdout[-500:] + r.stderr[-500:]}')
@@ -481,9 +483,10 @@ def batch_block(report_text, skin_file):
 
 def batch_checks(res, m, skins):
     out = RUNS / 'batch'
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=True)
     for skin in skins:
+        for f in (out / (skin + '.txt'), out / (skin + '.block.txt')):
+            f.unlink(missing_ok=True)
         rep = out / (skin + '.txt')
         r = run_tool('modern_harness', ['--batch', winpath(SKIN_DIRS['modern']), winpath(rep), skin], timeout=120)
         if r is None:
@@ -904,8 +907,9 @@ def fb2k_capture(m, skins, arch, out, clear=True):
         d.mkdir(parents=True, exist_ok=True)
         shutil.copy2(helper, d / helper.name)
     print(f'fb2k {arch}: {dll}', file=sys.stderr)
-    if clear:
-        shutil.rmtree(out, ignore_errors=True)
+    if clear:  # only these skins' captures: other skins' last results stay acceptable
+        for s in skins:
+            shutil.rmtree(out / Path(m.get(s, 'file')).stem, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
     for kind in ('classic', 'modern'):
         group = [s for s in skins if m.kind(s) == kind]
@@ -930,6 +934,8 @@ def fb2k_capture(m, skins, arch, out, clear=True):
         extra = ['--modes', winpath(plan), '--tracks', winpath(TRACKS), '--tracks-profile', winpath(ttmpl)]
         r = run_tool('fb2k_capture', [winpath(install), winpath(tmpl), winpath(out)] + extra + files,
                      timeout=120 + 30 * (len(group) + len(lines)))
+        if r is not None:  # its per-skin lines (windows, timings of the starts) for a look
+            (out / f'fb2k_capture-{kind}.log').write_text(r.stdout + r.stderr, encoding='utf-8')
         if r is None or r.returncode != 0:
             raise SetupError(f'fb2k_capture failed: {"timeout" if r is None else (r.stdout + r.stderr)[-800:]}')
 
@@ -1021,14 +1027,16 @@ def skin_path(m, skin):
     return p
 
 
-def select(m, names):
+def select(m, names, kind=None):
+    """The named skins (all without names), only classic or modern ones with kind."""
     if not names:
-        return list(m.skins)
+        return [s for s in m.skins if not kind or m.kind(s) == kind]
     out = []
     for n in names:
         if n not in m.skins:
             raise SetupError(f'{n}: not in {MANIFEST.name} (add it with skintest add)')
-        out.append(n)
+        if not kind or m.kind(n) == kind:
+            out.append(n)
     return out
 
 
@@ -1039,7 +1047,7 @@ def archs_of(a):
 def cmd_check(args, fb2k_only=False):
     started = time.time()
     m = Manifest()
-    skins = select(m, args.skins)
+    skins = select(m, args.skins, getattr(args, 'kind', None))
     res = Results(m)
     if not fb2k_only:
         harness_checks(res, m, [s for s in skins if m.kind(s) == 'modern'], batch=not args.no_batch)
@@ -1067,12 +1075,14 @@ def find_skin_file(name):
 def winamp_capture(m, skins, wait, new_plans=False):
     """Winamp captures (+ the other layouts of modern skins) into skintest/winamp_captures/<skin>. Modern skins
     replay the plan stored with their last capture; it's made again (modern_harness --modes, about 10 s a skin) only
-    for skins without one, or for all of them with new_plans (after engine changes to which windows clicks open)."""
+    for skins without one or with one older than the engine's sources (src/modern), or for all with new_plans."""
     modern = [s for s in skins if m.kind(s) == 'modern']
     RUNS.mkdir(parents=True, exist_ok=True)
     plan = RUNS / 'plan.txt'
     lines = []
-    stored = {s: CAPTURES / s / 'plan.txt' for s in modern if not new_plans and (CAPTURES / s / 'plan.txt').exists()}
+    engine = max((f.stat().st_mtime for f in (REPO / 'src' / 'modern').rglob('*') if f.is_file()), default=0)
+    stored = {s: CAPTURES / s / 'plan.txt' for s in modern
+              if not new_plans and (CAPTURES / s / 'plan.txt').exists() and (CAPTURES / s / 'plan.txt').stat().st_mtime >= engine}
     for s, pf in stored.items():
         lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip()]
     fresh = [s for s in modern if s not in stored]
@@ -1083,6 +1093,8 @@ def winamp_capture(m, skins, wait, new_plans=False):
         lines += plan.read_text(encoding='utf-8', errors='replace').splitlines()
     if stored:
         print(f'{len(stored)} modern skin(s) replay their stored plans (--new-plans to make them again)', file=sys.stderr)
+    if fresh:
+        print(f'{len(fresh)} modern skin(s) get new plans (none stored, older than src/modern, or --new-plans)', file=sys.stderr)
     for s in skins:  # classic: windowshade of the main window, equalizer and playlist editor (double-click on the title bar)
         if m.kind(s) == 'classic':
             stem = Path(m.get(s, 'file')).stem
@@ -1151,7 +1163,7 @@ def refresh_plans(m, skins):
 
 def cmd_recapture(args):
     m = Manifest()
-    skins = select(m, args.skins)
+    skins = select(m, args.skins, args.kind)
     if args.plan_only:
         refresh_plans(m, skins)
         print(f'plans of {len(skins)} skin(s) refreshed')
@@ -1398,9 +1410,11 @@ def main():
     p = sub.add_parser('check', help='run the checks (harness gates; --fb2k adds foobar2000)')
     p.add_argument('skins', nargs='*')
     p.add_argument('--fb2k', choices=['x64', 'x86', 'both'])
+    p.add_argument('--kind', choices=['classic', 'modern'], help='only classic or only modern skins (e.g. after changes to src/classic or src/modern only)')
     p.add_argument('--no-batch', action='store_true')
     p.add_argument('-v', '--verbose', action='store_true')
     p = sub.add_parser('fb2k', help='foobar2000 checks only')
+    p.add_argument('--kind', choices=['classic', 'modern'], help='only classic or only modern skins (e.g. after changes to src/classic or src/modern only)')
     p.add_argument('fb2k', nargs='?', choices=['x64', 'x86', 'both'], default='x64')
     p.add_argument('skins', nargs='*')
     p.add_argument('-v', '--verbose', action='store_true')
@@ -1412,6 +1426,7 @@ def main():
     p = sub.add_parser('recapture', help='capture skins in Winamp again')
     p.add_argument('skins', nargs='*')
     p.add_argument('--plan-only', action='store_true', help='only refresh the "#" lines of the stored plans (no Winamp run)')
+    p.add_argument('--kind', choices=['classic', 'modern'], help='only classic or only modern skins (e.g. after changes to src/classic or src/modern only)')
     p.add_argument('--new-plans', action='store_true', help='make the modern skins\' click plans again (modern_harness --modes) instead of replaying the stored ones')
     p.add_argument('--wait', type=float, default=1, help="seconds after the start where the plan has no measure (#settle)")
     p = sub.add_parser('accept', help="make the last run's results the expected ones")
