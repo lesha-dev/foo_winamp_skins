@@ -382,12 +382,31 @@ void register_object() {
     register_method(cls::GuiObject, "isgoingtotarget", FN { UNUSED; return num(gui(self).target.active ? 1 : 0); });
     register_method(cls::GuiObject, "setalpha", FN {
         UNUSED;
-        gui(self).alpha = std::clamp(A(0).to_int(), 0, 255);
+        // both alphas (BaseWnd::setAlpha(a): inactive -1, the same)
+        gui(self).alpha = gui(self).inactive_alpha = std::clamp(A(0).to_int(), 0, 255);
         gui(self).invalidate();
         if (gui(self).class_id() == cls::Layout) e.layout_changed(static_cast<Layout*>(&gui(self)));
         return none();
     });
-    register_method(cls::GuiObject, "getalpha", FN { UNUSED; return num(gui(self).alpha); });
+    // GuiObjectI::guiobject_getAlpha: a layout's alpha, any other object's painting alpha (active or inactive)
+    register_method(cls::GuiObject, "getalpha", FN {
+        UNUSED;
+        return num(gui(self).class_id() == cls::Layout ? gui(self).alpha : gui(self).painting_alpha());
+    });
+    register_method(cls::GuiObject, "setactivealpha", FN {
+        UNUSED;
+        gui(self).alpha = std::clamp(A(0).to_int(), 0, 255);
+        gui(self).invalidate();
+        return none();
+    });
+    register_method(cls::GuiObject, "getactivealpha", FN { UNUSED; return num(gui(self).alpha); });
+    register_method(cls::GuiObject, "setinactivealpha", FN {
+        UNUSED;
+        gui(self).inactive_alpha = std::clamp(A(0).to_int(), 0, 255);
+        gui(self).invalidate();
+        return none();
+    });
+    register_method(cls::GuiObject, "getinactivealpha", FN { UNUSED; return num(gui(self).inactive_alpha); });
     register_method(cls::GuiObject, "setenabled", FN { UNUSED; e.note_noop(self, "setenabled"); return none(); });
     register_method(cls::GuiObject, "getenabled", FN { UNUSED; e.note_noop(self, "getenabled"); return num(1); });
     register_method(cls::GuiObject, "settooltip", FN { UNUSED; gui(self).tooltip = A(0).s; return none(); });

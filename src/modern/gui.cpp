@@ -31,6 +31,12 @@ void GuiObject::kill() {
     ScriptObject::kill();
 }
 
+int GuiObject::painting_alpha() const {
+    if (inactive_alpha == alpha || !m_engine) return alpha;
+    const Layout* l = layout();
+    return l && !m_engine->host().layout_active(*l) ? inactive_alpha : alpha;
+}
+
 Layout* GuiObject::layout() const {
     const GuiObject* o = this;
     for (int guard = 0; o && guard < 64; ++guard) {
@@ -85,7 +91,15 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "relatw") rw = parse_int(v);
     else if (n == "relath") rh = parse_int(v);
     else if (n == "visible") visible = parse_bool(v, true);
-    else if (n == "alpha") alpha = clamp255(parse_int(v, 255));
+    // Wasabi: alpha= sets both alphas, activeAlpha= / inactiveAlpha= one each (BaseWnd::setAlpha: 254 is 255, 1 is
+    // 0; a value with a comma, probably a color, is 255).
+    else if (n == "alpha") alpha = inactive_alpha = clamp255(parse_int(v, 255));
+    else if (n == "activealpha" || n == "inactivealpha") {
+        int a = v.find(',') != std::string::npos ? 255 : clamp255(parse_int(v, 255));
+        if (a == 254) a = 255;
+        if (a == 1) a = 0;
+        (n == "activealpha" ? alpha : inactive_alpha) = a;
+    }
     else if (n == "ghost") ghost = parse_bool(v);
     // Wasabi's GUIOBJECT_NOTIFY: every notify, notify0..notify9 adds to the list (GuiObjectI::guiobject_onStartup).
     else if (n == "notify" || (n.size() == 7 && n.rfind("notify", 0) == 0 && n[6] >= '0' && n[6] <= '9')) notify_list.push_back(v);
@@ -134,7 +148,7 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
             update_rect(m_parent->rect());
             invalidate();
         }
-    } else if (n == "visible" || n == "alpha") {
+    } else if (n == "visible" || n == "alpha" || n == "activealpha" || n == "inactivealpha") {
         invalidate();
     }
     return true;
@@ -404,14 +418,15 @@ void Group::paint_children(Surface& s, int a) {
     for (auto& c : children) {
         // BaseWnd::paintTree paints every visible child whatever its alpha (the widgets' blits draw nothing at
         // alpha 0), and SStatus paints without alpha: a Status with alpha="0" still shows (WinAMPloid's eyelids).
-        if (!c->visible || (c->alpha <= 0 && !c->is_a(cls::Status)) || c->own_window()) continue; // those: Engine::render
+        const int ca = c->painting_alpha();
+        if (!c->visible || (ca <= 0 && !c->is_a(cls::Status)) || c->own_window()) continue; // those: Engine::render
         if (auto* g = dynamic_cast<Group*>(c.get()); g && g->unsized()) {
             // Still a window: BaseWnd::paintTree gives each child its rect ANDed with its parent's update
             // region, so what lies left of or above the group (an off-screen slider at x=-100) is cut.
             const RECT& gr = g->rect();
             if (gr.right <= gr.left || gr.bottom <= gr.top) continue;
             s.push_clip(gr);
-            g->paint(s, a * c->alpha / 255);
+            g->paint(s, a * ca / 255);
             s.pop_clip();
             continue;
         }
@@ -419,7 +434,7 @@ void Group::paint_children(Surface& s, int a) {
         if (r.right <= r.left || r.bottom <= r.top) continue;
         s.push_clip(r);
         if (c->region_mask.empty()) {
-            c->paint(s, a * c->alpha / 255);
+            c->paint(s, a * ca / 255);
         } else {
             // setRegion clips the drawing too: put back what was under the pixels outside the region.
             const RECT k = s.clip();
@@ -427,7 +442,7 @@ void Group::paint_children(Surface& s, int a) {
             std::vector<uint32_t> under;
             for (int y = k.top; y < k.bottom; ++y)
                 for (int x = k.left; x < k.right; ++x) under.push_back(s.at(x, y));
-            c->paint(s, a * c->alpha / 255);
+            c->paint(s, a * ca / 255);
             size_t i = 0;
             for (int y = k.top; y < k.bottom; ++y)
                 for (int x = k.left; x < k.right; ++x, ++i) {
@@ -794,9 +809,17 @@ void Layer::reload_images() {
 void Layer::on_init() {}
 
 void Layer::paint(Surface& s, int a) {
-    if (!image) return;
-    if (tile) s.tile(image, m_rect, a);
-    else s.draw(image, m_rect, a);
+    if (tile) {
+        if (image) s.tile(image, m_rect, a);
+        return;
+    }
+    // A zero-height (or -width) image element, e.g. h="0" (3Sat_Digital's component.left): Wasabi's stretch
+    // (SkinBitmap::stretchToRectAlpha) widens the empty source a row up, then clamps each source row to
+    // [0, height - 1] = -1: the row just above the element, stretched over the layer. Columns alike.
+    BitmapRef img = image;
+    if (img.img && img.height() == 0 && img.src.top > 0 && img.width() > 0) img.src.bottom = img.src.top--;
+    if (img.img && img.width() == 0 && img.src.left > 0 && img.height() > 0) img.src.right = img.src.left--;
+    if (img) s.draw(img, m_rect, a);
 }
 
 bool Layer::hit(POINT p) const {
@@ -1359,7 +1382,46 @@ void paint_grid(Surface& s, const RECT& r, const BitmapRef* parts, int a) {
     for (int i = 0; i < 9; ++i)
         if (parts[i] && cells[i].right > cells[i].left && cells[i].bottom > cells[i].top) s.draw(parts[i], cells[i], a);
 }
-bool draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down, int a) {
+void default_button_art(const SkinData* skin, Surface& s, const RECT& r, bool down, int a) {
+    const int w = r.right - r.left, h = r.bottom - r.top;
+    if (w <= 0 || h <= 0) return;
+    // Grey levels through the theme, once each.
+    std::array<uint32_t, 256> lut{};
+    std::array<bool, 256> have{};
+    const int shift = down ? 0x2d : 0;
+    auto grey = [&](int v, int alpha = 255) {
+        v = std::clamp(v - shift, 0, 255);
+        if (!have[v]) {
+            const COLORREF c = skin ? skin->filter_color(RGB(v, v, v), "buttons") : RGB(v, v, v);
+            lut[v] = (uint32_t(GetRValue(c)) << 16) | (uint32_t(GetGValue(c)) << 8) | GetBValue(c);
+            have[v] = true;
+        }
+        const uint32_t c = lut[v];
+        const int aa = alpha * a / 255;
+        return premul(uint8_t(aa), uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c));
+    };
+    auto px = [&](int x, int y, uint32_t c) { s.fill(RECT{x, y, x + 1, y + 1}, c); };
+    const uint32_t ring = premul(uint8_t(0x59 * a / 255), 0, 0, 0), black = premul(uint8_t(a), 0, 0, 0);
+    s.fill(RECT{r.left, r.top, r.right, r.top + 1}, ring);
+    s.fill(RECT{r.left, r.top + 1, r.left + 1, r.bottom}, ring);
+    s.fill(RECT{r.right - 1, r.top + 1, r.right, r.bottom}, ring);
+    s.fill(RECT{r.left + 1, r.bottom - 1, r.right - 1, r.bottom}, ring);
+    const RECT o{r.left + 1, r.top + 1, r.right - 1, r.bottom - 1}; // black outline
+    if (o.right - o.left < 2 || o.bottom - o.top < 2) return;
+    s.fill(o, black);
+    const RECT f{o.left + 1, o.top + 1, o.right - 1, o.bottom - 1}; // bevel and face
+    const int fw = f.right - f.left, fh = f.bottom - f.top;
+    for (int y = 0; y < fh; ++y)
+        for (int x = 0; x < fw; ++x) {
+            int v;
+            if (y == fh - 1 || x == fw - 1) v = (y == 0 || x == 0) && fw > 1 && fh > 1 ? 0x8c : 0x52; // dark bottom / right
+            else if (y == 0 || x == 0) v = 0xc5;                                                      // light top / left
+            else v = 0xb2 - 0x1c * (x - 1) / std::max(fw - 3, 1) - 0x2c * (y - 1) / std::max(fh - 3, 1);
+            px(f.left + x, f.top + y, grey(v));
+        }
+}
+
+void draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down, int a) {
     // Wasabi's button paint sets (paintset.cpp) use wasabi.button[.pressed].middle, which studio.button.middle
     // aliases; a skin with only .center gets Winamp's own middle there, for which the skin's .center stands in.
     static const char* const wasabi[9] = {"top.left", "top", "top.right", "left", "middle", "right", "bottom.left", "bottom", "bottom.right"};
@@ -1376,7 +1438,7 @@ bool draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down,
         }
         return bool(p[4]);
     };
-    if (!load("wasabi.button.", wasabi) && !load("studio.button.", studio)) return false;
+    if (!load("wasabi.button.", wasabi) && !load("studio.button.", studio)) return default_button_art(&skin, s, r, down, a);
     auto wd = [&](int i) { return p[i] ? p[i].width() : 0; };
     auto ht = [&](int i) { return p[i] ? p[i].height() : 0; };
     const int lw = std::max({wd(0), wd(3), wd(6)}), rw = std::max({wd(2), wd(5), wd(8)});
@@ -1387,7 +1449,6 @@ bool draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down,
                            {x2, y1, x3, y2}, {x0, y2, x1, y3}, {x1, y2, x2, y3}, {x2, y2, x3, y3}};
     for (int i = 0; i < 9; ++i)
         if (p[i] && cells[i].right > cells[i].left && cells[i].bottom > cells[i].top) s.draw(p[i], cells[i], a);
-    return true;
 }
 
 void Grid::paint(Surface& s, int a) {
@@ -1445,13 +1506,19 @@ void Placeholder::paint(Surface& s, int a) {
         return;
     }
     if (class_id() != cls::LayoutStatus || !m_engine) return;
-    // Winamp's status bar (its wasabi.statusbar group) is a grid of the skin's wasabi.objectframe.* parts.
+    // Winamp's status bar (its wasabi.statusbar group) is a grid of the skin's wasabi.objectframe.* parts, between
+    // the command button bars (StatusBar::onResize).
+    RECT r = m_rect;
+    const auto [bl, br] = m_engine->host().status_button_widths(*this);
+    r.left += bl;
+    r.right -= br;
+    if (r.right <= r.left) return;
     {
         static const char* const names[9] = {"top.left", "top", "top.right", "left", "center", "right", "bottom.left", "bottom", "bottom.right"};
         BitmapRef parts[9];
         for (int i = 0; i < 9; ++i) parts[i] = m_engine->skin().bitmap(std::string("wasabi.objectframe.") + names[i]);
         if (parts[4]) {
-            paint_grid(s, m_rect, parts, a);
+            paint_grid(s, r, parts, a);
             return;
         }
     }
@@ -1459,11 +1526,11 @@ void Placeholder::paint(Surface& s, int a) {
     for (const char* id : {"wasabi.frame.basetexture", "component.basetexture", "wasabi.list.background"}) {
         if (!m_engine->skin().defines_bitmap(id)) continue; // the skin's own art only
         if (BitmapRef b = m_engine->skin().bitmap(id)) {
-            s.tile(b, m_rect, a);
+            s.tile(b, r, a);
             return;
         }
     }
-    s.fill(m_rect, premul(uint8_t(a), 64, 64, 64));
+    s.fill(r, premul(uint8_t(a), 64, 64, 64));
 }
 
 // --- Rect --------------------------------------------------------------------------------------

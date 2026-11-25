@@ -92,9 +92,6 @@ public:
     // A list's background through the color theme: an explicit list color, else the average of the
     // list background bitmap Winamp tiles ("Display Backgrounds"), else def in that group.
     COLORREF list_background(COLORREF def) const;
-    // A button face through the color theme: the average of the skin's button art ("Buttons"), else def
-    // in that group.
-    COLORREF button_face(COLORREF def, bool pressed = false) const;
     // Button text: the skin's button text color through the theme, or a light one when that wouldn't
     // read on the face (e.g. the darker pressed face).
     COLORREF button_text() const; // Wasabi's button label color (wasabi.button.text)
@@ -108,6 +105,11 @@ public:
     // container's layout at its </layout>: GuiTree::getGroupDef then knows the groupdefs read so far): the last
     // one starting before `pos` (a doc_end()); none yet: nullptr.
     const XmlNode* groupdef_before(const std::string& id, size_t pos) const;
+    // The skin's previous groupdef of def's id (Wasabi's GuiTree::getGroupDefAncestor), or null.
+    const XmlNode* groupdef_ancestor(const XmlNode& def) const;
+    // The loaded images made from the fallback skin (provide_default_font, provide_title_font: fonts Winamp has
+    // as its own art), for Engine::fallback_texture_area.
+    std::vector<std::shared_ptr<Bitmap>> fallback_images() const;
     // A node's end in document order (includes expanded): after all its descendants.
     size_t doc_end(const XmlNode& n) const;
     // GuiTree::enumGroupDefOfType: the groupdefs declaring windowtype=<type>, in definition order, each as its

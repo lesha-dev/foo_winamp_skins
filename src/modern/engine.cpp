@@ -228,8 +228,13 @@ const XmlNode& Engine::generic_container(bool status) {
         add("button", {{"id", "close"}, {"x", "-16"}, {"y", "1"}, {"w", "15"}, {"h", "14"}, {"relatx", "1"}, {"action", "CLOSE"}, {"tooltip", "Close"}});
         add("text", {{"x", "-16"}, {"y", "1"}, {"w", "15"}, {"h", "14"}, {"relatx", "1"}, {"default", "x"}, {"font", "Tahoma"}, {"fontsize", "13"},
                      {"color", "220,220,220"}, {"align", "center"}, {"valign", "center"}, {"ghost", "1"}});
-        holder->attrs = {{"x", "4"}, {"y", "17"}, {"w", "-8"}, {"h", "-21"}, {"relatw", "1"}, {"relath", "1"}, {"hold", "@ALL@"}};
+        holder->attrs = {{"x", "4"}, {"y", "17"}, {"w", "-8"}, {"h", status ? "-35" : "-21"}, {"relatw", "1"}, {"relath", "1"}, {"hold", "@ALL@"}};
         layout->children.push_back(std::move(holder));
+        // With a status bar, as Winamp's own frame (standardframe.xml: 4,-17 w -23 h 15): it holds the playlist's
+        // buttons, which Winamp shows nowhere else.
+        if (status)
+            add("layoutstatus", {{"id", "standardframe.layoutstatus"}, {"x", "4"}, {"y", "-17"}, {"w", "-23"}, {"h", "15"}, {"relaty", "1"},
+                                 {"relatw", "1"}, {"exclude", "{system}"}});
         // resize grip: three dots in the corner, over the element's edge
         for (const char* xy : {"-5,-5", "-8,-5", "-5,-8"}) {
             const std::string s = xy;
@@ -828,42 +833,91 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
             }
     }
 
-    // A groupdef's attributes (background, sizes, ...), its inherit_group's first.
+    // A groupdef's attributes (background, sizes, ...) as SkinParser::parseGroup collects them and fillGroup
+    // applies them: its ancestor (inherit_group, else the previous groupdef of its id: an earlier one in the skin,
+    // else Winamp's built-in one) is parsed first when inherit_params (default 1) or inherit_content asks for
+    // it, and the collected params are then set from the groupdef's own to the farthest ancestor's: an
+    // ancestor's value wins. So a skin's standard frame takes Winamp's background="wasabi.frame.basetexture"
+    // over its own (Turner_Classic_Movies' frame.middle, whose transparent holes don't cut Winamp's window).
     auto groupdef_attrs = [this](Group& g, const XmlNode& def) {
-        std::vector<const XmlNode*> chain{&def};
-        for (int i = 0; i < 8; ++i) {
-            const std::string base = chain.back()->get("inherit_group");
-            const XmlNode* b = base.empty() ? nullptr : groupdef(base);
-            if (!b || std::find(chain.begin(), chain.end(), b) != chain.end()) break;
-            chain.push_back(b);
-        }
-        // A skin's own standard frame group still takes the attributes of Winamp's built-in one of that id
-        // (SkinParser::parseGroup: inherit_params defaults to 1, the earlier groupdef's params first, even with
-        // inherit_content="0"): sysregion="1" and background="wasabi.frame.basetexture", which shows wherever the
-        // frame's parts leave a gap. Without the skin's own texture that's Winamp's system skin art: ours instead.
-        const std::string root = to_lower(chain.back()->get("id"));
-        if ((root == "wasabi.standardframe.statusbar" || root == "wasabi.standardframe.nostatusbar" || root == "wasabi.standardframe.modal" ||
-             root == "wasabi.standardframe.static") &&
-            chain.back()->get("inherit_params") != "0") {
+        // A step: a groupdef's params, or (builtin) those of Winamp's own standard frame groupdef of that id.
+        struct Step {
+            const XmlNode* node = nullptr;
+            bool builtin_background = false;
+        };
+        std::vector<Step> steps; // farthest ancestor first, own last
+        std::vector<const XmlNode*> seen;
+        auto is_frame = [](const std::string& id) {
+            return id == "wasabi.standardframe.statusbar" || id == "wasabi.standardframe.nostatusbar" || id == "wasabi.standardframe.modal" ||
+                   id == "wasabi.standardframe.static";
+        };
+        auto flags_of = [](const std::string& ic) { // parseGroupInheritance: 1 xui, 2 scripts, 4 params
+            if (ic == "1") return 7;
+            if (ic == "0") return 0;
+            int v = 0;
+            for (const auto& t : split(to_lower(ic), ';')) {
+                const std::string s = trim(t);
+                if (s == "xui") v |= 1;
+                if (s == "scripts") v |= 2;
+                if (s == "params") v |= 4;
+            }
+            return v;
+        };
+        // Winamp's built-in standard frames (freeform/xml/wasabi/xml/xui/standardframe/standardframe.xml):
+        // statusbar and nostatusbar with background="wasabi.frame.basetexture" sysregion="1"; modal and static
+        // with sysregion="1", inheriting nostatusbar.
+        std::function<void(const std::string&, bool, int)> builtin;
+        std::function<void(const XmlNode&, bool, int)> collect = [&](const XmlNode& d, bool take_params, int depth) {
+            if (depth > 16 || std::find(seen.begin(), seen.end(), &d) != seen.end()) return;
+            seen.push_back(&d);
+            const std::string id = to_lower(d.get("id"));
+            std::string og = to_lower(d.get("inherit_group"));
+            const std::string ic = d.get("inherit_content"), ip = d.get("inherit_params");
+            int flags = flags_of(ic);
+            if (!og.empty() && ic.empty()) flags = 3;
+            if (ip.empty() || parse_int(ip) != 0) flags |= 4;
+            if (og == id) og.clear();
+            if (flags) {
+                const XmlNode* prior = !og.empty() ? groupdef(og) : m_skin->groupdef_ancestor(d);
+                if (prior) collect(*prior, (flags & 4) != 0, depth + 1);
+                else if (is_frame(og.empty() ? id : og)) builtin(og.empty() ? id : og, (flags & 4) != 0, depth + 1);
+            }
+            if (take_params) steps.push_back({&d, false});
+        };
+        builtin = [&](const std::string& id, bool take_params, int depth) {
+            if (id == "wasabi.standardframe.modal" || id == "wasabi.standardframe.static") {
+                // inherit_group="wasabi.standardframe.nostatusbar": the skin's latest one, else the built-in
+                if (const XmlNode* n = groupdef("wasabi.standardframe.nostatusbar")) collect(*n, take_params, depth + 1);
+                else builtin("wasabi.standardframe.nostatusbar", take_params, depth + 1);
+                if (take_params) steps.push_back({nullptr, false});
+            } else if (take_params) {
+                steps.push_back({nullptr, true});
+            }
+        };
+        collect(def, true, 0);
+        for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
+            if (it->node) {
+                for (const auto& [k, v] : it->node->attrs)
+                    if (k != "id" && k != "xuitag" && k != "inherit_group") g.set_param(k, v);
+                continue;
+            }
             g.set_param("sysregion", "1");
-            const char* tex = nullptr;
-            for (const char* t : {"wasabi.frame.basetexture", "component.basetexture"}) // the skin's own first
-                if (!tex && m_skin->defines_bitmap(t)) tex = t;
-            if (tex) {
-                g.set_param("background", tex);
+            if (!it->builtin_background) continue;
+            // background="wasabi.frame.basetexture": the skin's own (component.basetexture is stored as it), else
+            // Winamp's system skin art, ours instead
+            if (m_skin->defines_bitmap("wasabi.frame.basetexture")) {
+                g.set_param("background", "wasabi.frame.basetexture");
             } else if (BitmapRef own = frame_background()) {
                 g.background_bmp = own;
                 g.draw_background = true;
             }
         }
-        for (auto it = chain.rbegin(); it != chain.rend(); ++it)
-            for (const auto& [k, v] : (*it)->attrs)
-                if (k != "id" && k != "xuitag" && k != "inherit_group") g.set_param(k, v);
     };
     // Winamp's own TitleBar group draws its title streaks from Winamp's system skin (not ours to
     // reproduce); keep it transparent, but with its full-size "mousetrap" layer, which frame scripts
     // look up (e.g. for shade="...") and which drags the window.
     auto titlebar_mousetrap = [this](Group& g) {
+        g.winamp_art_standin = true;
         Ref<Layer> trap(new Layer(this, cls::Layer, &g));
         trap->tag = "layer";
         trap->id = "mousetrap";
@@ -1183,6 +1237,69 @@ void Engine::note_param_gap(const char* kind, const GuiObject& o, const std::str
     if (!declined_feature(to_lower(line))) m_param_gaps.insert(std::move(line));
 }
 
+std::vector<RECT> Engine::fallback_texture_area(Layout& l, const std::function<void(Surface&)>& after) {
+    std::vector<RECT> out;
+    // ours, shared by every use: put back below
+    std::vector<std::vector<uint32_t>*> imgs;
+    if (const BitmapRef fb = frame_background(); fb.img) imgs.push_back(&const_cast<Bitmap&>(*fb.img).px);
+    const auto fonts = m_skin->fallback_images();
+    for (const auto& f : fonts) imgs.push_back(&f->px);
+    // the stand-ins for Winamp's own groups, whole (their art isn't drawn at all)
+    std::function<void(Group&)> standins = [&](Group& g) {
+        for (const auto& c : g.children) {
+            if (!c->visible || c->painting_alpha() <= 0) continue;
+            if (auto* sub = dynamic_cast<Group*>(c.get())) {
+                const RECT r = c->rect();
+                if (sub->winamp_art_standin && r.right > r.left && r.bottom > r.top) out.push_back(r);
+                else standins(*sub);
+            }
+        }
+    };
+    standins(l);
+    if (imgs.empty()) return out;
+    std::vector<std::vector<uint32_t>> saved;
+    for (auto* p : imgs) saved.push_back(*p);
+    Surface a, b;
+    for (auto* p : imgs) std::fill(p->begin(), p->end(), 0xFF000000u);
+    render(l, a);
+    if (after) after(a);
+    for (auto* p : imgs) std::fill(p->begin(), p->end(), 0xFFFFFFFFu);
+    render(l, b);
+    if (after) after(b);
+    for (size_t i = 0; i < imgs.size(); ++i) *imgs[i] = std::move(saved[i]);
+    if (a.width() != b.width() || a.height() != b.height()) return out;
+    std::vector<std::pair<int, int>> prev; // the previous row's runs, each the bottom row of an open rect in out
+    std::vector<size_t> open;
+    for (int y = 0; y < a.height(); ++y) {
+        std::vector<std::pair<int, int>> runs;
+        for (int x = 0; x < a.width();) {
+            if (a.at(x, y) == b.at(x, y)) {
+                ++x;
+                continue;
+            }
+            const int x0 = x;
+            while (x < a.width() && a.at(x, y) != b.at(x, y)) ++x;
+            runs.emplace_back(x0, x);
+        }
+        std::vector<size_t> now;
+        for (const auto& r : runs) {
+            size_t idx = SIZE_MAX;
+            for (size_t i = 0; i < prev.size(); ++i)
+                if (prev[i] == r) idx = open[i];
+            if (idx != SIZE_MAX) {
+                out[idx].bottom = y + 1;
+            } else {
+                idx = out.size();
+                out.push_back(RECT{r.first, y, r.second, y + 1});
+            }
+            now.push_back(idx);
+        }
+        prev = std::move(runs);
+        open = std::move(now);
+    }
+    return out;
+}
+
 void Engine::render(Layout& l, Surface& s) {
     const int w = std::max(1, l.width()), h = std::max(1, l.height());
     if (s.width() != w || s.height() != h) s.resize(w, h);
@@ -1191,8 +1308,9 @@ void Engine::render(Layout& l, Surface& s) {
     // Objects that are real child windows in Wasabi (GuiObject::own_window) go on top of everything else.
     std::function<void(Group&, int)> windows = [&](Group& g, int a) {
         for (const auto& c : g.children) {
-            if (!c->visible || c->alpha <= 0) continue;
-            const int ca = a * c->alpha / 255;
+            const int pa = c->painting_alpha();
+            if (!c->visible || pa <= 0) continue;
+            const int ca = a * pa / 255;
             if (auto* sub = dynamic_cast<Group*>(c.get())) {
                 windows(*sub, ca);
             } else if (c->own_window()) {

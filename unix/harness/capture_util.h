@@ -240,6 +240,13 @@ inline bool capture_transparent(HWND hwnd, const RECT& r, const std::wstring& pa
     return !px.empty() && write_png(px, r.right - r.left, r.bottom - r.top, path);
 }
 
+// capture_transparent of a window activated just now, after Wasabi's fade to its active alpha (AlphaMgr: 250 ms,
+// Winamp's default "Auto Opacity fade in time"; Shark_by_HH's top strip was caught half way).
+inline bool capture_settled(HWND hwnd, const RECT& r, const std::wstring& path, bool& opaque) {
+    Sleep(300);
+    return capture_transparent(hwnd, r, path, opaque);
+}
+
 // The local time of day as "HH:MM:SS.mmm": when a screenshot is taken (the capture tools' "t=" fields; foobar2000's
 // test clock is set to Winamp's, /winamp_skin_clock:).
 inline std::string local_time_ms() {
@@ -400,6 +407,7 @@ inline void park_cursor() { SetCursorPos(GetSystemMetrics(SM_CXSCREEN) - 1, GetS
 // Makes the main window the foreground one, so it's drawn active (title bars) the same way on every run; a
 // background process may not take the foreground, so this joins the current foreground thread's input first.
 inline bool bring_to_front(HWND h) {
+    if (GetForegroundWindow() == h) return true; // already active and drawn so
     for (int attempt = 0; attempt < 3 && GetForegroundWindow() != h; ++attempt) {
         const DWORD fg = GetWindowThreadProcessId(GetForegroundWindow(), nullptr), me = GetCurrentThreadId();
         if (fg && fg != me) AttachThreadInput(me, fg, TRUE);

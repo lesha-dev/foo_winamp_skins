@@ -49,8 +49,6 @@ FB2K_GOLDENS = DATA / 'fb2k_goldens'
 RUNS = DATA / 'runs'
 LAST = RUNS / 'last.json'
 DIFFS = RUNS / 'diffs'  # [<skin>]_<window>_<src>_<dst>.png: current | reference | difference, only where they differ
-PLAYLIST_DIFFS = DIFFS / 'playlists'  # the same for modern skins' playlists against Winamp's: not checked, for a look
-PLAYLIST_SHEETS = []  # the ones this run wrote
 
 IS_WIN = os.name == 'nt'
 GATES = ('golden', 'winamp', 'batch', 'fb2k')
@@ -283,8 +281,6 @@ class Results:
         sheets = sum(1 for i in self.items if i.get('sheet'))
         if sheets:
             print(f'{sheets} difference sheets (current | reference | difference): {DIFFS}')
-        if PLAYLIST_SHEETS:
-            print(f'{len(PLAYLIST_SHEETS)} playlist difference sheets (not checked): {PLAYLIST_DIFFS}')
         print(f"skintest: {skins} skins, {len(self.items)} checks: {n['pass']} passed, {n['fail']} failed, {n['new']} new, {n['info']} info"
               f"{f', {pend} of them for pending skins (not counted)' if pend else ''} - {verdict} in {time.time() - started:.1f} s")
         return 1 if bad else 0
@@ -373,25 +369,11 @@ def clear_sheets(skin, gates):
     if not DIFFS.exists():
         return
     ends = tuple('_{}_{}.png'.format(*sheet_sources(g)) for g in gates)
-    for d in (DIFFS, PLAYLIST_DIFFS):
+    for d in (DIFFS,):
         if d.exists():
             for f in d.iterdir():
                 if f.name.startswith(f'[{skin}]_') and f.name.endswith(ends):
                     f.unlink()
-
-
-def playlist_sheet(skin, gate, key, png, wa_png, rects):
-    """A modern skin's playlist against Winamp's: never checked (foobar2000's playlist differs by design), but its
-    difference sheet goes to diffs/playlists, for a look."""
-    a, b = pngimg.load(wa_png), pngimg.load(png)
-    pts, counted = pngimg.diff_points(a, b, rects)
-    if not pts:
-        return
-    p = PLAYLIST_DIFFS / sheet_path(skin, gate, key).name
-    PLAYLIST_DIFFS.mkdir(parents=True, exist_ok=True)
-    share = f' ({100.0 * len(pts) / counted:.2f}%)' if counted else ''
-    pngimg.save(p, *pngimg.sheet(b, a, [sheet_sources(gate)[0], 'Winamp', f'difference: {len(pts)} px{share}'], rects, pts=pts))
-    PLAYLIST_SHEETS.append(p)
 
 
 def diff_sheet(skin, gate, key, cur, ref, what, rects=(), pts=None, counted=None):
@@ -676,6 +658,51 @@ def winamp_only_masks(skin, key, png):
     return out
 
 
+def playlist_masks(png, idle=(), wa=()):
+    """Modern playlists, masked by default in comparisons with Winamp: the command bar (Winamp's buttons and panel are
+    its own art), the scrollbar (widened 6 px left, 1 px right), the list's 2 px left edge and where our stand-in for
+    Winamp's frame texture shows ("texture", a skin without wasabi.frame.basetexture). From the "<png stem>.playlist.txt" fb2k_capture writes
+    beside the capture ("<part> x,y,w,h" lines, part bar / scrollbar / list). In the tracks state the track lines too: the
+    list from its top to the last row where either program's capture (png, wa) differs from its idle one (idle,
+    pairs (ours, Winamp's))."""
+    f = Path(str(png)[:-len('.png')] + '.playlist.txt')
+    if not f.exists():
+        return []
+    out = []
+    for ln in f.read_text(encoding='utf-8', errors='replace').splitlines():
+        try:
+            part, rect = ln.split()
+            x, y, w, h = (int(v) for v in rect.split(','))
+        except ValueError:
+            continue
+        if part == 'bar':
+            out.append((x, y, w, h))
+        elif part == 'scrollbar':  # with 6 px left of it and 1 px right: the skin's frame around Winamp's scrollbar
+            out.append((x - 6, y, w + 7, h))
+        elif part == 'texture':  # our stand-in for Winamp's own frame texture (a skin without one), not Winamp's art
+            out.append((x, y, w, h))
+        elif part == 'list':
+            out.append((x, y, 2, h))
+            if idle:
+                last = max(track_lines_end(t, i, (x, y, w, h)) for t, i in zip((png, wa), idle) if t and i and Path(i).exists())
+                if last > y:
+                    out.append((x, y, w, last - y))
+    return out
+
+
+def track_lines_end(png, idle, rect):
+    """The row below the last one in rect where png differs from idle (rect's top if none)."""
+    (w, h, a), (w2, h2, b) = pngimg.load(png), pngimg.load(idle)
+    if (w, h) != (w2, h2):
+        return rect[1]
+    bpp, x0, y0, rw, rh = len(a) // (w * h), *rect
+    for y in range(min(y0 + rh, h) - 1, y0 - 1, -1):
+        i, j = (y * w + x0) * bpp, (y * w + min(x0 + rw, w)) * bpp
+        if a[i:j] != b[i:j]:
+            return y + 1
+    return y0
+
+
 def png_size(path):
     with open(path, 'rb') as f:
         head = f.read(24)
@@ -687,7 +714,10 @@ def png_size(path):
 # Windowshaded, Winamp's main window stays 39 px tall (Windows' minimum height; ours is 14): rows 14-38 are cut away
 # by its shade region, unless the skin's region.txt [WindowShade] is taller (Ace_Attorney_-_Justice_For_All, CC-801):
 # then Winamp shows the unshaded window's old picture there, a Winamp bug not copied.
-CLASSIC_MASKS = {'main': [(111, 23, 155, 14)], 'main:shade': [(0, 14, 275, 25)]}
+# With tracks, the playlist editor captured active: ours draws a dotted focus frame around the focused row
+# (12,37-254,51), Winamp doesn't; a 1 px frame over it.
+CLASSIC_MASKS = {'main': [(111, 23, 155, 14)], 'main:shade': [(0, 14, 275, 25)],
+                 'tracks:pledit': [(12, 37, 243, 1), (12, 51, 243, 1), (12, 37, 1, 15), (254, 37, 1, 15)]}
 
 # Classic skins: where the tracks state is paused ("#tracks_pos", else 0:05). Winamp places the seek thumb from whole
 # seconds (position * 256 / length, the 22.5 s third track as 22), ours from the exact ones: at 3.08 s both give the
@@ -955,12 +985,11 @@ def fb2k_checks(res, m, skins, arch):
             golden = gdir / (fname(key) + '.png')
             golden_check(res, skin, gate + ':golden', key, png, golden, rects, tol,
                          sheet=not as_idle(key, png, golden, gdir / (fname(key[len('tracks:'):]) + '.png'), rects), arch=arch)
-            if m.kind(skin) == 'modern' and is_playlist(key, title):
-                # modern playlists: compared with their own accepted capture only; their sheet against Winamp's
-                # playlist goes to diffs/playlists (not a check)
-                if wa.get(key) and not as_idle(key, png, wa[key], wa.get(key[len('tracks:'):]), rects):
-                    playlist_sheet(skin, gate + ':winamp', key, png, wa[key], rects + winamp_only_masks(skin, key, wa[key]))
-                continue
+            if m.kind(skin) == 'modern' and is_playlist(key, title) and wa.get(key):
+                # modern playlists: their default masks (command bar, scrollbar, the list's left edge, track lines with
+                # tracks) and mask.winamp.<window> (Winamp's own drawing we don't copy, as in the harness gate)
+                rects = rects + m.masks(skin, 'winamp', key) + playlist_masks(
+                    png, *(((idle.get(key[7:]), wa.get(key[7:])), wa[key]) if key.startswith('tracks:') else ()))
             if key in wa and wa[key]:
                 rects = rects + winamp_only_masks(skin, key, wa[key])  # web pages (Winamp's IE, our link), Thinger icons
                 a, b = pngimg.load(wa[key]), pngimg.load(png)
@@ -977,7 +1006,7 @@ def fb2k_checks(res, m, skins, arch):
                 if i['state'] == 'fail' and i['gate'].endswith(':golden'):
                     i['state'], i['msg'] = 'info', 'inconclusive (no focus): ' + i['msg']
         for key in wa:  # Winamp shows it, foobar2000 doesn't: 100% different until fixed or accepted
-            if key not in seen and not (m.kind(skin) == 'modern' and is_playlist(key)) and key.split(':')[-1] not in WINAMP_OWN:
+            if key not in seen and key.split(':')[-1] not in WINAMP_OWN:
                 score(res, skin, gate + ':winamp', key, 1.0, m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
                       **missing_sheet(skin, gate + ':winamp', key, wa[key]))
 
@@ -1035,17 +1064,25 @@ def find_skin_file(name):
     raise SetupError(f'{name}: no such skin in {SKIN_DIRS["modern"]} or {SKIN_DIRS["classic"]}')
 
 
-def winamp_capture(m, skins, wait):
-    """Winamp captures (+ the other layouts of modern skins) into skintest/winamp_captures/<skin>."""
+def winamp_capture(m, skins, wait, new_plans=False):
+    """Winamp captures (+ the other layouts of modern skins) into skintest/winamp_captures/<skin>. Modern skins
+    replay the plan stored with their last capture; it's made again (modern_harness --modes, about 10 s a skin) only
+    for skins without one, or for all of them with new_plans (after engine changes to which windows clicks open)."""
     modern = [s for s in skins if m.kind(s) == 'modern']
     RUNS.mkdir(parents=True, exist_ok=True)
     plan = RUNS / 'plan.txt'
     lines = []
-    if modern:  # every window the skin's clicks open and every layout they switch to (modern_harness --modes)
-        r = run_tool('modern_harness', ['--modes', winpath(SKIN_DIRS['modern']), winpath(plan)] + modern, timeout=120 + 60 * len(modern))
+    stored = {s: CAPTURES / s / 'plan.txt' for s in modern if not new_plans and (CAPTURES / s / 'plan.txt').exists()}
+    for s, pf in stored.items():
+        lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip()]
+    fresh = [s for s in modern if s not in stored]
+    if fresh:  # every window the skin's clicks open and every layout they switch to (modern_harness --modes)
+        r = run_tool('modern_harness', ['--modes', winpath(SKIN_DIRS['modern']), winpath(plan)] + fresh, timeout=120 + 60 * len(fresh))
         if r is None or r.returncode != 0:
             raise SetupError('modern_harness --modes failed')
-        lines = plan.read_text(encoding='utf-8', errors='replace').splitlines()
+        lines += plan.read_text(encoding='utf-8', errors='replace').splitlines()
+    if stored:
+        print(f'{len(stored)} modern skin(s) replay their stored plans (--new-plans to make them again)', file=sys.stderr)
     for s in skins:  # classic: windowshade of the main window, equalizer and playlist editor (double-click on the title bar)
         if m.kind(s) == 'classic':
             stem = Path(m.get(s, 'file')).stem
@@ -1119,7 +1156,7 @@ def cmd_recapture(args):
         refresh_plans(m, skins)
         print(f'plans of {len(skins)} skin(s) refreshed')
         return 0
-    winamp_capture(m, skins, args.wait)
+    winamp_capture(m, skins, args.wait, args.new_plans)
     args.skins, args.fb2k, args.no_batch, args.verbose = skins, None, False, False
     return cmd_check(args)
 
@@ -1375,6 +1412,7 @@ def main():
     p = sub.add_parser('recapture', help='capture skins in Winamp again')
     p.add_argument('skins', nargs='*')
     p.add_argument('--plan-only', action='store_true', help='only refresh the "#" lines of the stored plans (no Winamp run)')
+    p.add_argument('--new-plans', action='store_true', help='make the modern skins\' click plans again (modern_harness --modes) instead of replaying the stored ones')
     p.add_argument('--wait', type=float, default=1, help="seconds after the start where the plan has no measure (#settle)")
     p = sub.add_parser('accept', help="make the last run's results the expected ones")
     p.add_argument('skins', nargs='*')

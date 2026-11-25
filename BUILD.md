@@ -54,8 +54,13 @@ Checks ("gates") per skin:
 | `batch` | the harness report (warnings, script errors, unsupported attributes) has no lines that aren't in the accepted one (`..\skintest\batch\<skin>.txt`) | modern |
 | `fb2k:x64`, `fb2k:x86` | the DLL in a test foobar2000, the same windows, layouts (replaying the Winamp capture's click plan) and the about page in Preferences: each identical to the accepted capture (masks and tolerance from `skins.txt`), and differing from Winamp by no more than `fb2k.<window>` | both |
 
-Playlist editors are left out of the harness and of every Winamp comparison (foobar2000's playlist differs from
-Winamp's by design); they are checked only against their own accepted foobar2000 capture. Windows and layouts:
+Modern skins' playlist editors are left out of the harness (it can't host foobar2000's playlist) and compared with
+Winamp in foobar2000 only, with default masks: the command bar, the scrollbar (6 px more on its left, 1 px on its
+right: the skin's frame around Winamp's), the list's 2 px left edge and, with tracks, the track lines (from the
+list's top to the last row either program changed from idle); `fb2k_capture` writes the parts' rectangles, from
+the UI's host windows, to `<png>.playlist.txt`. Classic skins mask the playlist editor's 1 px focus frame around
+the focused row with tracks (ours draws it, Winamp doesn't). Each capture tool activates every window just before
+capturing it (Winamp: 0.3 s more after an activation, Wasabi's fade to the active alpha). Windows and layouts:
 `modern_harness --modes` clicks every visible object in a fresh engine, two clicks deep, and records what opens
 or switches (TOGGLE/SWITCH buttons, double-click actions, the skin's scripts) as a click plan, kept with the
 Winamp capture as `plan.txt`; classic skins get windowshade of the main window, equalizer and playlist editor (the playlist editor's also in the tracks state: `tracks:pledit:shade`). Every window the
@@ -72,8 +77,7 @@ Every skin is also captured with tracks loaded (window keys `tracks:<window>`): 
 focused but not selected, the fourth neither, so main windows show the track header and playlists every row
 state. Winamp is driven by its IPC and clicks in the classic playlist editor (`winamp_capture --tracks`);
 foobar2000 by `foo_skintest.dll` (`unix/harness/foo_skintest.cpp`, a test-only component installed into the
-test profiles: `/skintest_tracks:<folder>`). Classic playlists are compared with Winamp too (modern ones only
-with their accepted capture); the classic time display, which blinks while paused, is caught shown by both capture tools: watched from the pause (no settle wait for classic skins), caught as it switches to shown (its last two digit cells differ: `0` and the paused second), in Winamp its second appearance after the pause. Both programs use
+test profiles: `/skintest_tracks:<folder>`). Playlists are compared with Winamp too; the classic time display, which blinks while paused, is caught shown by both capture tools: watched from the pause (no settle wait for classic skins), caught as it switches to shown (its last two digit cells differ: `0` and the paused second), in Winamp its second appearance after the pause. Both programs use
 the same settings: `fb2k-setup` copies Winamp's Settings.clean values (title bitmap font, playlist font and size,
 time display, double size, volume) into ours, title scrolling is off in both, and the main title format is Winamp's (classic: our default, `<n>. <artist> - <title> (<length>)  ***  `; modern: `<artist> - <title>`).
 

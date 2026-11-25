@@ -146,6 +146,41 @@ bool capture_with_hosts(HWND hwnd, const RECT& r, const std::vector<Found>& all,
     return write_png(px, w, h, path);
 }
 
+// The parts of an embedded playlist in a capture, from the host popups the window owns: "bar" (the command bar: it
+// answers the UI's "foo_winamp_skins.bar_button" message), "list" (the host of the playlist element: it has child
+// windows) and "scrollbar" (the other host with user data), as "<part> x,y,w,h" lines in <png stem>.playlist.txt
+// next to the PNG, for skintest's default playlist masks; no file without them. Plus "texture" lines: where our
+// stand-in for Winamp's own frame texture shows in the window (the UI's "foo_winamp_skins.fallback_area" message).
+void save_playlist_parts(HWND hwnd, const RECT& r, const std::vector<Found>& all, const std::wstring& png) {
+    static const UINT msg = RegisterWindowMessageW(L"foo_winamp_skins.bar_button");
+    std::string lines;
+    for (const auto& f : all) {
+        if (class_of(f.hwnd) != L"foo_winamp_skins_modern_host" || GetWindow(f.hwnd, GW_OWNER) != hwnd || !IsWindowVisible(f.hwnd)) continue;
+        DWORD_PTR a = 0;
+        const char* part = nullptr;
+        if (SendMessageTimeoutW(f.hwnd, msg, 0, 0, SMTO_ABORTIFHUNG, 2000, &a) && a) part = "bar";
+        else if (GetWindow(f.hwnd, GW_CHILD)) part = "list";
+        else if (GetWindowLongPtrW(f.hwnd, GWLP_USERDATA)) part = "scrollbar";
+        if (!part) continue;
+        char line[96];
+        snprintf(line, sizeof line, "%s %ld,%ld,%ld,%ld\r\n", part, f.rect.left - r.left, f.rect.top - r.top, f.rect.right - f.rect.left,
+                 f.rect.bottom - f.rect.top);
+        lines += line;
+    }
+    if (lines.empty()) return;
+    static const UINT area_msg = RegisterWindowMessageW(L"foo_winamp_skins.fallback_area");
+    for (WPARAM i = 0; i < 4096; ++i) {
+        DWORD_PTR a = 0, b = 0;
+        if (!SendMessageTimeoutW(hwnd, area_msg, i, 0, SMTO_ABORTIFHUNG, 5000, &a) || !a) break;
+        if (!SendMessageTimeoutW(hwnd, area_msg, i, 1, SMTO_ABORTIFHUNG, 5000, &b) || !b) break;
+        const int x0 = int(a & 0xFFFF) - 1, y0 = int((a >> 16) & 0xFFFF) - 1, x1 = int(b & 0xFFFF) - 1, y1 = int((b >> 16) & 0xFFFF) - 1;
+        char line[96];
+        snprintf(line, sizeof line, "texture %d,%d,%d,%d\r\n", x0, y0, x1 - x0, y1 - y0);
+        lines += line;
+    }
+    std::ofstream(fs::path(png).replace_extension(L".playlist.txt"), std::ios::binary | std::ios::trunc) << lines;
+}
+
 bool copy_profile(const fs::path& from, const fs::path& to) {
     std::error_code ec;
     fs::remove_all(to, ec);
@@ -384,7 +419,12 @@ void capture_windows(PROCESS_INFORMATION& pi, const fs::path& out, const std::ws
         } else if (is_skin_window(cls)) {
             wchar_t name[160];
             swprintf(name, 160, L"%ls%02d_%ls_%dx%d.png", prefix.c_str(), n, sanitize(title.empty() ? cls : title).c_str(), w, h);
+            if (!bring_to_front(f.hwnd)) { // each window captured active (its title bar), as in winamp_capture
+                HWND fg = GetForegroundWindow();
+                fprintf(stderr, "  %s: not activated (foreground: %s \"%s\")\n", utf8(title).c_str(), utf8(class_of(fg)).c_str(), utf8(window_text(fg)).c_str());
+            }
             state = capture_with_hosts(f.hwnd, f.rect, wins, (out / name).wstring(), opaque) ? "saved" : "failed";
+            if (state[0] == 's') save_playlist_parts(f.hwnd, f.rect, wins, (out / name).wstring());
             saved += state[0] == 's';
         }
         char line[1024];
@@ -405,7 +445,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     std::error_code ec;
     fs::create_directories(out, ec);
     for (const auto& f : fs::directory_iterator(out, ec))
-        if (f.path().extension() == L".png" || f.path().filename() == L"modes.txt" || f.path().filename() == L"tracks.txt") fs::remove(f.path(), ec);
+        if (f.path().extension() == L".png" || f.path().wstring().ends_with(L".playlist.txt") || f.path().filename() == L"modes.txt" || f.path().filename() == L"tracks.txt") fs::remove(f.path(), ec);
     int n = 0, saved = 0, modes = 0, launches = 1;
     const ULONGLONG t0 = GetTickCount64();
     ULONGLONG t_launch = 0, t_about = 0;

@@ -60,6 +60,8 @@ public:
     std::wstring title_text = L"1. Artist - Song Title (harness)";
     std::wstring title() override { return idle ? L"" : title_text; }
     std::wstring song_info() override { return idle ? L"" : L"320kbps stereo 44.1kHz"; }
+    // the test tracks (skintest): the first (0:20) selected of four, 1:26 in all
+    std::wstring playlist_info() override { return idle ? L"0:00/0:00" : L"0:20/1:26"; }
     int bitrate() override { return idle ? 0 : 320; }
     int samplerate() override { return idle ? 0 : 44100; }
     int channels() override { return idle ? 0 : 2; }
@@ -177,10 +179,7 @@ void paint_playlist_standin(Group& root, Engine& e, Surface& s) {
     for (GuiObject* h : holders) {
         if (!h->is_visible() || h->width() <= 0 || h->height() <= 0) continue;
         const RECT r = h->rect();
-        RECT list = r;
-        if (!in_status && h->tag != "playlisteditor") list.bottom = std::max(list.top, list.bottom - 16); // bar_h
-        s.fill(list, fill);
-        if (list.bottom < r.bottom) s.fill_under(RECT{r.left, list.bottom, r.right, r.bottom}, fill);
+        s.fill(r, fill); // no button bar without a status bar (as Winamp: modern_ui sync_embedded)
         if (in_status && status->rect().top > r.bottom) s.fill_under(RECT{r.left, r.bottom, r.right, status->rect().top}, fill);
     }
 }

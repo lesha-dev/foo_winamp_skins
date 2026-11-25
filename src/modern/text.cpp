@@ -450,7 +450,8 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
         display = to_lower(v);
         if (display == "timeremaining") time_remaining = true;
         static const char* const known[] = {"songname", "songtitle", "componentbucket", "songartist", "songalbum", "songlength", "songinfo",
-                                            "songinfo_localise", "songbitrate", "songsamplerate", "time", "timeelapsed", "timeremaining"};
+                                            "songinfo_localise", "songbitrate", "songsamplerate", "time", "timeelapsed", "timeremaining",
+                                            "pe_info", "vid_info"};
         if (!display.empty() && std::none_of(std::begin(known), std::end(known), [&](const char* k) { return display == k; }))
             unsupported_value(n, v);
     } else if (n == "font") font = v;
@@ -515,6 +516,8 @@ std::wstring Text::shown_text() const {
             return t;
         }
         if (display == "componentbucket") return ComponentBucket::hover_text_in(layout());
+        if (display == "pe_info") return h.playlist_info(); // a text feed (svc_textFeed) of Winamp's
+        if (display == "vid_info") return {}; // Winamp's video window's info text feed: no such window here
         if (display == "songartist") return h.metadata(L"artist");
         if (display == "songalbum") return h.metadata(L"album");
         if (display == "songlength") return h.length_ms() > 0 ? format_time(h.length_ms(), true) : std::wstring();

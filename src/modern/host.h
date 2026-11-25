@@ -3,6 +3,7 @@
 // windows. The foobar2000 UI and the test harness implement it.
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #define WIN32_LEAN_AND_MEAN
@@ -28,6 +29,8 @@ public:
     virtual int samplerate() { return 0; } // Hz
     virtual int channels() { return 0; }
     virtual std::wstring metadata(const std::wstring& /*field*/) { return {}; }
+    // Winamp's "PE_Info" text feed (Text display="PE_Info"): the playlist's selected/total length, "0:20/1:26"
+    virtual std::wstring playlist_info() { return {}; }
     virtual int volume() { return 255; } // 0..255
     virtual void set_volume(int) {}
     virtual int balance() { return 0; } // -127..127
@@ -61,6 +64,9 @@ public:
     virtual void action(const std::string& /*action*/, const std::string& /*param*/, Layout* /*from*/) {}
     // LayoutStatus.callme(name): its command button of that name pushed (StatusBar::fakeButtonPush), if it has one.
     virtual void status_command(GuiObject& /*status*/, const std::wstring& /*name*/) {}
+    // The widths of the command button bars the UI puts in a LayoutStatus at its left and right (StatusBar's
+    // bbleft / bbright): its background (wasabi.statusbar) lies between them.
+    virtual std::pair<int, int> status_button_widths(const GuiObject& /*status*/) { return {0, 0}; }
 
     // Persistent script storage (getPrivateString/Int and friends).
     virtual std::wstring get_private(const std::wstring& section, const std::wstring& key, const std::wstring& def) { return def; }
@@ -76,6 +82,9 @@ public:
     // The layout a window showed last time (Wasabi keeps it per container); empty: the first one.
     virtual std::string initial_layout(const std::string& /*container_id*/) { return {}; }
     virtual void invalidate(Layout*) {}
+    // Whether the layout's window is the active one (Wasabi's BaseWnd::isActive): its objects then paint with
+    // their active alpha, else with their inactive one (inactiveAlpha=).
+    virtual bool layout_active(const Layout&) { return true; }
     virtual void layout_geometry_changed(Layout*) {} // position or size changed by the skin
     virtual void color_theme_changed() {} // after the skin's windows were recolored
     virtual bool autoscroll_title() { return true; } // the song title scrolls by itself

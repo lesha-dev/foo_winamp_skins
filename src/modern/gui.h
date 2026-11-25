@@ -64,7 +64,10 @@ public:
     // notify / notify0..9 values: sent to the object's onNotify(value, "", 0, 0) at startup (Engine::start_scripts)
     std::vector<std::string> notify_list;
     bool no_move = false; // move="0": never drags the window (Wasabi's layers otherwise do)
-    int alpha = 255;
+    int alpha = 255;          // Wasabi's active alpha (alpha= and activeAlpha=)
+    int inactive_alpha = 255; // while its layout's window isn't the active one (alpha= and inactiveAlpha=)
+    // BaseWnd::getPaintingAlpha: the active or inactive alpha, by its layout's window being active.
+    int painting_alpha() const;
     std::wstring tooltip;
     std::string cursor; // cursor element id or a Windows IDC_* name
     std::string resize_mode; // layer resize="bottomright"...: drag resizes the layout
@@ -161,6 +164,9 @@ public:
     // Wasabi's drawbackground: background= turns it on, drawbackground= sets it (in attribute order); off,
     // the background still shapes the group (region, hit test) but isn't painted (Group::onPaint).
     bool draw_background = false;
+    // A stand-in for a group of Winamp's own (its built-in wasabi.titlebar: streaks and title in its system skin's
+    // art), drawn empty here (Engine::fallback_texture_area reports its rect for the skin tests).
+    bool winamp_art_standin = false;
     // What is drawn as the background (and sizes and shapes it): Wasabi's getBaseTexture.
     virtual const BitmapRef& base_texture() const { return background_bmp; }
     int default_w = 0, default_h = 0; // from groupdef w/h
@@ -331,8 +337,12 @@ class SkinData;
 // Nine parts (top-left .. bottom-right) over r as Wasabi's grid: corners as they are, edges and middle tiled.
 void paint_grid(Surface& s, const RECT& r, const BitmapRef* parts, int a);
 // Wasabi's system button (drawSysObject): the skin's wasabi.button.* (or studio.button.*) parts, the
-// pressed ones when down; false when the skin has none.
-bool draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down, int a);
+// pressed ones when down; our own default_button_art when the skin has none.
+void draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down, int a);
+// Our own grey button (instead of Winamp's system-skin art): a translucent dark ring, a black outline, a
+// 1px bevel and a shaded face, darker when down; colors through the skin's "Buttons" theme group (none
+// without a skin).
+void default_button_art(const SkinData* skin, Surface& s, const RECT& r, bool down, int a);
 // cfgattrib= items the UI maps to foobar2000 (Host::cfg_attrib).
 bool cfg_attrib_supported(const std::string& lower_key);
 // "{guid};name" for a config item and attribute (lowercase); scripts may name Winamp's items instead

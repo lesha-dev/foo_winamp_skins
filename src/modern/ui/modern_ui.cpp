@@ -39,6 +39,14 @@ cfg_blob cfg_store(guids::cfg_modern_store);
 
 constexpr wchar_t app_class[] = L"foo_winamp_skins_modern_app";
 constexpr wchar_t layout_class[] = L"foo_winamp_skins_modern_layout";
+// Posted to a layout window when it or a window it owns (the playlist's list, an edit) was activated or
+// deactivated: repainted once the active window is settled (objects' inactiveAlpha=).
+constexpr UINT active_changed_msg = WM_APP + 0x51;
+// For the skin tests (fb2k_capture), to a layout window: where our stand-in frame texture shows (layout_proc).
+inline UINT fallback_area_msg() {
+    static const UINT m = RegisterWindowMessageW(L"foo_winamp_skins.fallback_area");
+    return m;
+}
 constexpr UINT_PTR tick_timer = 1;
 constexpr UINT tick_ms = 15;
 
@@ -255,16 +263,19 @@ struct LayoutWindow {
         int bar_pressed = -1; // the button whose menu is open (drawn down)
         RECT bar_placed{};
         bool bar_shown = false;
+        uint64_t bar_art = 0; // hash of the skin under the bar (bar_layout) it last copied
         // Skinned vertical scrollbar beside the list, always shown (the element's own one is clipped off).
         HWND sb = nullptr;
         RECT sb_layout{};
         RECT sb_placed{};
         bool sb_shown = false;
+        uint64_t sb_art = 0; // hash of the skin under the scrollbar (sb_layout)
         int sb_hover = 0, sb_pressed = 0; // SbPart
         int sb_grab = 0;                  // cursor offset inside the dragged thumb
         int sb_last_pos = -1, sb_last_range = -1;
     };
     std::vector<Embedded> embedded;
+    std::vector<RECT> fallback_area; // fallback_area_msg's answer, counted at its first rect
     // The skin's Edit boxes: a Win32 EDIT each (Wasabi's EditWnd), in an owned popup over the box.
     struct EditHost {
         Ref<GuiObject> obj; // EditBox
@@ -715,6 +726,15 @@ private:
         sync_toggle_buttons();
     }
 
+    // Its window active, or a window it owns (our playlist's list and edits sit in owned popups: clicking
+    // the list is clicking the window in Winamp).
+    bool layout_active(const Layout& l) override {
+        auto it = m_windows.find(const_cast<Layout*>(&l));
+        const HWND wnd = it != m_windows.end() ? it->second->wnd : nullptr;
+        const HWND a = GetActiveWindow();
+        return wnd && a && (a == wnd || GetWindow(a, GW_OWNER) == wnd);
+    }
+
     void invalidate(Layout* l) override {
         auto it = m_windows.find(l);
         if (it != m_windows.end()) it->second->dirty = true;
@@ -882,6 +902,8 @@ private:
 
     // EditWnd::wndProc: colors and the control's notifications.
     static LRESULT CALLBACK s_edit_host_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
+        if (msg == WM_ACTIVATE)
+            if (HWND owner = GetWindow(wnd, GW_OWNER)) PostMessageW(owner, active_changed_msg, 0, 0);
         LayoutWindow::EditHost* e = edit_host_of(wnd);
         EditBox* b = e ? e->box() : nullptr;
         if (!b) return DefWindowProcW(wnd, msg, wp, lp);
@@ -997,6 +1019,7 @@ private:
                 // (Wasabi stores it but never reads it).
                 e.no_bar = h->tag == "playlisteditor";
                 if (!e.no_bar) e.status = find_layout_status(*l);
+                if (e.status) e.status->invalidate(); // its background now leaves room for the buttons
                 w.embedded.push_back(std::move(e));
             }
             for (auto& e : w.embedded) { // for painting the bar and the scrollbar
@@ -1042,15 +1065,11 @@ private:
             }
             GuiObject* st = e.status.get();
             const bool in_status = st && st->alive() && st->is_visible() && st->width() > 0 && st->height() > 0;
-            RECT bar = list;
-            if (e.no_bar) {
-                bar = RECT{list.left, list.bottom, list.right, list.bottom};
-            } else if (in_status) {
-                bar = st->rect();
-            } else {
-                list.bottom = std::max(list.top, list.bottom - bar_h);
-                bar.top = list.bottom;
-            }
+            // Winamp's buttons are commands in the frame's status bar only (gen_ff hosts its playlist window with
+            // its own button bar cut off, wa2wndembed.cpp): without a status bar there are none, the list fills
+            // the holder.
+            const bool has_bar = !e.no_bar && in_status;
+            const RECT bar = has_bar ? st->rect() : RECT{list.left, list.bottom, list.right, list.bottom};
             e.bar_layout = bar;
             RECT sb = list;
             sb.right = list.right - art.margin;
@@ -1064,7 +1083,7 @@ private:
                 if (e.list) e.list->set_rect(r);
                 RedrawWindow(e.wnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
             }
-            if (place(e.bar, bar, e.bar_placed, e.bar_shown, show && !e.no_bar)) InvalidateRect(e.bar, nullptr, FALSE);
+            if (place(e.bar, bar, e.bar_placed, e.bar_shown, show && has_bar)) InvalidateRect(e.bar, nullptr, FALSE);
             if (place(e.sb, sb, e.sb_placed, e.sb_shown, show)) InvalidateRect(e.sb, nullptr, FALSE);
         }
     }
@@ -1078,6 +1097,20 @@ private:
                 if (GuiObject* o = find_layout_status(*sub)) return o;
         }
         return nullptr;
+    }
+
+    // Whether the surface's pixels in r (and r itself) differ from what `hash` was taken of; updates it.
+    static bool art_changed(const Surface& sf, const RECT& r, uint64_t& hash) {
+        uint64_t h = 1469598103934665603ull;
+        auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+        mix(uint64_t(uint32_t(r.left)) << 32 | uint32_t(r.top));
+        mix(uint64_t(uint32_t(r.right)) << 32 | uint32_t(r.bottom));
+        const int x0 = std::max<int>(r.left, 0), x1 = std::min<int>(r.right, sf.width());
+        for (int y = std::max<int>(r.top, 0); y < std::min<int>(r.bottom, sf.height()); ++y)
+            for (int x = x0; x < x1; ++x) mix(sf.at(x, y));
+        const bool changed = h != hash;
+        hash = h;
+        return changed;
     }
 
     void present(LayoutWindow& w) {
@@ -1112,6 +1145,12 @@ private:
             // The hosted windows first: Windows shows a layered window's update at once and moved
             // windows a frame later, so placing them after the skin left them a frame behind.
             sync_embedded(w);
+            // The bar and scrollbar copy the skin under them: repainted when it changed (a status bar's
+            // background drawn anew once the playlist's buttons are in it, a script's change).
+            for (auto& e : w.embedded) {
+                if (e.bar && e.bar_shown && art_changed(w.surface, e.bar_layout, e.bar_art)) InvalidateRect(e.bar, nullptr, FALSE);
+                if (e.sb && e.sb_shown && art_changed(w.surface, e.sb_layout, e.sb_art)) InvalidateRect(e.sb, nullptr, FALSE);
+            }
             UpdateLayeredWindow(w.wnd, screen, &dst, &size, mem, &src, 0, &bf, ULW_ALPHA);
             SelectObject(mem, old);
             DeleteObject(dib);
@@ -1123,7 +1162,8 @@ private:
     // As Winamp's playlist, which fills its whole area: the window holder's rect, down to the frame's
     // status bar, in the list's background, under our list, scrollbar and button bar (the gaps between
     // them would otherwise show the desktop where the frame has no art).
-    void paint_playlist_area(LayoutWindow& w) {
+    void paint_playlist_area(LayoutWindow& w) { paint_playlist_area(w, w.surface); }
+    void paint_playlist_area(LayoutWindow& w, Surface& surface) {
         bool any = false;
         for (const auto& e : w.embedded) any |= e.playlist;
         if (!any) return;
@@ -1135,17 +1175,11 @@ private:
             const RECT r = h->rect();
             GuiObject* st = e.status.get();
             const bool in_status = st && st->alive() && st->is_visible() && st->width() > 0 && st->height() > 0;
-            // Our button bar under the list (no status bar to hold it) keeps the frame's art behind it, as
-            // other skin areas: filled only where the frame has no art. Filling it too made the bar copy the
-            // list's background or the frame's art depending on when it last repainted (Juke_Box_1950).
-            RECT list = r;
-            if (!in_status && !e.no_bar) list.bottom = std::max(list.top, list.bottom - bar_h);
-            w.surface.fill(list, fill);
-            if (list.bottom < r.bottom) w.surface.fill_under(RECT{r.left, list.bottom, r.right, r.bottom}, fill);
+            surface.fill(r, fill);
             // Down to the status bar only behind the skin: its art stays (Nokia's panel edge), its holes
             // don't show the desktop (Alyson).
             if (in_status && st->rect().top > r.bottom)
-                w.surface.fill_under(RECT{r.left, r.bottom, r.right, st->rect().top}, fill);
+                surface.fill_under(RECT{r.left, r.bottom, r.right, st->rect().top}, fill);
         }
     }
 
@@ -1293,6 +1327,41 @@ private:
     // (getCustomMetaData -> IPC_GET_EXTENDED_FILE_INFOW): its tags by name, "length" in ms, "bitrate" in
     // kbps, "vbr" and "stereo" as "1"/"0", "filename" the path. From the now playing track's info: a track
     // started paused has nothing to format with playback_format_title yet.
+    // Winamp's playlist info text (draw_pe.cpp draw_pl2): selected and total length in whole seconds, "m:ss" or
+    // "h:mm:ss"; "+" when some of them are unknown, "?" when all are; "0:00" for none.
+    std::wstring playlist_info() override {
+        if (!m_pl_info_dirty) return m_pl_info;
+        m_pl_info_dirty = false;
+        auto pm = playlist_manager::get();
+        const size_t n = pm->activeplaylist_get_item_count();
+        pfc::bit_array_bittable sel(n);
+        pm->activeplaylist_get_selection_mask(sel);
+        int64_t sel_len = 0, total = 0;
+        bool sel_unknown = false, any_unknown = false;
+        for (size_t i = 0; i < n; ++i) {
+            const double l = pm->activeplaylist_get_item_handle(i)->get_length();
+            const int64_t s = l > 0 ? int64_t(l) : -1;
+            if (sel.get(i)) {
+                if (s < 0) sel_unknown = true;
+                else sel_len += s;
+            }
+            if (s < 0) any_unknown = true;
+            else total += s;
+        }
+        auto fmt = [](int64_t t, bool unknown) {
+            if (!t && !unknown) return std::wstring(L"0:00");
+            if (!t) return std::wstring(L"?");
+            wchar_t b[32];
+            if (t < 3600) swprintf(b, 32, L"%d:%02d", int(t / 60), int(t % 60));
+            else swprintf(b, 32, L"%d:%02d:%02d", int(t / 3600), int(t / 60 % 60), int(t % 60));
+            return std::wstring(b) + (unknown ? L"+" : L"");
+        };
+        m_pl_info = fmt(sel_len, sel_unknown) + L"/" + fmt(total, any_unknown);
+        return m_pl_info;
+    }
+    bool m_pl_info_dirty = true;
+    std::wstring m_pl_info;
+
     std::wstring metadata(const std::wstring& field) override {
         metadb_handle_ptr h;
         if (!playback_control::get()->get_now_playing(h) || !h.is_valid()) return {};
@@ -1458,6 +1527,18 @@ private:
                     });
     }
 
+    // Our playlist's command bar in that status bar: Add..Misc on the left, List on the right.
+    std::pair<int, int> status_button_widths(const GuiObject& status) override {
+        for (auto& [l, w] : m_windows)
+            for (auto& e : w->embedded)
+                if (e.playlist && e.bar && !e.no_bar && e.status.get() == &status && m_engine) {
+                    int left = 0;
+                    for (int k = 0; k < 4; ++k) left += status_button_width(*m_engine, k);
+                    return {left, status_button_width(*m_engine, 4)};
+                }
+        return {0, 0};
+    }
+
     void action(const std::string& action_in, const std::string& param, Layout* from) override {
         const std::string a = to_lower(action_in);
         const std::string p = to_lower(param);
@@ -1615,8 +1696,21 @@ private:
     public:
         explicit Callbacks(ModernUI& ui)
             : play_callback_impl_base(flag_on_playback_all | flag_on_volume_change),
-              playlist_callback_single_impl_base(flag_on_playback_order_changed), m_ui(ui) {}
+              playlist_callback_single_impl_base(flag_on_playback_order_changed | flag_on_items_added | flag_on_items_removed |
+                                                 flag_on_items_reordered | flag_on_items_selection_change | flag_on_items_modified |
+                                                 flag_on_items_replaced | flag_on_playlist_switch),
+              m_ui(ui) {}
         void on_playback_order_changed(t_size) override { m_ui.sync_toggle_buttons(); } // cfgattrib repeat/shuffle
+        // the playlist's lengths (playlist_info) to count again
+        void on_items_added(t_size, metadb_handle_list_cref, const bit_array&) override { m_ui.m_pl_info_dirty = true; }
+        void on_items_removed(const bit_array&, t_size, t_size) override { m_ui.m_pl_info_dirty = true; }
+        void on_items_reordered(const t_size*, t_size) override { m_ui.m_pl_info_dirty = true; }
+        void on_items_selection_change(const bit_array&, const bit_array&) override { m_ui.m_pl_info_dirty = true; }
+        void on_items_modified(const bit_array&) override { m_ui.m_pl_info_dirty = true; }
+        void on_items_replaced(const bit_array&, const pfc::list_base_const_t<playlist_callback::t_on_items_replaced_entry>&) override {
+            m_ui.m_pl_info_dirty = true;
+        }
+        void on_playlist_switch() override { m_ui.m_pl_info_dirty = true; }
         void on_playback_new_track(metadb_handle_ptr t) override { m_ui.on_playback_new_track(t); }
         void on_playback_stop(play_control::t_stop_reason r) override { m_ui.on_playback_stop(r); }
         void on_playback_pause(bool p) override { m_ui.on_playback_pause(p); }
@@ -1941,8 +2035,6 @@ private:
 
     // --- playlist button bar ------------------------------------------------------------------------
 
-    static constexpr int bar_h = 16;
-
     static HFONT bar_font() {
         static HFONT f = CreateFontW(-11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                                      CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Tahoma");
@@ -1967,15 +2059,20 @@ private:
     // each as wide as its label. In a skin's status bar, as Wasabi's StatusBar lays them out (ButtBar):
     // packed from its edges with no gap, its full height, each ButtonWnd::getWidth wide
     // (width of "j<label>j" * 11/10, at least 8).
+    static int status_button_width(Engine& eng, int k) {
+        static const wchar_t* const names[5] = {L"Add", L"Rem", L"Sel", L"Misc", L"List"};
+        Text st(&eng, cls::Text, nullptr);
+        wasabi_button_style(st);
+        return std::max(eng.measure_text(std::wstring(L"j") + names[k] + L"j", st) * 11 / 10, 8);
+    }
+
     static RECT bar_button(HWND wnd, HDC dc, int i) {
         static const wchar_t* const names[5] = {L"Add", L"Rem", L"Sel", L"Misc", L"List"};
         RECT c;
         GetClientRect(wnd, &c);
         if (bar_in_status(wnd)) {
             Engine& eng = *g_ui->m_engine;
-            Text st(&eng, cls::Text, nullptr);
-            wasabi_button_style(st);
-            auto width = [&](int k) { return std::max(eng.measure_text(std::wstring(L"j") + names[k] + L"j", st) * 11 / 10, 8); };
+            auto width = [&](int k) { return status_button_width(eng, k); };
             if (i < 4) {
                 int x = 0;
                 for (int k = 0; k < i; ++k) x += width(k);
@@ -2014,16 +2111,6 @@ private:
         if (g_ui && g_ui->m_engine) c = g_ui->m_engine->skin().filter_color(c, group);
         return premul(255, GetRValue(c), GetGValue(c), GetBValue(c));
     }
-    static COLORREF themed_ref(COLORREF c, const char* group) {
-        return g_ui && g_ui->m_engine ? g_ui->m_engine->skin().filter_color(c, group) : c;
-    }
-
-    // A text button from the skin's nine-part button art (wasabi.button.top.left ... bottom.right, and
-    // .pressed.*; or the older studio.button.upperLeft ... lowerRight): corners as they are, edges and
-    // center stretched, as Winamp's Wasabi buttons. False when the skin has no such art.
-    static bool draw_skin_button(const SkinData& skin, Surface& s, const RECT& r, bool down) {
-        return draw_button_art(skin, s, r, down, 255);
-    }
 
     static void paint_bar(HWND wnd) {
         PAINTSTRUCT ps;
@@ -2039,52 +2126,22 @@ private:
         Surface bg;
         auto [w, e] = embedded_of(wnd);
         copy_layout(w, e ? e->bar_layout : RECT{}, cw, ch, bg);
-        // The skin's button art (Winamp's Wasabi buttons) when it has it, drawn over the background.
+        // The skin's button art (Winamp's Wasabi buttons), or our own without it, over the background.
         const SkinData* skin = g_ui && g_ui->m_engine ? &g_ui->m_engine->skin() : nullptr;
-        bool skinned = skin != nullptr;
-        for (int i = 0; i < 5 && skinned; ++i)
-            skinned = draw_skin_button(*skin, bg, bar_button(wnd, dc, i), e && e->bar_pressed == i);
-        if (!skinned) copy_layout(w, e ? e->bar_layout : RECT{}, cw, ch, bg); // part drawn: start over
+        for (int i = 0; i < 5; ++i) {
+            const RECT r = bar_button(wnd, dc, i);
+            const bool down = e && e->bar_pressed == i;
+            if (skin) draw_button_art(*skin, bg, r, down, 255);
+            else default_button_art(nullptr, bg, r, down, 255);
+        }
         blit(dc, bg);
         HGDIOBJ old_font = SelectObject(dc, bar_font());
         SetBkMode(dc, TRANSPARENT);
-        // Colors through the color theme: faces from the skin's button art ("Buttons"), text in "Text".
-        const COLORREF shade = themed_ref(GetSysColor(COLOR_BTNSHADOW), "buttons");
-        const COLORREF hilite = themed_ref(RGB(255, 255, 255), "buttons");
+        // Labels: the skin's button text color (through the theme), one pixel down-right when pressed.
         for (int i = 0; i < 5; ++i) {
             RECT r = bar_button(wnd, dc, i);
-            const bool down = e && e->bar_pressed == i;
-            const COLORREF face = skin ? skin->button_face(GetSysColor(COLOR_BTNFACE), down) : GetSysColor(down ? COLOR_BTNSHADOW : COLOR_BTNFACE);
+            if (e && e->bar_pressed == i) OffsetRect(&r, 1, 1);
             SetTextColor(dc, skin ? skin->button_text() : RGB(0, 0, 0));
-            if (skinned) {
-                if (down) OffsetRect(&r, 1, 1);
-                DrawTextW(dc, bar_label(i), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-                continue;
-            }
-            HBRUSH face_brush = CreateSolidBrush(face);
-            FillRect(dc, &r, face_brush);
-            DeleteObject(face_brush);
-            // up: light top-left, dark bottom-right; down: the other way round. Black outline.
-            HPEN black = CreatePen(PS_SOLID, 1, RGB(0, 0, 0));
-            HPEN light = CreatePen(PS_SOLID, 1, down ? shade : hilite);
-            HPEN dark = CreatePen(PS_SOLID, 1, down ? hilite : shade);
-            HGDIOBJ op = SelectObject(dc, black);
-            HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
-            Rectangle(dc, r.left, r.top, r.right, r.bottom);
-            SelectObject(dc, light);
-            MoveToEx(dc, r.left + 1, r.bottom - 2, nullptr);
-            LineTo(dc, r.left + 1, r.top + 1);
-            LineTo(dc, r.right - 1, r.top + 1);
-            SelectObject(dc, dark);
-            MoveToEx(dc, r.left + 1, r.bottom - 2, nullptr);
-            LineTo(dc, r.right - 2, r.bottom - 2);
-            LineTo(dc, r.right - 2, r.top);
-            SelectObject(dc, ob);
-            SelectObject(dc, op);
-            DeleteObject(black);
-            DeleteObject(light);
-            DeleteObject(dark);
-            if (down) OffsetRect(&r, 1, 1);
             DrawTextW(dc, bar_label(i), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
         SelectObject(dc, old_font);
@@ -2177,7 +2234,7 @@ private:
 
     struct SbArt {
         bool skinned = false;
-        int width = 8, gap = 5, margin = 1; // gap: between list and bar; margin: right of the bar
+        int width = 8, gap = 0, margin = 1; // gap: between list and bar (none: the list reaches the bar); margin: right of the bar
         BitmapRef up[3], down[3], thumb[3]; // normal, hover, pressed
         BitmapRef thumb_top[3], thumb_bot[3]; // a three-part thumb (button.top/middle/bottom): thumb is the middle
         BitmapRef bg_top, bg_mid, bg_bot;
@@ -2195,11 +2252,16 @@ private:
             a.thumb_bot[0] = get("button.bottom");
         }
         if (!a.thumb[0]) return a;
+        // Art that can't make a scrollbar (a thumb a few pixels wide, arrows wider than it: IPHONE_THEME's 3x3
+        // thumb and 49 px arrows) counts as none: our plain bar instead.
+        const BitmapRef up = get("left"), down = get("right");
+        const int tw = a.thumb[0].width();
+        if (tw < 6 || (up && up.width() > tw) || (down && down.width() > tw)) return SbArt{};
         a.skinned = true;
-        a.width = a.thumb[0].width();
+        a.width = tw;
         a.gap = a.margin = 0;
-        a.up[0] = get("left");
-        a.down[0] = get("right");
+        a.up[0] = up;
+        a.down[0] = down;
         static const char* const states[3] = {"", ".hover", ".pressed"};
         for (int i = 1; i < 3; ++i) {
             a.up[i] = get(std::string("left") + states[i]);
@@ -2396,9 +2458,22 @@ private:
     }
 
     static LRESULT CALLBACK s_host_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
+        if (msg == WM_ACTIVATE) // the layout counts as active while its popup is (layout_active)
+            if (HWND owner = GetWindow(wnd, GW_OWNER)) PostMessageW(owner, active_changed_msg, 0, 0);
         // Only bar and scrollbar windows carry user data; the list's host window is covered by the element.
         if (!GetWindowLongPtrW(wnd, GWLP_USERDATA)) return DefWindowProcW(wnd, msg, wp, lp);
         if (auto [w, e] = embedded_of(wnd); e && e->sb == wnd) return sb_proc(wnd, *e, msg, wp, lp);
+        // For the skin tests (fb2k_capture): button wp's rect in the bar, lp 0: left, top; else right, bottom; each
+        // plus 1 in a 16-bit half (0: not a bar).
+        static const UINT bar_button_msg = RegisterWindowMessageW(L"foo_winamp_skins.bar_button");
+        if (msg == bar_button_msg) {
+            if (wp >= 5) return 0;
+            HDC dc = GetDC(wnd);
+            const RECT r = bar_button(wnd, dc, int(wp));
+            ReleaseDC(wnd, dc);
+            const LONG x = lp ? r.right : r.left, y = lp ? r.bottom : r.top;
+            return LRESULT(uint16_t(x + 1)) | (LRESULT(uint16_t(y + 1)) << 16);
+        }
         switch (msg) {
         case WM_PAINT: paint_bar(wnd); return 0;
         case WM_ERASEBKGND: return 1;
@@ -2743,6 +2818,34 @@ private:
             }
             break;
         }
+        case WM_ACTIVATE: // during it the active window isn't settled yet: repainted after it
+            PostMessageW(wnd, active_changed_msg, 0, 0);
+            break;
+        default:
+            if (msg == fallback_area_msg()) {
+                // For the skin tests (fb2k_capture): rect wp of where our stand-in for Winamp's frame texture shows
+                // in a window holding our playlist (Engine::fallback_texture_area, with the playlist area painted as
+                // present() does), counted again at wp 0; lp 0: left, top, else right, bottom, each plus 1 in a
+                // 16-bit half (0: no such rect).
+                if (!m_engine || !l) return 0;
+                if (wp == 0) {
+                    bool playlist = false;
+                    for (const auto& e : w.embedded) playlist |= e.playlist;
+                    w.fallback_area.clear();
+                    if (playlist) w.fallback_area = m_engine->fallback_texture_area(*l, [&](Surface& s) { paint_playlist_area(w, s); });
+                }
+                if (wp >= w.fallback_area.size()) return 0;
+                const RECT& r = w.fallback_area[wp];
+                const LONG x = lp ? r.right : r.left, y = lp ? r.bottom : r.top;
+                return LRESULT(uint16_t(x + 1)) | (LRESULT(uint16_t(y + 1)) << 16);
+            }
+            break;
+        case active_changed_msg: // objects with an inactiveAlpha= paint differently (GuiObject::painting_alpha)
+            if (m_engine && l && l->shown) {
+                w.dirty = true;
+                present(w);
+            }
+            return 0;
         case WM_DESTROY:
             w.tip.destroy();
             docking::remove(wnd);

@@ -176,26 +176,12 @@ void WasabiObject::paint(Surface& s, int a) {
     auto themed = [&](COLORREF c, const char* group) { return m_engine ? m_engine->skin().filter_color(c, group) : c; };
     auto pm = [](int alpha, COLORREF c) { return premul(uint8_t(alpha), GetRValue(c), GetGValue(c), GetBValue(c)); };
     if (kind == "button") {
-        // The same look as our playlist bar buttons: black outline, raised face, theme colors.
+        // Winamp's: the skin's button art (drawSysObject), our own default art without it.
         const RECT r = m_rect;
         if (r.right - r.left < 4 || r.bottom - r.top < 4) return;
         const bool down = kind == "button" && down_inside;
-        const uint32_t black = premul(uint8_t(a), 0, 0, 0);
-        const COLORREF face_c = m_engine ? m_engine->skin().button_face(GetSysColor(COLOR_BTNFACE), down) : GetSysColor(COLOR_BTNFACE);
-        const uint32_t face = pm(a, face_c);
-        // Winamp's: the skin's button art (drawSysObject); our flat face only without it.
-        const bool art = m_engine && draw_button_art(m_engine->skin(), s, r, down, a);
-        const uint32_t hilite = pm(a, themed(RGB(255, 255, 255), "buttons"));
-        const uint32_t shade = pm(a, themed(GetSysColor(COLOR_BTNSHADOW), "buttons"));
-        const uint32_t light = down ? shade : hilite, dark = down ? hilite : shade; // down: sunken
-        if (!art) {
-            s.fill(r, black);
-            s.fill(RECT{r.left + 1, r.top + 1, r.right - 1, r.bottom - 1}, face);
-            s.fill(RECT{r.left + 1, r.top + 1, r.right - 1, r.top + 2}, light);    // top
-            s.fill(RECT{r.left + 1, r.top + 1, r.left + 2, r.bottom - 1}, light);  // left
-            s.fill(RECT{r.left + 1, r.bottom - 2, r.right - 1, r.bottom - 1}, dark); // bottom
-            s.fill(RECT{r.right - 2, r.top + 1, r.right - 1, r.bottom - 1}, dark);   // right
-        }
+        if (m_engine) draw_button_art(m_engine->skin(), s, r, down, a);
+        else default_button_art(nullptr, s, r, down, a);
         if (!text.empty() && m_engine) {
             Text style(m_engine, cls::Text, nullptr);
             style.font = "Arial"; // ButtonWnd: FontInfo's default face, DEFAULT_BUTTON_TEXT_SIZE

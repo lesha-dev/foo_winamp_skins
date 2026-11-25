@@ -32,7 +32,8 @@ bool parse_rgb(const std::string& s, COLORREF& out) {
         const std::string t = trim(p);
         if (t.empty() || !(std::isdigit((unsigned char)t[0]) || t[0] == '-')) return false;
     }
-    auto c = [](const std::string& v) { return std::clamp(parse_int(v), 0, 255); };
+    // RGB(r, g, b) casts each to a byte: 256 is 0 (Manutd's "256,256,256" list background is black), -1 is 255
+    auto c = [](const std::string& v) { return parse_int(v) & 0xFF; };
     out = RGB(c(parts[0]), c(parts[1]), c(parts[2]));
     return true;
 }
@@ -378,6 +379,7 @@ namespace {
 // a skin's studio.list.text replaces Winamp's wasabi.list.text.
 const std::pair<const char*, const char*> g_system_aliases[] = {
     {"studio.basetexture", "wasabi.basetexture"},
+    {"component.basetexture", "wasabi.frame.basetexture"}, // xml/xui/standardframe/standardframe-elements.xml
     {"studio.framewnd.verticaldivider", "wasabi.framewnd.verticaldivider"},
     {"studio.framewnd.verticalgrabber", "wasabi.framewnd.verticalgrabber"},
     {"studio.framewnd.horizontaldivider", "wasabi.framewnd.horizontaldivider"},
@@ -782,6 +784,13 @@ const Bitmap* SkinData::image(const std::string& path, const std::string& gammag
     return img.get();
 }
 
+std::vector<std::shared_ptr<Bitmap>> SkinData::fallback_images() const {
+    std::vector<std::shared_ptr<Bitmap>> out;
+    for (const auto& [key, img] : m_images)
+        if (img && key.rfind("$fallback#", 0) == 0) out.push_back(img);
+    return out;
+}
+
 GammaGroup SkinData::gamma_for(const std::string& gammagroup) const {
     GammaGroup g;
     const GammaSet* set = nullptr;
@@ -932,18 +941,6 @@ COLORREF SkinData::list_background(COLORREF def) const {
     return filter_color(def, "display backgrounds");
 }
 
-COLORREF SkinData::button_face(COLORREF def, bool pressed) const {
-    COLORREF c;
-    for (const char* id : pressed ? std::initializer_list<const char*>{"wasabi.button.pressed.middle", "wasabi.button.pressed.center", "studio.button.pressed.middle"}
-                                  : std::initializer_list<const char*>{"wasabi.button.middle", "wasabi.button.center", "studio.button.middle"})
-        if (bitmap_average(id, c)) return c;
-    if (pressed) {
-        const COLORREF f = button_face(def, false);
-        return RGB(GetRValue(f) * 4 / 5, GetGValue(f) * 4 / 5, GetBValue(f) * 4 / 5);
-    }
-    return filter_color(def, "buttons");
-}
-
 COLORREF SkinData::button_text() const {
     // As ButtonWnd: wasabi.button.text as it is (no contrast fix-ups); Wasabi's magenta when missing.
     COLORREF t = RGB(255, 0, 255);
@@ -964,6 +961,17 @@ const XmlNode* SkinData::groupdef_before(const std::string& id, size_t pos) cons
     for (const auto& [start, def] : it->second)
         if (start < pos) found = def;
     return found;
+}
+
+const XmlNode* SkinData::groupdef_ancestor(const XmlNode& def) const {
+    auto it = m_groupdef_history.find(to_lower(def.get("id")));
+    if (it == m_groupdef_history.end()) return nullptr;
+    const XmlNode* prev = nullptr;
+    for (const auto& [start, d] : it->second) {
+        if (d == &def) return prev;
+        prev = d;
+    }
+    return nullptr;
 }
 
 size_t SkinData::doc_end(const XmlNode& n) const {

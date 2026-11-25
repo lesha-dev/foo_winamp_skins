@@ -627,8 +627,12 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         swprintf(name, 160, L"T%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
         bool opaque = false;
         const bool skip = untested_window(title);
+        const bool fresh = !skip && GetForegroundWindow() != f.hwnd; // activated just now: its alpha may still fade
+        if (!skip) bring_to_front(f.hwnd); // each window captured active (its title bar), as in fb2k_capture
         const std::string at = local_time_ms();
-        const bool ok = !skip && capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque);
+        const bool ok = !skip && (classic ? capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque) // the paused time display is shown for a second only
+                                     : fresh ? capture_settled(f.hwnd, f.rect, (out / name).wstring(), opaque)
+                                             : capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque));
         char line[1024];
         snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\tt=%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(), f.rect.left,
                  f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), skip ? "skipped" : ok ? "saved" : "failed",
@@ -645,6 +649,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         wchar_t name[200];
         swprintf(name, 200, L"TM0_%ls_shade_%ldx%ld.png", sanitize(window_text(pes[0].hwnd)).c_str(), r.right - r.left, r.bottom - r.top);
         bool opaque = false;
+        bring_to_front(pes[0].hwnd);
         const std::string at = local_time_ms();
         if (capture_transparent(pes[0].hwnd, r, (out / name).wstring(), opaque)) {
             std::ofstream ml(out / L"modes.txt", std::ios::binary | std::ios::app);
@@ -812,8 +817,11 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         swprintf(name, 160, L"%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
         bool opaque = false;
         const bool skip = untested_window(title);
+        const bool fresh = !skip && GetForegroundWindow() != f.hwnd; // activated just now: its alpha may still fade
+        if (!skip) bring_to_front(f.hwnd); // each window captured active (its title bar), as in fb2k_capture
         const std::string at = local_time_ms();
-        const bool ok = !skip && capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque);
+        const bool ok = !skip && (fresh ? capture_settled(f.hwnd, f.rect, (out / name).wstring(), opaque)
+                                         : capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque));
         std::wstring children;
         EnumChildWindows(f.hwnd, child_text_proc, reinterpret_cast<LPARAM>(&children));
         char line[1024];
