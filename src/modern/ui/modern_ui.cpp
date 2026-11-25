@@ -1085,7 +1085,20 @@ private:
             }
             if (place(e.bar, bar, e.bar_placed, e.bar_shown, show && has_bar)) InvalidateRect(e.bar, nullptr, FALSE);
             if (place(e.sb, sb, e.sb_placed, e.sb_shown, show)) InvalidateRect(e.sb, nullptr, FALSE);
+            // A holder can overlap its status bar (Pink_Alicia_Moore, The_Ninja_Star): the list and its scrollbar are on top
+            // there, as Winamp's playlist window is over the status bar's buttons. Set, not left to the popups' creation
+            // and activation order.
+            for (HWND over : {e.wnd, e.sb})
+                if (e.bar_shown && IsWindowVisible(over) && is_above(e.bar, over))
+                    SetWindowPos(e.bar, over, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         }
+    }
+
+    // Whether window a is above window b in z-order.
+    static bool is_above(HWND a, HWND b) {
+        for (HWND h = GetWindow(b, GW_HWNDPREV); h; h = GetWindow(h, GW_HWNDPREV))
+            if (h == a) return true;
+        return false;
     }
 
     // The frame's status bar (LayoutStatus) in the layout, if any; not one for the system buttons only
