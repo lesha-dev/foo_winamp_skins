@@ -9,11 +9,14 @@
 #include "common/skins_folder.h"
 #include "common/ui_host.h"
 #include "common/version.h"
+#include "modern/engine.h"
+#include "modern/objects.h"
 #include "modern/skin_data.h"
 
 #include <foobar2000/SDK/coreDarkMode.h>
 
 #include <commctrl.h>
+#include <functional>
 #include <shellapi.h>
 
 namespace wsz {
@@ -94,8 +97,8 @@ class PrefsInstance : public preferences_page_instance {
         std::unique_ptr<Skin> classic;
         Canvas canvas;    // its main window
         Canvas eq_canvas; // its equalizer, below
-        // modern preview: the skin's own screenshot (<skininfo><screenshot>)
-        modern::BitmapRef shot;
+        // modern preview: the skin's own screenshot (<skininfo><screenshot>), else its main window run by the engine
+        modern::Surface shot;
     };
 
 public:
@@ -325,7 +328,7 @@ private:
 
     void load_preview(Tab& t) {
         t.classic.reset();
-        t.shot = {};
+        t.shot = modern::Surface{};
         t.kind = t.pending.empty() ? Kind::classic : skins_folder::kind_of(t.pending);
         pfc::string8 info;
         if (t.pending.empty()) {
@@ -350,9 +353,18 @@ private:
             }
         } else {
             try {
-                const auto skin = modern::SkinData::load(t.pending);
+                auto skin = modern::SkinData::load(t.pending);
                 info = skin->info().text().c_str();
-                if (!skin->info().screenshot.empty()) t.shot = skin->bitmap(skin->info().screenshot);
+                modern::BitmapRef shot;
+                if (!skin->info().screenshot.empty()) shot = skin->bitmap(skin->info().screenshot);
+                if (shot) {
+                    t.shot.resize(shot.width(), shot.height());
+                    for (int y = 0; y < shot.height(); ++y)
+                        for (int x = 0; x < shot.width(); ++x) t.shot.data()[size_t(y) * shot.width() + x] = shot.pixel(x, y);
+                } else {
+                    render_modern(std::move(skin), t.fallback, t.shot);
+                }
+                trim(t.shot);
             } catch (const std::exception& e) {
                 info = pfc::format("Cannot load skin:\n", e.what());
             }
@@ -369,8 +381,8 @@ private:
         if (!bg) bg = GetSysColorBrush(COLOR_BTNFACE);
         FillRect(dc, &rc, bg);
         if (t.kind == Kind::modern && !t.pending.empty()) {
-            if (t.shot) draw_shot(t.shot, dc, rc, bg);
-            else draw_centered_text(dc, rc, t.pending.empty() ? L"" : L"No screenshot in this skin");
+            if (t.shot.width() > 0) draw_shot(t.shot, dc, rc, bg);
+            else draw_centered_text(dc, rc, L"No preview");
             return;
         }
         if (!t.classic) return;
@@ -415,8 +427,105 @@ private:
         return { rc.left + (aw - w) / 2, rc.top + (ah - h) / 2, rc.left + (aw - w) / 2 + w, rc.top + (ah - h) / 2 + h };
     }
 
-    // The screenshot over the page background (it may be transparent), scaled to fit.
-    static void draw_shot(const modern::BitmapRef& b, HDC dc, const RECT& rc, HBRUSH bg) {
+    // What the modern engine runs without a player: no tracks, no actions, nothing saved.
+    struct PreviewHost : modern::Host {
+        std::wstring fallback;
+        std::wstring fallback_skin_path() override { return fallback; }
+    };
+
+    static void each_object(modern::Group& g, const std::function<void(modern::GuiObject*)>& f) {
+        for (const auto& o : g.children) {
+            if (auto* sub = dynamic_cast<modern::Group*>(o.get())) each_object(*sub, f);
+            f(o.get());
+        }
+    }
+
+    // The layout drawn, its looping animations and scrolling tickers blanked (they never settle), as the harness
+    // compares it.
+    static void render_steady(modern::Engine& e, modern::Layout& l, modern::Surface& s) {
+        e.render(l, s);
+        each_object(l, [&](modern::GuiObject* o) {
+            RECT r{};
+            auto* a = dynamic_cast<modern::AnimatedLayer*>(o);
+            auto* t = dynamic_cast<modern::Text*>(o);
+            if (a && a->autoplay && a->autoreplay && a->frame_count() >= 2) r = a->rect();
+            else if (t && t->ticker && t->drawn_width() > t->width()) r = t->rect();
+            else return;
+            for (int y = std::max(0, int(r.top)); y < std::min(s.height(), int(r.bottom)); ++y)
+                for (int x = std::max(0, int(r.left)); x < std::min(s.width(), int(r.right)); ++x) s.data()[size_t(y) * s.width() + x] = 0;
+        });
+    }
+
+    // The skin's main window (else its first open one) once its start-up animations are over, on the simulated
+    // clock: run in 0.1 s steps until it hasn't changed for 1 s (looping animations aside), 10 s at most.
+    // False when it has no window.
+    static bool render_modern(std::unique_ptr<modern::SkinData> skin, const std::wstring& fallback, modern::Surface& out) {
+        try {
+            PreviewHost host;
+            host.fallback = fallback;
+            modern::Engine e(host, std::move(skin));
+            e.use_simulated_clock();
+            e.start();
+            auto pick = [&]() -> modern::Layout* {
+                modern::Layout* first = nullptr;
+                for (const auto& c : e.containers()) {
+                    if (c->dynamic || !c->visible || !c->current || c->current->width() <= 0 || c->current->height() <= 0) continue;
+                    if (_stricmp(c->id.c_str(), "main") == 0) return c->current;
+                    if (!first) first = c->current;
+                }
+                return first;
+            };
+            auto run = [&](double secs) {
+                const double end = e.now() + secs;
+                while (e.now() < end) {
+                    e.tick();
+                    e.advance_clock(0.01);
+                }
+            };
+            run(0.1);
+            modern::Surface prev, cur;
+            modern::Layout* l = pick();
+            if (l) render_steady(e, *l, prev);
+            for (int step = 0, quiet = 0; step < 100 && quiet < 10; ++step) {
+                run(0.1);
+                modern::Layout* nl = pick();
+                if (nl) render_steady(e, *nl, cur);
+                const bool same = nl == l && cur.width() == prev.width() && cur.height() == prev.height() &&
+                                  std::equal(cur.data(), cur.data() + size_t(cur.width()) * cur.height(), prev.data());
+                quiet = same ? quiet + 1 : 0;
+                l = nl;
+                std::swap(prev, cur);
+            }
+            if (l) e.render(*l, out);
+            e.stop();
+            return l && out.width() > 0;
+        } catch (const std::exception&) {
+            out = {};
+            return false;
+        }
+    }
+
+    // Cuts off the fully transparent rows and columns around the picture.
+    static void trim(modern::Surface& s) {
+        const int w = s.width(), h = s.height();
+        int l = w, r = -1, top = h, bot = -1;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (s.at(x, y) >> 24) {
+                    l = std::min(l, x); r = std::max(r, x);
+                    top = std::min(top, y); bot = std::max(bot, y);
+                }
+        if (r < 0) { s = {}; return; } // nothing visible
+        if (l == 0 && top == 0 && r == w - 1 && bot == h - 1) return;
+        modern::Surface out;
+        out.resize(r - l + 1, bot - top + 1);
+        for (int y = top; y <= bot; ++y)
+            std::copy(s.data() + size_t(y) * w + l, s.data() + size_t(y) * w + r + 1, out.data() + size_t(y - top) * out.width());
+        s = std::move(out);
+    }
+
+    // A premultiplied picture over the page background (it may be transparent), scaled to fit.
+    static void draw_shot(const modern::Surface& b, HDC dc, const RECT& rc, HBRUSH bg) {
         LOGBRUSH lb = {};
         GetObjectW(bg, sizeof(lb), &lb);
         const COLORREF c = lb.lbColor;
@@ -424,7 +533,7 @@ private:
         std::vector<uint32_t> px(size_t(bw) * bh);
         for (int y = 0; y < bh; ++y)
             for (int x = 0; x < bw; ++x) {
-                const uint32_t p = b.pixel(x, y); // premultiplied
+                const uint32_t p = b.at(x, y); // premultiplied
                 const uint32_t ia = 255 - (p >> 24);
                 const uint32_t r = ((p >> 16) & 0xFF) + GetRValue(c) * ia / 255;
                 const uint32_t g = ((p >> 8) & 0xFF) + GetGValue(c) * ia / 255;

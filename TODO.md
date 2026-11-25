@@ -7,7 +7,6 @@
 - remove fallback skin from modern
 - what api is not supported in current pack?
 - Shark by HH broken + resize
-- Show modern preview in list
 - take next skin with lowest unsupported index
 
 ## Next
