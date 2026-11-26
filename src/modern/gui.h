@@ -64,6 +64,9 @@ public:
     // notify / notify0..9 values: sent to the object's onNotify(value, "", 0, 0) at startup (Engine::start_scripts)
     std::vector<std::string> notify_list;
     bool no_move = false; // move="0": never drags the window (Wasabi's layers otherwise do)
+    // A press on it drags the window (Wasabi's guiobject_getMover): move="1" / setMover, else layers (animated
+    // ones too), titles and what's in a titlebar; other objects (rects, texts, groups, buttons) never.
+    bool is_mover() const;
     int alpha = 255;          // Wasabi's active alpha (alpha= and activeAlpha=)
     int inactive_alpha = 255; // while its layout's window isn't the active one (alpha= and inactiveAlpha=)
     // BaseWnd::getPaintingAlpha: the active or inactive alpha, by its layout's window being active.

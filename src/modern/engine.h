@@ -109,6 +109,10 @@ public:
     void set_color_theme(const std::string& id);
     // A button's action: to its action_target object when that handles it, else to the host.
     void run_action(GuiObject& from, const std::string& action, const std::string& param);
+    // Wasabi's onAction at an object (GuiObject.sendAction, a button's action_target): the object's own
+    // handling (on_action), then the scripts' onAction(action, param, x, y, p1, p2, source). Returns 1 as Wasabi.
+    int send_action(GuiObject& target, const std::string& action, const std::string& param, int x, int y, int p1, int p2,
+                    GuiObject* source);
     Script* current_script() const { return m_current; }
 
     // Coverage: XML parameters the skin uses that the engine doesn't support, for the harness's report.

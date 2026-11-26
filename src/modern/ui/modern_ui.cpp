@@ -237,6 +237,7 @@ struct LayoutWindow {
     GuiObject* hover = nullptr;
     GuiObject* captured = nullptr;
     bool tracking = false;
+    bool in_onmove = false; // firing the layout's onMove (its handler may move the window again)
     enum class Drag { none, move, resize } drag = Drag::none;
     POINT drag_start{};
     RECT drag_rect{};
@@ -753,8 +754,17 @@ private:
     void layout_geometry_changed(Layout* l) override {
         auto it = m_windows.find(l);
         if (it == m_windows.end()) return;
-        it->second->dirty = true;
-        present(*it->second);
+        LayoutWindow& w = *it->second;
+        // Moved only (a script putting its window back while it's dragged): no redraw of the whole window.
+        if (!w.dirty && w.wnd && !IsIconic(w.wnd) && w.surface.width() == l->width() && w.surface.height() == l->height()) {
+            RECT r;
+            GetWindowRect(w.wnd, &r);
+            if (r.left != l->screen_x || r.top != l->screen_y)
+                SetWindowPos(w.wnd, nullptr, l->screen_x, l->screen_y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            return;
+        }
+        w.dirty = true;
+        present(w);
     }
 
     void save_pos(LayoutWindow& w) {
@@ -2617,8 +2627,10 @@ private:
                 l->on_mouse_down(p, b);
             }
             w.down_handled = m_engine && m_engine->last_fire_handled;
-            // move="1" drags the window even from objects that take clicks (e.g. an invisible titlebar button).
-            if (b == MouseButton::left && ((!handled && !(o && o->no_move)) || (o && o->move)) && w.captured == o) {
+            // As Wasabi: only a mover drags the window (the layout itself, a layer, a title; move="1" even from
+            // objects that take clicks, e.g. an invisible titlebar button), and never a layout with move="0".
+            const bool mover = o ? (o->move || (!handled && o->is_mover())) : !l->no_move;
+            if (b == MouseButton::left && mover && !(o && l->no_move) && w.captured == o) {
                 if (o && !l->user_resize_mode(o->resize_mode).empty()) {
                     w.drag = LayoutWindow::Drag::resize;
                     w.user_sized = true;
@@ -2698,8 +2710,20 @@ private:
             Ref<GuiObject> c(w.captured);
             w.captured = nullptr;
             const std::vector<HWND> followers = docking::moving(w.wnd) ? docking::docked_to(w.wnd) : std::vector<HWND>{};
-            docking::end_move(w.wnd);
+            const bool was_move = docking::end_move(w.wnd);
             ReleaseCapture();
+            if (was_move) {
+                // As Wasabi: the dragged layout's onEndMove; windows that followed it get onMove, then onEndMove.
+                Ref<GuiObject> keep(l);
+                l->fire("onendmove");
+                for (HWND f : followers)
+                    for (auto& [fl, fw] : m_windows)
+                        if (fw->wnd == f && fw->layout) {
+                            Ref<GuiObject> fk(fw->layout);
+                            fw->layout->fire("onmove");
+                            if (fk->alive()) fw->layout->fire("onendmove");
+                        }
+            }
             if (was_drag) {
                 save_pos(w);
                 for (HWND f : followers)
@@ -2814,6 +2838,13 @@ private:
                     l->screen_x = r.left;
                     l->screen_y = r.top;
                     sync_embedded(w);
+                    // A user drag: the layout's onMove at each step (Wasabi's GuiObject drag).
+                    if (docking::moving(wnd) && !w.in_onmove) {
+                        w.in_onmove = true;
+                        Ref<GuiObject> keep(l);
+                        l->fire("onmove");
+                        w.in_onmove = false;
+                    }
                 }
             }
             break;

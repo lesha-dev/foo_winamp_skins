@@ -548,7 +548,20 @@ void SkinData::read_elements(const XmlNode& elements) {
             if (id.empty()) continue;
             if (c.has("colorgroup")) m_gaps.insert("param unknown: color.colorgroup");
             ColorDef d;
-            if (!parse_rgb(c.get("value"), d.color)) continue;
+            const std::string value = c.get("value");
+            if (value.find(',') == std::string::npos) {
+                // As Wasabi: value= naming another color element copies its color as defined so far (the system
+                // skin's too), else a color it parses (#rrggbb); neither: magenta (PaletteManager::getColorElement).
+                std::string key = to_lower(trim(value));
+                for (int guard = 0; guard < 8; ++guard) {
+                    auto a = m_aliases.find(key);
+                    if (a == m_aliases.end()) break;
+                    key = a->second;
+                }
+                const ColorDef* ref = color_def(key);
+                if (ref) d.color = ref->color;
+                else if (!parse_rgb(value, d.color)) d.color = RGB(255, 0, 255);
+            } else if (!parse_rgb(value, d.color)) continue;
             d.gammagroup = to_lower(c.get("gammagroup"));
             if (const char* to = system_alias(id)) {
                 m_colors[to] = d;

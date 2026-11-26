@@ -271,6 +271,15 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
                 if (getenv("CLICK")) // CLICK=1: also release (a full click); RBUTTON=1: right button
                     if (GuiObject* o = l->hit_child(pt)) o->on_mouse_up(pt, getenv("RBUTTON") ? MouseButton::right : MouseButton::left);
             }
+            // MOVE=x,y: the layout moved there by a drag (onMove, then onEndMove); prints where scripts leave it.
+            if (const char* mv = getenv("MOVE"); mv && l->shown) {
+                l->screen_x = atoi(mv);
+                l->screen_y = atoi(strchr(mv, ',') ? strchr(mv, ',') + 1 : mv);
+                l->fire("onmove");
+                printf("  after onMove: %d,%d %dx%d\n", l->screen_x, l->screen_y, l->width(), l->height());
+                l->fire("onendmove");
+                printf("  after onEndMove: %d,%d %dx%d\n", l->screen_x, l->screen_y, l->width(), l->height());
+            }
             if (getenv("COMPONENT")) {
                 std::function<void(Group&, int)> dump = [&](Group& g, int d) {
                     for (const auto& ch : g.children) {

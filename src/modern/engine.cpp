@@ -88,7 +88,7 @@ bool engine_fires(const std::string& lname) {
         "oneqpreampchanged", "onframe", "onhidelayout", "onleavearea", "onleftbuttondblclk", "onleftbuttondown",
         "onleftbuttonup", "onleftclick", "onmousemove", "onnotify", "onpause", "onplay", "onpostedposition", "onresize",
         "onresume", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
-        "onabort", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onstop",
+        "onabort", "onaction", "onendmove", "onmove", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onstop",
         "onswitchtolayout", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
@@ -636,10 +636,26 @@ bool is_supported_button_action(const std::string& a) {
 
 void Engine::run_action(GuiObject& from, const std::string& action, const std::string& param) {
     const std::string target = from.get_param("action_target");
+    // As Wasabi's Button: an action_target found gets the action alone (screen coordinates of the click).
     if (!target.empty())
         if (Layout* l = from.layout())
-            if (GuiObject* t = l->find_object(target); t && t->on_action(action, param)) return;
+            if (GuiObject* t = l->find_object(target)) {
+                const POINT c = m_host.cursor_pos();
+                send_action(*t, action, param, c.x, c.y, 0, 0, &from);
+                return;
+            }
     m_host.action(action, param, from.layout());
+}
+
+int Engine::send_action(GuiObject& target, const std::string& action, const std::string& param, int x, int y, int p1,
+                        int p2, GuiObject* source) {
+    Ref<ScriptObject> keep(&target);
+    target.on_action(action, param);
+    if (target.alive())
+        target.fire("onaction", {Value::of_string(widen(action)), Value::of_string(widen(param)), Value::of_int(x),
+                                Value::of_int(y), Value::of_int(p1), Value::of_int(p2),
+                                source && source->alive() ? Value::of_object(source) : Value::null_object()});
+    return 1;
 }
 
 void Engine::fire_system(std::string_view lname, std::initializer_list<Value> args) {

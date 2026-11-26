@@ -154,6 +154,16 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     return true;
 }
 
+bool GuiObject::is_mover() const {
+    if (move) return true;
+    if (no_move) return false;
+    if (is_a(cls::Layer) || is_a(cls::Title)) return true;
+    if (dynamic_cast<const TitleBar*>(this)) return true;
+    for (const Group* g = m_parent; g; g = g->parent())
+        if (dynamic_cast<const TitleBar*>(g)) return true;
+    return false;
+}
+
 void GuiObject::update_rect(const RECT& p) {
     const int pw = p.right - p.left, ph = p.bottom - p.top;
     const int ow = w_set ? w : auto_width();

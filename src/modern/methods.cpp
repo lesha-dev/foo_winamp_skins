@@ -353,7 +353,33 @@ void register_object() {
         }
         return none();
     });
-    register_method(cls::GuiObject, "setxmlparam", FN { UNUSED; gui(self).set_param(sa(A(0)), sa(A(1))); return none(); });
+    register_method(cls::GuiObject, "setmover", FN {
+        UNUSED;
+        gui(self).move = A(0).to_int() != 0;
+        gui(self).no_move = !gui(self).move;
+        return none();
+    });
+    register_method(cls::GuiObject, "getmover", FN { UNUSED; return num(gui(self).is_mover() ? 1 : 0); });
+    register_method(cls::GuiObject, "setxmlparam", FN {
+        UNUSED;
+        GuiObject& g = gui(self);
+        const std::string pn = to_lower(sa(A(0)));
+        if (g.class_id() == cls::Layout && (pn == "x" || pn == "y" || pn == "w" || pn == "h")) {
+            // As Wasabi's guiobject_setGuiPosition on a root window: the window moves / resizes on screen.
+            auto& l = static_cast<Layout&>(g);
+            const int v = A(1).to_int();
+            if (pn == "x") l.screen_x = v;
+            else if (pn == "y") l.screen_y = v;
+            else {
+                l.set_size(pn == "w" ? v : l.width(), pn == "h" ? v : l.height());
+                l.set_param(pn, sa(A(1))); // recorded (getXmlParam) after: set_size skips a size it already has
+            }
+            e.layout_changed(&l);
+            return none();
+        }
+        g.set_param(sa(A(0)), sa(A(1)));
+        return none();
+    });
     register_method(cls::GuiObject, "getxmlparam", FN { UNUSED; return str(widen(gui(self).get_param(sa(A(0))))); });
     register_method(cls::GuiObject, "settargetx", FN { UNUSED; auto& t = gui(self).target; t.x1 = A(0).to_int(); t.has_x = true; return none(); });
     register_method(cls::GuiObject, "settargety", FN { UNUSED; auto& t = gui(self).target; t.y1 = A(0).to_int(); t.has_y = true; return none(); });
@@ -433,7 +459,11 @@ void register_object() {
     register_method(cls::GuiObject, "setfocus", FN { UNUSED; e.note_noop(self, "setfocus"); return none(); });
     register_method(cls::GuiObject, "ismouseover", FN { UNUSED; return num(gui(self).hovered ? 1 : 0); });
     register_method(cls::GuiObject, "getinterface", FN { UNUSED; e.note_noop(self, "getinterface"); return Value::null_object(); });
-    register_method(cls::GuiObject, "sendaction", FN { UNUSED; e.note_noop(self, "sendaction"); return num(0); });
+    register_method(cls::GuiObject, "sendaction", FN {
+        UNUSED;
+        return num(e.send_action(gui(self), narrow(A(0).to_string()), narrow(A(1).to_string()), A(2).to_int(), A(3).to_int(),
+                                 A(4).to_int(), A(5).to_int(), nullptr));
+    });
     register_method(cls::GuiObject, "bringtofront", FN {
         UNUSED;
         GuiObject& g = gui(self);
