@@ -29,6 +29,9 @@ public:
     void set_colors(const ListColors& c);
     void update_font();         // Options: playlist font / size changed
     void update_title_format(); // Options: playlist title format changed
+    // The playing track into view, centred when off screen (Winamp's PlDir.showCurrentlyPlayingEntry); its
+    // playlist made active first. Selection and focus stay.
+    void show_playing();
 
     // Right-click outside the selection (empty list area): the host's menu, at screen coordinates.
     std::function<void(POINT)> on_menu;

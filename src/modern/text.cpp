@@ -706,10 +706,13 @@ bool Text::on_mouse_down(POINT p, MouseButton b) {
     return false;
 }
 
-// The song title: double-click shows the track's properties, as the classic main window's title.
+// The song title: double-click shows the track's properties, as the classic main window's title (ours, not
+// Winamp's), unless a script handles the double-click (e.g. PlDir.showCurrentlyPlayingEntry): then only that.
 void Text::on_dblclick(POINT p) {
     GuiObject::on_dblclick(p);
-    if (is_song_title() && dblclick_action.empty() && m_engine) m_engine->host().action("view_file_info", "", layout());
+    const bool scripted = m_engine && m_engine->last_fire_handled;
+    if (is_song_title() && dblclick_action.empty() && m_engine && !scripted)
+        m_engine->host().action("view_file_info", "", layout());
 }
 
 void Text::on_mouse_move(POINT p) {

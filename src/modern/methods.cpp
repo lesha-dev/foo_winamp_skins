@@ -794,6 +794,10 @@ void register_utility() {
     register_method(cls::Map, "getheight", FN { UNUSED; return num(static_cast<MapObject&>(self).bmp.height()); });
     register_method(cls::Map, "getregion", FN { UNUSED; e.note_noop(self, "getregion"); return Value::null_object(); });
 
+    // PlDir / PlEdit: Winamp's playlist editor scrolls the playing entry into view (Pledit.cpp WM_USER 666).
+    register_method(cls::PlDir, "showcurrentlyplayingentry", FN { UNUSED; e.host().action("show_playing", "", nullptr); return none(); });
+    register_method(cls::PlEdit, "showcurrentlyplayingtrack", FN { UNUSED; e.host().action("show_playing", "", nullptr); return none(); });
+
     // Region
     register_method(cls::Region, "loadfrommap", FN {
         UNUSED;

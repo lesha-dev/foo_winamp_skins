@@ -142,6 +142,16 @@ void PlaylistList::ensure_visible(size_t item) {
     update_scrollbar();
 }
 
+void PlaylistList::show_playing() {
+    auto pm = playlist_manager::get();
+    t_size pl = 0, item = 0;
+    if (!pm->get_playing_item_location(&pl, &item)) return;
+    if (pl != pm->get_active_playlist()) pm->set_active_playlist(pl);
+    const size_t r = size_t(std::max(1, rows()));
+    if (item >= m_scroll && item < m_scroll + r) return;
+    scroll_to((long long)item - (long long)(r / 2));
+}
+
 void PlaylistList::update_scrollbar() {
     if (!m_wnd) return;
     const size_t count = playlist_manager::get()->activeplaylist_get_item_count();

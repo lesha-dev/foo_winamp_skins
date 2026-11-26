@@ -1579,6 +1579,11 @@ private:
             sync_toggle_buttons();
         }
         else if (a == "view_file_info") player::show_file_info();
+        else if (a == "show_playing") {
+            for (auto& [l, w] : m_windows)
+                for (auto& e : w->embedded)
+                    if (e.list) e.list->show_playing();
+        }
         else if (a == "toggle_always_on_top") standard_commands::run_main(standard_commands::guid_main_always_on_top);
         else if (a == "volume_up") set_volume(volume() + 8);
         else if (a == "volume_down") set_volume(volume() - 8);
