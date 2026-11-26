@@ -51,9 +51,10 @@ void resized(HWND wnd, const RECT& before, const RECT& after, const std::vector<
 
 // Several windows resized at once (double size for all windows): begin records how the windows docked
 // to `root` attach to each other and suspends resized(); end puts each one back against the window it
-// was attached to, at the same side and offset, using the new sizes.
+// was attached to, at the same side and offset, using the new sizes; offset_scale scales the offsets (a
+// modern skin's scale changing every window by the same factor).
 void begin_relayout(HWND root);
-void end_relayout();
+void end_relayout(double offset_scale = 1.0);
 bool relayout_active();
 
 } // namespace wsz::docking

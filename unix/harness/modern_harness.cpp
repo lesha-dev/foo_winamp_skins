@@ -307,6 +307,13 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
             Surface s;
             e->render(*l, s);
             write_png(s, out + L"\\" + sanitize(c->id + "_" + l->id) + L".png");
+            // SCALE=<factor>: also the window as a scaled one shows it (ModernUI::present), <id>_<layout>.scaled.png.
+            if (const char* sc = getenv("SCALE")) {
+                const double f = atof(sc);
+                Surface big;
+                big.scaled_from(s, std::max(1, int(std::lround(s.width() * f))), std::max(1, int(std::lround(s.height() * f))));
+                write_png(big, out + L"\\" + sanitize(c->id + "_" + l->id) + L".scaled.png");
+            }
         }
     }
     printf("skin options: %s\n", skin_declares_options(*e) ? "yes" : "no");

@@ -65,6 +65,9 @@ public:
     void fill_under(const RECT& r, uint32_t argb_premul);
     // Blends another surface at (x, y).
     void blend(const Surface& s, int x, int y, int alpha = 255);
+    // Resampled copy of src at dw x dh (a scaled window): nearest neighbour for a whole-number factor on both
+    // axes, else bilinear (premultiplied pixels, so edges blend right).
+    void scaled_from(const Surface& src, int dw, int dh);
     // Multiplies color channels by a tint (gamma-like colorize), for text coverage masks.
     void blend_mask(const std::vector<uint8_t>& cov, int mw, int mh, int x, int y, COLORREF color, int alpha);
 

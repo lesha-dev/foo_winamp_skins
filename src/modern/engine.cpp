@@ -88,7 +88,7 @@ bool engine_fires(const std::string& lname) {
         "oneqpreampchanged", "onframe", "onhidelayout", "onleavearea", "onleftbuttondblclk", "onleftbuttondown",
         "onleftbuttonup", "onleftclick", "onmousemove", "onnotify", "onpause", "onplay", "onpostedposition", "onresize",
         "onresume", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
-        "onabort", "onaction", "onendmove", "onmove", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onstop",
+        "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onstop",
         "onswitchtolayout", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
@@ -302,6 +302,9 @@ void Engine::start() {
     const std::wstring theme = m_host.get_private(L"foo_winamp_skins", L"colortheme:" + m_skin->file_name(), L"");
     for (const auto& s : m_skin->gamma_sets())
         if (!theme.empty() && iequals(s.id, narrow(theme))) m_skin->set_gamma_set(s.id);
+    // The scale chosen for this skin last time.
+    if (const std::wstring sc = m_host.get_private(L"foo_winamp_skins", L"scale:" + m_skin->file_name(), L""); !sc.empty())
+        m_scale = std::clamp(_wtof(sc.c_str()), 0.1, 10.0);
     // Containers and layouts.
     for (const XmlNode* cn : m_skin->containers()) m_containers.push_back(build_container(*cn));
     for (const auto& c : m_containers)
@@ -641,7 +644,7 @@ void Engine::run_action(GuiObject& from, const std::string& action, const std::s
         if (Layout* l = from.layout())
             if (GuiObject* t = l->find_object(target)) {
                 const POINT c = m_host.cursor_pos();
-                send_action(*t, action, param, c.x, c.y, 0, 0, &from);
+                send_action(*t, action, param, to_script(c.x), to_script(c.y), 0, 0, &from);
                 return;
             }
     m_host.action(action, param, from.layout());
@@ -757,6 +760,23 @@ void Engine::unregister_timer(Timer* t) { m_timers.erase(std::remove(m_timers.be
 void Engine::invalidate(GuiObject* o) {
     if (!o) return;
     if (Layout* l = o->layout(); l && l->shown) m_host.invalidate(l);
+}
+
+void Engine::set_scale(double s) {
+    s = std::clamp(s, 0.1, 10.0);
+    if (std::abs(s - m_scale) < 1e-6) return;
+    m_scale = s;
+    wchar_t buf[32];
+    swprintf_s(buf, L"%g", s);
+    m_host.set_private(L"foo_winamp_skins", L"scale:" + m_skin->file_name(), buf);
+    m_host.scale_changed();
+    // Layout::setRenderRatio: each window's onScale.
+    const std::vector<Ref<Container>> containers = m_containers;
+    for (const auto& c : containers) {
+        const std::vector<Ref<Layout>> layouts = c->layouts;
+        for (const auto& l : layouts)
+            if (l->alive()) l->fire("onscale", {Value::of_double(s)});
+    }
 }
 
 void Engine::layout_changed(Layout* l) {

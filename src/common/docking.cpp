@@ -3,6 +3,7 @@
 #include "common/config.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace wsz::docking {
 namespace {
@@ -321,19 +322,20 @@ void begin_relayout(HWND root) {
 
 bool relayout_active() { return g_relayout; }
 
-void end_relayout() {
+void end_relayout(double offset_scale) {
     g_relayout = false;
     g_suppress = true;
     for (const Attachment& a : g_layout) {
         if (!IsWindow(a.wnd) || !IsWindow(a.parent)) continue;
         const RECT p = rect_of(a.parent), r = rect_of(a.wnd);
         const int w = r.right - r.left, h = r.bottom - r.top;
+        const int off = static_cast<int>(std::lround(a.offset * offset_scale));
         POINT pos{};
         switch (a.side) {
-        case Side::below: pos = { p.left + a.offset, p.bottom }; break;
-        case Side::above: pos = { p.left + a.offset, p.top - h }; break;
-        case Side::right: pos = { p.right, p.top + a.offset }; break;
-        case Side::left: pos = { p.left - w, p.top + a.offset }; break;
+        case Side::below: pos = { p.left + off, p.bottom }; break;
+        case Side::above: pos = { p.left + off, p.top - h }; break;
+        case Side::right: pos = { p.right, p.top + off }; break;
+        case Side::left: pos = { p.left - w, p.top + off }; break;
         }
         if (pos.x != r.left || pos.y != r.top) SetWindowPos(a.wnd, nullptr, pos.x, pos.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }

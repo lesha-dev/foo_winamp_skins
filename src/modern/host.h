@@ -89,6 +89,11 @@ public:
     virtual int balance_snap() { return 0; }         // % around center a dragged balance snaps to it
     virtual POINT cursor_pos() { return {0, 0}; }
     virtual RECT viewport() { return {0, 0, 1920, 1080}; }
+    // Windows' display scaling (1.0 at 100%, 1.5 at 150%): the windows are drawn that much larger, and the
+    // scripts see screen coordinates divided by it, as Winamp sees them when Windows enlarges it.
+    virtual double dpi_scale() { return 1.0; }
+    // The skin's scale changed (Engine::set_scale): redraw and resize every window.
+    virtual void scale_changed() {}
     virtual void navigate_url(const std::wstring&) {}
     virtual void message_box(const std::wstring& /*text*/, const std::wstring& /*title*/) {}
     virtual bool is_minimized() { return false; }

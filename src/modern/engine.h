@@ -32,6 +32,13 @@ public:
 
     // Builds containers and runs the scripts' onScriptLoaded; shows default-visible containers.
     void start();
+    // The skin's scale (Layout.setScale on any of its windows, as Winamp with its windows' ratios linked): every
+    // window is drawn at it times Windows' display scaling. Saved per skin; 1 by default.
+    double scale() const { return m_scale; }
+    void set_scale(double s);
+    // Screen coordinates between the screen's pixels and the scripts' (divided by Windows' display scaling).
+    int to_script(int screen) const { return int(std::lround(screen / m_host.dpi_scale())); }
+    int from_script(int v) const { return int(std::lround(v * m_host.dpi_scale())); }
     // onScriptUnloading, windows hidden, objects released.
     void stop();
 
@@ -239,6 +246,7 @@ private:
     int m_sa_mode_seen = 1; // Wasabi's "Spectrum analyzer mode" as the Vis objects last took it
     void poll_eq();
     bool m_started = false;
+    double m_scale = 1.0;
     int m_last_status = 0;
 
 public:

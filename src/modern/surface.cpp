@@ -201,4 +201,47 @@ void Surface::blend_mask(const std::vector<uint8_t>& cov, int mw, int mh, int x0
         }
 }
 
+void Surface::scaled_from(const Surface& src, int dw, int dh) {
+    resize(dw, dh);
+    const int sw = src.width(), sh = src.height();
+    if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+    if (dw % sw == 0 && dh % sh == 0 && dw / sw == dh / sh) { // a whole factor: each pixel k x k
+        const int k = dw / sw;
+        for (int y = 0; y < dh; ++y) {
+            const uint32_t* s = src.data() + size_t(y / k) * sw;
+            uint32_t* d = m_px.data() + size_t(y) * dw;
+            for (int x = 0; x < dw; ++x) d[x] = s[x / k];
+        }
+        return;
+    }
+    // Bilinear, pixel centres mapped onto each other; edges clamped.
+    const double fx = double(sw) / dw, fy = double(sh) / dh;
+    std::vector<int> x0(dw), x1(dw), wx(dw);
+    for (int x = 0; x < dw; ++x) {
+        const double p = std::clamp((x + 0.5) * fx - 0.5, 0.0, double(sw - 1));
+        x0[x] = int(p);
+        x1[x] = std::min(x0[x] + 1, sw - 1);
+        wx[x] = int((p - x0[x]) * 256 + 0.5);
+    }
+    for (int y = 0; y < dh; ++y) {
+        const double p = std::clamp((y + 0.5) * fy - 0.5, 0.0, double(sh - 1));
+        const int y0 = int(p), y1 = std::min(y0 + 1, sh - 1), wy = int((p - y0) * 256 + 0.5);
+        const uint32_t* r0 = src.data() + size_t(y0) * sw;
+        const uint32_t* r1 = src.data() + size_t(y1) * sw;
+        uint32_t* d = m_px.data() + size_t(y) * dw;
+        for (int x = 0; x < dw; ++x) {
+            const uint32_t a = r0[x0[x]], b = r0[x1[x]], c = r1[x0[x]], e = r1[x1[x]];
+            const int w = wx[x];
+            uint32_t out = 0;
+            for (int sh8 = 0; sh8 < 32; sh8 += 8) {
+                const int top = ((a >> sh8) & 255) * (256 - w) + ((b >> sh8) & 255) * w;
+                const int bot = ((c >> sh8) & 255) * (256 - w) + ((e >> sh8) & 255) * w;
+                const int v = (top * (256 - wy) + bot * wy + 32768) >> 16;
+                out |= uint32_t(std::min(v, 255)) << sh8;
+            }
+            d[x] = out;
+        }
+    }
+}
+
 } // namespace wsz::modern

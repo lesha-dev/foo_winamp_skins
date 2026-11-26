@@ -74,6 +74,7 @@ public:
     std::wstring tooltip;
     std::string cursor; // cursor element id or a Windows IDC_* name
     std::string resize_mode; // layer resize="bottomright"...: drag resizes the layout
+    std::string scale_mode;  // layer scale="bottomright"...: drag scales the skin (Alt+drag when it resizes too)
     bool rectrgn = false; // clicked over its whole rect (Wasabi's rectrgn; Layer: on until a region op)
     bool sysregion_off = false;
     bool region_subtract = false; // sysregion="-1"/"-2": its opaque pixels are cut out of the window
@@ -233,7 +234,7 @@ public:
     Container* container = nullptr;
 
     bool resizable = true;
-    bool scalable = false;
+    bool scalable = true; // scalable=0: its scale grips do nothing (Wasabi's default 1)
     // Wasabi's desktop alpha (off unless desktopalpha= or alphabackground= turns it on): on, the window has
     // per-pixel alpha; off, it is cut to the background's fully opaque pixels and drawn opaque (Engine::render).
     bool desktop_alpha = false;
@@ -248,7 +249,6 @@ public:
     // Layout::updateOnTop) instead of following Always on top.
     bool no_parent = false, on_top = false;
     bool owner_resize = false;
-    double scale = 1.0;
 
     // Screen position (window) and size; the window code syncs these.
     int screen_x = 0, screen_y = 0;

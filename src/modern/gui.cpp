@@ -156,7 +156,7 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
 
 bool GuiObject::is_mover() const {
     if (move) return true;
-    if (no_move) return false;
+    if (no_move || !resize_mode.empty() || !scale_mode.empty()) return false; // a grip: Wasabi's setMover(0)
     if (is_a(cls::Layer) || is_a(cls::Title)) return true;
     if (dynamic_cast<const TitleBar*>(this)) return true;
     for (const Group* g = m_parent; g; g = g->parent())
@@ -337,9 +337,9 @@ bool GuiObject::step_target(double now) {
     const double f = n >= 255 ? 1.0 : 0.0;
     if (class_id() == cls::Layout) {
         auto* l = static_cast<Layout*>(this);
-        if (target.has_x || target.has_y) {
-            l->screen_x = nx;
-            l->screen_y = ny;
+        if (target.has_x || target.has_y) { // script coordinates (Engine::to_script)
+            l->screen_x = m_engine ? m_engine->from_script(nx) : nx;
+            l->screen_y = m_engine ? m_engine->from_script(ny) : ny;
         }
         if (target.has_w || target.has_h) l->set_size(nw, nh);
         if (target.has_a) l->alpha = na;
@@ -824,11 +824,12 @@ bool Layer::apply_param(const std::string& n, const std::string& v) {
         return true;
     }
     if (n == "resize" || n == "scale") {
-        resize_mode = to_lower(v);
-        if (resize_mode == "0" || resize_mode == "1") resize_mode.clear(); // not a direction
+        // Wasabi's Layer::setResize / setScaler: the grip's direction (a grip is never a mover).
+        std::string& mode = n == "resize" ? resize_mode : scale_mode;
+        mode = to_lower(v);
+        if (mode == "0" || mode == "1") mode.clear(); // not a direction
         static const char* const dirs[] = {"left", "right", "top", "bottom", "topleft", "topright", "bottomleft", "bottomright"};
-        // scale="<dir>": Wasabi scales the window (Alt+drag); here it resizes like resize="<dir>"
-        if (!resize_mode.empty() && (n == "scale" || std::none_of(std::begin(dirs), std::end(dirs), [&](const char* d) { return resize_mode == d; })))
+        if (!mode.empty() && std::none_of(std::begin(dirs), std::end(dirs), [&](const char* d) { return mode == d; }))
             unsupported_value(n, v);
         return true;
     }
@@ -868,7 +869,7 @@ bool Layer::hit(POINT p) const {
     if (!GuiObject::hit(p)) return false;
     // Wasabi's Layer takes clicks over its whole rect (setRectRgn(1)), transparent pixels too, unless it has a
     // region op or rectrgn="0" (BaseWnd::ptInRegion): then its image's shape.
-    if (rectrgn || !resize_mode.empty() || !image) return true;
+    if (rectrgn || !resize_mode.empty() || !scale_mode.empty() || !image) return true;
     return (pixel_at(p) >> 24) != 0;
 }
 

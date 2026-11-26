@@ -177,8 +177,8 @@ void register_system() {
     register_method(cls::System, "newdynamiccontainer", FN { UNUSED; return obj(e.new_container(sa(A(0)))); });
     register_method(cls::System, "getruntimeversion", FN { UNUSED; return str(L"5.666"); });
     register_method(cls::System, "getskinname", FN { UNUSED; return str(e.skin().file_name()); });
-    register_method(cls::System, "getmonitorwidth", FN { UNUSED; return num(GetSystemMetrics(SM_CXSCREEN)); });
-    register_method(cls::System, "getmonitorheight", FN { UNUSED; return num(GetSystemMetrics(SM_CYSCREEN)); });
+    register_method(cls::System, "getmonitorwidth", FN { UNUSED; return num(e.to_script(GetSystemMetrics(SM_CXSCREEN))); });
+    register_method(cls::System, "getmonitorheight", FN { UNUSED; return num(e.to_script(GetSystemMetrics(SM_CYSCREEN))); });
     register_method(cls::System, "getmonitorleft", FN { UNUSED; e.note_noop(self, "getmonitorleft"); return num(0); });
     register_method(cls::System, "getmonitortop", FN { UNUSED; e.note_noop(self, "getmonitortop"); return num(0); });
     register_method(cls::System, "debugstring", FN { UNUSED; return none(); });
@@ -212,16 +212,16 @@ void register_system() {
         if (pending.size() > 256) pending.erase(pending.begin());
         return obj(g.get());
     });
-    register_method(cls::System, "getviewportwidth", FN { UNUSED; const RECT r = e.host().viewport(); return num(r.right - r.left); });
-    register_method(cls::System, "getviewportheight", FN { UNUSED; const RECT r = e.host().viewport(); return num(r.bottom - r.top); });
-    register_method(cls::System, "getviewportleft", FN { UNUSED; return num(e.host().viewport().left); });
-    register_method(cls::System, "getviewporttop", FN { UNUSED; return num(e.host().viewport().top); });
-    register_method(cls::System, "getviewportwidthfromguiobject", FN { UNUSED; const RECT r = e.host().viewport(); return num(r.right - r.left); });
-    register_method(cls::System, "getviewportheightfromguiobject", FN { UNUSED; const RECT r = e.host().viewport(); return num(r.bottom - r.top); });
-    register_method(cls::System, "getviewportleftfromguiobject", FN { UNUSED; return num(e.host().viewport().left); });
-    register_method(cls::System, "getviewporttopfromguiobject", FN { UNUSED; return num(e.host().viewport().top); });
-    register_method(cls::System, "getmouseposx", FN { UNUSED; return num(e.host().cursor_pos().x); });
-    register_method(cls::System, "getmouseposy", FN { UNUSED; return num(e.host().cursor_pos().y); });
+    register_method(cls::System, "getviewportwidth", FN { UNUSED; const RECT r = e.host().viewport(); return num(e.to_script(r.right) - e.to_script(r.left)); });
+    register_method(cls::System, "getviewportheight", FN { UNUSED; const RECT r = e.host().viewport(); return num(e.to_script(r.bottom) - e.to_script(r.top)); });
+    register_method(cls::System, "getviewportleft", FN { UNUSED; return num(e.to_script(e.host().viewport().left)); });
+    register_method(cls::System, "getviewporttop", FN { UNUSED; return num(e.to_script(e.host().viewport().top)); });
+    register_method(cls::System, "getviewportwidthfromguiobject", FN { UNUSED; const RECT r = e.host().viewport(); return num(e.to_script(r.right) - e.to_script(r.left)); });
+    register_method(cls::System, "getviewportheightfromguiobject", FN { UNUSED; const RECT r = e.host().viewport(); return num(e.to_script(r.bottom) - e.to_script(r.top)); });
+    register_method(cls::System, "getviewportleftfromguiobject", FN { UNUSED; return num(e.to_script(e.host().viewport().left)); });
+    register_method(cls::System, "getviewporttopfromguiobject", FN { UNUSED; return num(e.to_script(e.host().viewport().top)); });
+    register_method(cls::System, "getmouseposx", FN { UNUSED; return num(e.to_script(e.host().cursor_pos().x)); });
+    register_method(cls::System, "getmouseposy", FN { UNUSED; return num(e.to_script(e.host().cursor_pos().y)); });
     register_method(cls::System, "navigateurl", FN { UNUSED; e.host().navigate_url(A(0).s); return none(); });
     register_method(cls::System, "isminimized", FN { UNUSED; return num(e.host().is_minimized() ? 1 : 0); });
     register_method(cls::System, "isvideo", FN { UNUSED; return num(0); });
@@ -344,8 +344,8 @@ void register_object() {
         GuiObject& g = gui(self);
         if (g.class_id() == cls::Layout) {
             auto& l = static_cast<Layout&>(g);
-            l.screen_x = A(0).to_int();
-            l.screen_y = A(1).to_int();
+            l.screen_x = e.from_script(A(0).to_int());
+            l.screen_y = e.from_script(A(1).to_int());
             l.set_size(A(2).to_int(), A(3).to_int());
             e.layout_changed(&l);
         } else {
@@ -368,8 +368,8 @@ void register_object() {
             // As Wasabi's guiobject_setGuiPosition on a root window: the window moves / resizes on screen.
             auto& l = static_cast<Layout&>(g);
             const int v = A(1).to_int();
-            if (pn == "x") l.screen_x = v;
-            else if (pn == "y") l.screen_y = v;
+            if (pn == "x") l.screen_x = e.from_script(v);
+            else if (pn == "y") l.screen_y = e.from_script(v);
             else {
                 l.set_size(pn == "w" ? v : l.width(), pn == "h" ? v : l.height());
                 l.set_param(pn, sa(A(1))); // recorded (getXmlParam) after: set_size skips a size it already has
@@ -394,10 +394,10 @@ void register_object() {
             auto& l = static_cast<Layout&>(g);
             // layouts animate their screen position
             g.goto_target();
-            g.target.x0 = l.screen_x;
-            g.target.y0 = l.screen_y;
-            if (!g.target.has_x) g.target.x1 = l.screen_x;
-            if (!g.target.has_y) g.target.y1 = l.screen_y;
+            g.target.x0 = e.to_script(l.screen_x);
+            g.target.y0 = e.to_script(l.screen_y);
+            if (!g.target.has_x) g.target.x1 = g.target.x0;
+            if (!g.target.has_y) g.target.y1 = g.target.y0;
         } else {
             g.goto_target();
         }
@@ -447,12 +447,12 @@ void register_object() {
     register_method(cls::GuiObject, "getparent", FN { UNUSED; return obj(gui(self).parent()); });
     register_method(cls::GuiObject, "getparentlayout", FN { UNUSED; return obj(gui(self).layout()); });
     register_method(cls::GuiObject, "gettopparent", FN { UNUSED; return obj(gui(self).layout()); });
-    register_method(cls::GuiObject, "clienttoscreenx", FN { UNUSED; Layout* l = gui(self).layout(); return num(A(0).to_int() + (l ? l->screen_x : 0)); });
-    register_method(cls::GuiObject, "clienttoscreeny", FN { UNUSED; Layout* l = gui(self).layout(); return num(A(0).to_int() + (l ? l->screen_y : 0)); });
-    register_method(cls::GuiObject, "screentoclientx", FN { UNUSED; Layout* l = gui(self).layout(); return num(A(0).to_int() - (l ? l->screen_x : 0)); });
-    register_method(cls::GuiObject, "screentoclienty", FN { UNUSED; Layout* l = gui(self).layout(); return num(A(0).to_int() - (l ? l->screen_y : 0)); });
-    register_method(cls::GuiObject, "clienttoscreenw", FN { UNUSED; return num(A(0).to_int()); });
-    register_method(cls::GuiObject, "clienttoscreenh", FN { UNUSED; return num(A(0).to_int()); });
+    register_method(cls::GuiObject, "clienttoscreenx", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::lround(A(0).to_int() * e.scale())) + (l ? e.to_script(l->screen_x) : 0)); });
+    register_method(cls::GuiObject, "clienttoscreeny", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::lround(A(0).to_int() * e.scale())) + (l ? e.to_script(l->screen_y) : 0)); });
+    register_method(cls::GuiObject, "screentoclientx", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::floor((A(0).to_int() - (l ? e.to_script(l->screen_x) : 0)) / e.scale()))); });
+    register_method(cls::GuiObject, "screentoclienty", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::floor((A(0).to_int() - (l ? e.to_script(l->screen_y) : 0)) / e.scale()))); });
+    register_method(cls::GuiObject, "clienttoscreenw", FN { UNUSED; return num(int(std::lround(A(0).to_int() * e.scale()))); });
+    register_method(cls::GuiObject, "clienttoscreenh", FN { UNUSED; return num(int(std::lround(A(0).to_int() * e.scale()))); });
     register_method(cls::GuiObject, "getautowidth", FN { UNUSED; return num(gui(self).auto_width()); });
     register_method(cls::GuiObject, "getautoheight", FN { UNUSED; return num(gui(self).auto_height()); });
     register_method(cls::GuiObject, "isactive", FN { UNUSED; e.note_noop(self, "isactive"); return num(1); });
@@ -527,12 +527,14 @@ void register_object() {
     register_method(cls::Group, "getmouseposx", FN {
         UNUSED;
         Layout* l = gui(self).layout();
-        return num(e.host().cursor_pos().x - (l ? l->screen_x : 0) - gui(self).rect().left);
+        const double f = e.host().dpi_scale() * e.scale(); // the window's pixels per layout pixel
+        return num(int(std::floor((e.host().cursor_pos().x - (l ? l->screen_x : 0)) / f)) - gui(self).rect().left);
     });
     register_method(cls::Group, "getmouseposy", FN {
         UNUSED;
         Layout* l = gui(self).layout();
-        return num(e.host().cursor_pos().y - (l ? l->screen_y : 0) - gui(self).rect().top);
+        const double f = e.host().dpi_scale() * e.scale();
+        return num(int(std::floor((e.host().cursor_pos().y - (l ? l->screen_y : 0)) / f)) - gui(self).rect().top);
     });
 
     // Layout
@@ -545,8 +547,8 @@ void register_object() {
     });
     register_method(cls::Layout, "getdesktopalpha", FN { UNUSED; return num(static_cast<Layout&>(self).desktop_alpha ? 1 : 0); });
     register_method(cls::Layout, "getcontainer", FN { UNUSED; return obj(static_cast<Layout&>(self).container); });
-    register_method(cls::Layout, "getleft", FN { UNUSED; return num(static_cast<Layout&>(self).screen_x); });
-    register_method(cls::Layout, "gettop", FN { UNUSED; return num(static_cast<Layout&>(self).screen_y); });
+    register_method(cls::Layout, "getleft", FN { UNUSED; return num(e.to_script(static_cast<Layout&>(self).screen_x)); });
+    register_method(cls::Layout, "gettop", FN { UNUSED; return num(e.to_script(static_cast<Layout&>(self).screen_y)); });
     register_method(cls::Layout, "show", FN {
         UNUSED;
         auto& l = static_cast<Layout&>(self);
@@ -563,8 +565,8 @@ void register_object() {
         return none();
     });
     register_method(cls::Layout, "isvisible", FN { UNUSED; return num(static_cast<Layout&>(self).shown ? 1 : 0); });
-    register_method(cls::Layout, "getscale", FN { UNUSED; return Value::of_double(static_cast<Layout&>(self).scale); });
-    register_method(cls::Layout, "setscale", FN { UNUSED; e.note_noop(self, "setscale"); return none(); });
+    register_method(cls::Layout, "getscale", FN { UNUSED; return Value::of_double(e.scale()); });
+    register_method(cls::Layout, "setscale", FN { UNUSED; e.set_scale(A(0).to_double()); return none(); });
     register_method(cls::Layout, "setredrawonresize", FN { UNUSED; e.note_noop(self, "setredrawonresize"); return none(); });
     register_method(cls::Layout, "beforeredock", FN { UNUSED; e.note_noop(self, "beforeredock"); return none(); });
     register_method(cls::Layout, "redock", FN { UNUSED; e.note_noop(self, "redock"); return none(); });
@@ -958,7 +960,7 @@ void register_utility() {
         const POINT p = e.host().cursor_pos();
         return num(static_cast<PopupMenuObject&>(self).popup(p.x, p.y));
     });
-    register_method(cls::PopupMenu, "popatxy", FN { UNUSED; return num(static_cast<PopupMenuObject&>(self).popup(A(0).to_int(), A(1).to_int())); });
+    register_method(cls::PopupMenu, "popatxy", FN { UNUSED; return num(static_cast<PopupMenuObject&>(self).popup(e.from_script(A(0).to_int()), e.from_script(A(1).to_int()))); });
     register_method(cls::PopupMenu, "getnumcommands", FN { UNUSED; return num(int(static_cast<PopupMenuObject&>(self).items.size())); });
 
     // Config

@@ -4,6 +4,7 @@
 #include "common/balance_dsp.h"
 #include "common/config.h"
 #include "common/docking.h"
+#include "common/dpi.h"
 #include "common/eq.h"
 #include "common/guids.h"
 #include "common/player.h"
@@ -231,16 +232,19 @@ struct LayoutWindow {
     HWND wnd = nullptr;
     Tooltip tip; // the skin's tooltip="" of the object under the mouse (Options: tooltips)
     Layout* layout = nullptr;
-    Surface surface;
+    Surface surface;   // the layout as drawn, in its own pixels
+    Surface scaled;    // the window's pixels when the factor isn't 1 (ModernUI::factor), else empty
+    const Surface& shown() const { return scaled.width() ? scaled : surface; }
     bool dirty = true;
     // mouse
     GuiObject* hover = nullptr;
     GuiObject* captured = nullptr;
     bool tracking = false;
     bool in_onmove = false; // firing the layout's onMove (its handler may move the window again)
-    enum class Drag { none, move, resize } drag = Drag::none;
+    enum class Drag { none, move, resize, scale } drag = Drag::none;
     POINT drag_start{};
-    RECT drag_rect{};
+    RECT drag_rect{};  // the window's at the press (screen pixels)
+    SIZE drag_size{};  // the layout's size at the press
     std::string resize_mode;
     bool down_handled = false; // a script handled the button press
     bool user_sized = false;   // resized by the user: its size is saved
@@ -410,6 +414,7 @@ private:
                 const bool center = !m_store.has_prefix(L"pos2:" + skin_key() + L"main/");
                 m_engine->start();
                 // the skin's own windows only: Winamp's library/playlist windows (our stand-ins) open after
+                m_shown_factor = factor();
                 if (center) center_skin();
                 restore_elements();
                 if (m_store.get(open_key(fallback_playlist_id), L"") == L"1")
@@ -431,7 +436,7 @@ private:
         bool any = false;
         for (const auto& [l, w] : m_windows) {
             if (!l->shown || !w->wnd) continue;
-            const RECT r{l->screen_x, l->screen_y, l->screen_x + l->width(), l->screen_y + l->height()};
+            const RECT r{l->screen_x, l->screen_y, l->screen_x + px(l->width()), l->screen_y + px(l->height())};
             if (!any) box = r;
             else UnionRect(&box, &box, &r);
             any = true;
@@ -648,8 +653,8 @@ private:
             // (any value; -1 = none: 0). A layout switched to takes the old layout's place instead; on
             // skin load the whole skin is then shifted to the screen (center_skin).
             const std::wstring saved = l->placed_by_switch ? std::wstring() : m_store.get(pos_key(l), L"");
-            int x = l->container && l->container->default_x != -1 ? l->container->default_x : 0;
-            int y = l->container && l->container->default_y != -1 ? l->container->default_y : 0;
+            int x = l->container && l->container->default_x != -1 ? m_engine->from_script(l->container->default_x) : 0;
+            int y = l->container && l->container->default_y != -1 ? m_engine->from_script(l->container->default_y) : 0;
             if (l->placed_by_switch) {
                 x = l->screen_x;
                 y = l->screen_y;
@@ -673,15 +678,13 @@ private:
             l->placed_by_switch = false;
             w->wnd = CreateWindowExW(WS_EX_LAYERED | (is_main ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW), layout_class,
                                      l->container ? l->container->name.c_str() : L"", WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
-                                     x, y, std::max(1, l->width()), std::max(1, l->height()),
+                                     x, y, std::max(1, px(l->width())), std::max(1, px(l->height())),
                                      // The main window is unowned so it's the process's main window (taskbar,
                                      // WM_CLOSE from tools); the others stay owned by the hidden app window.
                                      is_main ? nullptr : m_app, nullptr,
                                      core_api::get_my_instance(), w.get());
             docking::add(w->wnd);
-            std::vector<docking::SnapPoint> points;
-            for (const auto& sp : l->snap_points) points.push_back({sp.id, sp.x, sp.y, sp.from_left, sp.from_top});
-            docking::set_snap_points(w->wnd, std::move(points));
+            set_snap_points(*w);
             w->tip.attach(w->wnd);
         }
         w->dirty = true;
@@ -756,7 +759,8 @@ private:
         if (it == m_windows.end()) return;
         LayoutWindow& w = *it->second;
         // Moved only (a script putting its window back while it's dragged): no redraw of the whole window.
-        if (!w.dirty && w.wnd && !IsIconic(w.wnd) && w.surface.width() == l->width() && w.surface.height() == l->height()) {
+        if (!w.dirty && w.wnd && !IsIconic(w.wnd) && w.surface.width() == l->width() && w.surface.height() == l->height() &&
+            w.shown().width() == std::max(1, px(l->width()))) {
             RECT r;
             GetWindowRect(w.wnd, &r);
             if (r.left != l->screen_x || r.top != l->screen_y)
@@ -888,7 +892,7 @@ private:
                 e->shown = false;
                 continue;
             }
-            const RECT target{l->screen_x + r.left, l->screen_y + r.top, l->screen_x + r.right, l->screen_y + r.bottom};
+            const RECT target = to_screen(*l, r);
             if (e->shown && EqualRect(&target, &e->placed)) continue;
             SetWindowPos(e->host, nullptr, target.left, target.top, target.right - target.left, target.bottom - target.top,
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -1042,7 +1046,7 @@ private:
                     shown = false;
                     return false;
                 }
-                const RECT target{l->screen_x + r.left, l->screen_y + r.top, l->screen_x + r.right, l->screen_y + r.bottom};
+                const RECT target = to_screen(*l, r);
                 if (shown && EqualRect(&target, &placed)) return false;
                 const bool resized = (target.right - target.left) != (placed.right - placed.left) ||
                                      (target.bottom - target.top) != (placed.bottom - placed.top);
@@ -1060,7 +1064,7 @@ private:
                     if (!created) e.element.reset();
                 }
                 if ((resized || created) && e.element) {
-                    e.element->set_rect(RECT{0, 0, list.right - list.left, list.bottom - list.top});
+                    e.element->set_rect(RECT{0, 0, px(list.right) - px(list.left), px(list.bottom) - px(list.top)});
                     RedrawWindow(e.wnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN); // in step with the skin
                 }
                 continue;
@@ -1080,7 +1084,7 @@ private:
             e.sb_layout = sb;
             if (place(e.wnd, list, e.placed, e.shown, show)) {
                 // wider than the popup: the list's own scrollbar is clipped off
-                const RECT r{0, 0, list.right - list.left + GetSystemMetrics(SM_CXVSCROLL), list.bottom - list.top};
+                const RECT r{0, 0, px(list.right) - px(list.left) + GetSystemMetrics(SM_CXVSCROLL), px(list.bottom) - px(list.top)};
                 if (e.element) e.element->set_rect(r);
                 if (e.list) e.list->set_rect(r);
                 RedrawWindow(e.wnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
@@ -1140,7 +1144,11 @@ private:
         m_engine->render(*l, w.surface);
         w.dirty = false;
         paint_playlist_area(w);
-        const int sw = w.surface.width(), sh = w.surface.height();
+        // Scaled (the skin's scale times Windows' display scaling): the window's own pixels.
+        if (std::abs(factor() - 1.0) > 1e-6) w.scaled.scaled_from(w.surface, std::max(1, px(w.surface.width())), std::max(1, px(w.surface.height())));
+        else w.scaled.resize(0, 0);
+        const Surface& out = w.shown();
+        const int sw = out.width(), sh = out.height();
         BITMAPINFO bi{};
         bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
         bi.bmiHeader.biWidth = sw;
@@ -1152,7 +1160,7 @@ private:
         void* bits = nullptr;
         HBITMAP dib = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
         if (dib) {
-            memcpy(bits, w.surface.data(), size_t(sw) * sh * 4);
+            memcpy(bits, out.data(), size_t(sw) * sh * 4);
             HGDIOBJ old = SelectObject(mem, dib);
             POINT src{0, 0}, dst{l->screen_x, l->screen_y};
             SIZE size{sw, sh};
@@ -1197,6 +1205,46 @@ private:
                 surface.fill_under(RECT{r.left, r.bottom, r.right, st->rect().top}, fill);
         }
     }
+
+    // Windows' display scaling (system DPI: foobar2000 is system DPI aware). 1 for the skin tests (fb2k_capture
+    // passes the test clock): their captures are compared with Winamp's at 100%.
+    double dpi_scale() override { return g_test_clock >= 0 ? 1.0 : dpi::window_dpi(nullptr) / 96.0; }
+    // Window pixels per layout pixel: the skin's scale times Windows' display scaling.
+    double factor() { return (m_engine ? m_engine->scale() : 1.0) * dpi_scale(); }
+    int px(int v) { return int(std::lround(v * factor())); }
+    POINT to_layout(POINT p) {
+        const double f = factor();
+        return {LONG(std::floor(p.x / f)), LONG(std::floor(p.y / f))};
+    }
+    RECT to_screen(const Layout& l, const RECT& r) {
+        return {l.screen_x + px(r.left), l.screen_y + px(r.top), l.screen_x + px(r.right), l.screen_y + px(r.bottom)};
+    }
+    void set_snap_points(LayoutWindow& w) {
+        std::vector<docking::SnapPoint> points;
+        for (const auto& sp : w.layout->snap_points) points.push_back({sp.id, px(sp.x), px(sp.y), sp.from_left, sp.from_top});
+        docking::set_snap_points(w.wnd, std::move(points));
+    }
+    void scale_changed() override {
+        // Windows docked to the main one stay docked: each goes back against the window it was attached to, its
+        // offset along that edge scaled with the rest.
+        const double nf = factor(), of = m_shown_factor > 0 ? m_shown_factor : nf;
+        m_shown_factor = nf;
+        HWND root = main_window();
+        if (root) docking::begin_relayout(root);
+        for (auto& [l, w] : m_windows) {
+            if (!w->wnd) continue;
+            set_snap_points(*w);
+            w->dirty = true;
+            if (l->shown) present(*w);
+            sync_embedded(*w);
+        }
+        if (root) {
+            docking::end_relayout(nf / of);
+            for (auto& [l, w] : m_windows)
+                if (w->wnd && l->shown) save_pos(*w);
+        }
+    }
+    double m_shown_factor = 0; // factor() the windows were last drawn at (0: none yet)
 
     POINT cursor_pos() override {
         POINT p;
@@ -2144,7 +2192,7 @@ private:
         // Background: the skin as rendered underneath the strip.
         Surface bg;
         auto [w, e] = embedded_of(wnd);
-        copy_layout(w, e ? e->bar_layout : RECT{}, cw, ch, bg);
+        copy_layout(w, e ? e->bar_layout : RECT{}, cw, ch, bg, true);
         // The skin's button art (Winamp's Wasabi buttons), or our own without it, over the background.
         const SkinData* skin = g_ui && g_ui->m_engine ? &g_ui->m_engine->skin() : nullptr;
         for (int i = 0; i < 5; ++i) {
@@ -2181,15 +2229,18 @@ private:
     }
 
     // The skin as rendered under a popup (layout coordinates `r`), or the button face colour.
-    static void copy_layout(const LayoutWindow* w, const RECT& r, int cw, int ch, Surface& out) {
+    // window_pixels: from the window as shown (scaled), r still in layout coordinates.
+    static void copy_layout(const LayoutWindow* w, const RECT& r, int cw, int ch, Surface& out, bool window_pixels = false) {
         out.resize(cw, ch);
-        const int sx = r.left, sy = r.top;
-        if (!w || sx < 0 || sy < 0 || sx + cw > w->surface.width() || sy + ch > w->surface.height()) {
+        const bool scaled = window_pixels && w && g_ui;
+        const Surface* src = w ? (scaled ? &w->shown() : &w->surface) : nullptr;
+        const int sx = scaled ? g_ui->px(r.left) : r.left, sy = scaled ? g_ui->px(r.top) : r.top;
+        if (!src || sx < 0 || sy < 0 || sx + cw > src->width() || sy + ch > src->height()) {
             const COLORREF c = GetSysColor(COLOR_BTNFACE);
             out.clear(premul(255, GetRValue(c), GetGValue(c), GetBValue(c)));
             return;
         }
-        const Surface& sf = w->surface;
+        const Surface& sf = *src;
         for (int y = 0; y < ch; ++y)
             memcpy(out.data() + size_t(y) * cw, sf.data() + size_t(sy + y) * sf.width() + sx, size_t(cw) * 4);
     }
@@ -2342,7 +2393,10 @@ private:
         HDC dc = BeginPaint(wnd, &ps);
         RECT c;
         GetClientRect(wnd, &c);
-        const int cw = std::max<int>(c.right, 1), ch = std::max<int>(c.bottom, 1);
+        // Drawn in layout pixels (the skin's art), then scaled to the window's.
+        const int pw = std::max<int>(c.right, 1), ph = std::max<int>(c.bottom, 1);
+        const double f = g_ui ? g_ui->factor() : 1.0;
+        const int cw = std::max(1, int(std::lround(pw / f))), ch = std::max(1, int(std::lround(ph / f)));
         auto [w, e] = embedded_of(wnd);
         Surface sf;
         copy_layout(w, e ? e->sb_layout : RECT{}, cw, ch, sf);
@@ -2369,7 +2423,13 @@ private:
                 }
             }
         }
-        blit(dc, sf);
+        if (cw != pw || ch != ph) {
+            Surface big;
+            big.scaled_from(sf, pw, ph);
+            blit(dc, big);
+        } else {
+            blit(dc, sf);
+        }
         EndPaint(wnd, &ps);
     }
 
@@ -2377,11 +2437,11 @@ private:
     static bool sb_step(HWND wnd, LayoutWindow::Embedded& e) {
         HWND list = sb_list(e);
         if (!list) return false;
-        RECT c;
-        GetClientRect(wnd, &c);
+        const RECT c = sb_client(wnd);
         POINT p;
         GetCursorPos(&p);
         ScreenToClient(wnd, &p);
+        p = sb_point(p);
         const SbGeo g = sb_geo(sb_art(), list, c.bottom);
         if (sb_hit(g, c.bottom, p.y) != e.sb_pressed || !PtInRect(&c, p)) return false;
         static const WORD codes[] = {0, SB_LINEUP, SB_LINEDOWN, 0, SB_PAGEUP, SB_PAGEDOWN};
@@ -2391,10 +2451,18 @@ private:
         return true;
     }
 
-    static LRESULT sb_proc(HWND wnd, LayoutWindow::Embedded& e, UINT msg, WPARAM wp, LPARAM lp) {
+    // A scrollbar's client rect and a point in it, in layout pixels (paint_sb draws it scaled).
+    static RECT sb_client(HWND wnd) {
         RECT c;
         GetClientRect(wnd, &c);
-        const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        const double f = g_ui ? g_ui->factor() : 1.0;
+        return {0, 0, LONG(std::lround(c.right / f)), LONG(std::lround(c.bottom / f))};
+    }
+    static POINT sb_point(POINT p) { return g_ui ? g_ui->to_layout(p) : p; }
+
+    static LRESULT sb_proc(HWND wnd, LayoutWindow::Embedded& e, UINT msg, WPARAM wp, LPARAM lp) {
+        const RECT c = sb_client(wnd);
+        const POINT p = sb_point({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
         switch (msg) {
         case WM_PAINT: paint_sb(wnd); return 0;
         case WM_ERASEBKGND: return 1;
@@ -2610,7 +2678,9 @@ private:
     }
 
     LRESULT layout_proc(HWND wnd, LayoutWindow& w, UINT msg, WPARAM wp, LPARAM lp) {
-        const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        // Window pixels (raw) and the layout's (p): the window is drawn at factor() times its size.
+        const POINT raw{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        const POINT p = to_layout(raw);
         Layout* l = w.layout;
         switch (msg) {
         case WM_MOUSEACTIVATE: return MA_ACTIVATE;
@@ -2630,11 +2700,19 @@ private:
             // As Wasabi: only a mover drags the window (the layout itself, a layer, a title; move="1" even from
             // objects that take clicks, e.g. an invisible titlebar button), and never a layout with move="0".
             const bool mover = o ? (o->move || (!handled && o->is_mover())) : !l->no_move;
-            if (b == MouseButton::left && mover && !(o && l->no_move) && w.captured == o) {
-                if (o && !l->user_resize_mode(o->resize_mode).empty()) {
+            // Grips (Wasabi's Layer::onLeftButtonDown): resize=, or scale= (Alt+drag when the layer resizes too).
+            const std::string grip_resize = o ? l->user_resize_mode(o->resize_mode) : std::string();
+            const bool grip_scale = o && !o->scale_mode.empty() && l->scalable;
+            const bool alt = GetKeyState(VK_MENU) < 0;
+            const bool grip = b == MouseButton::left && w.captured == o && (!grip_resize.empty() || grip_scale);
+            if (grip || (b == MouseButton::left && mover && !(o && l->no_move) && w.captured == o)) {
+                if (!grip_resize.empty() && !(grip_scale && alt)) {
                     w.drag = LayoutWindow::Drag::resize;
                     w.user_sized = true;
-                    w.resize_mode = l->user_resize_mode(o->resize_mode);
+                    w.resize_mode = grip_resize;
+                } else if (grip_scale) {
+                    w.drag = LayoutWindow::Drag::scale;
+                    w.resize_mode = o->scale_mode;
                 } else {
                     w.drag = LayoutWindow::Drag::move;
                     // Snapping and docking as in the classic UI: windows docked to the main window move with it.
@@ -2642,7 +2720,8 @@ private:
                     docking::begin_move(w.wnd, is_main || config::lock_ui.get());
                 }
                 GetCursorPos(&w.drag_start);
-                w.drag_rect = {l->screen_x, l->screen_y, l->screen_x + l->width(), l->screen_y + l->height()};
+                w.drag_rect = {l->screen_x, l->screen_y, l->screen_x + px(l->width()), l->screen_y + px(l->height())};
+                w.drag_size = {l->width(), l->height()};
             }
             return 0;
         }
@@ -2663,27 +2742,53 @@ private:
                         w.captured->invalidate();
                     }
                     docking::move_to_cursor(w.wnd); // position lands in WM_WINDOWPOSCHANGED
+                } else if (w.drag == LayoutWindow::Drag::scale) {
+                    // Wasabi's Layer::onMouseMove scaling: the dragged edges go to the cursor (snapped like a resize,
+                    // 32 px at least), and the scale is the larger of the new width and height over the layout's.
+                    const auto has = [&](const char* s) { return w.resize_mode.find(s) != std::string::npos; };
+                    RECT r;
+                    GetWindowRect(w.wnd, &r);
+                    if (has("bottom")) r.bottom = c.y;
+                    if (has("right")) r.right = c.x;
+                    if (has("top")) r.top = c.y;
+                    if (has("left")) r.left = c.x;
+                    docking::snap_resize(w.wnd, r, docking::Edges{has("left"), has("top"), has("right"), has("bottom")});
+                    if (r.right - r.left < 32) r.right = r.left + 32;
+                    if (r.bottom - r.top < 32) r.bottom = r.top + 32;
+                    if (l->width() > 0 && l->height() > 0) {
+                        const double ratio = std::max(double(r.right - r.left) / l->width(), double(r.bottom - r.top) / l->height());
+                        m_engine->set_scale(ratio / dpi_scale());
+                        // the opposite edge stays where it is
+                        if (has("left") || has("top")) {
+                            if (has("left")) l->screen_x = w.drag_rect.right - px(l->width());
+                            if (has("top")) l->screen_y = w.drag_rect.bottom - px(l->height());
+                            layout_geometry_changed(l);
+                        }
+                    }
                 } else {
                     // Left/top edges move the window too, keeping the opposite edge in place.
                     const auto has = [&](const char* s) { return w.resize_mode.find(s) != std::string::npos; };
-                    int nw = w.drag_rect.right - w.drag_rect.left, nh = w.drag_rect.bottom - w.drag_rect.top;
-                    if (has("right")) nw += dx;
-                    else if (has("left")) nw -= dx;
-                    if (has("bottom")) nh += dy;
-                    else if (has("top")) nh -= dy;
+                    // In layout pixels; the snapped rect in the window's.
+                    const double f = factor();
+                    int nw = w.drag_size.cx, nh = w.drag_size.cy;
+                    const int ldx = int(std::lround(dx / f)), ldy = int(std::lround(dy / f));
+                    if (has("right")) nw += ldx;
+                    else if (has("left")) nw -= ldx;
+                    if (has("bottom")) nh += ldy;
+                    else if (has("top")) nh -= ldy;
                     l->clamp_size(nw, nh, true);
                     // Dragged edges snap like moves do.
                     const docking::Edges edges{has("left"), has("top"), has("right"), has("bottom")};
-                    RECT r{edges.left ? w.drag_rect.right - nw : w.drag_rect.left,
-                           edges.top ? w.drag_rect.bottom - nh : w.drag_rect.top, 0, 0};
-                    r.right = r.left + nw;
-                    r.bottom = r.top + nh;
+                    RECT r{edges.left ? w.drag_rect.right - px(nw) : w.drag_rect.left,
+                           edges.top ? w.drag_rect.bottom - px(nh) : w.drag_rect.top, 0, 0};
+                    r.right = r.left + px(nw);
+                    r.bottom = r.top + px(nh);
                     docking::snap_resize(w.wnd, r, edges);
-                    nw = r.right - r.left;
-                    nh = r.bottom - r.top;
+                    nw = int(std::lround((r.right - r.left) / f));
+                    nh = int(std::lround((r.bottom - r.top) / f));
                     l->clamp_size(nw, nh, true);
-                    if (has("left")) l->screen_x = w.drag_rect.right - nw;
-                    if (has("top")) l->screen_y = w.drag_rect.bottom - nh;
+                    if (has("left")) l->screen_x = w.drag_rect.right - px(nw);
+                    if (has("top")) l->screen_y = w.drag_rect.bottom - px(nh);
                     l->set_size(nw, nh);
                     present(w);
                 }
@@ -2738,11 +2843,11 @@ private:
             if (b == MouseButton::left) eq::end_edit();
             if (b == MouseButton::right && c && c->alive() && dynamic_cast<Vis*>(c.get())) {
                 // As Wasabi's SAWnd: its menu after the script's onRightButtonUp, handled or not.
-                POINT s = p;
+                POINT s = raw;
                 ClientToScreen(w.wnd, &s);
                 show_vis_menu(w.wnd, *static_cast<Vis*>(c.get()), s);
             } else if (b == MouseButton::right && !script_handled && !w.down_handled) {
-                POINT s = p;
+                POINT s = raw;
                 ClientToScreen(w.wnd, &s);
                 // As the classic main window: the song title gets the track's menu, a visualizer its modes,
                 // a transport button its commands; anything else (other buttons too) the common menu.
@@ -2786,6 +2891,7 @@ private:
                 POINT cp;
                 GetCursorPos(&cp);
                 ScreenToClient(wnd, &cp);
+                cp = to_layout(cp);
                 GuiObject* top = hit(w, cp);
                 for (GuiObject* o = top; o && o != l; o = o->parent())
                     if (o->wants_hand_cursor(cp)) {
@@ -2800,11 +2906,15 @@ private:
                             SetCursor(c);
                             return TRUE;
                         }
-                    if (!o->resize_mode.empty())
-                        if (LPCWSTR c = resize_cursor(l->user_resize_mode(o->resize_mode))) {
+                    if (!o->resize_mode.empty() || !o->scale_mode.empty()) {
+                        // Wasabi's Layer::getCursorType: the scale grip's with Alt (or when it doesn't resize)
+                        const std::string rm = l->user_resize_mode(o->resize_mode);
+                        const bool sc = !o->scale_mode.empty() && l->scalable && (rm.empty() || GetKeyState(VK_MENU) < 0);
+                        if (LPCWSTR c = resize_cursor(sc ? o->scale_mode : rm)) {
                             SetCursor(LoadCursorW(nullptr, c));
                             return TRUE;
                         }
+                    }
                 }
             }
             break;
@@ -2812,6 +2922,7 @@ private:
             const int d = GET_WHEEL_DELTA_WPARAM(wp);
             POINT sp{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(wnd, &sp);
+            sp = to_layout(sp);
             for (GuiObject* o = hit(w, sp); o && o != l; o = o->parent())
                 if (o->on_wheel(sp, d)) return 0; // a list scrolls
             set_volume(volume() + (d > 0 ? 8 : -8));
