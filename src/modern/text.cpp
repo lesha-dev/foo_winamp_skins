@@ -450,9 +450,9 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
     }
     if (faux_bold)
         for (int y = 0; y < bh; ++y)
-            for (int x = bw - 1; x > 0; --x) {
-                uint8_t& c = cov[size_t(y) * bw + x];
-                c = std::max(c, cov[size_t(y) * bw + x - 1]);
+            for (int col = bw - 1; col > 0; --col) {
+                uint8_t& c = cov[size_t(y) * bw + col];
+                c = std::max(c, cov[size_t(y) * bw + col - 1]);
             }
     SelectObject(fc.dc, oldb);
     SelectObject(fc.dc, oldf);
@@ -545,30 +545,30 @@ std::wstring Text::shown_text() const {
     }
     if (!text.empty()) return text;
     if (!display.empty() && m_engine) {
-        Host& h = m_engine->host();
-        const int st = h.play_status();
+        Host& host = m_engine->host();
+        const int st = host.play_status();
         if (display == "songname" || display == "songtitle") {
-            if (st == 0 && h.title().empty()) return {};
-            std::wstring t = h.title();
-            if (show_len && h.length_ms() > 0) t += L" (" + format_time(h.length_ms(), false) + L")";
+            if (st == 0 && host.title().empty()) return {};
+            std::wstring t = host.title();
+            if (show_len && host.length_ms() > 0) t += L" (" + format_time(host.length_ms(), false) + L")";
             return t;
         }
         if (display == "componentbucket") return ComponentBucket::hover_text_in(layout());
-        if (display == "pe_info") return h.playlist_info(); // a text feed (svc_textFeed) of Winamp's
+        if (display == "pe_info") return host.playlist_info(); // a text feed (svc_textFeed) of Winamp's
         if (display == "vid_info") return {}; // Winamp's video window's info text feed: no such window here
-        if (display == "songartist") return h.metadata(L"artist");
-        if (display == "songalbum") return h.metadata(L"album");
-        if (display == "songlength") return h.length_ms() > 0 ? format_time(h.length_ms(), true) : std::wstring();
-        if (display == "songinfo" || display == "songinfo_localise") return st == 0 ? std::wstring() : h.song_info();
-        if (display == "songbitrate") return st == 0 ? std::wstring() : std::to_wstring(h.bitrate());
+        if (display == "songartist") return host.metadata(L"artist");
+        if (display == "songalbum") return host.metadata(L"album");
+        if (display == "songlength") return host.length_ms() > 0 ? format_time(host.length_ms(), true) : std::wstring();
+        if (display == "songinfo" || display == "songinfo_localise") return st == 0 ? std::wstring() : host.song_info();
+        if (display == "songbitrate") return st == 0 ? std::wstring() : std::to_wstring(host.bitrate());
         // Text::corecb_onSampleRateChange: "%d" of gen_ff's getSamplerate(), in Hz (44100: a narrow box clips it)
-        if (display == "songsamplerate") return st == 0 || h.samplerate() <= 0 ? std::wstring() : std::to_wstring(h.samplerate());
+        if (display == "songsamplerate") return st == 0 || host.samplerate() <= 0 ? std::wstring() : std::to_wstring(host.samplerate());
         if (display == "time" || display == "timeelapsed" || display == "timeremaining") {
             if (st == 0) {
                 const int style = parse_int(timer_off_style, 0);
                 return style == 1 ? L"00:00" : style == 2 ? L"" : style == 3 ? L"0:00:00" : L"  :  ";
             }
-            const int len = h.length_ms(), pos = h.position_ms();
+            const int len = host.length_ms(), pos = host.position_ms();
             if (time_remaining && len > 0) return L"-" + format_time(len - pos, false);
             return format_time(pos, false);
         }
@@ -613,9 +613,9 @@ int Text::auto_width() const {
     }
     int best = 0;
     for (const std::wstring& line : split_w(t, L'\n')) {
-        int w = 0;
-        for (const std::wstring& part : split_w(line, L'\t')) w += m_engine->measure_text(part, *this) + 4;
-        best = std::max(best, w);
+        int lw = 0;
+        for (const std::wstring& part : split_w(line, L'\t')) lw += m_engine->measure_text(part, *this) + 4;
+        best = std::max(best, lw);
     }
     return best;
 }
@@ -640,10 +640,10 @@ void Text::paint(Surface& s, int a) {
         const int wm = force_fixed ? fixw * int(mins.size()) : m_engine->measure_text(mins, *this);
         const int ws = force_fixed ? fixw * int(secs.size()) : m_engine->measure_text(secs, *this);
         const int wc = time_colon_w != -1 ? time_colon_w : force_fixed ? fixw : m_engine->measure_text(L":", *this);
-        int x; // the minutes' left edge
-        if (align == "right") x = m_rect.right - 2 - ws - wc - wm;
-        else if (align == "center") x = m_rect.left + (width() - ws - wm - wc) / 2;
-        else x = m_rect.left + 2;
+        int mx; // the minutes' left edge
+        if (align == "right") mx = m_rect.right - 2 - ws - wc - wm;
+        else if (align == "center") mx = m_rect.left + (width() - ws - wm - wc) / 2;
+        else mx = m_rect.left + 2;
         const std::string saved_align = align;
         const int sx = shadow_x, sy = shadow_y;
         const bool saved_shadow = shadow;
@@ -654,8 +654,8 @@ void Text::paint(Surface& s, int a) {
         align = "left";
         shadow_x = -sx, shadow_y = -sy;
         auto one = [&](const std::wstring& p, int px) {
-            const int w = m_engine->measure_text(p, *this);
-            m_engine->draw_text(s, RECT{px, m_rect.top + sy, px + w, m_rect.bottom + sy}, p, *this, a, 0, true);
+            const int pw = m_engine->measure_text(p, *this);
+            m_engine->draw_text(s, RECT{px, m_rect.top + sy, px + pw, m_rect.bottom + sy}, p, *this, a, 0, true);
         };
         auto part = [&](const std::wstring& p, int px) {
             if (!force_fixed) return one(p, px);
@@ -668,13 +668,13 @@ void Text::paint(Surface& s, int a) {
         // Right-aligned, Wasabi draws seconds, colon, minutes (that order decides the overlap when timecolonwidth
         // is narrower than the colon's cell); otherwise minutes, colon, seconds.
         if (saved_align == "right") {
-            part(secs, x + wm + wc);
-            part(L":", x + wm);
-            part(mins, x);
+            part(secs, mx + wm + wc);
+            part(L":", mx + wm);
+            part(mins, mx);
         } else {
-            part(mins, x);
-            part(L":", x + wm);
-            part(secs, x + wm + wc);
+            part(mins, mx);
+            part(L":", mx + wm);
+            part(secs, mx + wm + wc);
         }
         align = saved_align;
         shadow_x = sx, shadow_y = sy;
@@ -786,7 +786,7 @@ bool Vis::apply_param(const std::string& n, const std::string& v) {
         if (i >= 0 && i < 16) m_engine->skin().color(v, bands[i]);
         else return GuiObject::apply_param(n, v);
     } else if (n == "colorallbands") {
-        COLORREF c;
+        COLORREF c = 0;
         if (m_engine->skin().color(v, c))
             for (auto& b : bands) b = c;
     } else if (n == "colorbandpeak") m_engine->skin().color(v, peak);
@@ -795,7 +795,7 @@ bool Vis::apply_param(const std::string& n, const std::string& v) {
         if (i >= 0 && i < 5) m_engine->skin().color(v, osc[i]);
         else return GuiObject::apply_param(n, v);
     } else if (n == "colorallosc") {
-        COLORREF c;
+        COLORREF c = 0;
         if (m_engine->skin().color(v, c))
             for (int i = 0; i < 4; ++i) osc[i] = c; // as Wasabi: not the 5th
     } else if (n == "mode") {
@@ -873,50 +873,50 @@ void Vis::frame(const int* spec, const int* scope) {
     if (mode == 0) return;
     if (mode == 2) {
         int lv = -1;
-        for (int x = 0; x < 75; ++x) {
-            int v = std::clamp(int(static_cast<signed char>(scope[x])) + 8, 0, 15);
+        for (int col = 0; col < 75; ++col) {
+            int v = std::clamp(int(static_cast<signed char>(scope[col])) + 8, 0, 15);
             const uint8_t c = uint8_t(std::abs(v / 2 - 4) + 18);
-            if (osc_style == 0) m_cells[v][x] = c;
+            if (osc_style == 0) m_cells[v][col] = c;
             else if (osc_style == 1) {
                 if (lv == -1) lv = v;
                 const int t = lv;
                 lv = v;
-                if (v >= t) while (v >= t) m_cells[v--][x] = c;
-                else while (v < t) m_cells[v++][x] = c;
-            } else if (v > 7) while (v > 7) m_cells[v--][x] = c;
-            else while (v <= 7) m_cells[v++][x] = c;
+                if (v >= t) while (v >= t) m_cells[v--][col] = c;
+                else while (v < t) m_cells[v++][col] = c;
+            } else if (v > 7) while (v > 7) m_cells[v--][col] = c;
+            else while (v <= 7) m_cells[v++][col] = c;
         }
     } else {
         const int dbx = fo[std::clamp(falloff, 0, 4)];
         const float spfo = pfo[std::clamp(peak_falloff, 0, 4)];
-        for (int x = 0; x < 75; ++x) {
-            const int t0 = x & ~3;
-            int v = thin ? spec[x] : (spec[t0] + spec[t0 + 1] + spec[t0 + 2] + spec[t0 + 3]) / 4;
+        for (int col = 0; col < 75; ++col) {
+            const int t0 = col & ~3;
+            int v = thin ? spec[col] : (spec[t0] + spec[t0 + 1] + spec[t0 + 2] + spec[t0 + 3]) / 4;
             if (v > 15) v = 15;
-            if ((v << 4) < m_bx[x]) v = (m_bx[x] -= dbx) >> 4;
-            else m_bx[x] = v << 4;
-            if (m_bx[x] < 0) m_bx[x] = 0;
+            if ((v << 4) < m_bx[col]) v = (m_bx[col] -= dbx) >> 4;
+            else m_bx[col] = v << 4;
+            if (m_bx[col] < 0) m_bx[col] = 0;
             if (v < 0) v = 0;
             const int t = coloring == 1 ? v + 2 : coloring == 2 ? 17 - v : 17;
-            if (m_peak[x] <= v * 256) {
-                m_peak[x] = v * 256;
-                m_peak_speed[x] = 3.0f;
+            if (m_peak[col] <= v * 256) {
+                m_peak[col] = v * 256;
+                m_peak_speed[col] = 3.0f;
             }
-            if (thin || (x & 3) != 3) {
-                for (int y = 0; y < v; ++y) m_cells[15 - y][x] = uint8_t(coloring == 2 ? t : t - y);
+            if (thin || (col & 3) != 3) {
+                for (int row = 0; row < v; ++row) m_cells[15 - row][col] = uint8_t(coloring == 2 ? t : t - row);
                 // drawn at the bottom row too, so a still analyser shows a row of dots
-                if (peaks && m_peak[x] / 256 >= 0 && m_peak[x] / 256 <= 15) m_cells[15 - m_peak[x] / 256][x] = 23;
+                if (peaks && m_peak[col] / 256 >= 0 && m_peak[col] / 256 <= 15) m_cells[15 - m_peak[col] / 256][col] = 23;
             }
-            m_peak[x] -= int(m_peak_speed[x]);
-            m_peak_speed[x] *= spfo;
-            if (m_peak[x] < 0) m_peak[x] = 0;
+            m_peak[col] -= int(m_peak_speed[col]);
+            m_peak_speed[col] *= spfo;
+            if (m_peak[col] < 0) m_peak[col] = 0;
         }
     }
     if (flip_v)
-        for (int y = 0; y < 8; ++y) std::swap(m_cells[y], m_cells[15 - y]);
+        for (int row = 0; row < 8; ++row) std::swap(m_cells[row], m_cells[15 - row]);
     if (flip_h)
         for (auto& row : m_cells)
-            for (int x = 0; x < 38; ++x) std::swap(row[x], row[75 - x]);
+            for (int col = 0; col < 38; ++col) std::swap(row[col], row[75 - col]);
 }
 
 void Vis::paint(Surface& s, int a) {

@@ -836,7 +836,7 @@ bool SkinData::bitmap_average(const std::string& id, COLORREF& out) const {
 }
 
 COLORREF SkinData::list_background(COLORREF def) const {
-    COLORREF c;
+    COLORREF c = 0;
     for (const char* id : {"wasabi.list.background", "pledit.bgcolor"})
         if (themed_color(id, c, "display backgrounds")) return c;
     for (const char* id : {"wasabi.list.background", "studio.list.background"})

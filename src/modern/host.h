@@ -69,7 +69,7 @@ public:
     virtual std::pair<int, int> status_button_widths(const GuiObject& /*status*/) { return {0, 0}; }
 
     // Persistent script storage (getPrivateString/Int and friends).
-    virtual std::wstring get_private(const std::wstring& section, const std::wstring& key, const std::wstring& def) { return def; }
+    virtual std::wstring get_private(const std::wstring&, const std::wstring&, const std::wstring& def) { return def; }
     virtual void set_private(const std::wstring&, const std::wstring&, const std::wstring&) {}
 
     // Windows: one per visible layout.

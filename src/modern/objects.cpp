@@ -175,12 +175,12 @@ void WasabiObject::paint(Surface& s, int a) {
     // Our colors through the color theme: faces in "Buttons", text in "Text".
     auto themed = [&](COLORREF c, const char* group) { return m_engine ? m_engine->skin().filter_color(c, group) : c; };
     // ours, the system skin's wsz.* colors
-    auto own = [&](const char* id) {
+    auto own = [&](const char* cid) {
         COLORREF c = RGB(0, 0, 0);
-        if (m_engine) m_engine->skin().color(id, c);
+        if (m_engine) m_engine->skin().color(cid, c);
         return c;
     };
-    auto pm = [](int alpha, COLORREF c) { return premul(uint8_t(alpha), GetRValue(c), GetGValue(c), GetBValue(c)); };
+    auto pm = [](int opacity, COLORREF c) { return premul(uint8_t(opacity), GetRValue(c), GetGValue(c), GetBValue(c)); };
     if (kind == "button") {
         // Winamp's: the skin's button art (drawSysObject), our own default art without it.
         const RECT r = m_rect;
@@ -295,7 +295,7 @@ bool WasabiContainer::apply_param(const std::string& n, const std::string& v) {
 
 void WasabiContainer::build() {
     if (!m_engine) return;
-    auto add_page = [&](const std::string& gid, int left, int top, int w, int h) -> Group* {
+    auto add_page = [&](const std::string& gid, int left, int top, int pw, int ph) -> Group* {
         const XmlNode* def = m_engine->groupdef(trim(gid));
         if (!def) return nullptr;
         Ref<Group> g(new Group(m_engine, cls::Group, this));
@@ -306,8 +306,8 @@ void WasabiContainer::build() {
         m_engine->fill_group(*g, *def);
         g->set_param("x", std::to_string(left));
         g->set_param("y", std::to_string(top));
-        g->set_param("w", std::to_string(w));
-        g->set_param("h", std::to_string(h));
+        g->set_param("w", std::to_string(pw));
+        g->set_param("h", std::to_string(ph));
         g->set_param("relatw", "1");
         g->set_param("relath", "1");
         g->on_init();
@@ -347,9 +347,9 @@ void WasabiContainer::paint(Surface& s, int a) {
         // Winamp's TitleBox from the skin's wasabi.groupbox.* bitmaps: 3 px corners, sides from 9 px down,
         // the top line 6 px down, broken by the title (Tahoma 14, wasabi.text.color) 6 px from the left.
         const SkinData& skin = m_engine->skin();
-        auto bmp = [&](const char* id) { return skin.bitmap(std::string("wasabi.groupbox.") + id); };
-        auto put = [&](const char* id, RECT d) {
-            if (BitmapRef b = bmp(id); b && d.right > d.left && d.bottom > d.top) s.draw(b, d, a);
+        auto bmp = [&](const char* part) { return skin.bitmap(std::string("wasabi.groupbox.") + part); };
+        auto put = [&](const char* part, RECT d) {
+            if (BitmapRef b = bmp(part); b && d.right > d.left && d.bottom > d.top) s.draw(b, d, a);
         };
         const BitmapRef tl = bmp("top.left"), tr = bmp("top.right"), bl = bmp("bottom.left"), br = bmp("bottom.right");
         const BitmapRef lt = bmp("left"), rt = bmp("right"), bt = bmp("bottom"), tp = bmp("top");
@@ -393,9 +393,9 @@ void WasabiContainer::paint(Surface& s, int a) {
         // from the skin's scheme.
         const uint32_t line = premul(al, 90, 90, 90);
         auto scheme = [&](std::initializer_list<const char*> ids, COLORREF def) {
-            COLORREF c;
-            for (const char* id : ids)
-                if (m_engine && m_engine->skin().color(id, c)) return c;
+            COLORREF c = 0;
+            for (const char* cid : ids)
+                if (m_engine && m_engine->skin().color(cid, c)) return c;
             return def;
         };
         // Winamp's tab text: wasabi.text.color (white) when selected, 200,200,200 otherwise, both through
@@ -406,19 +406,19 @@ void WasabiContainer::paint(Surface& s, int a) {
         int sel_l = 0, sel_r = 0;
         // Neighbours share their 1 px edge; the selected tab is drawn last, over its neighbours' edges.
         std::vector<int> lefts;
-        for (int i = 0, x = r.left; i < int(tab_names.size()) && m_engine; ++i) {
-            lefts.push_back(x);
-            x += m_engine->measure_text(tab_names[i], style) + 16 - 1;
+        for (int i = 0, tx = r.left; i < int(tab_names.size()) && m_engine; ++i) {
+            lefts.push_back(tx);
+            tx += m_engine->measure_text(tab_names[i], style) + 16 - 1;
         }
         std::vector<int> order;
         for (int i = 0; i < int(lefts.size()); ++i)
             if (i != current_tab) order.push_back(i);
         if (current_tab >= 0 && current_tab < int(lefts.size())) order.push_back(current_tab);
         for (int i : order) {
-            const int x = lefts[i];
+            const int tx = lefts[i];
             const int tw = m_engine->measure_text(tab_names[i], style) + 16;
             const bool sel = i == current_tab;
-            const RECT t{x, sel ? r.top : r.top + 3, x + tw, bar};
+            const RECT t{tx, sel ? r.top : r.top + 3, tx + tw, bar};
             if (!sel) s.fill(RECT{t.left + 1, t.top + 1, t.right - 1, t.bottom}, premul(uint8_t(al * 28 / 255), 0, 0, 0));
             s.fill(RECT{t.left, t.top, t.right, t.top + 1}, line);
             s.fill(RECT{t.left, t.top, t.left + 1, sel ? bar + 1 : bar}, line);
@@ -455,14 +455,14 @@ bool WasabiContainer::on_mouse_down(POINT p, MouseButton b) {
     Text style(m_engine, cls::Text, nullptr);
     style.font = "Arial";
     style.font_size = 13;
-    int x = m_rect.left;
+    int tx = m_rect.left;
     for (int i = 0; i < int(tab_names.size()); ++i) {
         const int tw = m_engine->measure_text(tab_names[i], style) + 16;
-        if (p.x >= x && p.x < x + tw) {
+        if (p.x >= tx && p.x < tx + tw) {
             select_tab(i);
             return true;
         }
-        x += tw - 1; // shared edge, as painted
+        tx += tw - 1; // shared edge, as painted
     }
     return true;
 }

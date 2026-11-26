@@ -85,7 +85,7 @@ public:
     void set_visible(bool v);
 
     // Rendering into the layout surface. Visibility and alpha are applied by the caller.
-    virtual void paint(Surface& s, int alpha) {}
+    virtual void paint(Surface&, int) {}
     // Wasabi creates some objects as real child windows (setVirtual(0), e.g. every LabelWnd): Windows draws
     // them above all of the layout's virtual objects, whatever their XML order (Engine::render).
     virtual bool own_window() const { return false; }

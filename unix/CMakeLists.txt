@@ -68,7 +68,7 @@ target_include_directories(foo_winamp_skins PRIVATE ${REPO}/src ${REPO}/3rdParty
 target_include_directories(foo_winamp_skins SYSTEM PRIVATE ${REPO}/3rdParty ${REPO}/3rdParty/freetype/include)
 target_compile_definitions(foo_winamp_skins PRIVATE MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 set_source_files_properties(${REPO}/3rdParty/miniz/miniz.c ${REPO}/3rdParty/columns_ui-sdk/ui_extension.cpp PROPERTIES COMPILE_OPTIONS "-Wno-everything")
-target_compile_options(foo_winamp_skins PRIVATE -W4 -Wno-unused-parameter
+target_compile_options(foo_winamp_skins PRIVATE -W4 -Wshadow
   -Wno-microsoft-include -Wno-pragma-pack -Wno-unknown-pragmas -Wno-nonportable-include-path -Wno-unused-command-line-argument)
 target_link_libraries(foo_winamp_skins PRIVATE
   foobar2000_component_client foobar2000_SDK pfc

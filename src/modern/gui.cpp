@@ -423,10 +423,10 @@ void TitleBar::update_rect(const RECT& p) {
         const Layout* l = layout();
         const RECT lr = l ? l->rect() : m_rect;
         const int lx = lr.left + (lr.right - lr.left - tw) / 2 - m_rect.left;
-        auto place = [](GuiObject& o, int x, int w, bool relw) {
-            o.x = x;
+        auto place = [](GuiObject& o, int px, int pw, bool relw) {
+            o.x = px;
             o.rx = 0;
-            o.w = w;
+            o.w = pw;
             o.rw = relw ? 1 : 0;
             o.w_set = true;
         };
@@ -472,14 +472,14 @@ void Group::paint_children(Surface& s, int a) {
             const RECT k = s.clip();
             const int mw = r.right - r.left;
             std::vector<uint32_t> under;
-            for (int y = k.top; y < k.bottom; ++y)
-                for (int x = k.left; x < k.right; ++x) under.push_back(s.at(x, y));
+            for (int py = k.top; py < k.bottom; ++py)
+                for (int px = k.left; px < k.right; ++px) under.push_back(s.at(px, py));
             c->paint(s, a * ca / 255);
             size_t i = 0;
-            for (int y = k.top; y < k.bottom; ++y)
-                for (int x = k.left; x < k.right; ++x, ++i) {
-                    const size_t m = size_t(y - r.top) * mw + (x - r.left);
-                    if (m >= c->region_mask.size() || !c->region_mask[m]) s.data()[size_t(y) * s.width() + x] = under[i];
+            for (int py = k.top; py < k.bottom; ++py)
+                for (int px = k.left; px < k.right; ++px, ++i) {
+                    const size_t m = size_t(py - r.top) * mw + (px - r.left);
+                    if (m >= c->region_mask.size() || !c->region_mask[m]) s.data()[size_t(py) * s.width() + px] = under[i];
                 }
         }
         s.pop_clip();
@@ -499,9 +499,9 @@ bool Group::background_has_holes() {
         m_holes_img = background_bmp.img.get();
         m_holes_src = sr;
         m_holes = false;
-        for (int y = 0; y < background_bmp.height() && !m_holes; ++y)
-            for (int x = 0; x < background_bmp.width(); ++x)
-                if (!(background_bmp.pixel(x, y) >> 24)) { m_holes = true; break; }
+        for (int py = 0; py < background_bmp.height() && !m_holes; ++py)
+            for (int px = 0; px < background_bmp.width(); ++px)
+                if (!(background_bmp.pixel(px, py) >> 24)) { m_holes = true; break; }
     }
     return m_holes;
 }
@@ -511,20 +511,20 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
     const int aw = area.right - area.left;
     const RECT r = intersect(m_rect, area);
     std::vector<uint8_t> mask(out.size(), 0); // this group's composed shape
-    const int w = width(), h = height();
+    const int gw = width(), gh = height();
     // The region of the background (Group::ensureScaledRegValid): at its own size unless the group's differs
     // by more than 1%, then scaled as RegionI::scale(.., round): each rect's left/top (int)(v * s - 1), its
     // right/bottom (int)(v * s + 0.99999), so 1-pixel gaps close.
-    if (const BitmapRef& bg = base_texture(); bg && w > 0 && h > 0 && bg.width() > 0 && bg.height() > 0) {
+    if (const BitmapRef& bg = base_texture(); bg && gw > 0 && gh > 0 && bg.width() > 0 && bg.height() > 0) {
         const int bw = bg.width(), bh = bg.height();
-        const float sx = float(w) / float(bw), sy = float(h) / float(bh);
+        const float sx = float(gw) / float(bw), sy = float(gh) / float(bh);
         const bool scaled = std::fabs(sx - 1.0f) > 0.01f || std::fabs(sy - 1.0f) > 0.01f;
         if (!scaled) {
-            for (int y = r.top; y < r.bottom; ++y) {
-                const int by = y - m_rect.top;
+            for (int py = r.top; py < r.bottom; ++py) {
+                const int by = py - m_rect.top;
                 if (by >= bh) break;
-                for (int x = r.left; x < std::min<int>(r.right, m_rect.left + bw); ++x)
-                    if (int(bg.pixel(x - m_rect.left, by) >> 24) >= min_alpha) mask[size_t(y - area.top) * aw + (x - area.left)] = 1;
+                for (int px = r.left; px < std::min<int>(r.right, m_rect.left + bw); ++px)
+                    if (int(bg.pixel(px - m_rect.left, by) >> 24) >= min_alpha) mask[size_t(py - area.top) * aw + (px - area.left)] = 1;
             }
         } else {
             for (int by = 0; by < bh; ++by) {
@@ -535,8 +535,8 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
                     if (int(bg.pixel(bx, by) >> 24) < min_alpha) continue;
                     const int x0 = std::max<int>(r.left, m_rect.left + int(double(bx) * sx - 1));
                     const int x1 = std::min<int>(r.right, m_rect.left + int(double(bx + 1) * sx + 0.99999));
-                    for (int y = y0; y < y1; ++y)
-                        for (int x = x0; x < x1; ++x) mask[size_t(y - area.top) * aw + (x - area.left)] = 1;
+                    for (int py = y0; py < y1; ++py)
+                        for (int px = x0; px < x1; ++px) mask[size_t(py - area.top) * aw + (px - area.left)] = 1;
                 }
             }
         }
@@ -550,10 +550,10 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
         }
         const RECT cr = intersect(c.rect(), area);
         auto* l = dynamic_cast<Layer*>(&c);
-        for (int y = cr.top; y < cr.bottom; ++y)
-            for (int x = cr.left; x < cr.right; ++x)
+        for (int py = cr.top; py < cr.bottom; ++py)
+            for (int px = cr.left; px < cr.right; ++px)
                 // a layer with a region op is shaped by its image (Layer::setRegionOp); other objects are rects
-                if (!l || !l->image || (l->pixel_at(POINT{x, y}) >> 24)) m[size_t(y - area.top) * aw + (x - area.left)] = 1;
+                if (!l || !l->image || (l->pixel_at(POINT{px, py}) >> 24)) m[size_t(py - area.top) * aw + (px - area.left)] = 1;
     };
     std::vector<uint8_t> and_mask;
     for (auto& c : children) {
@@ -590,13 +590,13 @@ void Group::paint(Surface& s, int a) {
     add_shape(mask, k);
     std::vector<uint32_t> under;
     under.reserve(mask.size());
-    for (int y = k.top; y < k.bottom; ++y)
-        for (int x = k.left; x < k.right; ++x) under.push_back(s.at(x, y));
+    for (int py = k.top; py < k.bottom; ++py)
+        for (int px = k.left; px < k.right; ++px) under.push_back(s.at(px, py));
     paint_children(s, a);
     size_t i = 0;
-    for (int y = k.top; y < k.bottom; ++y)
-        for (int x = k.left; x < k.right; ++x, ++i)
-            if (!mask[i]) s.data()[size_t(y) * s.width() + x] = under[i];
+    for (int py = k.top; py < k.bottom; ++py)
+        for (int px = k.left; px < k.right; ++px, ++i)
+            if (!mask[i]) s.data()[size_t(py) * s.width() + px] = under[i];
 }
 
 GuiObject* Group::hit_child(POINT p) {
@@ -604,7 +604,7 @@ GuiObject* Group::hit_child(POINT p) {
     if (!unsized() && (p.x < m_rect.left || p.y < m_rect.top || p.x >= m_rect.right || p.y >= m_rect.bottom)) return nullptr;
     for (auto it = children.rbegin(); it != children.rend(); ++it) {
         if (!(*it)->visible) continue;
-        if (GuiObject* h = (*it)->hit_child(p)) return h;
+        if (GuiObject* hit = (*it)->hit_child(p)) return hit;
     }
     if (const BitmapRef& bg = base_texture(); !ghost && bg) {
         const uint32_t px = bg.pixel(p.x - m_rect.left, p.y - m_rect.top);
@@ -726,10 +726,10 @@ void Layout::set_size(int nw, int nh) {
     layout_now();
     if (m_engine) m_engine->layout_changed(this);
     // Layout::onResize: the linked layouts follow (each keeps its other dimension)
-    auto follow = [&](const std::string& id, bool& busy, bool width) {
-        if (id.empty() || busy || !container) return;
+    auto follow = [&](const std::string& layout_id, bool& busy, bool width) {
+        if (layout_id.empty() || busy || !container) return;
         busy = true;
-        Layout* o = container->get_layout(id);
+        Layout* o = container->get_layout(layout_id);
         if (o && o != this && !o->unlinked && !unlinked) {
             Ref<ScriptObject> keep(o);
             o->set_size(width ? this->width() : o->width(), width ? o->height() : this->height());
@@ -1021,9 +1021,9 @@ void Button::paint(Surface& s, int a) {
     // 1 px right and down while pushed; what's outside the button is clipped
     const int iw = image ? image.width() : b->width(), ih = image ? image.height() : b->height();
     const int off = pressed && hovered ? 1 : 0;
-    const int x = m_rect.left + (width() - iw) / 2 + off, y = m_rect.top + (height() - ih) / 2 + off;
+    const int ix = m_rect.left + (width() - iw) / 2 + off, iy = m_rect.top + (height() - ih) / 2 + off;
     s.push_clip(m_rect);
-    s.draw(*b, RECT{x, y, x + iw, y + ih}, a);
+    s.draw(*b, RECT{ix, iy, ix + iw, iy + ih}, a);
     s.pop_clip();
 }
 
@@ -1255,18 +1255,18 @@ void Slider::set_position(int pos, bool from_user) {
         m_engine->cfg_set(cfgattrib, pos);
         return;
     }
-    Host& h = m_engine->host();
-    if (action == "volume") h.set_volume(pos);
+    Host& host = m_engine->host();
+    if (action == "volume") host.set_volume(pos);
     else if (action == "pan") {
         // As the classic sliders: near the center snaps to it (Shift: no snap).
-        if (GetKeyState(VK_SHIFT) >= 0 && std::abs(pos - 127) * 100 < h.balance_snap() * 127) {
+        if (GetKeyState(VK_SHIFT) >= 0 && std::abs(pos - 127) * 100 < host.balance_snap() * 127) {
             pos = position = 127;
             invalidate();
         }
-        h.set_balance(std::clamp(pos - 127, -127, 127));
+        host.set_balance(std::clamp(pos - 127, -127, 127));
     }
-    else if (action == "eq_preamp" || (action == "eq_band" && to_lower(param) == "preamp")) h.set_eq_preamp(pos);
-    else if (action == "eq_band") h.set_eq_band(parse_int(param, 1) - 1, pos);
+    else if (action == "eq_preamp" || (action == "eq_band" && to_lower(param) == "preamp")) host.set_eq_preamp(pos);
+    else if (action == "eq_band") host.set_eq_band(parse_int(param, 1) - 1, pos);
 }
 
 // SVolBar / SPanBar / SEQPreamp::onInit take the player's value (before the group starts its scripts, which
@@ -1281,29 +1281,29 @@ void Slider::on_init() {
 void Slider::sync_from_player() {
     if (!m_engine || (action.empty() && cfgattrib.empty())) return;
     if (dragging) return; // as Wasabi (getSeekStatus): the player doesn't move a held thumb
-    Host& h = m_engine->host();
+    Host& host = m_engine->host();
     int v = position;
     bool posted = false; // SSeeker / SVolBar / SPanBar report player changes with onPostedPosition
     if (!cfgattrib.empty()) {
         if (!m_engine->cfg_get(cfgattrib, v)) return;
-    } else if (action == "volume") v = h.volume();
-    else if (action == "pan") v = h.balance() + 127;
+    } else if (action == "volume") v = host.volume();
+    else if (action == "pan") v = host.balance() + 127;
     else if (action == "seek") {
         // As Winamp's seeker: hidden while there's nothing to seek (stopped, or no length).
-        const int len = h.length_ms();
-        const bool seekable = h.play_status() != 0 && len > 0 && h.position_ms() >= 0;
+        const int len = host.length_ms();
+        const bool seekable = host.play_status() != 0 && len > 0 && host.position_ms() >= 0;
         if (seekable != visible) set_visible(seekable);
         if (!seekable) return;
         // sseeker.cpp: (int)(((double)playpos / (double)len) * 65535.f), scripts see it / 256
-        const int fine = int(double(h.position_ms()) / double(len) * 65535.f);
+        const int fine = int(double(host.position_ms()) / double(len) * 65535.f);
         if (fine != seek_fine) {
             seek_fine = fine;
             invalidate();
             posted = true;
         }
         v = fine / 256;
-    } else if (action == "eq_preamp" || (action == "eq_band" && to_lower(param) == "preamp")) v = h.eq_preamp(); // as Wasabi
-    else if (action == "eq_band") v = h.eq_band(parse_int(param, 1) - 1);
+    } else if (action == "eq_preamp" || (action == "eq_band" && to_lower(param) == "preamp")) v = host.eq_preamp(); // as Wasabi
+    else if (action == "eq_band") v = host.eq_band(parse_int(param, 1) - 1);
     else return;
     if (v != position) {
         position = std::clamp(v, std::min(low, high), std::max(low, high));
@@ -1452,7 +1452,7 @@ void default_button_art(const SkinData* skin, Surface& s, const RECT& r, bool do
     auto b_ = [](COLORREF c) { return GetBValue(c); };
     for (int y = 0; y < fh; ++y)
         for (int x = 0; x < fw; ++x) {
-            COLORREF c;
+            COLORREF c = 0;
             if (y == fh - 1 || x == fw - 1) c = (y == 0 || x == 0) && fw > 1 && fh > 1 ? corner : shadow; // dark bottom / right
             else if (y == 0 || x == 0) c = light;                                                          // light top / left
             else c = RGB(chan(r_, x, y), chan(g_, x, y), chan(b_, x, y));
@@ -1563,9 +1563,9 @@ void Placeholder::paint(Surface& s, int a) {
         }
     }
     // The skin has none (Winamp then used its own files): the skin's frame texture instead.
-    for (const char* id : {"wasabi.frame.basetexture", "component.basetexture", "wasabi.list.background"}) {
-        if (!m_engine->skin().defines_bitmap(id)) continue; // the skin's own art only
-        if (BitmapRef b = m_engine->skin().bitmap(id)) {
+    for (const char* tex : {"wasabi.frame.basetexture", "component.basetexture", "wasabi.list.background"}) {
+        if (!m_engine->skin().defines_bitmap(tex)) continue; // the skin's own art only
+        if (BitmapRef b = m_engine->skin().bitmap(tex)) {
             s.tile(b, r, a);
             return;
         }
@@ -1617,9 +1617,9 @@ bool EqVis::apply_param(const std::string& n, const std::string& v) {
 
 std::array<int, 11> EqVis::values() const {
     std::array<int, 11> v{};
-    Host& h = m_engine->host();
-    for (int b = 0; b < 10; ++b) v[size_t(b)] = h.eq_band(b);
-    v[10] = h.eq_preamp();
+    Host& host = m_engine->host();
+    for (int b = 0; b < 10; ++b) v[size_t(b)] = host.eq_band(b);
+    v[10] = host.eq_preamp();
     return v;
 }
 
@@ -1652,38 +1652,38 @@ void EqVis::paint(Surface& s, int a) {
     const std::array<int, 11> v = values();
     m_drawn = v;
     m_drawn_valid = true;
-    const int w = std::max(1, width()), h = std::max(1, height());
+    const int vw = std::max(1, width()), vh = std::max(1, height());
     // SEQVis::onResize: a color per row, top to middle over the first half, middle to bottom after (16.16 steps).
-    const int half = std::max(1, h / 2);
+    const int half = std::max(1, vh / 2);
     auto ramp = [&](COLORREF from, COLORREF to, int i) {
         auto ch = [&](int c0, int c1) { return int(((int64_t(c0) << 16) + (int64_t(c1 - c0) << 16) * i / half) >> 16) & 0xFF; };
         return RGB(ch(GetRValue(from), GetRValue(to)), ch(GetGValue(from), GetGValue(to)), ch(GetBValue(from), GetBValue(to)));
     };
-    std::vector<COLORREF> row_color(static_cast<size_t>(h));
-    for (int i = 0; i < h; ++i) row_color[size_t(i)] = i < half ? ramp(m_top, m_middle, i) : ramp(m_middle, m_bottom, i - half);
+    std::vector<COLORREF> row_color(static_cast<size_t>(vh));
+    for (int i = 0; i < vh; ++i) row_color[size_t(i)] = i < half ? ramp(m_top, m_middle, i) : ramp(m_middle, m_bottom, i - half);
     // SEQVis::DrawEQVis, into a w x h picture (row 0 at the top), shown 1:1 through the "Vis/Eq" gamma group.
-    std::vector<COLORREF> pic(size_t(w) * h, CLR_INVALID);
-    const int preamp_row = std::clamp(int((127 + v[10]) * float(h) / 256.0f), 0, h - 1);
-    for (int x = 0; x < w; ++x) pic[size_t(preamp_row) * w + x] = m_preamp;
+    std::vector<COLORREF> pic(size_t(vw) * vh, CLR_INVALID);
+    const int preamp_row = std::clamp(int((127 + v[10]) * float(vh) / 256.0f), 0, vh - 1);
+    for (int px = 0; px < vw; ++px) pic[size_t(preamp_row) * vw + px] = m_preamp;
     float keys[12];
-    for (int b = 0; b < 10; ++b) keys[b + 1] = float(127 - v[size_t(b)]) * float(h) / 256.0f;
+    for (int b = 0; b < 10; ++b) keys[b + 1] = float(127 - v[size_t(b)]) * float(vh) / 256.0f;
     keys[0] = keys[1];
     keys[11] = keys[10];
     int last = -1;
-    for (int x = 0; x < w; ++x) {
-        const float p = tcb_point(keys, 12, 0.1f, 0.0f, 0.0f, 1.0f + float(x) / (float(w) * 11.0f / 100.0f));
-        const int row = std::clamp(int(p), 0, h - 1);
+    for (int px = 0; px < vw; ++px) {
+        const float p = tcb_point(keys, 12, 0.1f, 0.0f, 0.0f, 1.0f + float(px) / (float(vw) * 11.0f / 100.0f));
+        const int row = std::clamp(int(p), 0, vh - 1);
         const int from = last == -1 ? row : std::min(row, last), to = last == -1 ? row : std::max(row, last);
-        for (int y = from; y <= to; ++y) pic[size_t(y) * w + x] = row_color[size_t(y)];
+        for (int py = from; py <= to; ++py) pic[size_t(py) * vw + px] = row_color[size_t(py)];
         last = row;
     }
     const SkinData& skin = m_engine->skin();
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const COLORREF c = pic[size_t(y) * w + x];
+    for (int py = 0; py < vh; ++py)
+        for (int px = 0; px < vw; ++px) {
+            const COLORREF c = pic[size_t(py) * vw + px];
             if (c == CLR_INVALID) continue;
             const COLORREF f = skin.filter_color(c, "Vis/Eq");
-            s.fill(RECT{m_rect.left + x, m_rect.top + y, m_rect.left + x + 1, m_rect.top + y + 1},
+            s.fill(RECT{m_rect.left + px, m_rect.top + py, m_rect.left + px + 1, m_rect.top + py + 1},
                    premul(uint8_t(a), GetRValue(f), GetGValue(f), GetBValue(f)));
         }
 }
@@ -1751,7 +1751,7 @@ GuiObject* ComponentBucket::hit_child(POINT p) {
     if (!visible || !PtInRect(&m_rect, p)) return nullptr;
     for (auto it = children.rbegin(); it != children.rend(); ++it)
         if ((*it)->visible)
-            if (GuiObject* h = (*it)->hit_child(p)) return h;
+            if (GuiObject* hit = (*it)->hit_child(p)) return hit;
     return hit(p) ? this : nullptr;
 }
 
@@ -1884,9 +1884,9 @@ void ComponentBucket::paint(Surface& s, int a) {
         if (BitmapRef b = skin_bitmap(it, "")) {
             pick = b;
             if (st == IconState::selected) {
-                if (BitmapRef x = skin_bitmap(it, ".selected")) pick = x;
+                if (BitmapRef alt = skin_bitmap(it, ".selected")) pick = alt;
             } else if (st == IconState::hover) {
-                if (BitmapRef x = skin_bitmap(it, ".hilited")) pick = x;
+                if (BitmapRef alt = skin_bitmap(it, ".hilited")) pick = alt;
             }
         } else {
             pick = own_icon(it, st);
@@ -1909,8 +1909,8 @@ void ComponentBucket::on_mouse_up(POINT p, MouseButton b) {
     m_pressed = -1;
     GuiObject::on_mouse_up(p, b);
     if (b == MouseButton::left && was >= 0 && was == item_at(p) && was < int(m_items.size()) && m_engine) {
-        const std::string id = m_items[was].id;
-        m_engine->host().bucket_click(id);
+        const std::string item_id = m_items[was].id;
+        m_engine->host().bucket_click(item_id);
         refresh_items();
     }
     invalidate();
@@ -1918,9 +1918,9 @@ void ComponentBucket::on_mouse_up(POINT p, MouseButton b) {
 
 void ComponentBucket::on_mouse_move(POINT p) {
     GuiObject::on_mouse_move(p);
-    const int h = item_at(p);
-    if (h == m_hover) return;
-    m_hover = h;
+    const int hot = item_at(p);
+    if (hot == m_hover) return;
+    m_hover = hot;
     invalidate();
 }
 
@@ -1977,12 +1977,12 @@ std::vector<ComponentBucket*> ComponentBucket::targets(GuiObject& button) {
     std::vector<ComponentBucket*> out;
     Engine* e = button.engine();
     if (!e) return out;
-    const std::string target = button.get_param("cbtarget");
+    const std::string cb_target = button.get_param("cbtarget");
     for (const auto& c : e->containers()) {
-        if (target.empty() && (!button.layout() || button.layout()->container != c.get())) continue;
+        if (cb_target.empty() && (!button.layout() || button.layout()->container != c.get())) continue;
         for (const auto& l : c->layouts)
             for_each_of<ComponentBucket>(*l, [&](ComponentBucket& b) {
-                if (target.empty() || iequals(b.id, target)) out.push_back(&b);
+                if (cb_target.empty() || iequals(b.id, cb_target)) out.push_back(&b);
             });
     }
     return out;
@@ -2059,7 +2059,7 @@ ThemesList::Scrollbar ThemesList::scrollbar(int count) const {
     Scrollbar sb;
     if (!m_engine || max_top(count) == 0) return sb;
     const SkinData& skin = m_engine->skin();
-    auto get = [&](const std::string& id) { return skin.bitmap("wasabi.scrollbar.vertical." + id); };
+    auto get = [&](const std::string& part) { return skin.bitmap("wasabi.scrollbar.vertical." + part); };
     static const char* const states[3] = {"", ".hover", ".pressed"};
     for (int i = 0; i < 3; ++i) {
         sb.up[i] = get(std::string("left") + states[i]);
@@ -2095,11 +2095,11 @@ ThemesList::Scrollbar ThemesList::scrollbar(int count) const {
 
 int ThemesList::sb_part(const Scrollbar& sb, POINT p) const {
     if (!sb.width || !PtInRect(&sb.rect, p)) return sb_none;
-    const int y = p.y - sb.rect.top, ch = sb.rect.bottom - sb.rect.top;
-    if (y < sb.up_h) return sb_up;
-    if (y >= ch - sb.down_h) return sb_down;
-    if (y < sb.thumb_y) return sb_page_up;
-    if (y >= sb.thumb_y + sb.thumb_h) return sb_page_down;
+    const int py = p.y - sb.rect.top, ch = sb.rect.bottom - sb.rect.top;
+    if (py < sb.up_h) return sb_up;
+    if (py >= ch - sb.down_h) return sb_down;
+    if (py < sb.thumb_y) return sb_page_up;
+    if (py >= sb.thumb_y + sb.thumb_h) return sb_page_down;
     return sb_thumb;
 }
 
@@ -2118,9 +2118,9 @@ void ThemesList::paint(Surface& s, int a) {
     // (SkinColor's default).
     auto col = [&](std::initializer_list<const char*> ids, COLORREF def) {
         const char* group = m_engine->skin().format_version() >= 1 ? "" : "Text";
-        COLORREF c;
-        for (const char* id : ids)
-            if (m_engine->skin().themed_color(id, c, group)) return c;
+        COLORREF c = 0;
+        for (const char* cid : ids)
+            if (m_engine->skin().themed_color(cid, c, group)) return c;
         return m_engine->skin().filter_color(def, group);
     };
     auto fill = [&](const RECT& r, COLORREF c) { s.fill(r, premul(uint8_t(a), GetRValue(c), GetGValue(c), GetBValue(c))); };
@@ -2177,13 +2177,13 @@ void ThemesList::paint(Surface& s, int a) {
     if (sel < 0)
         for (int i = 0; i < int(v.size()); ++i)
             if (iequals(v[i], cur)) sel = i;
-    const int rh = row_h();
+    const int rowh = row_h();
     const int top = items_top();
     m_top = std::clamp(m_top, 0, max_top(int(v.size())));
     s.push_clip(RECT{m_rect.left, hr.bottom, right, m_rect.bottom});
-    for (int i = m_top, y = top; i < int(v.size()) && y < m_rect.bottom; ++i, y += rh) {
+    for (int i = m_top, py = top; i < int(v.size()) && py < m_rect.bottom; ++i, py += rowh) {
         // Wasabi fills the selection across the columns only; the current theme is bold.
-        const RECT r{m_rect.left + list_x_shift, y, std::min<int>(sep_x - 1, right - list_x_shift), y + rh};
+        const RECT r{m_rect.left + list_x_shift, py, std::min<int>(sep_x - 1, right - list_x_shift), py + rowh};
         if (i == sel) fill(r, sel_bg);
         m_style->color = i == sel ? sel_fg : fg;
         m_style->bold = iequals(v[i], cur);
@@ -2200,11 +2200,11 @@ void ThemesList::paint(Surface& s, int a) {
         s.draw(sb.down[st(sb_down)], RECT{b.left, b.bottom - sb.down_h, b.right, b.bottom}, a);
         const int k = st(sb_thumb);
         const int t0 = b.top + sb.thumb_y, t1 = t0 + sb.thumb_h;
-        const int th = std::min<int>(sb.thumb_top[k] ? sb.thumb_top[k].height() : 0, sb.thumb_h / 2);
-        const int bh = std::min<int>(sb.thumb_bot[k] ? sb.thumb_bot[k].height() : 0, sb.thumb_h / 2);
-        if (th) s.draw(sb.thumb_top[k], RECT{b.left, t0, b.right, t0 + th}, a);
-        s.draw(sb.thumb_mid[k], RECT{b.left, t0 + th, b.right, t1 - bh}, a);
-        if (bh) s.draw(sb.thumb_bot[k], RECT{b.left, t1 - bh, b.right, t1}, a);
+        const int top_h = std::min<int>(sb.thumb_top[k] ? sb.thumb_top[k].height() : 0, sb.thumb_h / 2);
+        const int bot_h = std::min<int>(sb.thumb_bot[k] ? sb.thumb_bot[k].height() : 0, sb.thumb_h / 2);
+        if (top_h) s.draw(sb.thumb_top[k], RECT{b.left, t0, b.right, t0 + top_h}, a);
+        s.draw(sb.thumb_mid[k], RECT{b.left, t0 + top_h, b.right, t1 - bot_h}, a);
+        if (bot_h) s.draw(sb.thumb_bot[k], RECT{b.left, t1 - bot_h, b.right, t1}, a);
     }
 }
 
@@ -2237,8 +2237,8 @@ void ThemesList::on_mouse_move(POINT p) {
     const int count = int(items().size());
     const Scrollbar sb = scrollbar(count);
     if (!sb.width || sb.travel <= 0) return;
-    const int y = p.y - sb.rect.top - sb.up_h - m_drag_dy;
-    const int t = std::clamp(int(std::lround(double(y) * max_top(count) / sb.travel)), 0, max_top(count));
+    const int py = p.y - sb.rect.top - sb.up_h - m_drag_dy;
+    const int t = std::clamp(int(std::lround(double(py) * max_top(count) / sb.travel)), 0, max_top(count));
     if (t != m_top) {
         m_top = t;
         invalidate();
