@@ -174,6 +174,12 @@ void WasabiObject::paint(Surface& s, int a) {
     // Plain flat look: only interactive kinds draw anything; frames and titlebars stay transparent.
     // Our colors through the color theme: faces in "Buttons", text in "Text".
     auto themed = [&](COLORREF c, const char* group) { return m_engine ? m_engine->skin().filter_color(c, group) : c; };
+    // ours, the system skin's wsz.* colors
+    auto own = [&](const char* id) {
+        COLORREF c = RGB(0, 0, 0);
+        if (m_engine) m_engine->skin().color(id, c);
+        return c;
+    };
     auto pm = [](int alpha, COLORREF c) { return premul(uint8_t(alpha), GetRValue(c), GetGValue(c), GetBValue(c)); };
     if (kind == "button") {
         // Winamp's: the skin's button art (drawSysObject), our own default art without it.
@@ -216,13 +222,13 @@ void WasabiObject::paint(Surface& s, int a) {
         }
     } else if (kind == "checkbox") {
         const RECT box{m_rect.left, m_rect.top + 2, m_rect.left + 12, m_rect.top + 14};
-        s.fill(box, pm(a, themed(RGB(40, 40, 40), "buttons")));
-        if (checked) s.fill(RECT{box.left + 3, box.top + 3, box.right - 3, box.bottom - 3}, pm(a, themed(RGB(220, 220, 220), "buttons")));
+        s.fill(box, pm(a, themed(own("wsz.checkbox.box"), "buttons")));
+        if (checked) s.fill(RECT{box.left + 3, box.top + 3, box.right - 3, box.bottom - 3}, pm(a, themed(own("wsz.checkbox.check"), "buttons")));
         if (!text.empty() && m_engine) {
             Text style(m_engine, cls::Text, nullptr);
             style.font = "Arial";
             style.font_size = 13;
-            style.color = themed(RGB(220, 220, 220), "text");
+            style.color = themed(own("wsz.checkbox.text"), "text");
             m_engine->draw_text(s, RECT{m_rect.left + 16, m_rect.top, m_rect.right, m_rect.bottom}, text, style, a, 0);
         }
     } else if (kind == "text") {
@@ -230,7 +236,7 @@ void WasabiObject::paint(Surface& s, int a) {
             Text style(m_engine, cls::Text, nullptr);
             style.font = "Arial";
             style.font_size = 13;
-            style.color = RGB(220, 220, 220);
+            style.color = own("wsz.label.text");
             m_engine->draw_text(s, m_rect, text, style, a, 0);
         }
     }

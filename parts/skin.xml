@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Our system skin: what Winamp's own system skin gives every modern skin, for skins that don't define it
+     themselves: Winamp's system colors, and our own art and fonts (src/modern/skin_data.h SkinData::system). parts.txt lists the files.
+
+     <truetypefont> takes these attributes of ours besides Wasabi's file=:
+       face=       a Windows font by name instead of file=
+       size=       drawn at this many pixels (em) through GDI, whatever size the text asks for
+       width=      the characters' average width in pixels (GDI's lfWidth); default: the font's own
+       antialias=  0/1: smoothing whatever the text asks for
+       fauxbold=   1: the regular font smeared 1 px to the right
+       spacing=    extra pixels between characters
+       capheight=  the capitals' height in pixels: the text is placed as a bitmap font's cell of capheight + 1
+                   rows, the capitals at its top (as Winamp places its bitmap fonts)
+       uppercase=  1: lowercase drawn as capitals (Winamp's own fonts have capitals only) -->
+<WinampAbstractionLayer version="1.2">
+  <elements>
+    <!-- Winamp's system colors (its system-colors.xml values; plain RGB values, used where a skin doesn't define them) -->
+    <color id="wasabi.tree.text" value="196,255,196" gammagroup="text"/>
+    <color id="wasabi.tree.selected" value="0,0,128" gammagroup="text backgrounds"/>
+    <color id="wasabi.tree.hiliteddrop" value="0,64,128"/>
+    <color id="wasabi.list.text" value="196,255,196" gammagroup="text"/>
+    <color id="wasabi.list.item.selected" value="0,0,128" gammagroup="text backgrounds"/>
+    <color id="wasabi.list.item.focused" value="0,0,128" gammagroup="text backgrounds"/>
+    <color id="wasabi.list.column.background" value="102,102,102" gammagroup="text backgrounds"/>
+    <color id="wasabi.list.column.text" value="255,255,255" gammagroup="text"/>
+    <color id="wasabi.list.item.selected.fg" value="255,255,255" gammagroup="text"/>
+    <color id="wasabi.list.column.separator" value="128,128,128" gammagroup="backgrounds"/>
+    <color id="wasabi.itemlist.outline.current" value="255,255,0"/>
+    <color id="wasabi.itemlist.outline.focus" value="0,128,128"/>
+    <color id="wasabi.itemlist.selborder" value="64,64,196"/>
+    <color id="wasabi.msgbox.background" value="32,32,32" gammagroup="backgrounds"/>
+    <color id="wasabi.textbar.text" value="248,248,248" gammagroup="text"/>
+    <color id="wasabi.textbar.background" value="32,32,32" gammagroup="text backgrounds"/>
+    <color id="wasabi.button.text" value="0,0,0" gammagroup="text"/>
+    <color id="wasabi.button.hilitetext" value="0,240,0" gammagroup="text"/>
+    <color id="wasabi.button.dimmedtext" value="64,64,64" gammagroup="text"/>
+    <color id="wasabi.popup.text" value="0,0,0" gammagroup="text"/>
+    <color id="wasabi.popup.hilitetext" value="255,255,255" gammagroup="text"/>
+    <color id="wasabi.popup.dimmedtext" value="64,64,64" gammagroup="text"/>
+    <color id="wasabi.component.title.foreground" value="255,255,255" gammagroup="text"/>
+    <color id="wasabi.component.title.border" value="1,1,1" gammagroup="text backgrounds"/>
+    <color id="wasabi.labelwnd.foreground" value="220,220,220" gammagroup="text"/>
+    <color id="wasabi.labelwnd.background" value="0,0,0" gammagroup="text backgrounds"/>
+    <color id="wasabi.edit.selection" value="127,127,127" gammagroup="text backgrounds"/>
+    <color id="wasabi.edit.text" value="196,255,196" gammagroup="text"/>
+    <color id="wasabi.edit.background" value="0,0,0" gammagroup="text backgrounds"/>
+    <color id="wasabi.text.color" value="255,255,255" gammagroup="text"/>
+    <color id="wasabi.text.color.inverse" value="0,0,0" gammagroup="text inverse"/>
+    <!-- Colors of our own drawn UI (wsz.*), for skins without the art Winamp would take from its system skin -->
+    <!-- default buttons (no wasabi.button.* art): light top/left edge, dark bottom/right, the corner where they meet,
+         and the face: face at its top left, falling to face.right across and face.bottom down; pressed: darker -->
+    <color id="wsz.button.light" value="197,197,197"/>
+    <color id="wsz.button.shadow" value="82,82,82"/>
+    <color id="wsz.button.corner" value="140,140,140"/>
+    <color id="wsz.button.face" value="178,178,178"/>
+    <color id="wsz.button.face.right" value="150,150,150"/>
+    <color id="wsz.button.face.bottom" value="134,134,134"/>
+    <color id="wsz.button.pressed.light" value="152,152,152"/>
+    <color id="wsz.button.pressed.shadow" value="37,37,37"/>
+    <color id="wsz.button.pressed.corner" value="95,95,95"/>
+    <color id="wsz.button.pressed.face" value="133,133,133"/>
+    <color id="wsz.button.pressed.face.right" value="105,105,105"/>
+    <color id="wsz.button.pressed.face.bottom" value="89,89,89"/>
+    <!-- checkboxes (no wasabi.button.checkbox art) and plain labels -->
+    <color id="wsz.checkbox.box" value="40,40,40"/>
+    <color id="wsz.checkbox.check" value="220,220,220"/>
+    <color id="wsz.checkbox.text" value="220,220,220"/>
+    <color id="wsz.label.text" value="220,220,220"/>
+    <!-- the link standing in for Winamp's embedded browser: on a dark background, on a light one -->
+    <color id="wsz.link.light" value="130,185,255"/>
+    <color id="wsz.link.dark" value="0,70,170"/>
+    <!-- our window frame for foobar2000 panels when the skin has no standard frame -->
+    <color id="wsz.frame.background" value="53,53,53"/>
+    <color id="wsz.frame.titlebar" value="32,32,32"/>
+    <color id="wsz.frame.border" value="102,102,102"/>
+    <color id="wsz.frame.title" value="255,255,255"/>
+    <color id="wsz.frame.close" value="220,220,220"/>
+    <color id="wsz.frame.grip" value="160,160,160"/>
+
+    <!-- Winamp's small font (its fonts/default-font.png: 5x6 cells): Basic4, 4x6 glyphs 5 px apart -->
+    <truetypefont id="wasabi.font.default" file="fonts/basic4.ttf" size="8" antialias="0" capheight="6" uppercase="1"/>
+    <!-- Winamp's window title font (fonts/titlebar-font.png: heavy capitals 7 px tall, 7 px apart) -->
+    <truetypefont id="studio.component.title" face="Arial" size="10" antialias="0" fauxbold="1" spacing="1" capheight="7" uppercase="1"/>
+
+    <!-- Winamp's frame texture (window/background.png, 498x394), behind standard frames: a gray gradient -->
+    <bitmap id="wasabi.frame.basetexture" file="frame/background.png"/>
+    <elementalias id="wasabi.basetexture" target="wasabi.frame.basetexture"/>
+    <elementalias id="studio.basetexture" target="wasabi.frame.basetexture"/>
+
+    <!-- Winamp's title bar streaks (wasabi.titlebar.*): a skin's own, else ours, a plain etched line fading in and out -->
+    <bitmap id="wasabi.titlebar.left.active" file="titlebar/left.active.png"/>
+    <bitmap id="wasabi.titlebar.center.active" file="titlebar/center.active.png"/>
+    <bitmap id="wasabi.titlebar.right.active" file="titlebar/right.active.png"/>
+    <bitmap id="wasabi.titlebar.left.inactive" file="titlebar/left.inactive.png"/>
+    <bitmap id="wasabi.titlebar.center.inactive" file="titlebar/center.inactive.png"/>
+    <bitmap id="wasabi.titlebar.right.inactive" file="titlebar/right.inactive.png"/>
+
+    <!-- Winamp's vertical scrollbar (wasabi.scrollbar.vertical.*: up "left", down "right", thumb "button", track), as in
+         the color themes list: flat, dark, 10 px wide -->
+    <bitmap id="wasabi.scrollbar.vertical.left" file="scrollbar/left.png"/>
+    <bitmap id="wasabi.scrollbar.vertical.right" file="scrollbar/right.png"/>
+    <bitmap id="wasabi.scrollbar.vertical.button" file="scrollbar/button.png"/>
+    <bitmap id="wasabi.scrollbar.vertical.left.hover" file="scrollbar/left.hover.png"/>
+    <bitmap id="wasabi.scrollbar.vertical.right.hover" file="scrollbar/right.hover.png"/>
+    <bitmap id="wasabi.scrollbar.vertical.button.hover" file="scrollbar/button.hover.png"/>
+    <bitmap id="wasabi.scrollbar.vertical.left.pressed" file="scrollbar/left.pressed.png"/>
+    <bitmap id="wasabi.scrollbar.vertical.right.pressed" file="scrollbar/right.pressed.png"/>
+    <bitmap id="wasabi.scrollbar.vertical.button.pressed" file="scrollbar/button.pressed.png"/>
+    <bitmap id="wasabi.scrollbar.vertical.background" file="scrollbar/background.png"/>
+
+    <!-- Thinger (ComponentBucket) icons for foobar2000's windows, 44x34, when the skin has no winamp.thinger.* -->
+    <bitmap id="wsz.thinger.pledit" file="thinger/pledit.png"/>
+    <bitmap id="wsz.thinger.pledit.hilited" file="thinger/pledit.hilited.png"/>
+    <bitmap id="wsz.thinger.pledit.selected" file="thinger/pledit.selected.png"/>
+    <bitmap id="wsz.thinger.library" file="thinger/library.png"/>
+    <bitmap id="wsz.thinger.library.hilited" file="thinger/library.hilited.png"/>
+    <bitmap id="wsz.thinger.library.selected" file="thinger/library.selected.png"/>
+    <bitmap id="wsz.thinger.vis" file="thinger/vis.png"/>
+    <bitmap id="wsz.thinger.vis.hilited" file="thinger/vis.hilited.png"/>
+    <bitmap id="wsz.thinger.vis.selected" file="thinger/vis.selected.png"/>
+  </elements>
+
+  <!-- Winamp's built-in Wasabi:TitleBar, for skins that use it without defining it: the window's name in the title
+       font between two streaks, active and inactive. The engine places them (TitleBar in src/modern/gui.h): the title
+       centred on the window, the streaks up to it and on from it. Object ids as Winamp's, which skin scripts look up. -->
+  <groupdef id="wasabi.titlebar" xuitag="Wasabi:TitleBar" h="11">
+    <group id="wasabi.titlebar.streak.left" x="0" y="0" w="95" h="11"/>
+    <text id="window.titlebar.title" x="100" y="0" w="50" h="11" default=":componentname" font="studio.component.title" inactiveAlpha="128"/>
+    <group id="wasabi.titlebar.streak.right" x="155" y="0" w="-155" relatw="1" h="11"/>
+    <layer id="mousetrap" x="0" y="0" w="0" h="0" relatw="1" relath="1" move="1"/>
+  </groupdef>
+  <!-- the streak left of the title: its right end 2 px short of the title -->
+  <groupdef id="wasabi.titlebar.streak.left">
+    <layer id="titlebar.left.active" x="0" y="1" image="wasabi.titlebar.left.active" inactiveAlpha="0"/>
+    <layer id="titlebar.center.active" x="7" y="1" w="-16" relatw="1" image="wasabi.titlebar.center.active" inactiveAlpha="0"/>
+    <layer id="titlebar.right.active" x="-9" y="1" relatx="1" image="wasabi.titlebar.right.active" inactiveAlpha="0"/>
+    <layer id="titlebar.left.inactive" x="0" y="1" image="wasabi.titlebar.left.inactive" activeAlpha="0"/>
+    <layer id="titlebar.center.inactive" x="7" y="1" w="-16" relatw="1" image="wasabi.titlebar.center.inactive" activeAlpha="0"/>
+    <layer id="titlebar.right.inactive" x="-9" y="1" relatx="1" image="wasabi.titlebar.right.inactive" activeAlpha="0"/>
+  </groupdef>
+  <!-- the streak right of the title: its left end 2 px past the title -->
+  <groupdef id="wasabi.titlebar.streak.right">
+    <layer id="titlebar.left.active" x="2" y="1" image="wasabi.titlebar.left.active" inactiveAlpha="0"/>
+    <layer id="titlebar.center.active" x="9" y="1" w="-16" relatw="1" image="wasabi.titlebar.center.active" inactiveAlpha="0"/>
+    <layer id="titlebar.right.active" x="-7" y="1" relatx="1" image="wasabi.titlebar.right.active" inactiveAlpha="0"/>
+    <layer id="titlebar.left.inactive" x="2" y="1" image="wasabi.titlebar.left.inactive" activeAlpha="0"/>
+    <layer id="titlebar.center.inactive" x="9" y="1" w="-16" relatw="1" image="wasabi.titlebar.center.inactive" activeAlpha="0"/>
+    <layer id="titlebar.right.inactive" x="-7" y="1" relatx="1" image="wasabi.titlebar.right.inactive" activeAlpha="0"/>
+  </groupdef>
+</WinampAbstractionLayer>

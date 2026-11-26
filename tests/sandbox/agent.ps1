@@ -4,7 +4,9 @@
 # client caches directories), but sees a file's new contents at once: so the job is one fixed file, <jobs>\job.json
 # ({"id", "exe", "cmdline", "env"}), rewritten by skintest and run when its id changes; the result is <id>.out /
 # <id>.err, then <id>.exit (written last; new files are seen at once on the host). <jobs>\cancel.txt holding the id
-# kills it. <jobs>\..\agent.alive is rewritten every second while the agent runs (skintest uses the sandbox while
+# kills it, and so does <jobs>\client.beat ceasing to change (skintest rewrites it every second while it waits: a
+# skintest stopped, or killed, stops its job). A kill takes the job's process tree (Winamp, foobar2000 with it).
+# <jobs>\..\agent.alive is rewritten every second while the agent runs (skintest uses the sandbox while
 # it's fresh).
 param([string]$Drive, [string]$Jobs, [string]$WorkArea = '')
 $ErrorActionPreference = 'Continue'
@@ -44,6 +46,7 @@ New-Item -ItemType Directory -Force -Path $Jobs | Out-Null
 $alive = Join-Path (Split-Path $Jobs -Parent) 'agent.alive'
 $jobFile = Join-Path $Jobs 'job.json'
 $cancelFile = Join-Path $Jobs 'cancel.txt'
+$beatFile = Join-Path $Jobs 'client.beat'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 function Read-Shared([string]$p) {  # the file's current contents ('' if none), without locking out its writer
     try {
@@ -78,9 +81,20 @@ while ($true) {
         $proc = [System.Diagnostics.Process]::Start($psi)
         $out = $proc.StandardOutput.ReadToEndAsync()
         $err = $proc.StandardError.ReadToEndAsync()
+        $beat = Read-Shared $beatFile
+        $beatAt = [Diagnostics.Stopwatch]::StartNew()
+        $beatSeen = $beat.StartsWith($j.id)
         while (-not $proc.WaitForExit(200)) {
             if ($tick.ElapsedMilliseconds -ge 1000) { try { [IO.File]::WriteAllText($alive, (Get-Date).ToString('o')) } catch {}; $tick.Restart() }
-            if ((Read-Shared $cancelFile).Trim() -eq $j.id) { $proc.Kill(); break }
+            $b = Read-Shared $beatFile
+            if ($b -ne $beat) { $beat = $b; $beatAt.Restart(); if ($b.StartsWith($j.id)) { $beatSeen = $true } }
+            # stale: 10 s without a change once this job's beat was seen (60 s before: a new file shows up late)
+            $stale = $beatAt.ElapsedMilliseconds -gt $(if ($beatSeen) { 10000 } else { 60000 })
+            if ($stale -or (Read-Shared $cancelFile).Trim() -eq $j.id) {
+                taskkill.exe /T /F /PID $proc.Id 2>&1 | Out-Null
+                if (-not $proc.WaitForExit(5000)) { $proc.Kill() }
+                break
+            }
         }
         $proc.WaitForExit()
         [IO.File]::WriteAllText("$base.out", $out.Result, $utf8)

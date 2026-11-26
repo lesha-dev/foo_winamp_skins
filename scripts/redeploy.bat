@@ -40,6 +40,7 @@ set "DST=%FB2K%\profile\%COMP%\foo_winamp_skins"
 if not exist "%DST%" mkdir "%DST%"
 copy /Y "%SRC%" "%DST%\" >nul || (echo Copy failed. & exit /b 1)
 for %%P in ("%SRC%") do if exist "%%~dpnP.pdb" copy /Y "%%~dpnP.pdb" "%DST%\" >nul
+for %%P in ("%SRC%") do if exist "%%~dpPfoo_winamp_skins-parts.zip" (copy /Y "%%~dpPfoo_winamp_skins-parts.zip" "%DST%\" >nul) else echo warning: no foo_winamp_skins-parts.zip next to the DLL
 echo Copied to %DST%
 
 rem Explicit Normal window style: a desktop shortcut's "Run: Minimized" would otherwise be inherited.

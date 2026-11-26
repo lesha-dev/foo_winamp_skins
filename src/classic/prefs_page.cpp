@@ -362,7 +362,7 @@ private:
                     for (int y = 0; y < shot.height(); ++y)
                         for (int x = 0; x < shot.width(); ++x) t.shot.data()[size_t(y) * shot.width() + x] = shot.pixel(x, y);
                 } else {
-                    render_modern(std::move(skin), t.fallback, t.shot);
+                    render_modern(std::move(skin), t.shot);
                 }
                 trim(t.shot);
             } catch (const std::exception& e) {
@@ -428,10 +428,7 @@ private:
     }
 
     // What the modern engine runs without a player: no tracks, no actions, nothing saved.
-    struct PreviewHost : modern::Host {
-        std::wstring fallback;
-        std::wstring fallback_skin_path() override { return fallback; }
-    };
+    struct PreviewHost : modern::Host {};
 
     static void each_object(modern::Group& g, const std::function<void(modern::GuiObject*)>& f) {
         for (const auto& o : g.children) {
@@ -459,10 +456,9 @@ private:
     // The skin's main window (else its first open one) once its start-up animations are over, on the simulated
     // clock: run in 0.1 s steps until it hasn't changed for 1 s (looping animations aside), 10 s at most.
     // False when it has no window.
-    static bool render_modern(std::unique_ptr<modern::SkinData> skin, const std::wstring& fallback, modern::Surface& out) {
+    static bool render_modern(std::unique_ptr<modern::SkinData> skin, modern::Surface& out) {
         try {
             PreviewHost host;
-            host.fallback = fallback;
             modern::Engine e(host, std::move(skin));
             e.use_simulated_clock();
             e.start();

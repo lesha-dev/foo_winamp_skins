@@ -1,5 +1,5 @@
 #include "modern/skin_data.h"
-#include "modern/thinger_icons.h"
+#include "modern/parts.h"
 
 #include <algorithm>
 #include <cmath>
@@ -205,47 +205,33 @@ void apply_gamma(Bitmap& b, const GammaGroup& g) {
 } // namespace
 
 std::unique_ptr<SkinData> SkinData::load(const std::wstring& path) {
+    std::unique_ptr<SkinData> s = load_archive(path);
+    s->m_system = system();
+    return s;
+}
+
+const SkinData* SkinData::system() {
+    static const std::unique_ptr<SkinData> sys = []() -> std::unique_ptr<SkinData> {
+        const std::wstring path = parts_path();
+        if (path.empty()) return nullptr;
+        try {
+            std::unique_ptr<SkinData> s = load_archive(path);
+            for (auto& [id, f] : s->m_fonts) f.system = true;
+            return s;
+        } catch (const std::exception&) {
+            return nullptr;
+        }
+    }();
+    return sys.get();
+}
+
+const std::vector<uint8_t>* SkinData::font_file(const FontDef& d) const {
+    if (d.system) return m_system ? m_system->file(d.file) : file(d.file);
+    return file(d.file);
+}
+
+std::unique_ptr<SkinData> SkinData::load_archive(const std::wstring& path) {
     std::unique_ptr<SkinData> s(new SkinData());
-    // Winamp loads its own system colors (Plugins/freeform/xml/wasabi/xml/system-colors.xml) before
-    // every skin: the values, under the skin's own definitions.
-    static const struct {
-        const char* id;
-        COLORREF color;
-        const char* gammagroup;
-    } system_colors[] = {
-        {"wasabi.tree.text", RGB(196, 255, 196), "text"},
-        {"wasabi.tree.selected", RGB(0, 0, 128), "text backgrounds"},
-        {"wasabi.tree.hiliteddrop", RGB(0, 64, 128), ""},
-        {"wasabi.list.text", RGB(196, 255, 196), "text"},
-        {"wasabi.list.item.selected", RGB(0, 0, 128), "text backgrounds"},
-        {"wasabi.list.item.focused", RGB(0, 0, 128), "text backgrounds"},
-        {"wasabi.list.column.background", RGB(102, 102, 102), "text backgrounds"},
-        {"wasabi.list.column.text", RGB(255, 255, 255), "text"},
-        {"wasabi.list.item.selected.fg", RGB(255, 255, 255), "text"},
-        {"wasabi.list.column.separator", RGB(128, 128, 128), "backgrounds"},
-        {"wasabi.itemlist.outline.current", RGB(255, 255, 0), ""},
-        {"wasabi.itemlist.outline.focus", RGB(0, 128, 128), ""},
-        {"wasabi.itemlist.selborder", RGB(64, 64, 196), ""},
-        {"wasabi.msgbox.background", RGB(32, 32, 32), "backgrounds"},
-        {"wasabi.textbar.text", RGB(248, 248, 248), "text"},
-        {"wasabi.textbar.background", RGB(32, 32, 32), "text backgrounds"},
-        {"wasabi.button.text", RGB(0, 0, 0), "text"},
-        {"wasabi.button.hilitetext", RGB(0, 240, 0), "text"},
-        {"wasabi.button.dimmedtext", RGB(64, 64, 64), "text"},
-        {"wasabi.popup.text", RGB(0, 0, 0), "text"},
-        {"wasabi.popup.hilitetext", RGB(255, 255, 255), "text"},
-        {"wasabi.popup.dimmedtext", RGB(64, 64, 64), "text"},
-        {"wasabi.component.title.foreground", RGB(255, 255, 255), "text"},
-        {"wasabi.component.title.border", RGB(1, 1, 1), "text backgrounds"},
-        {"wasabi.labelwnd.foreground", RGB(220, 220, 220), "text"},
-        {"wasabi.labelwnd.background", RGB(0, 0, 0), "text backgrounds"},
-        {"wasabi.edit.selection", RGB(127, 127, 127), "text backgrounds"},
-        {"wasabi.edit.text", RGB(196, 255, 196), "text"},
-        {"wasabi.edit.background", RGB(0, 0, 0), "text backgrounds"},
-        {"wasabi.text.color", RGB(255, 255, 255), "text"},
-        {"wasabi.text.color.inverse", RGB(0, 0, 0), "text inverse"},
-    };
-    for (const auto& c : system_colors) s->m_colors[c.id] = ColorDef{c.color, c.gammagroup};
     s->m_archive = Archive::load(path);
     {
         std::wstring n = path;
@@ -545,6 +531,18 @@ void SkinData::read_elements(const XmlNode& elements) {
             if (c.has("allowmapping")) m_gaps.insert("param unknown: truetypefont.allowmapping");
             FontDef d;
             d.file = resolve(c.get("file"), c.dir);
+            // ours (the system skin's fixed-size fonts; FontDef)
+            if (const std::string f = c.get("face"); !f.empty()) {
+                d.face.resize(f.size());
+                d.face.resize(size_t(MultiByteToWideChar(CP_UTF8, 0, f.data(), int(f.size()), d.face.data(), int(d.face.size()))));
+            }
+            d.px = c.get_int("size");
+            d.width = c.get_int("width");
+            if (c.has("antialias")) d.antialias = c.get_int("antialias") ? 1 : 0;
+            d.faux_bold = c.get_int("fauxbold") != 0;
+            d.spacing = c.get_int("spacing");
+            d.cap = c.get_int("capheight");
+            d.uppercase = c.get_int("uppercase") != 0;
             m_fonts[id] = std::move(d);
         } else if (c.tag == "color") {
             if (id.empty()) continue;
@@ -664,110 +662,15 @@ const BitmapDef* SkinData::bitmap_def(const std::string& id) const {
     return it == m_bitmaps.end() ? nullptr : &it->second;
 }
 
-void SkinData::provide_default_font(const std::vector<uint8_t>* text_bmp) {
-    if (font("wasabi.font.default") || !text_bmp) return;
-    Bitmap src = decode_bitmap(text_bmp->data(), text_bmp->size());
-    if (src.w < 155 || src.h < 18) return;
-    // White where the glyphs are, transparent elsewhere: the background is the cells' most common colour.
-    std::map<uint32_t, int> count;
-    for (int y = 0; y < 18; ++y)
-        for (int x = 0; x < 155; ++x) ++count[src.at(x, y) & 0xFFFFFF];
-    const uint32_t bg = std::max_element(count.begin(), count.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
-    Bitmap f;
-    f.w = 155;
-    f.h = 18;
-    f.px.resize(size_t(f.w) * f.h);
-    for (int y = 0; y < 18; ++y)
-        for (int x = 0; x < 155; ++x) f.px[size_t(y) * f.w + x] = (src.at(x, y) & 0xFFFFFF) == bg ? 0 : 0xFFFFFFFFu;
-    const std::string path = "$fallback#default-font";
-    m_generated[path] = std::move(f);
-    BitmapDef b;
-    b.file = path; // a file in Winamp (fonts/default-font.png): the theme's general group, as here
-    m_bitmaps["$fallback.font.default"] = b;
-    FontDef d;
-    d.bitmap = true;
-    d.file = "$fallback.font.default";
-    d.charwidth = 5;
-    d.charheight = 6;
-    m_fonts["wasabi.font.default"] = std::move(d);
-}
-
-void SkinData::provide_title_font(const std::vector<uint8_t>* gen_bmp) {
-    if (font("studio.component.title") || !gen_bmp) return;
-    const std::string path = "$fallback#title-font";
-    Bitmap f;
-    f.w = 310;
-    f.h = 33;
-    f.px.assign(size_t(f.w) * f.h, 0);
-    // gen.bmp's active title letters (as the classic gen windows find them, gen_frame.cpp): A-Z on the 7 px row at
-    // y=88, separated by columns mostly of the colour at x=0. Each goes into its cell (10x11, 7 px advance),
-    // centred, white with its brightness above the letters' background as alpha.
-    const Bitmap g = decode_bitmap(gen_bmp->data(), gen_bmp->size());
-    if (g.w <= 1 || g.h < 95) return;
-    {
-        constexpr int gy = 88, gh = 7;
-        const uint32_t sep = g.at(0, gy) & 0xFFFFFF;
-        auto separator = [&](int x) {
-            int n = 0;
-            for (int y = gy; y < gy + gh; ++y) n += (g.at(x, y) & 0xFFFFFF) == sep;
-            return 2 * n > gh;
-        };
-        struct L { int x, w; };
-        std::vector<L> letters;
-        for (int x = 1; int(letters.size()) < 26 && x < g.w;) {
-            int n = x;
-            while (n < g.w && !separator(n)) ++n;
-            letters.push_back({x, n - x});
-            x = n + 1;
-        }
-        auto lum = [](uint32_t p) { return int((p >> 16) & 0xFF) * 3 + int((p >> 8) & 0xFF) * 6 + int(p & 0xFF); };
-        std::map<uint32_t, int> count;
-        int fg = 0;
-        for (const L& l : letters)
-            for (int y = gy; y < gy + gh; ++y)
-                for (int x = l.x; x < l.x + l.w; ++x) {
-                    ++count[g.at(x, y) & 0xFFFFFF];
-                    fg = std::max(fg, lum(g.at(x, y)));
-                }
-        if (int(letters.size()) != 26 || count.empty()) return;
-        {
-            const uint32_t bg = std::max_element(count.begin(), count.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
-            const int lb = lum(bg);
-            if (fg <= lb) return;
-            for (int i = 0; i < 26; ++i) {
-                const L& l = letters[size_t(i)];
-                const int cx = i * 10, ox = cx + std::max(0, (7 - l.w) / 2);
-                for (int y = 0; y < gh; ++y)
-                    for (int x = 0; x < l.w && ox + x < cx + 10; ++x) {
-                        const int a = std::clamp((lum(g.at(l.x + x, gy + y)) - lb) * 255 / (fg - lb), 0, 255);
-                        f.px[size_t(y + 1) * f.w + ox + x] = uint32_t(a) * 0x01010101u;
-                    }
-            }
-        }
-    }
-    m_generated[path] = std::move(f);
-    BitmapDef b;
-    b.file = path; // a file in Winamp (fonts/titlebar-font.png): the theme's general group
-    m_bitmaps["$fallback.title.font"] = b;
-    FontDef d;
-    d.bitmap = true;
-    d.file = "$fallback.title.font";
-    d.charwidth = 10;
-    d.charheight = 11;
-    d.hspacing = -3;
-    m_fonts["studio.component.title"] = std::move(d);
-}
-
 const Bitmap* SkinData::image(const std::string& path, const std::string& gammagroup) const {
     const std::string key = path + "|" + gammagroup;
     auto it = m_images.find(key);
     if (it != m_images.end()) return it->second.get();
     std::shared_ptr<Bitmap> img;
-    if (path.rfind("$solid#", 0) == 0 || path.rfind("$polygon#", 0) == 0 || path.rfind("$fallback#", 0) == 0) {
+    if (path.rfind("$solid#", 0) == 0 || path.rfind("$polygon#", 0) == 0) {
         Bitmap b;
         if (path[1] == 's') b = solid_image(path);
-        else if (path[1] == 'p') b = polygon_image(path);
-        else if (auto g = m_generated.find(path); g != m_generated.end()) b = g->second;
+        else b = polygon_image(path);
         if (!b.empty()) {
             apply_gamma(b, gamma_for(gammagroup)); // ApplySkinFilters, as for files
             img = std::make_shared<Bitmap>(std::move(b));
@@ -782,13 +685,6 @@ const Bitmap* SkinData::image(const std::string& path, const std::string& gammag
     }
     m_images[key] = img;
     return img.get();
-}
-
-std::vector<std::shared_ptr<Bitmap>> SkinData::fallback_images() const {
-    std::vector<std::shared_ptr<Bitmap>> out;
-    for (const auto& [key, img] : m_images)
-        if (img && key.rfind("$fallback#", 0) == 0) out.push_back(img);
-    return out;
 }
 
 GammaGroup SkinData::gamma_for(const std::string& gammagroup) const {
@@ -858,8 +754,8 @@ BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir
             // ours instead, the same size (a layout sized by its background comes out as in Winamp)
             const std::string key = to_lower(id_or_file);
             if (key == "component.basetexture") return bitmap("wasabi.frame.basetexture");
-            if (key == "wasabi.frame.basetexture" || key == "wasabi.basetexture" || key == "studio.basetexture") return frame_background();
-            return ref;
+            // else the system skin's (Winamp's own art: ours)
+            return m_system ? m_system->bitmap(id_or_file) : ref;
         }
     }
     const Bitmap* img = image(path, gamma);
@@ -878,7 +774,14 @@ BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir
 
 const FontDef* SkinData::font(const std::string& id) const {
     auto it = m_fonts.find(to_lower(id));
-    return it == m_fonts.end() ? nullptr : &it->second;
+    if (it == m_fonts.end()) return m_system ? m_system->font(id) : nullptr; // Winamp's own fonts: the system skin's
+    return &it->second;
+}
+
+const ColorDef* SkinData::color_def(const std::string& key) const {
+    auto it = m_colors.find(key);
+    if (it != m_colors.end()) return &it->second;
+    return m_system ? m_system->color_def(key) : nullptr; // Winamp's own colors: the system skin's
 }
 
 bool SkinData::color(const std::string& id_or_rgb, COLORREF& out) const {
@@ -887,8 +790,8 @@ bool SkinData::color(const std::string& id_or_rgb, COLORREF& out) const {
                                                             {"red", RGB(255, 0, 0)},   {"green", RGB(0, 255, 0)},
                                                             {"blue", RGB(0, 0, 255)},  {"gray", RGB(128, 128, 128)},
                                                             {"grey", RGB(128, 128, 128)}};
-    auto it = m_colors.find(to_lower(id_or_rgb));
-    if (it == m_colors.end()) {
+    const ColorDef* d = color_def(to_lower(id_or_rgb));
+    if (!d) {
         for (const auto& [n, c] : named)
             if (iequals(id_or_rgb, n)) {
                 out = c;
@@ -896,7 +799,7 @@ bool SkinData::color(const std::string& id_or_rgb, COLORREF& out) const {
             }
         return false;
     }
-    out = it->second.color;
+    out = d->color;
     return true;
 }
 
@@ -907,13 +810,13 @@ bool SkinData::themed_color(const std::string& id, COLORREF& out, const std::str
         if (a == m_aliases.end()) break;
         key = a->second;
     }
-    auto it = m_colors.find(key);
+    const ColorDef* d = color_def(key);
     // Winamp always loads its system element aliases: an old name the skin doesn't define gets the system
     // color of the new one (studio.list.column.separator -> wasabi.list.column.separator).
-    if (it == m_colors.end())
-        if (const char* to = system_alias(key)) it = m_colors.find(to);
-    if (it == m_colors.end()) return false;
-    out = filter_color(it->second.color, it->second.gammagroup.empty() ? default_group : it->second.gammagroup);
+    if (!d)
+        if (const char* to = system_alias(key)) d = color_def(to);
+    if (!d) return false;
+    out = filter_color(d->color, d->gammagroup.empty() ? default_group : d->gammagroup);
     return true;
 }
 

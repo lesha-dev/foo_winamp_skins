@@ -414,6 +414,38 @@ void Group::update_rect(const RECT& p) {
     for (auto& c : children) c->update_rect(m_rect);
 }
 
+void TitleBar::update_rect(const RECT& p) {
+    GuiObject::update_rect(p);
+    // titlebar.maki's resizeObjects: the title as wide as its text, centred on the layout; the streaks up to it
+    // and from 1 px past it
+    if (auto* title = dynamic_cast<Text*>(get_object("window.titlebar.title"))) {
+        const int tw = title->auto_width();
+        const Layout* l = layout();
+        const RECT lr = l ? l->rect() : m_rect;
+        const int lx = lr.left + (lr.right - lr.left - tw) / 2 - m_rect.left;
+        auto place = [](GuiObject& o, int x, int w, bool relw) {
+            o.x = x;
+            o.rx = 0;
+            o.w = w;
+            o.rw = relw ? 1 : 0;
+            o.w_set = true;
+        };
+        place(*title, lx, tw, false);
+        if (GuiObject* left = get_object("wasabi.titlebar.streak.left")) place(*left, pad_left, lx - pad_left, false);
+        if (GuiObject* right = get_object("wasabi.titlebar.streak.right")) place(*right, lx + tw + 1, -(lx + tw + 2 + pad_right), true);
+    }
+    for (auto& c : children) c->update_rect(m_rect);
+}
+
+bool TitleBar::apply_param(const std::string& n, const std::string& v) {
+    // titlebar.maki's onSetXuiParam: each one adds to the padding
+    if (n == "padtitleleft") pad_left += parse_int(v);
+    else if (n == "padtitleright") pad_right += parse_int(v);
+    else return Group::apply_param(n, v);
+    if (m_parent && m_parent->alive()) update_rect(m_parent->rect());
+    return true;
+}
+
 void Group::paint_children(Surface& s, int a) {
     for (auto& c : children) {
         // BaseWnd::paintTree paints every visible child whatever its alpha (the widgets' blits draw nothing at
@@ -1385,20 +1417,19 @@ void paint_grid(Surface& s, const RECT& r, const BitmapRef* parts, int a) {
 void default_button_art(const SkinData* skin, Surface& s, const RECT& r, bool down, int a) {
     const int w = r.right - r.left, h = r.bottom - r.top;
     if (w <= 0 || h <= 0) return;
-    // Grey levels through the theme, once each.
-    std::array<uint32_t, 256> lut{};
-    std::array<bool, 256> have{};
-    const int shift = down ? 0x2d : 0;
-    auto grey = [&](int v, int alpha = 255) {
-        v = std::clamp(v - shift, 0, 255);
-        if (!have[v]) {
-            const COLORREF c = skin ? skin->filter_color(RGB(v, v, v), "buttons") : RGB(v, v, v);
-            lut[v] = (uint32_t(GetRValue(c)) << 16) | (uint32_t(GetGValue(c)) << 8) | GetBValue(c);
-            have[v] = true;
-        }
-        const uint32_t c = lut[v];
-        const int aa = alpha * a / 255;
-        return premul(uint8_t(aa), uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c));
+    // Our colors (the system skin's wsz.button[.pressed].*), through the theme's "Buttons" group.
+    const SkinData* src = skin ? skin : SkinData::system();
+    const std::string set = down ? "wsz.button.pressed." : "wsz.button.";
+    auto get = [&](const char* id) {
+        COLORREF c = RGB(0, 0, 0);
+        if (src) src->color(set + id, c);
+        return c;
+    };
+    const COLORREF light = get("light"), shadow = get("shadow"), corner = get("corner");
+    const COLORREF face = get("face"), face_r = get("face.right"), face_b = get("face.bottom");
+    auto fill = [&](COLORREF c, int alpha = 255) {
+        if (skin) c = skin->filter_color(c, "buttons");
+        return premul(uint8_t(alpha * a / 255), GetRValue(c), GetGValue(c), GetBValue(c));
     };
     auto px = [&](int x, int y, uint32_t c) { s.fill(RECT{x, y, x + 1, y + 1}, c); };
     const uint32_t ring = premul(uint8_t(0x59 * a / 255), 0, 0, 0), black = premul(uint8_t(a), 0, 0, 0);
@@ -1411,13 +1442,21 @@ void default_button_art(const SkinData* skin, Surface& s, const RECT& r, bool do
     s.fill(o, black);
     const RECT f{o.left + 1, o.top + 1, o.right - 1, o.bottom - 1}; // bevel and face
     const int fw = f.right - f.left, fh = f.bottom - f.top;
+    // the face: face at its top left, falling to face.right across and face.bottom down
+    auto chan = [&](BYTE (*c)(COLORREF), int x, int y) {
+        return std::clamp(int(c(face)) - (int(c(face)) - int(c(face_r))) * (x - 1) / std::max(fw - 3, 1) -
+                              (int(c(face)) - int(c(face_b))) * (y - 1) / std::max(fh - 3, 1), 0, 255);
+    };
+    auto r_ = [](COLORREF c) { return GetRValue(c); };
+    auto g_ = [](COLORREF c) { return GetGValue(c); };
+    auto b_ = [](COLORREF c) { return GetBValue(c); };
     for (int y = 0; y < fh; ++y)
         for (int x = 0; x < fw; ++x) {
-            int v;
-            if (y == fh - 1 || x == fw - 1) v = (y == 0 || x == 0) && fw > 1 && fh > 1 ? 0x8c : 0x52; // dark bottom / right
-            else if (y == 0 || x == 0) v = 0xc5;                                                      // light top / left
-            else v = 0xb2 - 0x1c * (x - 1) / std::max(fw - 3, 1) - 0x2c * (y - 1) / std::max(fh - 3, 1);
-            px(f.left + x, f.top + y, grey(v));
+            COLORREF c;
+            if (y == fh - 1 || x == fw - 1) c = (y == 0 || x == 0) && fw > 1 && fh > 1 ? corner : shadow; // dark bottom / right
+            else if (y == 0 || x == 0) c = light;                                                          // light top / left
+            else c = RGB(chan(r_, x, y), chan(g_, x, y), chan(b_, x, y));
+            px(f.left + x, f.top + y, fill(c));
         }
 }
 
@@ -1498,7 +1537,8 @@ void Placeholder::paint(Surface& s, int a) {
         Text style(m_engine, cls::Text, nullptr);
         style.font = "Arial";
         style.font_size = 13;
-        style.color = dark ? RGB(130, 185, 255) : RGB(0, 70, 170);
+        style.color = RGB(0, 0, 0);
+        m_engine->skin().color(dark ? "wsz.link.light" : "wsz.link.dark", style.color); // ours, the system skin's
         style.align = "center";
         style.valign = "center";
         m_engine->draw_text(s, RECT{m_rect.left + 4, link.top, m_rect.right - 4, link.bottom}, url, style, a, 0);
@@ -1733,6 +1773,15 @@ void ComponentBucket::refresh_items() {
 BitmapRef ComponentBucket::skin_bitmap(const Host::BucketItem& it, const char* suffix) const {
     if (!m_engine || it.id.empty()) return {};
     return m_engine->skin().bitmap("winamp.thinger." + it.id + suffix);
+}
+
+// Ours: the system skin's wsz.thinger.<id>[.hilited|.selected] (Playlist "pledit", Library "library",
+// Visualization "vis").
+static BitmapRef thinger_icon(const std::string& id, ComponentBucket::IconState st) {
+    const SkinData* sys = SkinData::system();
+    if (!sys || id.empty()) return {};
+    using S = ComponentBucket::IconState;
+    return sys->bitmap("wsz.thinger." + id + (st == S::hover ? ".hilited" : st == S::selected ? ".selected" : ""));
 }
 
 // Ours are tinted by the color theme's "Thinger icons" group, as Winamp tinted its own.
@@ -2277,7 +2326,7 @@ COLORREF EditBox::background() const {
 }
 
 COLORREF EditBox::foreground() const {
-    COLORREF c = RGB(196, 255, 196);
+    COLORREF c = RGB(0, 0, 0); // wasabi.list.text: the skin's, else Winamp's system color
     if (m_engine) m_engine->skin().themed_color("wasabi.list.text", c, "Text");
     return c;
 }

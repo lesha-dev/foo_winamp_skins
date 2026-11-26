@@ -47,6 +47,7 @@ MIT, see [LICENSE](LICENSE). Third-party code keeps its own license:
 | miniz | MIT, see `3rdParty/miniz/LICENSE` | compiled in; its notice must ship with binaries |
 | Columns UI SDK | 0BSD-style, see `3rdParty/columns_ui-sdk/LICENCE` | compiled in |
 | FreeType | FreeType License (FTL), see `3rdParty/freetype/docs/FTL.TXT` | compiled in; its notice ships with binaries |
+| Basic⁴ font by Perru | CC BY 3.0, see `parts/fonts/basic4-license.txt` | converted from OpenType to TrueType outlines (same glyphs); ships in `foo_winamp_skins-parts.zip` with its license and readme |
 
 Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.
 
@@ -62,6 +63,7 @@ Winamp skins remain the property of their authors and are not included here.
 - [foobar2000 SDK](https://www.foobar2000.org/SDK) by Peter Pawlowski.
 - [Columns UI SDK](https://github.com/reupen/columns_ui-sdk) by Reupen Shah: hosting Columns UI panels.
 - [FreeType](https://freetype.org) by David Turner, Robert Wilhelm, Werner Lemberg et al.: drawing skin TrueType fonts as Winamp does.
+- [Basic⁴](https://fontstruct.com/fontstructions/show/1948578) by Perru (CC BY 3.0): the small font modern skins get when they don't bring Winamp's own.
 - Winamp (Nullsoft): its classic skin format and behaviour served as the reference; no Winamp code or assets are included.
 
 Project page: https://github.com/lesha-dev/foo_winamp_skins

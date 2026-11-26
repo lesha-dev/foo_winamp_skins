@@ -57,6 +57,8 @@ mkdir "%PKG%\x64"
 copy /y "%DLL86%" "%PKG%\" >nul || exit /b 1
 copy /y "%DLL64%" "%PKG%\x64\" >nul || exit /b 1
 copy /y "%ROOT%\README.md" "%PKG%\" >nul || exit /b 1
+rem our art and fonts for modern skins (parts\), next to the DLL in the installed component
+tar -c --format zip -f "%PKG%\foo_winamp_skins-parts.zip" -C "%ROOT%\parts" . || exit /b 1
 copy /y "%ROOT%\LICENSE" "%PKG%\LICENSE.txt" >nul || exit /b 1
 copy /y "%ROOT%\3rdParty\miniz\LICENSE" "%PKG%\LICENSE-miniz.txt" >nul || exit /b 1
 copy /y "%ROOT%\3rdParty\freetype\docs\FTL.TXT" "%PKG%\LICENSE-FreeType.txt" >nul || exit /b 1
@@ -64,7 +66,7 @@ rem Windows tar (bsdtar) writes zip entries with "/" separators; Compress-Archiv
 rem PowerShell 5.1 uses "\", so foobar2000 would not see the x64 folder. Files go at the archive root.
 set "COMPONENT=%OUT%\foo_winamp_skins-%VER%.fb2k-component"
 if exist "%COMPONENT%" del /q "%COMPONENT%"
-tar -c --format zip -f "%COMPONENT%" -C "%PKG%" foo_winamp_skins.dll README.md LICENSE.txt LICENSE-miniz.txt LICENSE-FreeType.txt x64 || exit /b 1
+tar -c --format zip -f "%COMPONENT%" -C "%PKG%" foo_winamp_skins.dll foo_winamp_skins-parts.zip README.md LICENSE.txt LICENSE-miniz.txt LICENSE-FreeType.txt x64 || exit /b 1
 rmdir /s /q "%STAGE%"
 echo %COMPONENT%
 exit /b 0

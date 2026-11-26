@@ -119,11 +119,12 @@ std::wstring face_for(Engine& e, Engine::FontCache& fc, const std::string& font,
     def = e.skin().font(font);
     bitmap = def && def->bitmap;
     if (bitmap) return {};
+    if (def && !def->face.empty()) return def->face; // a Windows font (face=: ours)
     auto it = fc.faces.find(to_lower(font));
     if (it != fc.faces.end()) return it->second;
     std::wstring face;
     if (def) {
-        if (const auto* data = e.skin().file(def->file)) {
+        if (const auto* data = e.skin().font_file(*def)) {
             face = ttf_family(*data);
             DWORD n = 0;
             if (HANDLE h = AddFontMemResourceEx(const_cast<uint8_t*>(data->data()), DWORD(data->size()), nullptr, &n))
@@ -146,7 +147,7 @@ int ft_font_for(Engine& e, Engine::FontCache& fc, const std::string& font) {
     if (!fc.ft) fc.ft = std::make_unique<ft::Renderer>();
     int f = -1;
     const FontDef* def = e.skin().font(font);
-    if (def && def->bitmap) {
+    if (def && (def->bitmap || def->px > 0)) { // bitmap, or fixed size (ours): GDI
         fc.ft_fonts[key] = -1;
         return -1;
     }
@@ -173,30 +174,55 @@ ft::Style ft_style(const Text& st) {
     return s;
 }
 
-HFONT get_font(Engine::FontCache& fc, const std::wstring& face, int size, bool bold, bool italic, bool aa) {
-    const std::wstring key = face + L"|" + std::to_wstring(size) + (bold ? L"b" : L"") + (italic ? L"i" : L"") + (aa ? L"a" : L"");
+// The text as the font shows it: in capitals for a font with uppercase=1.
+std::wstring as_font_draws(const std::wstring& t, const FontDef* def) {
+    if (!def || !def->uppercase || t.empty()) return t;
+    std::wstring u = t;
+    CharUpperBuffW(u.data(), DWORD(u.size()));
+    return u;
+}
+
+// size: Wasabi's (fontsize=), or -em in pixels. width: the characters' average width in pixels, 0: the font's own.
+HFONT get_font(Engine::FontCache& fc, const std::wstring& face, int size, bool bold, bool italic, bool aa, int width = 0) {
+    const std::wstring key = face + L"|" + std::to_wstring(size) + L"|" + std::to_wstring(width) + (bold ? L"b" : L"") + (italic ? L"i" : L"") +
+                             (aa ? L"a" : L"");
     auto it = fc.fonts.find(key);
     if (it != fc.fonts.end()) return it->second;
-    const int height = std::max(1, MulDiv(size, 72, 96));
-    HFONT f = CreateFontW(-height, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, italic, FALSE, FALSE, DEFAULT_CHARSET,
+    const int height = size < 0 ? -size : std::max(1, MulDiv(size, 72, 96));
+    HFONT f = CreateFontW(-height, width, 0, 0, bold ? FW_BOLD : FW_NORMAL, italic, FALSE, FALSE, DEFAULT_CHARSET,
                           OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, aa ? ANTIALIASED_QUALITY : NONANTIALIASED_QUALITY,
                           DEFAULT_PITCH | FF_DONTCARE, face.c_str());
     fc.fonts[key] = f;
     return f;
 }
 
+// The GDI font a Text draws with: a fixed-size font (FontDef::px, ours) as defined; else as the Text asks.
+// Tiny bold: hinting gives Windows' bold the same 1 px stems as regular, so the regular font is drawn smeared
+// 1 px to the right instead (faux_bold; how Windows emboldens bitmap fonts).
+HFONT text_font(Engine::FontCache& fc, const std::wstring& face, const FontDef* def, const Text& st, bool& faux_bold) {
+    if (def && def->px > 0) {
+        faux_bold = def->faux_bold;
+        SetTextCharacterExtra(fc.dc, def->spacing);
+        return get_font(fc, face, -def->px, false, false, def->antialias < 0 ? st.antialias : def->antialias != 0, def->width);
+    }
+    SetTextCharacterExtra(fc.dc, 0);
+    faux_bold = st.bold && MulDiv(st.font_size, 72, 96) <= 11;
+    return get_font(fc, face, st.font_size, st.bold && !faux_bold, st.italic, st.antialias);
+}
+
 } // namespace
 
-int Engine::measure_text(const std::wstring& text, const Text& st) {
+int Engine::measure_text(const std::wstring& text_in, const Text& st) {
     if (!m_fonts) m_fonts.reset(new FontCache());
     bool bitmap = false;
     const FontDef* def = nullptr;
     const std::wstring face = face_for(*this, *m_fonts, st.font, bitmap, def);
+    const std::wstring text = as_font_draws(text_in, def);
     if (bitmap) return int(text.size()) * (def->charwidth + def->hspacing);
     if (const int f = ft_font_for(*this, *m_fonts, st.font); f >= 0) return m_fonts->ft->width(f, ft_style(st), text);
     if (!m_fonts->dc) m_fonts->dc = CreateCompatibleDC(nullptr);
-    const bool faux_bold = st.bold && MulDiv(st.font_size, 72, 96) <= 11; // as draw_text
-    HGDIOBJ old = SelectObject(m_fonts->dc, get_font(*m_fonts, face, st.font_size, st.bold && !faux_bold, st.italic, st.antialias));
+    bool faux_bold = false; // as draw_text
+    HGDIOBJ old = SelectObject(m_fonts->dc, text_font(*m_fonts, face, def, st, faux_bold));
     SIZE sz{};
     GetTextExtentPoint32W(m_fonts->dc, text.c_str(), int(text.size()), &sz);
     SelectObject(m_fonts->dc, old);
@@ -209,9 +235,11 @@ int Engine::text_height(const Text& st) {
     const FontDef* def = nullptr;
     const std::wstring face = face_for(*this, *m_fonts, st.font, bitmap, def);
     if (bitmap) return def->charheight;
+    if (def && def->cap > 0) return def->cap + 1; // ours, as a bitmap font's cell
     if (const int f = ft_font_for(*this, *m_fonts, st.font); f >= 0) return m_fonts->ft->height(f, ft_style(st));
     if (!m_fonts->dc) m_fonts->dc = CreateCompatibleDC(nullptr);
-    HGDIOBJ old = SelectObject(m_fonts->dc, get_font(*m_fonts, face, st.font_size, st.bold, st.italic, st.antialias));
+    bool faux_bold = false;
+    HGDIOBJ old = SelectObject(m_fonts->dc, text_font(*m_fonts, face, def, st, faux_bold));
     TEXTMETRICW tm{};
     GetTextMetricsW(m_fonts->dc, &tm);
     SelectObject(m_fonts->dc, old);
@@ -227,12 +255,13 @@ int Engine::ticker_gap(const Text& st) {
     return bitmap ? 3 * (def->charwidth + def->hspacing) : 30;
 }
 
-void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& st, int alpha, int scroll, bool skin_text) {
-    if (text.empty() || r.right <= r.left || r.bottom <= r.top) return;
+void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, const Text& st, int alpha, int scroll, bool skin_text) {
+    if (text_in.empty() || r.right <= r.left || r.bottom <= r.top) return;
     if (!m_fonts) m_fonts.reset(new FontCache());
     bool bitmap = false;
     const FontDef* def = nullptr;
     const std::wstring face = face_for(*this, *m_fonts, st.font, bitmap, def);
+    const std::wstring text = as_font_draws(text_in, def);
     const int tw = measure_text(text, st);
     const int rw = r.right - r.left, rh = r.bottom - r.top;
     // A skin Text wider than its box (Wasabi's Text::getBufferPaintSize): drawn into a buffer of the text's width + 4
@@ -247,6 +276,10 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     else if (st.align == "right") x = r.right - tw;
     else x = r.left;
     x += st.offset_x;
+    if (m_own_font_fill && def && def->system) { // fallback_texture_area: where text in the system skin's fonts shows
+        s.fill(RECT{std::max<LONG>(r.left, x), r.top, std::min<LONG>(r.right, x + tw), r.bottom}, m_own_font_fill);
+        return;
+    }
 
     if (bitmap) {
         // BitmapFont::setFontBitmap: the file in the skin, else file= is a bitmap element
@@ -365,10 +398,8 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
     // TrueType through GDI: render white-on-black coverage, then tint.
     FontCache& fc = *m_fonts;
     if (!fc.dc) fc.dc = CreateCompatibleDC(nullptr);
-    // Tiny bold: hinting gives Windows' bold the same 1 px stems as regular, so draw the regular font
-    // smeared 1 px to the right instead (how Windows emboldens bitmap fonts).
-    const bool faux_bold = st.bold && MulDiv(st.font_size, 72, 96) <= 11;
-    HFONT font = get_font(fc, face, st.font_size, st.bold && !faux_bold, st.italic, st.antialias);
+    bool faux_bold = false;
+    HFONT font = text_font(fc, face, def, st, faux_bold);
     HGDIOBJ oldf = SelectObject(fc.dc, font);
     TEXTMETRICW tm{};
     GetTextMetricsW(fc.dc, &tm);
@@ -438,6 +469,13 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text, cons
         int ty = r.top + st.offset_y;
         if (st.valign != "top") ty += (rh - (th + 2)) / 2;
         y = ty + 1;
+    }
+    if (def && def->cap > 0 && !st.wrap) { // ours: a bitmap font's cell, its capitals at the top (as drawn above)
+        const int cell = def->cap + 1;
+        y = r.top + st.offset_y;
+        if (st.valign == "center" || st.valign.empty()) y += (rh - cell) / 2;
+        else if (st.valign == "bottom") y = r.bottom - cell;
+        y -= tm.tmAscent - def->cap;
     }
     finish(cov, bw, bh, x, y, too_wide);
 }

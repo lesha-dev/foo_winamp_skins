@@ -65,7 +65,6 @@ set_source_files_properties(${FT_SRCS} PROPERTIES
   COMPILE_OPTIONS "-Wno-everything")
 add_library(foo_winamp_skins SHARED ${COMPONENT_SRCS} ${REPO}/src/common/foo_winamp_skins.rc)
 target_include_directories(foo_winamp_skins PRIVATE ${REPO}/src ${REPO}/3rdParty/miniz)
-target_include_directories(foo_winamp_skins PRIVATE $<$<COMPILE_LANGUAGE:RC>:${REPO}>) # res/ files in the .rc
 target_include_directories(foo_winamp_skins SYSTEM PRIVATE ${REPO}/3rdParty ${REPO}/3rdParty/freetype/include)
 target_compile_definitions(foo_winamp_skins PRIVATE MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 set_source_files_properties(${REPO}/3rdParty/miniz/miniz.c ${REPO}/3rdParty/columns_ui-sdk/ui_extension.cpp PROPERTIES COMPILE_OPTIONS "-Wno-everything")
@@ -76,13 +75,21 @@ target_link_libraries(foo_winamp_skins PRIVATE
   ${SDK}/foobar2000/shared/shared-${FB2K_PLATFORM}.lib
   user32 gdi32 shell32 comctl32 comdlg32 ole32 uuid shlwapi winmm msimg32 windowscodecs)
 
+# Our art and fonts for modern skins (parts/), zipped next to the DLL and the harness as the package ships them.
+file(GLOB_RECURSE PARTS_FILES CONFIGURE_DEPENDS RELATIVE ${REPO}/parts ${REPO}/parts/*)
+set(PARTS_ZIP ${CMAKE_BINARY_DIR}/foo_winamp_skins-parts.zip)
+list(TRANSFORM PARTS_FILES PREPEND ${REPO}/parts/ OUTPUT_VARIABLE PARTS_DEPS)
+add_custom_command(OUTPUT ${PARTS_ZIP}
+  COMMAND ${CMAKE_COMMAND} -E rm -f ${PARTS_ZIP}
+  COMMAND ${CMAKE_COMMAND} -E tar cf ${PARTS_ZIP} --format=zip -- ${PARTS_FILES}
+  WORKING_DIRECTORY ${REPO}/parts DEPENDS ${PARTS_DEPS} VERBATIM)
+add_custom_target(parts_zip ALL DEPENDS ${PARTS_ZIP})
+
 # --- development harness for the modern skin engine (not shipped) ---
 file(GLOB MODERN_SRCS ${REPO}/src/modern/*.cpp)
-add_executable(modern_harness ${REPO}/unix/harness/modern_harness.cpp ${MODERN_SRCS} ${REPO}/3rdParty/miniz/miniz.c ${FT_SRCS}
-  ${REPO}/src/modern/thinger_icons.rc)
+add_executable(modern_harness ${REPO}/unix/harness/modern_harness.cpp ${MODERN_SRCS} ${REPO}/3rdParty/miniz/miniz.c ${FT_SRCS})
 target_include_directories(modern_harness PRIVATE ${REPO}/src ${REPO}/3rdParty/miniz)
 target_include_directories(modern_harness SYSTEM PRIVATE ${REPO}/3rdParty/freetype/include)
-target_include_directories(modern_harness PRIVATE $<$<COMPILE_LANGUAGE:RC>:${REPO}>)
 target_compile_definitions(modern_harness PRIVATE MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 set_source_files_properties(${REPO}/3rdParty/miniz/miniz.c TARGET_DIRECTORY modern_harness PROPERTIES COMPILE_OPTIONS "-Wno-everything")
 target_compile_options(modern_harness PRIVATE -W4 -Wno-unused-parameter -Wno-microsoft-include -Wno-unused-command-line-argument)

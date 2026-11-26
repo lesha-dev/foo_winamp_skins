@@ -25,6 +25,17 @@ struct FontDef {
     std::string file; // resolved archive path
     std::string element; // bitmapfont: file= as written (a bitmap element id when no such file)
     int charwidth = 0, charheight = 0, hspacing = 0, vspacing = 0;
+    // Our <truetypefont> attributes (the system skin's, parts/skin.xml), not Wasabi's:
+    bool system = false; // defined by the system skin (a stand-in for one of Winamp's own fonts); file is in it
+    std::wstring face;   // face=: a Windows font by name instead of file=
+    // size=: drawn through GDI at this many pixels (em), whatever the Text asks for; 0: the Text's fontsize
+    int px = 0;
+    int width = 0;        // width=: the characters' average width in pixels (GDI's lfWidth); 0: the font's own
+    int antialias = -1;   // antialias=0/1: smoothing whatever the Text asks for; -1: the Text's
+    bool faux_bold = false; // fauxbold=1: the regular font smeared 1 px to the right (Engine::draw_text's)
+    int spacing = 0;      // spacing=: extra pixels between characters
+    int cap = 0;          // capheight=: its capitals' height: placed as a bitmap font's cell of cap + 1 rows
+    bool uppercase = false; // uppercase=1: lowercase drawn as capitals (as Winamp's capitals-only bitmap fonts)
 };
 
 struct CursorDef {
@@ -107,9 +118,12 @@ public:
     const XmlNode* groupdef_before(const std::string& id, size_t pos) const;
     // The skin's previous groupdef of def's id (Wasabi's GuiTree::getGroupDefAncestor), or null.
     const XmlNode* groupdef_ancestor(const XmlNode& def) const;
-    // The loaded images made from the fallback skin (provide_default_font, provide_title_font: fonts Winamp has
-    // as its own art), for Engine::fallback_texture_area.
-    std::vector<std::shared_ptr<Bitmap>> fallback_images() const;
+    // Our system skin (parts/skin.xml in the repository; parts.h parts_path()), loaded once: what Winamp's own
+    // system skin defines (its colors, fonts, the frame texture) and our own art (wsz.thinger.*), for skins that lack them.
+    // bitmap(), font() and the colors fall back to it; defines_bitmap() and bitmap_def() are the skin's alone. Null without it.
+    static const SkinData* system();
+    // A font's file: from the system skin for its fonts.
+    const std::vector<uint8_t>* font_file(const FontDef& d) const;
     // A node's end in document order (includes expanded): after all its descendants.
     size_t doc_end(const XmlNode& n) const;
     // GuiTree::enumGroupDefOfType: the groupdefs declaring windowtype=<type>, in definition order, each as its
@@ -125,14 +139,6 @@ public:
     const std::vector<GammaSet>& gamma_sets() const { return m_gamma_sets; }
     // Active color theme; empty = the first set.
     void set_gamma_set(const std::string& id);
-    // Winamp's system skin defines the bitmap font wasabi.font.default (fonts/default-font.png: the top 155x18 of
-    // its classic text.bmp, white glyphs on transparent). A skin that doesn't define it gets it from the fallback
-    // classic skin's text.bmp (its raw file); without one, or without its text.bmp, it stays the TrueType default.
-    void provide_default_font(const std::vector<uint8_t>* text_bmp);
-    // Winamp's studio.component.title (its system skin's fonts/titlebar-font.png: 10x11 cells, hspacing -3), when
-    // the skin doesn't define it: the fallback classic skin's gen.bmp title letters (gen_bmp: its raw file), A-Z
-    // only (other characters blank); without one it stays the TrueType default.
-    void provide_title_font(const std::vector<uint8_t>* gen_bmp);
     const std::string& gamma_set() const { return m_gamma; }
 
 private:
@@ -156,6 +162,8 @@ private:
     std::map<std::string, BitmapDef> m_bitmaps;
     std::map<std::string, FontDef> m_fonts;
     std::map<std::string, ColorDef> m_colors;
+    // A color element by lowercase id: the skin's, else the system skin's.
+    const ColorDef* color_def(const std::string& key) const;
     std::map<std::string, CursorDef> m_cursors;
     std::map<std::string, std::string> m_aliases;
     double m_format_version = 0;
@@ -171,7 +179,8 @@ private:
     std::string m_gamma;
     // image cache: path|gammagroup -> decoded (gamma applied)
     mutable std::map<std::string, std::shared_ptr<Bitmap>> m_images;
-    std::map<std::string, Bitmap> m_generated; // "$fallback#..." images (provide_default_font)
+    const SkinData* m_system = nullptr; // system(), for a skin; null in the system skin itself
+    static std::unique_ptr<SkinData> load_archive(const std::wstring& path);
 };
 
 } // namespace wsz::modern

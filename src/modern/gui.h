@@ -3,7 +3,7 @@
 
 #include "modern/host.h"
 #include "modern/maki_classes.h"
-#include "modern/thinger_icons.h"
+#include "modern/skin_data.h"
 #include "modern/surface.h"
 
 #include <array>
@@ -164,8 +164,9 @@ public:
     // Wasabi's drawbackground: background= turns it on, drawbackground= sets it (in attribute order); off,
     // the background still shapes the group (region, hit test) but isn't painted (Group::onPaint).
     bool draw_background = false;
-    // A stand-in for a group of Winamp's own (its built-in wasabi.titlebar: streaks and title in its system skin's
-    // art), drawn empty here (Engine::fallback_texture_area reports its rect for the skin tests).
+    // A stand-in for a group of Winamp's own drawn with our system skin's art instead of Winamp's (its built-in
+    // wasabi.titlebar's streaks; empty without our parts): Engine::fallback_texture_area reports its rect for the
+    // skin tests.
     bool winamp_art_standin = false;
     // What is drawn as the background (and sizes and shapes it): Wasabi's getBaseTexture.
     virtual const BitmapRef& base_texture() const { return background_bmp; }
@@ -209,6 +210,18 @@ private:
     const Bitmap* m_holes_img = nullptr;
     RECT m_holes_src{};
     bool m_holes = false;
+};
+
+// Winamp's built-in Wasabi:TitleBar (group "wasabi.titlebar"), as the system skin defines it (parts/skin.xml): the
+// title text "window.titlebar.title" centred on the layout's width, the streak groups "wasabi.titlebar.streak.left"
+// and ".right" filling the rest on either side (Winamp's titlebar.maki, done here). padtitleleft / padtitleright:
+// space kept free at either end.
+class TitleBar : public Group {
+public:
+    using Group::Group;
+    void update_rect(const RECT& parent) override;
+    bool apply_param(const std::string& name, const std::string& value) override;
+    int pad_left = 0, pad_right = 0;
 };
 
 class Layout : public Group {
@@ -636,12 +649,13 @@ private:
 
 // ComponentBucket (Winamp's Thinger): a scrollable row of buttons for the host's windows. Drawn with the
 // skin's winamp.thinger.* bitmaps when it has them (Winamp took them from its own files), else with our
-// own icons (thinger_icons.h). CB_PREV/CB_NEXT buttons scroll it while held, CB_PREVPAGE/CB_NEXTPAGE by
+// own icons (the system skin's wsz.thinger.*). CB_PREV/CB_NEXT buttons scroll it while held, CB_PREVPAGE/CB_NEXTPAGE by
 // a page.
 // ComponentBucket2: wndtype="buck" (the default) holds Winamp's own items (here the host's); any other type the
 // skin's groupdefs declaring windowtype=<type>, as child groups in a row (GroupWndCreateSvc).
 class ComponentBucket : public Group {
 public:
+    enum class IconState { normal, hover, selected };
     ComponentBucket(Engine* e, Group* parent);
     void paint(Surface& s, int alpha) override;
     void on_init() override;

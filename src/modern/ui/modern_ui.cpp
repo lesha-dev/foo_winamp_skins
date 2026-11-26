@@ -1257,7 +1257,6 @@ private:
     std::wstring get_private(const std::wstring& section, const std::wstring& key, const std::wstring& def) override {
         return m_store.get(skin_key() + section + L"/" + key, def);
     }
-    std::wstring fallback_skin_path() override { return wide(config::fallback_skin_path.get()); }
     void set_private(const std::wstring& section, const std::wstring& key, const std::wstring& value) override {
         m_store.set(skin_key() + section + L"/" + key, value);
     }
@@ -2232,7 +2231,7 @@ private:
 
     // --- playlist scrollbar -------------------------------------------------------------------------
     // The skin's wasabi.scrollbar.vertical.* bitmaps (Wasabi's list scrollbar: arrows, fixed-size thumb,
-    // three-part background); skins without them get a plain drawn bar.
+    // three-part background): the skin's, else the system skin's (ours). Without either nothing is drawn.
 
     static constexpr UINT_PTR sb_poll_timer = 1, sb_repeat_timer = 2;
     enum SbPart { sb_none, sb_up, sb_down, sb_thumb, sb_page_up, sb_page_down };
@@ -2245,10 +2244,18 @@ private:
         BitmapRef bg_top, bg_mid, bg_bot;
     };
 
+    // The skin's art (with the system skin's for what it lacks), else, when that can't make a scrollbar, the system
+    // skin's alone (ours).
     static SbArt sb_art() {
+        if (!g_ui || !g_ui->m_engine) return {};
+        SbArt a = sb_art_from(g_ui->m_engine->skin());
+        if (!a.skinned)
+            if (const SkinData* sys = SkinData::system()) a = sb_art_from(*sys);
+        return a;
+    }
+
+    static SbArt sb_art_from(const SkinData& skin) {
         SbArt a;
-        if (!g_ui || !g_ui->m_engine) return a;
-        SkinData& skin = g_ui->m_engine->skin();
         auto get = [&](const std::string& id) { return skin.bitmap("wasabi.scrollbar.vertical." + id); };
         a.thumb[0] = get("button");
         if (!a.thumb[0]) {
@@ -2258,7 +2265,7 @@ private:
         }
         if (!a.thumb[0]) return a;
         // Art that can't make a scrollbar (a thumb a few pixels wide, arrows wider than it: IPHONE_THEME's 3x3
-        // thumb and 49 px arrows) counts as none: our plain bar instead.
+        // thumb and 49 px arrows) counts as none.
         const BitmapRef up = get("left"), down = get("right");
         const int tw = a.thumb[0].width();
         if (tw < 6 || (up && up.width() > tw) || (down && down.width() > tw)) return SbArt{};
@@ -2344,23 +2351,6 @@ private:
                     if (tt) sf.draw(a.thumb_top[k], RECT{0, thumb.top, cw, thumb.top + tt});
                     sf.draw(a.thumb[k], RECT{0, thumb.top + tt, cw, thumb.bottom - tb});
                     if (tb) sf.draw(a.thumb_bot[k], RECT{0, thumb.bottom - tb, cw, thumb.bottom});
-                }
-            } else {
-                // light rails, dark track; raised thumb with grip lines
-                sf.fill(RECT{0, 0, cw, ch}, themed(200, 200, 212, "scrollbar backgrounds"));
-                sf.fill(RECT{1, 0, cw - 1, ch}, themed(60, 56, 64, "scrollbar backgrounds"));
-                if (g.thumb_h > 2) {
-                    const bool down = e->sb_pressed == sb_thumb;
-                    sf.fill(thumb, themed(24, 24, 24, "scrollbar buttons"));
-                    sf.fill(RECT{0, thumb.top, cw - 1, thumb.bottom - 1}, down ? themed(128, 128, 136, "scrollbar buttons") : themed(255, 255, 255, "scrollbar buttons"));
-                    sf.fill(RECT{1, thumb.top + 1, cw - 1, thumb.bottom - 1}, themed(140, 140, 150, "scrollbar buttons"));
-                    sf.fill(RECT{1, thumb.top + 1, cw - 2, thumb.bottom - 2}, down ? themed(168, 168, 176, "scrollbar buttons") : themed(196, 196, 204, "scrollbar buttons"));
-                    const int mid = (thumb.top + thumb.bottom) / 2;
-                    for (int k = -1; k <= 1; ++k) {
-                        const int y = mid + k * 3 - 1;
-                        sf.fill(RECT{2, y, cw - 3, y + 1}, themed(96, 96, 104, "scrollbar buttons"));
-                        sf.fill(RECT{2, y + 1, cw - 3, y + 2}, themed(255, 255, 255, "scrollbar buttons"));
-                    }
                 }
             }
         }

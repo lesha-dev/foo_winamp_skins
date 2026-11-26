@@ -74,9 +74,9 @@ public:
     // Draws a layout (premultiplied ARGB, layout size).
     void render(Layout& l, Surface& s);
     // For the skin tests: where our stand-ins for Winamp's own art show in the layout: the frame texture
-    // (frame_background, for a skin without wasabi.frame.basetexture) and the fonts made from the fallback skin
-    // (text drawn with them, as its glyph cells), as rectangles (rows of equal runs merged). Rendered with those
-    // images all black and all white (each render then passed to `after`, e.g. what the UI paints over it): the
+    // (the system skin's wasabi.frame.basetexture, for a skin without one) and the system skin's fonts
+    // (text drawn with them, as its box), as rectangles (rows of equal runs merged). Rendered with those
+    // images and texts all black and all white (each render then passed to `after`, e.g. what the UI paints over it): the
     // pixels that differ.
     std::vector<RECT> fallback_texture_area(Layout& l, const std::function<void(Surface&)>& after = {});
     // Draws a groupdef on its own at w x h over opaque black, scripts not run (the skin's about page, skin.about.group).
@@ -245,6 +245,7 @@ public:
 
 private:
     std::unique_ptr<FontCache, FontCacheDeleter> m_fonts;
+    uint32_t m_own_font_fill = 0; // fallback_texture_area: text in our fonts drawn as its box in this colour
 };
 
 } // namespace wsz::modern

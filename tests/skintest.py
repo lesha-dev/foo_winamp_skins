@@ -52,6 +52,7 @@ DIFFS = RUNS / 'diffs'  # [<skin>]_<window>_<src>_<dst>.png: current | reference
 
 IS_WIN = os.name == 'nt'
 GATES = ('golden', 'winamp', 'batch', 'fb2k')
+PARTS_ZIP = 'foo_winamp_skins-parts.zip'
 ARCHS = {'x64': ('foobar2000_x64', 'user-components-x64', 'x64'), 'x86': ('foobar2000_x32', 'user-components', 'Win32')}
 # foobar2000's core setting for the selected user interface (a GUID blob)
 FB2K_UI_VAR = 'cfg_var.094A28DA-C6E8-4392-BAF1-AD0F29E5B303'
@@ -143,11 +144,48 @@ def build(target, build_dir=BUILD):
 _fresh = set()
 
 
+def parts_differ(z):
+    """What differs between the parts zip z and parts/ (by name and CRC, so added, removed, renamed and edited files
+    all count, whatever their times); '' when they match."""
+    import zipfile
+    import zlib
+    if not z.exists():
+        return 'missing'
+    want = {f.relative_to(REPO / 'parts').as_posix(): zlib.crc32(f.read_bytes())
+            for f in (REPO / 'parts').rglob('*') if f.is_file()}
+    try:
+        with zipfile.ZipFile(z) as zf:
+            have = {i.filename: i.CRC for i in zf.infolist() if not i.is_dir()}
+    except zipfile.BadZipFile:
+        return 'not a zip'
+    diff = sorted(n for n in want.keys() | have.keys() if want.get(n) != have.get(n))
+    return ', '.join(diff[:5]) + (f' (+{len(diff) - 5})' if len(diff) > 5 else '')
+
+
+def ensure_parts(build_dir):
+    """The parts zip next to a build's DLL and harness (unix/CMakeLists.txt parts_zip) rebuilt when it doesn't hold
+    what parts/ does; the C++ freshness checks don't see those files."""
+    z = build_dir / PARTS_ZIP
+    diff = parts_differ(z)
+    if not diff:
+        return
+    if IS_WIN or not (build_dir / 'build.ninja').exists():
+        raise SetupError(f'{z} differs from parts/ ({diff}): rebuild it')
+    z.unlink(missing_ok=True)  # ninja goes by times: a file restored with an old time wouldn't rebuild it
+    build('parts_zip', build_dir)
+    diff = parts_differ(z)
+    if diff:
+        raise SetupError(f'{z} still differs from parts/ after building parts_zip ({diff})')
+    print(f'{PARTS_ZIP}: rebuilt in {build_dir.name}', file=sys.stderr)
+
+
 def tool(name):
     exe = BUILD / (name + '.exe')
     if name not in _fresh:
         if not exe.exists() or exe.stat().st_mtime < newest_source(TOOL_SOURCES[name], skip=('ui',)):
             build(name)
+        if name == 'modern_harness':
+            ensure_parts(BUILD)
         _fresh.add(name)
     return exe
 
@@ -178,24 +216,54 @@ def run_in_sandbox(name, exe, args, timeout, env):
         print(f'{name}: running in Windows Sandbox', file=sys.stderr)
     jobs = SANDBOX / 'jobs'
     jobs.mkdir(parents=True, exist_ok=True)
+    for f in jobs.iterdir():  # results of jobs whose skintest was stopped
+        if f.suffix in ('.out', '.err', '.exit') and time.time() - f.stat().st_mtime > 600:
+            f.unlink(missing_ok=True)
     jid = f'{os.getpid()}-{time.time_ns()}'
     base = jobs / jid
+    # the heartbeat: rewritten while this process waits; the agent kills the job (with its children) once it stops
+    # changing, so stopping skintest stops the capture too. Written first: a new file is seen late in the sandbox.
+    beat = jobs / 'client.beat'
+    n = [0]
+
+    def heartbeat():
+        n[0] += 1
+        try:
+            beat.write_text(f'{jid} {n[0]}')
+        except OSError:
+            pass
+    heartbeat()
     # one fixed job file, rewritten (the sandbox sees new files late, new contents at once: agent.ps1)
     (jobs / 'job.json').write_text(json.dumps({'id': jid, 'exe': exe if isinstance(exe, str) else winpath(exe),
                                                'cmdline': subprocess.list2cmdline([str(a) for a in args]), 'env': env or {}}), encoding='utf-8')
     end = time.time() + timeout
     ext = base.with_suffix('.exit')
-    while not ext.exists():
-        if time.time() > end:
-            (jobs / 'cancel.txt').write_text(jid)
-            for _ in range(150):
-                if ext.exists():
-                    break
-                time.sleep(0.1)
-            return None
-        if not (SANDBOX / 'agent.alive').exists() or time.time() - (SANDBOX / 'agent.alive').stat().st_mtime > 30:
-            raise SetupError(f'{name}: the sandbox agent stopped (closed sandbox?)')
-        time.sleep(0.2)
+
+    def cancel():
+        (jobs / 'cancel.txt').write_text(jid)
+        for _ in range(150):
+            if ext.exists():
+                break
+            time.sleep(0.1)
+        time.sleep(0.1)
+        for suf in ('.out', '.err', '.exit'):
+            base.with_suffix(suf).unlink(missing_ok=True)
+    last = 0.0
+    try:
+        while not ext.exists():
+            if time.time() > end:
+                cancel()
+                return None
+            if not (SANDBOX / 'agent.alive').exists() or time.time() - (SANDBOX / 'agent.alive').stat().st_mtime > 30:
+                raise SetupError(f'{name}: the sandbox agent stopped (closed sandbox?)')
+            if time.time() - last >= 1:
+                heartbeat()
+                last = time.time()
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        print(f'{name}: stopping the sandbox job', file=sys.stderr)
+        cancel()
+        raise
     time.sleep(0.1)
     read = lambda suf: base.with_suffix(suf).read_text(encoding='utf-8', errors='replace') if base.with_suffix(suf).exists() else ''
     r = subprocess.CompletedProcess([name] + list(args), int(read('.exit').strip() or -1), read('.out'), read('.err'))
@@ -208,8 +276,6 @@ def run_tool(name, args, timeout, env=None):
     if name in SANDBOX_TOOLS and sandbox_on():
         return run_in_sandbox(name, tool(name), args, timeout, env)
     cmd = [str(tool(name))] + [str(a) for a in args]
-    if name == 'modern_harness' and FALLBACK_SKIN.exists():  # as the foobar2000 profiles (no_saved_skin)
-        env = dict(env or {}, WSZ_FALLBACK_SKIN=winpath(FALLBACK_SKIN))
     e = dict(os.environ)
     if env:
         e.update(env)
@@ -818,6 +884,7 @@ def newest_dll(arch):
         try:
             with zipfile.ZipFile(pkg) as z:
                 (out / 'foo_winamp_skins.dll').write_bytes(z.read(name))
+                (out / PARTS_ZIP).write_bytes(z.read(PARTS_ZIP))
         except (OSError, KeyError, zipfile.BadZipFile) as e:
             raise SetupError(f'SKINTEST_COMPONENT {pkg}: no {name} ({e})')
         return out / 'foo_winamp_skins.dll'
@@ -960,6 +1027,12 @@ def fb2k_capture(m, skins, arch, out, clear=True):
         pdb = dll.with_suffix('.pdb')
         if pdb.exists():
             shutil.copy2(pdb, d / pdb.name)
+        parts = dll.parent / PARTS_ZIP  # our system skin for modern skins, built next to the DLL
+        if not os.environ.get('SKINTEST_COMPONENT'):
+            ensure_parts(dll.parent)
+        if not parts.exists():
+            raise SetupError(f'no {PARTS_ZIP} next to {dll}: build it')
+        shutil.copy2(parts, d / PARTS_ZIP)
         no_saved_skin(t)
     # foo_skintest (unix/harness/foo_skintest.cpp): sets up the tracks state
     helper = REPO / 'unix' / f'build-{arch}' / 'foo_skintest.dll'
@@ -1418,7 +1491,19 @@ def winamp_ini():
 
 def cmd_sandbox(args):
     """Writes skintest/sandbox/skintest.wsb: Windows Sandbox with the workspace mapped (and subst'ed to its own
-    drive letter, so paths stay the same) and the agent started at logon. Open it on Windows to start the sandbox."""
+    drive letter, so paths stay the same) and the agent started at logon. Open it on Windows to start the sandbox.
+    --stop: kills the job running there instead."""
+    if args.stop:
+        try:
+            jid = json.loads((SANDBOX / 'jobs' / 'job.json').read_text(encoding='utf-8'))['id']
+        except (OSError, ValueError, KeyError):
+            raise SetupError('no sandbox job')
+        if (SANDBOX / 'jobs' / f'{jid}.exit').exists():
+            print(f'job {jid} already finished')
+            return 0
+        (SANDBOX / 'jobs' / 'cancel.txt').write_text(jid)
+        print(f'job {jid}: cancel sent')
+        return 0
     ws = winpath(WS)
     if len(ws) < 3 or ws[1:3] != ':\\':
         raise SetupError(f'the workspace must be on a drive letter for the sandbox: {ws}')
@@ -1566,6 +1651,7 @@ def main():
     p.add_argument('--wait', type=float, default=1, help="seconds after the start where the plan has no measure (#settle)")
     p = sub.add_parser('sandbox', help='write the Windows Sandbox config that runs the capture tools off this desktop')
     p.add_argument('--memory', type=int, default=4096, help='MB')
+    p.add_argument('--stop', action='store_true', help='kill the job running in the sandbox (and the programs it started)')
     p.add_argument('--workarea', help='l,t,r,b: the sandbox without its taskbar, with this work area (e.g. another desktop\'s)')
     p = sub.add_parser('accept', help="make the last run's results the expected ones")
     p.add_argument('skins', nargs='*')

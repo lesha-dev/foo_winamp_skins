@@ -1,0 +1,13 @@
+foo_winamp_skins parts: our system skin. What Winamp's own system skin gives every modern skin (its colors, fonts, the
+frame texture) and our own art, for skins that don't define them; skin.xml declares each one and its settings.
+Shipped next to the component as foo_winamp_skins-parts.zip.
+
+skin.xml   the definitions: Winamp's system colors (<color>), fonts, bitmaps, the built-in title bar (our <truetypefont> attributes are explained there)
+thinger/   Thinger (ComponentBucket) icons, 44x34: <id>.png, <id>.hilited.png, <id>.selected.png
+titlebar/  {left,center,right}.{active,inactive}.png: title bar streaks (wasabi.titlebar.*), 7x9 caps and a 1x9 tile
+scrollbar/ vertical scrollbar (wasabi.scrollbar.vertical.*): left/right (up/down buttons, 10x10), button (thumb, 10x24),
+           each also .hover and .pressed; background (track, 10x1)
+frame/     background.png: the frame texture (16x512 gray gradient) for skins without wasabi.frame.basetexture
+fonts/     basic4.ttf: "Basic⁴" by Perru (https://fontstruct.com/fontstructions/show/1948578), CC BY 3.0
+           (basic4-license.txt, basic4-readme.txt); converted from the original basic4.otf to TrueType outlines (same
+           shapes): Winamp's small font (wasabi.font.default)

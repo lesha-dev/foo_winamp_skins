@@ -128,7 +128,10 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
 }
 
 const XmlNode* Engine::groupdef(const std::string& id) const {
-    return m_groupdef_limit == SIZE_MAX ? m_skin->groupdef(id) : m_skin->groupdef_before(id, m_groupdef_limit);
+    const XmlNode* d = m_groupdef_limit == SIZE_MAX ? m_skin->groupdef(id) : m_skin->groupdef_before(id, m_groupdef_limit);
+    if (!d)
+        if (const SkinData* sys = SkinData::system()) d = sys->groupdef(id); // Winamp's own groups: the system skin's
+    return d;
 }
 
 Ref<Container> Engine::build_container(const XmlNode& cn) {
@@ -215,19 +218,19 @@ const XmlNode& Engine::generic_container(bool status) {
     } else {
         // No frame in the skin (Winamp would use its own system frame art, which isn't ours to copy):
         // our drawn frame - dark body, 1 px border, title bar with the window's name (drags the window),
-        // close button and a resize grip; the element inside.
+        // close button and a resize grip; the element inside. Its colors: the system skin's wsz.frame.*.
         auto add = [&](const char* tag, std::initializer_list<std::pair<const char*, const char*>> attrs) {
             layout->children.push_back(node(tag, attrs));
         };
-        add("rect", {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"}, {"filled", "1"}, {"color", "53,53,53"}});
-        add("rect", {{"x", "1"}, {"y", "1"}, {"w", "-2"}, {"h", "14"}, {"relatw", "1"}, {"filled", "1"}, {"color", "32,32,32"}});
-        add("rect", {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"}, {"color", "102,102,102"}});
+        add("rect", {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"}, {"filled", "1"}, {"color", "wsz.frame.background"}});
+        add("rect", {{"x", "1"}, {"y", "1"}, {"w", "-2"}, {"h", "14"}, {"relatw", "1"}, {"filled", "1"}, {"color", "wsz.frame.titlebar"}});
+        add("rect", {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"}, {"color", "wsz.frame.border"}});
         add("layer", {{"id", "mousetrap"}, {"x", "0"}, {"y", "0"}, {"w", "-16"}, {"h", "16"}, {"relatw", "1"}, {"move", "1"}});
         add("text", {{"id", "window.titlebar.title"}, {"x", "6"}, {"y", "1"}, {"w", "-26"}, {"h", "14"}, {"relatw", "1"}, {"default", ":componentname"},
-                     {"font", "Tahoma"}, {"fontsize", "13"}, {"color", "255,255,255"}, {"valign", "center"}, {"ghost", "1"}});
+                     {"font", "Tahoma"}, {"fontsize", "13"}, {"color", "wsz.frame.title"}, {"valign", "center"}, {"ghost", "1"}});
         add("button", {{"id", "close"}, {"x", "-16"}, {"y", "1"}, {"w", "15"}, {"h", "14"}, {"relatx", "1"}, {"action", "CLOSE"}, {"tooltip", "Close"}});
         add("text", {{"x", "-16"}, {"y", "1"}, {"w", "15"}, {"h", "14"}, {"relatx", "1"}, {"default", "x"}, {"font", "Tahoma"}, {"fontsize", "13"},
-                     {"color", "220,220,220"}, {"align", "center"}, {"valign", "center"}, {"ghost", "1"}});
+                     {"color", "wsz.frame.close"}, {"align", "center"}, {"valign", "center"}, {"ghost", "1"}});
         holder->attrs = {{"x", "4"}, {"y", "17"}, {"w", "-8"}, {"h", status ? "-35" : "-21"}, {"relatw", "1"}, {"relath", "1"}, {"hold", "@ALL@"}};
         layout->children.push_back(std::move(holder));
         // With a status bar, as Winamp's own frame (standardframe.xml: 4,-17 w -23 h 15): it holds the playlist's
@@ -240,7 +243,7 @@ const XmlNode& Engine::generic_container(bool status) {
             const std::string s = xy;
             const std::string x = s.substr(0, s.find(',')), y = s.substr(s.find(',') + 1);
             layout->children.push_back(node("rect", {{"x", x.c_str()}, {"y", y.c_str()}, {"w", "2"}, {"h", "2"}, {"relatx", "1"}, {"relaty", "1"},
-                                                     {"filled", "1"}, {"color", "160,160,160"}}));
+                                                     {"filled", "1"}, {"color", "wsz.frame.grip"}}));
         }
         add("layer", {{"id", "resizer"}, {"x", "-12"}, {"y", "-12"}, {"w", "12"}, {"h", "12"}, {"relatx", "1"}, {"relaty", "1"}, {"resize", "bottomright"}});
     }
@@ -295,20 +298,6 @@ void Engine::start() {
     if (m_started) return;
     m_started = true;
     for (const auto& g : m_skin->gaps()) m_param_gaps.insert(g); // definitions we don't apply
-    // Winamp's own fonts from the fallback classic skin: wasabi.font.default from its text.bmp, the A-Z of
-    // studio.component.title from its gen.bmp (SkinData::provide_default_font / provide_title_font).
-    std::unique_ptr<Archive> fallback;
-    if (const std::wstring fb = m_host.fallback_skin_path(); !fb.empty()) {
-        for (const char* root : {"main.bmp", "text.bmp", "gen.bmp"}) { // a classic skin may lack main.bmp
-            try {
-                fallback = Archive::load(fb, root);
-                break;
-            } catch (const std::exception&) {
-            }
-        }
-    }
-    m_skin->provide_default_font(fallback ? fallback->find("text.bmp") : nullptr);
-    m_skin->provide_title_font(fallback ? fallback->find("gen.bmp") : nullptr);
     // The color theme chosen for this skin last time.
     const std::wstring theme = m_host.get_private(L"foo_winamp_skins", L"colortheme:" + m_skin->file_name(), L"");
     for (const auto& s : m_skin->gamma_sets())
@@ -907,35 +896,50 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
             // Winamp's system skin art, ours instead
             if (m_skin->defines_bitmap("wasabi.frame.basetexture")) {
                 g.set_param("background", "wasabi.frame.basetexture");
-            } else if (BitmapRef own = frame_background()) {
+            } else if (BitmapRef own = m_skin->bitmap("wasabi.frame.basetexture")) { // the system skin's
                 g.background_bmp = own;
                 g.draw_background = true;
             }
         }
     };
-    // Winamp's own TitleBar group draws its title streaks from Winamp's system skin (not ours to
-    // reproduce); keep it transparent, but with its full-size "mousetrap" layer, which frame scripts
-    // look up (e.g. for shade="...") and which drags the window.
-    auto titlebar_mousetrap = [this](Group& g) {
-        g.winamp_art_standin = true;
-        Ref<Layer> trap(new Layer(this, cls::Layer, &g));
+    // Winamp's own TitleBar group (wasabi.titlebar, Wasabi:TitleBar) when the skin has none: the system skin's
+    // (parts/skin.xml), laid out as Winamp's script does (TitleBar). Its streaks are the skin's wasabi.titlebar.*
+    // bitmaps, else ours: then marked a stand-in (masked in comparisons with Winamp). Without our parts: an empty
+    // group with the full-size "mousetrap" layer, which frame scripts look up (e.g. for shade="...") and which drags
+    // the window.
+    auto own_titlebar = [this, parent, &groupdef_attrs](const XmlNode*& def) -> Ref<Group> {
+        const SkinData* sys = SkinData::system();
+        def = sys ? sys->groupdef("wasabi.titlebar") : nullptr;
+        Ref<Group> g(new TitleBar(this, cls::Group, parent));
+        if (def) {
+            g->groupdef_id = "wasabi.titlebar";
+            groupdef_attrs(*g, *def);
+            g->winamp_art_standin = !m_skin->defines_bitmap("wasabi.titlebar.center.active");
+            return g;
+        }
+        g->winamp_art_standin = true;
+        Ref<Layer> trap(new Layer(this, cls::Layer, g.get()));
         trap->tag = "layer";
         trap->id = "mousetrap";
         for (const auto& [k, v] : std::initializer_list<std::pair<const char*, const char*>>{
                  {"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"}, {"move", "1"}})
             trap->set_param(k, v);
-        g.children.push_back(trap);
+        g->children.push_back(trap);
+        return g;
     };
     if (tag == "group") {
-        Ref<Group> g(new Group(this, cls::Group, parent));
         content = groupdef(n.get("id"));
-        if (content) {
-            g->groupdef_id = to_lower(n.get("id"));
-            groupdef_attrs(*g, *content);
-        } else if (iequals(n.get("id"), "wasabi.titlebar")) {
-            titlebar_mousetrap(*g);
+        const SkinData* sys = SkinData::system();
+        if (iequals(n.get("id"), "wasabi.titlebar") && (!content || (sys && content == sys->groupdef("wasabi.titlebar")))) {
+            o = own_titlebar(content);
+        } else {
+            Ref<Group> g(new Group(this, cls::Group, parent));
+            if (content) {
+                g->groupdef_id = to_lower(n.get("id"));
+                groupdef_attrs(*g, *content);
+            }
+            o = g;
         }
-        o = g;
     } else if (!xui_group.empty()) {
         Ref<Group> g(new Group(this, cls::Group, parent));
         content = groupdef(xui_group);
@@ -944,9 +948,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         for (const auto& [k, v] : n.attrs) g->xui_params[k] = v;
         o = g;
     } else if (tag == "wasabi:titlebar") {
-        Ref<Group> g(new Group(this, cls::Group, parent));
-        titlebar_mousetrap(*g);
-        o = g;
+        o = own_titlebar(content);
     } else if (tag == "layer") {
         o = new Layer(this, cls::Layer, parent);
     } else if (tag == "animatedlayer") {
@@ -1241,9 +1243,8 @@ std::vector<RECT> Engine::fallback_texture_area(Layout& l, const std::function<v
     std::vector<RECT> out;
     // ours, shared by every use: put back below
     std::vector<std::vector<uint32_t>*> imgs;
-    if (const BitmapRef fb = frame_background(); fb.img) imgs.push_back(&const_cast<Bitmap&>(*fb.img).px);
-    const auto fonts = m_skin->fallback_images();
-    for (const auto& f : fonts) imgs.push_back(&f->px);
+    if (const SkinData* sys = SkinData::system())
+        if (const BitmapRef fb = sys->bitmap("wasabi.frame.basetexture"); fb.img) imgs.push_back(&const_cast<Bitmap&>(*fb.img).px);
     // the stand-ins for Winamp's own groups, whole (their art isn't drawn at all)
     std::function<void(Group&)> standins = [&](Group& g) {
         for (const auto& c : g.children) {
@@ -1256,15 +1257,18 @@ std::vector<RECT> Engine::fallback_texture_area(Layout& l, const std::function<v
         }
     };
     standins(l);
-    if (imgs.empty()) return out;
+    if (imgs.empty() && !SkinData::system()) return out;
     std::vector<std::vector<uint32_t>> saved;
     for (auto* p : imgs) saved.push_back(*p);
     Surface a, b;
     for (auto* p : imgs) std::fill(p->begin(), p->end(), 0xFF000000u);
+    m_own_font_fill = 0xFF000000u;
     render(l, a);
     if (after) after(a);
     for (auto* p : imgs) std::fill(p->begin(), p->end(), 0xFFFFFFFFu);
+    m_own_font_fill = 0xFFFFFFFFu;
     render(l, b);
+    m_own_font_fill = 0;
     if (after) after(b);
     for (size_t i = 0; i < imgs.size(); ++i) *imgs[i] = std::move(saved[i]);
     if (a.width() != b.width() || a.height() != b.height()) return out;

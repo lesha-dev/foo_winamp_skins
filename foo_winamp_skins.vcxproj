@@ -63,9 +63,12 @@
     </Link>
     <PostBuildEvent>
       <Message>Deploying to portable foobar2000 (if present)...</Message>
-      <Command>if exist "$(Fb2kDir)foobar2000.exe" (
+      <Command>if exist "$(OutDir)foo_winamp_skins-parts.zip" del /q "$(OutDir)foo_winamp_skins-parts.zip"
+tar -c --format zip -f "$(OutDir)foo_winamp_skins-parts.zip" -C "$(MSBuildProjectDirectory)\parts" . || exit /b 1
+if exist "$(Fb2kDir)foobar2000.exe" (
   if not exist "$(Fb2kUserComponents)" mkdir "$(Fb2kUserComponents)"
   copy /Y "$(TargetPath)" "$(Fb2kUserComponents)" || echo warning: deploy failed, is foobar2000 running?
+  copy /Y "$(OutDir)foo_winamp_skins-parts.zip" "$(Fb2kUserComponents)" &gt;nul
   if exist "$(OutDir)$(TargetName).pdb" copy /Y "$(OutDir)$(TargetName).pdb" "$(Fb2kUserComponents)" &gt;nul
 )
 exit /b 0</Command>
@@ -121,7 +124,7 @@ exit /b 0</Command>
     <ClInclude Include="src\classic\gen_frame.h" />
     <ClInclude Include="src\classic\visualizer.h" />
     <ClInclude Include="src\modern\archive.h" />
-    <ClInclude Include="src\modern\thinger_icons.h" />
+    <ClInclude Include="src\modern\parts.h" />
     <ClInclude Include="src\common\prefs_simple.h" />
     <ClInclude Include="src\common\ui_host.h" />
     <ClInclude Include="src\modern\ui\modern_ui.h" />
@@ -186,7 +189,7 @@ exit /b 0</Command>
     <ClCompile Include="src\modern\surface.cpp" />
     <ClCompile Include="src\modern\freetype_text.cpp" />
     <ClCompile Include="src\modern\text.cpp" />
-    <ClCompile Include="src\modern\thinger_icons.cpp" />
+    <ClCompile Include="src\modern\parts.cpp" />
     <ClCompile Include="src\modern\ui\prefs_modern.cpp" />
     <ClCompile Include="src\modern\xml.cpp" />
     <ClCompile Include="src\modern\ui\modern_ui.cpp" />
