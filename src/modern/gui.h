@@ -292,6 +292,9 @@ public:
     bool default_visible = true;
     int default_x = -1, default_y = -1;
     bool dynamic = false;
+    // The skin's Video window (id video/vid, or the video component): never shown, foobar2000 plays no video (its
+    // toggles open the Video element chosen in prefs Modern > Default windows instead).
+    bool video = false;
     std::vector<Ref<Layout>> layouts;
     Layout* current = nullptr;
     std::wstring script_id() const override { return widen(id); }
@@ -349,6 +352,8 @@ protected:
 
 // Button actions the engine and the UI handle (keep in step with ModernUI::action and Button's own).
 bool is_supported_button_action(const std::string& lower_action);
+// Actions of declined features, not reported: MB_* (the embedded web browser), VID_* (video: foobar2000 plays none).
+bool declined_action(const std::string& lower_action);
 class SkinData;
 // Nine parts (top-left .. bottom-right) over r as Wasabi's grid: corners as they are, edges and middle tiled.
 void paint_grid(Surface& s, const RECT& r, const BitmapRef* parts, int a);

@@ -6,7 +6,6 @@
 - support api in current pack
 - test: screenshot all appearing/switching panels and modes
 - add all fully supported skins - make them zero in tests
-- decide on Apil Video
 - take next skin with lowest unsupported index
 
 ## Next

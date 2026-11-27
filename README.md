@@ -27,11 +27,10 @@ Now you can finally kick a llama's ass in foobar2000!
 ## Not supported by decision
 
 - **EQ Auto mode.** The AUTO button only switches on and off; no per-track EQ presets are saved or loaded.
-- **Crossfading** (modern skins). foobar2000 has no crossfade between tracks: crossfade buttons stay off and
-  crossfade time sliders don't move.
-- **Switching skins from a skin's scripts** (modern skins). The skin is chosen in Preferences only.
-- **Embedded web pages** (modern skins). A skin's browser panel shows the page's address as a link that opens
-  in your default browser.
+- **Crossfading.** foobar2000 has no crossfade between tracks: crossfade buttons stay off and crossfade time sliders don't move.
+- **Embedded web pages.** A skin's browser panel shows the page's address as a link that opens in your default browser.
+- **Video.** foobar2000 plays no video: a skin's Video window is never shown, and its video buttons and options do nothing.
+- **Winamp's Media Library and AVS.** Their windows show the foobar2000 UI element you choose in *Preferences → Display → Winamp Skins → Modern → Default windows*.
 
 ## Building
 

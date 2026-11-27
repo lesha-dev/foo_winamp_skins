@@ -1807,7 +1807,7 @@ private:
         Container* c = find_toggle_target(p);
         if (alias == "library" || alias == "vis" || alias == "video") {
             // no window of the skin's: the element chosen in Options in a generic window
-            if (!c || element_of(c) != pfc::guid_null) {
+            if (!c || element_of(c) != pfc::guid_null || c->video) {
                 bucket_click(alias);
                 return;
             }
@@ -2151,7 +2151,7 @@ private:
         std::vector<std::string> windows;
         if (m_engine)
             for (const auto& c : m_engine->containers()) {
-                if (c.get() == eq_c || c.get() == pl_c || iequals(c->id, "main") || c->dynamic || c->layouts.empty() ||
+                if (c.get() == eq_c || c.get() == pl_c || iequals(c->id, "main") || c->dynamic || c->video || c->layouts.empty() ||
                     c->id.rfind(element_prefix, 0) == 0 || windows.size() > id_window_last - id_window_first)
                     continue;
                 std::wstring label = c->name.empty() || c->name[0] == L':' ? widen(c->id) : c->name;

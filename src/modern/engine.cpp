@@ -161,6 +161,7 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
     // The player window ("main") is always shown, like Winamp.
     // Dynamic containers are templates opened on demand.
     c->dynamic = parse_bool(cn.get("dynamic", "0"));
+    c->video = window_alias(c->id) == "video" || window_alias(cn.get("component")) == "video";
     c->default_visible = iequals(c->id, "main") || (!c->dynamic && parse_bool(cn.get("default_visible", "1"), true));
     // its layouts, and those of containers nested in it (Wasabi: not containers of their own, SkinData::collect)
     std::vector<const XmlNode*> layouts;
@@ -642,7 +643,8 @@ std::string cfg_key(const std::string& item, const std::string& attr) {
 // Crossfading; gen_ff's AVS "Random" (the vis plug-in's random presets: foobar2000's hosted vis element has none we
 // could drive).
 bool declined_feature(const std::string& s) {
-    return s.find("crossfad") != std::string::npos || s.find("{0000000a-000c-0010-ff7b-01014263450c};random") != std::string::npos;
+    return s.find("crossfad") != std::string::npos || s.find("{0000000a-000c-0010-ff7b-01014263450c};random") != std::string::npos ||
+           s.find(";prevent video") != std::string::npos; // gen_ff's SkinTweaks video options: foobar2000 plays no video
 }
 
 bool declined_script(const std::string& key) {
@@ -652,7 +654,9 @@ bool declined_script(const std::string& key) {
         // hide windows, which foobar2000's own keyboard shortcuts do.
         "System.onkeydown", "System.onaccelerator", "Layout.onaccelerator",
         // The embedded web browser: shown as its address only, by decision.
-        "System.navigateurlbrowser", "System.popmainbrowser", "System.getmainbrowser"};
+        "System.navigateurlbrowser", "System.popmainbrowser", "System.getmainbrowser",
+        // Video: foobar2000 plays none (System.isvideo is 0).
+        "System.hasvideosupport", "System.getidealvideowidth", "System.getidealvideoheight"};
     if (_strnicmp(key.c_str(), "Browser.", 8) == 0) return true;
     return std::any_of(std::begin(declined), std::end(declined), [&](const char* d) { return _stricmp(key.c_str(), d) == 0; });
 }
@@ -660,6 +664,8 @@ bool declined_script(const std::string& key) {
 bool cfg_attrib_supported(const std::string& key) {
     return key == cfg_always_on_top || key == cfg_repeat || key == cfg_shuffle || key == cfg_sa_mode;
 }
+
+bool declined_action(const std::string& a) { return a.rfind("mb_", 0) == 0 || a.rfind("vid_", 0) == 0; }
 
 bool is_supported_button_action(const std::string& a) {
     static const char* const known[] = {
@@ -860,7 +866,7 @@ void Engine::layout_changed(Layout* l) {
 }
 
 void Engine::show(Layout* l) {
-    if (!l || l->shown) return;
+    if (!l || l->shown || (l->container && l->container->video)) return; // also a script's layout.show()
     l->shown = true;
     l->layout_now();
     m_host.show_layout(l);

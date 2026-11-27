@@ -135,7 +135,7 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
         // As Wasabi's Layer/Text: "SWITCH;<layout>", else an action name (param from dblclickparam)
         dblclick_action = v;
         const std::string a = to_lower(trim(v));
-        if (!a.empty() && a.rfind("switch;", 0) != 0 && !is_supported_button_action(a)) unsupported_value(n, v);
+        if (!a.empty() && a.rfind("switch;", 0) != 0 && !is_supported_button_action(a) && !declined_action(a)) unsupported_value(n, v);
     }
     else if (n == "dblclickparam") dblclick_param = v;
     else if (n == "fitparent") {
@@ -795,6 +795,7 @@ void Container::switch_to(Layout* l) {
 }
 
 void Container::show() {
+    if (video) return;
     if (!current && !layouts.empty()) current = layouts.front().get();
     visible = true;
     if (current && m_engine) m_engine->show(current);
@@ -1105,8 +1106,7 @@ void Button::on_mouse_leave() {
 void Button::on_init() {
     if (nstates > 1) set_state(0);
     // With an action_target, Wasabi's Button sends any action to that object (its script's onAction), as ours.
-    // MB_* drive the embedded web browser, declined (shown as its address only).
-    if (!action.empty() && !is_supported_button_action(action) && get_param("action_target").empty() && action.rfind("mb_", 0) != 0)
+    if (!action.empty() && !is_supported_button_action(action) && get_param("action_target").empty() && !declined_action(action))
         unsupported_value("action", action);
 }
 
