@@ -176,8 +176,6 @@ public:
     int measure_text(const std::wstring& text, const Text& style);
     // Wasabi's Canvas::getTextHeight for one line: FreeType's "Mg" height + 2, or the GDI cell + 2.
     int text_height(const Text& style);
-    // Space between the end of a scrolling text and its repeat (none for the song title).
-    int ticker_gap(const Text& style);
 
     // Mouse state for the window being handled.
     GuiObject* captured = nullptr;

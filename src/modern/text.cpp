@@ -246,15 +246,6 @@ int Engine::text_height(const Text& st) {
     return int(tm.tmHeight) + 2;
 }
 
-int Engine::ticker_gap(const Text& st) {
-    if (st.is_song_title()) return 0; // the title format brings its own separator, as in the classic title
-    if (!m_fonts) m_fonts.reset(new FontCache());
-    bool bitmap = false;
-    const FontDef* def = nullptr;
-    face_for(*this, *m_fonts, st.font, bitmap, def);
-    return bitmap ? 3 * (def->charwidth + def->hspacing) : 30;
-}
-
 void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, const Text& st, int alpha, int scroll, bool skin_text) {
     if (text_in.empty() || r.right <= r.left || r.bottom <= r.top) return;
     if (!m_fonts) m_fonts.reset(new FontCache());
@@ -337,11 +328,10 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
             }
         };
         draw_run(x);
-        if (st.ticker && tw > rw) draw_run(x + tw + ticker_gap(st));
         return;
     }
 
-    // TrueType coverage (cov, bw x bh) at x/y, tinted; a scrolling ticker repeats it after a gap.
+    // TrueType coverage (cov, bw x bh) at x/y, tinted.
     auto finish = [&](const std::vector<uint8_t>& cov, int bw, int bh, int bx, int by, bool clip) {
         auto blit = [&](int x0) {
             // Wasabi draws the shadow pass only at a non-zero offset (bar the left-aligned time quirk below)
@@ -351,7 +341,6 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         if (clip) s.push_clip(r); // the rest of the line stays hidden, as in Winamp
         blit(bx);
         if (clip) s.pop_clip();
-        if (st.ticker && tw > rw) blit(bx + tw + ticker_gap(st));
     };
 
     if (const int ftf = ft_font_for(*this, *m_fonts, st.font); ftf >= 0) {
@@ -497,7 +486,9 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
         // track's menu, which song titles get anyway)
         rclick_action = to_lower(trim(v));
         if (!rclick_action.empty() && rclick_action != "trackmenu") unsupported_value(n, v);
-    } else if (n == "font") font = v;
+    } else if (n == "leftpadding") lpadding = parse_int(v);
+    else if (n == "rightpadding") rpadding = parse_int(v);
+    else if (n == "font") font = v;
     else if (n == "fontsize") font_size = std::max(1, parse_int(v, 14));
     else if (n == "color") m_engine->skin().color(v, color);
     else if (n == "shadowcolor") { m_engine->skin().color(v, shadow_color); }
@@ -521,6 +512,7 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "italic") italic = parse_bool(v);
     else if (n == "antialias") antialias = parse_bool(v, true);
     else if (n == "ticker") ticker = parse_bool(v);
+    else if (n == "tickerstep") ticker_step = parse_int(v, 1);
     else if (n == "wrap") wrap = parse_bool(v);
     else if (n == "offsetx") offset_x = parse_int(v);
     else if (n == "timecolonwidth") time_colon_w = parse_int(v, -1);
@@ -614,7 +606,7 @@ int Text::auto_width() const {
         }
         const int wc = m_engine->measure_text(L":", *this);
         return m_engine->measure_text(t.substr(0, colon), *this) + m_engine->measure_text(t.substr(colon + 1), *this) +
-               (time_colon_w == -1 ? wc : time_colon_w);
+               (time_colon_w == -1 ? wc : time_colon_w) + lpadding + rpadding;
     }
     int best = 0;
     for (const std::wstring& line : split_w(t, L'\n')) {
@@ -622,7 +614,7 @@ int Text::auto_width() const {
         for (const std::wstring& part : split_w(line, L'\t')) lw += m_engine->measure_text(part, *this) + 4;
         best = std::max(best, lw);
     }
-    return best;
+    return best + lpadding + rpadding;
 }
 
 int Text::auto_height() const {
@@ -646,9 +638,10 @@ void Text::paint(Surface& s, int a) {
         const int ws = force_fixed ? fixw * int(secs.size()) : m_engine->measure_text(secs, *this);
         const int wc = time_colon_w != -1 ? time_colon_w : force_fixed ? fixw : m_engine->measure_text(L":", *this);
         int mx; // the minutes' left edge
-        if (align == "right") mx = m_rect.right - 2 - ws - wc - wm;
+        // leftpadding / rightpadding: further in from that edge (not centred)
+        if (align == "right") mx = m_rect.right - 2 - rpadding - ws - wc - wm;
         else if (align == "center") mx = m_rect.left + (width() - ws - wm - wc) / 2;
-        else mx = m_rect.left + 2;
+        else mx = m_rect.left + 2 + lpadding;
         const std::string saved_align = align;
         const int sx = shadow_x, sy = shadow_y;
         const bool saved_shadow = shadow;
@@ -690,7 +683,20 @@ void Text::paint(Surface& s, int a) {
     RECT r = m_rect;
     if (display == "time" || display == "timeelapsed" || display == "timeremaining") r.right -= 2;
     else r.left += 2;
-    m_engine->draw_text(s, r, t, *this, a, ticker_offset, true);
+    // With leftpadding / rightpadding, where Text::onPaint puts the text (pad_layout), drawn from there.
+    const int saved_x = offset_x;
+    const std::string saved_align = align;
+    int scroll = ticker_offset;
+    if (lpadding || rpadding) {
+        int px = 0;
+        pad_layout(px);
+        align = "left";
+        offset_x += px - 2 - ticker_offset;
+        scroll = 0;
+    }
+    m_engine->draw_text(s, r, t, *this, a, scroll, true);
+    offset_x = saved_x;
+    align = saved_align;
 }
 
 bool Text::on_mouse_down(POINT p, MouseButton b) {
@@ -701,7 +707,7 @@ bool Text::on_mouse_down(POINT p, MouseButton b) {
         return true;
     }
     if (b == MouseButton::left && ticker && !nograb && !wrap) {
-        const int over = drawn_width() - (width() - 2);
+        const int over = scroll_span();
         if (over > 0) {
             m_grab = true;
             m_grab_x = int(p.x) + std::clamp(ticker_offset, 0, over);
@@ -723,7 +729,7 @@ void Text::on_dblclick(POINT p) {
 void Text::on_mouse_move(POINT p) {
     GuiObject::on_mouse_move(p);
     if (!m_grab) return;
-    const int over = std::max(0, drawn_width() - (width() - 2));
+    const int over = std::max(0, scroll_span());
     const int pos = std::clamp(m_grab_x - int(p.x), 0, over);
     if (pos != ticker_offset) {
         ticker_offset = pos;
@@ -756,27 +762,71 @@ bool Text::tick(double now) {
         std::wstring t = shown_text();
         if (t != last_shown) {
             last_shown = std::move(t);
-            ticker_offset = 0; // a new track (or text) scrolls from its start
+            // a new track (or text) scrolls from its start, after the pause (Text::resetTicker)
+            ticker_offset = 0;
+            ticker_back = false;
+            ticker_next = now + 4.0;
             dirty = true;
         }
     }
+    // Wasabi's Text::advanceTicker: back and forth between the start and where the text's end (rightpadding
+    // past it) meets the box's, tickerstep px a step, 4 s (TTS_DELAY) at either end. Its timer: 25 ms for the
+    // song texts, 250 ms for the time, 50 ms for the Thinger's; every 2nd tick moves (Text Ticker Speed's
+    // default, 1/2). Other displays don't scroll by themselves.
+    const bool song = display == "songname" || display == "songtitle" || display == "songartist" || display == "songalbum" ||
+                      display == "songlength" || display == "songinfo" || display == "songinfo_localise";
+    const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
+    const double step = song ? 0.05 : time ? 0.5 : display == "componentbucket" ? 0.1 : 0;
+    const int span = scroll_span();
     if (ticker && is_song_title() && m_engine && !m_engine->host().autoscroll_title()) {
         if (ticker_offset && !m_grab && now >= ticker_next) { // off: back to the start (dragging still works)
             ticker_offset = 0;
             dirty = true;
         }
-    } else if (ticker && !m_grab && now >= ticker_next) {
-        ticker_next = now + 0.05;
-        const int tw = drawn_width();
-        if (tw > width()) {
-            ticker_offset = (ticker_offset + 1) % (tw + m_engine->ticker_gap(*this));
-            dirty = true;
-        } else if (ticker_offset) {
-            ticker_offset = 0;
+    } else if (ticker && !m_grab && step > 0) {
+        if (span <= 0) {
+            if (ticker_offset) {
+                ticker_offset = 0;
+                dirty = true;
+            }
+        } else if (now >= ticker_next) {
+            ticker_next = now + step;
+            ticker_offset = std::clamp(ticker_offset + (ticker_back ? -ticker_step : ticker_step), 0, span);
+            if (ticker_offset >= span) {
+                ticker_back = true;
+                ticker_next = now + 4.0;
+            } else if (ticker_offset <= 0) {
+                ticker_back = false;
+                ticker_next = now + 4.0;
+            }
             dirty = true;
         }
     }
     return dirty;
+}
+
+// How far the ticker scrolls (Text's cur_len less the box's width - 2): the text's width, both paddings with it
+// where they apply (see paint).
+int Text::scroll_span() const {
+    if (!lpadding && !rpadding) return drawn_width() - (width() - 2);
+    int px = 0;
+    return pad_layout(px) - (width() - 2);
+}
+
+// Text::onPaint with paddings: the text drawn into a buffer as wide as the box, or as the text + 4 + both
+// paddings (getBufferPaintSize: its suggested width) when wider; a text that fits that less 2 and the
+// paddings (only an edge case) goes left-aligned. Unless it's centred, it starts leftpadding further in;
+// then it's aligned in the buffer's width - 2 from there. x: where it starts (box pixels, before scrolling).
+// Returns cur_len, the length the ticker scrolls over: the text's width and, with the padding applied, both.
+int Text::pad_layout(int& x) const {
+    const int tw = drawn_width();
+    const int bufw = std::max(width(), tw + 4 + lpadding + rpadding);
+    const bool fits = tw <= bufw - 2 - lpadding - rpadding;
+    const std::string a = fits ? align : "left";
+    const bool want = !fits || a != "center";
+    const int x0 = 2 + (want ? lpadding : 0), boxw = bufw - 2;
+    x = a == "center" ? x0 + (boxw - tw) / 2 : a == "right" ? x0 + boxw - tw : x0;
+    return tw + (want ? lpadding + rpadding : 0);
 }
 
 // --- Vis ---------------------------------------------------------------------------------------

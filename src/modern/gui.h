@@ -472,6 +472,8 @@ public:
     bool wrap = false;
     int ticker_offset = 0;
     double ticker_next = 0;
+    bool ticker_back = false; // scrolling back to the start
+    int ticker_step = 1;      // tickerstep=: px a step
     int offset_x = 0, offset_y = 0;
     int time_colon_w = -1; // timecolonwidth=: the colon's advance in times (-1: its own width)
     bool force_fixed = false; // forcefixed=: times laid out in cells as wide as "0"
@@ -488,6 +490,8 @@ public:
     // shown_text as drawn and sized (forceupcase / forcelocase); getText still gives shown_text.
     std::wstring drawn_text() const;
     int drawn_width() const; // its width (the ticker scrolls it)
+    int scroll_span() const; // how far the ticker scrolls it (<= 0: not at all)
+    int pad_layout(int& x) const; // with leftpadding / rightpadding: where it starts, and the ticker's length
     int text_width() const;
     int auto_width() const override;
     int auto_height() const override;
@@ -499,6 +503,7 @@ public:
     bool nograb = false;
     bool is_song_title() const { return display == "songname" || display == "songtitle"; }
     std::string rclick_action; // rightclickaction=, lowercase
+    int lpadding = 0, rpadding = 0; // leftpadding= / rightpadding=
     void on_dblclick(POINT p) override;
 
 private:
