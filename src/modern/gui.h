@@ -721,11 +721,11 @@ private:
     mutable std::string m_themed_set;
 };
 
-// ColorThemes:List: the skin's color themes (gamma sets), sorted; the current one bold. Double-click or
-// the colorthemes_switch action applies the selected one; colorthemes_next/previous step through them.
-class ThemesList : public GuiObject {
+// Wasabi's ListWnd drawn in the skin: a 12 px row of column headers, the rows, the skin's vertical scrollbar.
+// A click selects a row, a double-click activates it.
+class ListWnd : public GuiObject {
 public:
-    ThemesList(Engine* e, Group* parent);
+    ListWnd(Engine* e, Group* parent);
     void paint(Surface& s, int alpha) override;
     bool own_window() const override { return true; } // a ListWnd: LabelWnd is never virtual
     bool on_mouse_down(POINT p, MouseButton b) override;
@@ -734,7 +734,23 @@ public:
     bool wants_capture() const override { return true; }
     void on_dblclick(POINT p) override;
     bool on_wheel(POINT p, int delta) override;
-    bool on_action(const std::string& action, const std::string& param) override;
+
+protected:
+    struct Column {
+        std::wstring name;
+        int width = 0;        // a fixed column's width
+        bool dynamic = false; // shares the width the fixed ones leave (ListColumn's isdynamic)
+        bool right = false;   // right-aligned (COL_RIGHTALIGN)
+    };
+    virtual std::vector<Column> columns() const = 0;
+    virtual int row_count() const = 0;
+    virtual std::wstring cell(int row, int column) const = 0;
+    virtual int current() const { return -1; } // the row shown selected while none is
+    virtual bool bold(int) const { return false; }
+    virtual void activate(int) {}
+    int row_h() const;
+    int m_sel = -1; // -1: none (current() shows)
+    int m_top = 0;
 
 private:
     // Wasabi's vertical list scrollbar from the skin's wasabi.scrollbar.vertical.* bitmaps; shown when
@@ -746,20 +762,63 @@ private:
         int up_h = 0, down_h = 0, thumb_y = 0, thumb_h = 0, travel = 0;
     };
     enum SbPart { sb_none, sb_up, sb_down, sb_thumb, sb_page_up, sb_page_down };
-    std::vector<std::string> items() const;
-    int row_h() const;
     int items_top() const;
     int rows_visible() const;
     int max_top(int count) const;
     Scrollbar scrollbar(int count) const; // width 0: none
     int sb_part(const Scrollbar& sb, POINT p) const;
     int item_at(POINT p) const;
-    void advance(int n);
+    // the columns' widths in this width (ListWnd::recalcHeaders)
+    std::vector<int> widths(const std::vector<Column>& cols, int client_w) const;
     Ref<Text> m_style;
-    int m_sel = -1; // -1: the current theme
-    int m_top = 0;
     int m_sb_pressed = sb_none;
     int m_drag_dy = 0; // thumb drag: mouse offset in the thumb
+};
+
+// ColorThemes:List: the skin's color themes (gamma sets), sorted; the current one bold. Double-click or
+// the colorthemes_switch action applies the selected one; colorthemes_next/previous step through them.
+class ThemesList : public ListWnd {
+public:
+    ThemesList(Engine* e, Group* parent) : ListWnd(e, parent) {}
+    bool on_action(const std::string& action, const std::string& param) override;
+
+protected:
+    std::vector<Column> columns() const override { return {{L"Theme", 250}}; }
+    int row_count() const override { return int(items().size()); }
+    std::wstring cell(int row, int column) const override;
+    int current() const override;
+    bool bold(int row) const override;
+    void activate(int row) override;
+
+private:
+    std::vector<std::string> items() const;
+    void advance(int n);
+};
+
+// PlDir as gen_ff puts it in a playlist sidecar (Wasabi:TabSheet windowtype="plsc"): the player's playlists with
+// their item counts and lengths; a double-click switches to one. The active one shows selected until a row is clicked.
+class PlaylistsList : public ListWnd {
+public:
+    PlaylistsList(Engine* e, Group* parent);
+    bool tick(); // true when the playlists changed
+
+protected:
+    std::vector<Column> columns() const override {
+        return {{L"Playlist Title", 0, true}, {L"Items", 40, false, true}, {L"Time", 55, false, true}};
+    }
+    int row_count() const override { return int(m_rows.size()); }
+    std::wstring cell(int row, int column) const override;
+    int current() const override;
+    void activate(int row) override;
+
+private:
+    struct Row {
+        std::wstring name;
+        int items = 0, seconds = 0;
+    };
+    std::vector<Row> m_rows;
+    int m_revision = -1;
+    int m_active = -1;
 };
 
 // Native stand-ins for Winamp's wasabi:* objects when a skin doesn't define them.
@@ -783,17 +842,25 @@ protected:
 };
 
 // Native stand-ins for Wasabi:TitleBox (titled frame around a content group) and Wasabi:TabSheet
-// (one page group per tab, from children="a;b;c").
+// (one page group per tab, from children="a;b;c", then the windows of its windowtype=: "plsc", the playlist
+// sidecar, is gen_ff's playlists list). type="2" (ButtBar::STACK): instead of tabs, a bar of the skin's
+// wasabi.buttonbar.stack group naming the page shown; a click on it offers the pages in a menu.
 class WasabiContainer : public Group {
 public:
     WasabiContainer(Engine* e, ClassId c, Group* parent, std::string kind) : Group(e, c, parent), kind(std::move(kind)) {}
     std::string kind;
     std::wstring title;
     std::vector<std::wstring> tab_names;
+    std::vector<Group*> pages; // one per tab name, among the children
     int current_tab = 0;
+    std::string windowtype;
+    int type = -2; // TABSHEET_GROUPS
+    Group* stack_bar = nullptr; // type 2: the wasabi.buttonbar.stack group, among the children
+    int stack_h = 0;
     static constexpr int tab_h = 25, title_h = 14; // Winamp: 25 px tab buttons, then a 2 px line
     void build(); // creates the content / page groups from the params
     void select_tab(int i);
+    void update_stack_label();
     void paint(Surface& s, int alpha) override;
     GuiObject* hit_child(POINT p) override;
     bool on_mouse_down(POINT p, MouseButton b) override;

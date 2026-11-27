@@ -236,6 +236,9 @@ struct LayoutWindow {
     Surface scaled;    // the window's pixels when the factor isn't 1 (ModernUI::factor), else empty
     const Surface& shown() const { return scaled.width() ? scaled : surface; }
     bool dirty = true;
+    // Where the window shows, per layout pixel (1: drawn), before our playlist area is painted in: the popups over
+    // it are clipped to it as Windows clips Winamp's child windows (ModernUI::clip_popup).
+    std::vector<uint8_t> shape;
     // mouse
     GuiObject* hover = nullptr;
     GuiObject* captured = nullptr;
@@ -261,6 +264,7 @@ struct LayoutWindow {
         GUID guid{};
         RECT placed{};        // screen rect last applied
         bool shown = false;
+        uint64_t clip = 0, bar_clip = 0, sb_clip = 0; // the shape last given each popup (clip_popup)
         // Winamp's playlist buttons (Add, Rem, Sel, Misc, List): in the frame's LayoutStatus when the
         // component says noshowcmdbar="1" (Winamp moves its command bar there), else under the list.
         HWND bar = nullptr;
@@ -345,6 +349,7 @@ public:
         g_ui = this;
         m_hook = hook;
         m_callbacks = std::make_unique<Callbacks>(*this); // registering needs fb2k services: not before init
+        m_playlists_cb = std::make_unique<PlaylistsCallback>(*this);
         eq::set_listener([this] {
             if (m_engine) m_engine->on_eq_changed();
             sync_toggle_buttons();
@@ -380,6 +385,7 @@ public:
         m_sa.release();
         m_vu.release();
         m_callbacks.reset();
+        m_playlists_cb.reset();
         eq::set_listener(nullptr);
         g_ui = nullptr;
     }
@@ -1058,6 +1064,7 @@ private:
             };
             if (!e.playlist) { // an element window: the element fills the holder
                 const bool resized = place(e.wnd, list, e.placed, e.shown, show);
+                if (e.shown) clip_popup(w, e.wnd, list, e.clip);
                 bool created = false;
                 if (e.element && e.shown && !e.element->hwnd()) {
                     created = e.element->create(e.wnd);
@@ -1091,6 +1098,9 @@ private:
             }
             if (place(e.bar, bar, e.bar_placed, e.bar_shown, show && has_bar)) InvalidateRect(e.bar, nullptr, FALSE);
             if (place(e.sb, sb, e.sb_placed, e.sb_shown, show)) InvalidateRect(e.sb, nullptr, FALSE);
+            if (e.shown) clip_popup(w, e.wnd, list, e.clip);
+            if (e.bar_shown) clip_popup(w, e.bar, bar, e.bar_clip);
+            if (e.sb_shown) clip_popup(w, e.sb, sb, e.sb_clip);
             // A holder can overlap its status bar (Pink_Alicia_Moore, The_Ninja_Star): the list and its scrollbar are on top
             // there, as Winamp's playlist window is over the status bar's buttons. Set, not left to the popups' creation
             // and activation order.
@@ -1143,6 +1153,7 @@ private:
         Layout* l = w.layout;
         m_engine->render(*l, w.surface);
         w.dirty = false;
+        update_shape(w);
         paint_playlist_area(w);
         // Scaled (the skin's scale times Windows' display scaling): the window's own pixels.
         if (std::abs(factor() - 1.0) > 1e-6) w.scaled.scaled_from(w.surface, std::max(1, px(w.surface.width())), std::max(1, px(w.surface.height())));
@@ -1198,12 +1209,70 @@ private:
             const RECT r = h->rect();
             GuiObject* st = e.status.get();
             const bool in_status = st && st->alive() && st->is_visible() && st->width() > 0 && st->height() > 0;
-            surface.fill(r, fill);
+            fill_shown(w, surface, r, fill);
             // Down to the status bar only behind the skin: its art stays (Nokia's panel edge), its holes
             // don't show the desktop (Alyson).
             if (in_status && st->rect().top > r.bottom)
                 surface.fill_under(RECT{r.left, r.bottom, r.right, st->rect().top}, fill);
         }
+    }
+
+    // The window's shape: without desktop alpha Wasabi gives it a region (the rendered pixels that aren't transparent);
+    // with it, the whole rect (per-pixel alpha doesn't clip child windows).
+    void update_shape(LayoutWindow& w) {
+        const Surface& s = w.surface;
+        w.shape.assign(size_t(s.width()) * s.height(), 1);
+        if (w.layout->desktop_alpha) return;
+        for (size_t i = 0; i < w.shape.size(); ++i) w.shape[i] = (s.data()[i] >> 24) ? 1 : 0;
+    }
+    static void fill_shown(const LayoutWindow& w, Surface& s, const RECT& r, uint32_t fill) {
+        if (w.shape.size() != size_t(s.width()) * s.height()) {
+            s.fill(r, fill);
+            return;
+        }
+        for (int y = std::max<int>(r.top, 0); y < std::min<int>(r.bottom, s.height()); ++y)
+            for (int x = std::max<int>(r.left, 0); x < std::min<int>(r.right, s.width()); ++x)
+                if (w.shape[size_t(y) * s.width() + x]) s.data()[size_t(y) * s.width() + x] = fill;
+    }
+    // A popup over the skin (layout rect lr) shows only where the layout's window does: inside its rect and, without
+    // desktop alpha, its region - as Windows clips the child windows Winamp hosts there (a drawer sliding out from
+    // under Shark's shade bar). Applied when the shape under it changed.
+    void clip_popup(const LayoutWindow& w, HWND wnd, const RECT& lr, uint64_t& last) {
+        if (!wnd) return;
+        const int sw = w.surface.width(), sh = w.surface.height();
+        const bool have = w.shape.size() == size_t(sw) * sh;
+        uint64_t h = 1469598103934665603ull;
+        auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+        mix(uint64_t(uint32_t(lr.left)) << 32 | uint32_t(lr.top));
+        mix(uint64_t(uint32_t(lr.right)) << 32 | uint32_t(lr.bottom));
+        mix(uint64_t(std::llround(factor() * 1000)));
+        bool full = true;
+        for (int y = lr.top; y < lr.bottom; ++y)
+            for (int x = lr.left; x < lr.right; ++x) {
+                const bool in = x >= 0 && y >= 0 && x < sw && y < sh && (!have || w.shape[size_t(y) * sw + x]);
+                full &= in;
+                mix(in);
+            }
+        if (h == last) return;
+        last = h;
+        if (full) {
+            SetWindowRgn(wnd, nullptr, TRUE);
+            return;
+        }
+        // Row runs, in the popup's own pixels.
+        const int ox = px(lr.left), oy = px(lr.top);
+        HRGN rgn = CreateRectRgn(0, 0, 0, 0);
+        for (int y = std::max<int>(lr.top, 0); y < std::min<int>(lr.bottom, sh); ++y)
+            for (int x = std::max<int>(lr.left, 0); x < std::min<int>(lr.right, sw);) {
+                if (have && !w.shape[size_t(y) * sw + x]) { ++x; continue; }
+                int e = x;
+                while (e < std::min<int>(lr.right, sw) && (!have || w.shape[size_t(y) * sw + e])) ++e;
+                HRGN run = CreateRectRgn(px(x) - ox, px(y) - oy, px(e) - ox, px(y + 1) - oy);
+                CombineRgn(rgn, rgn, run, RGN_OR);
+                DeleteObject(run);
+                x = e;
+            }
+        SetWindowRgn(wnd, rgn, TRUE); // the window owns it now
     }
 
     // Windows' display scaling (system DPI: foobar2000 is system DPI aware). 1 for the skin tests (fb2k_capture
@@ -1551,6 +1620,32 @@ private:
         const size_t pl = pm->get_playing_playlist();
         return int(pm->playlist_get_item_count(pl == SIZE_MAX ? pm->get_active_playlist() : pl));
     }
+    // foobar2000's playlists for PlDir lists (Winamp's Media Library playlists there)
+    std::vector<PlaylistEntry> playlists() override {
+        std::vector<PlaylistEntry> out;
+        auto pm = playlist_manager::get();
+        for (size_t i = 0, n = pm->get_playlist_count(); i < n; ++i) {
+            PlaylistEntry e;
+            pfc::string8 name;
+            pm->playlist_get_name(i, name);
+            e.name = pfc::stringcvt::string_wide_from_utf8(name).get_ptr();
+            metadb_handle_list items;
+            pm->playlist_get_all_items(i, items);
+            e.items = int(items.get_count());
+            e.seconds = int(items.calc_total_duration());
+            out.push_back(std::move(e));
+        }
+        return out;
+    }
+    int playlists_revision() override { return m_playlists_rev; }
+    int active_playlist() override {
+        const size_t a = playlist_manager::get()->get_active_playlist();
+        return a == SIZE_MAX ? -1 : int(a);
+    }
+    void activate_playlist(int i) override {
+        auto pm = playlist_manager::get();
+        if (i >= 0 && size_t(i) < pm->get_playlist_count()) pm->set_active_playlist(size_t(i));
+    }
     // Fetched once per analyser frame time for all Vis objects (fb2k only buffers once a stream exists).
     bool sa_data(int* spec, int* scope) override {
         m_sa.ensure_stream();
@@ -1788,6 +1883,30 @@ private:
     private:
         ModernUI& m_ui;
     };
+
+    // Any playlist's name, order or contents changed: PlDir lists fetch them again.
+    class PlaylistsCallback : public playlist_callback_impl_base {
+    public:
+        explicit PlaylistsCallback(ModernUI& ui)
+            : playlist_callback_impl_base(flag_on_items_added | flag_on_items_removed | flag_on_items_modified | flag_on_items_replaced |
+                                          flag_on_playlist_created | flag_on_playlists_reorder | flag_on_playlists_removed |
+                                          flag_on_playlist_renamed),
+              m_ui(ui) {}
+        void on_items_added(t_size, t_size, metadb_handle_list_cref, const bit_array&) override { ++m_ui.m_playlists_rev; }
+        void on_items_removed(t_size, const bit_array&, t_size, t_size) override { ++m_ui.m_playlists_rev; }
+        void on_items_modified(t_size, const bit_array&) override { ++m_ui.m_playlists_rev; }
+        void on_items_replaced(t_size, const bit_array&, const pfc::list_base_const_t<t_on_items_replaced_entry>&) override {
+            ++m_ui.m_playlists_rev;
+        }
+        void on_playlist_created(t_size, const char*, t_size) override { ++m_ui.m_playlists_rev; }
+        void on_playlists_reorder(const t_size*, t_size) override { ++m_ui.m_playlists_rev; }
+        void on_playlists_removed(const bit_array&, t_size, t_size) override { ++m_ui.m_playlists_rev; }
+        void on_playlist_renamed(t_size, const char*, t_size) override { ++m_ui.m_playlists_rev; }
+
+    private:
+        ModernUI& m_ui;
+    };
+    int m_playlists_rev = 0;
 
     void on_playback_new_track(metadb_handle_ptr) {
         m_shown_pos = -1;
@@ -2999,6 +3118,7 @@ private:
 
     user_interface::HookProc_t m_hook = nullptr;
     std::unique_ptr<Callbacks> m_callbacks;
+    std::unique_ptr<PlaylistsCallback> m_playlists_cb;
     HWND m_app = nullptr;
     HWND m_placeholder = nullptr;
     std::unique_ptr<Engine> m_engine;

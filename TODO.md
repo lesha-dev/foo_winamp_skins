@@ -4,8 +4,9 @@
 
 ## Now
 - what api is not supported in current pack?
-- Shark by HH broken + resize
 - take next skin with lowest unsupported index
+- Rename Close to Exit in Main Window menu
+- Option to set scale
 
 ## Next
 - support skins with classicPro plugin

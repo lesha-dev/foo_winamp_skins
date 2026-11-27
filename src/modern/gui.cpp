@@ -2010,7 +2010,7 @@ std::wstring ComponentBucket::hover_text_in(Layout* l) {
 
 // --- ThemesList --------------------------------------------------------------------------------
 
-ThemesList::ThemesList(Engine* e, Group* parent) : GuiObject(e, cls::GuiList, parent), m_style(new Text(e, cls::Text, nullptr)) {
+ListWnd::ListWnd(Engine* e, Group* parent) : GuiObject(e, cls::GuiList, parent), m_style(new Text(e, cls::Text, nullptr)) {
     m_style->font = "Arial";
     m_style->font_size = 14; // Wasabi's list default
     m_style->valign = "top";
@@ -2052,21 +2052,59 @@ std::vector<std::string> ThemesList::items() const {
     return v;
 }
 
-// Wasabi's ListWnd as Winamp's color themes list uses it: one "Theme" column with a 12 px header, items
-// from 2 px below it, each the text height + 2 (14 px for its default size 14), inset 2 px at the sides.
-namespace {
-constexpr int list_header_h = 12, list_y_shift = 2, list_x_shift = 2, list_column_w = 250;
+std::wstring ThemesList::cell(int row, int) const {
+    const auto v = items();
+    return row >= 0 && row < int(v.size()) ? widen(v[row]) : std::wstring();
 }
 
-int ThemesList::row_h() const { return 14; }
+int ThemesList::current() const {
+    const auto v = items();
+    for (int i = 0; i < int(v.size()); ++i)
+        if (iequals(v[i], m_engine->skin().gamma_set())) return i;
+    return -1;
+}
 
-int ThemesList::items_top() const { return m_rect.top + list_header_h + list_y_shift; }
+bool ThemesList::bold(int row) const { return row == current(); }
 
-int ThemesList::rows_visible() const { return std::max(1, int(m_rect.bottom - items_top()) / row_h()); }
+void ThemesList::activate(int row) {
+    const auto v = items();
+    if (row >= 0 && row < int(v.size())) m_engine->set_color_theme(v[row]);
+    m_sel = -1;
+    invalidate();
+}
 
-int ThemesList::max_top(int count) const { return std::max(0, count - rows_visible()); }
+// Wasabi's ListWnd: a 12 px header, items from 2 px below it, each the text height + 2 (14 px for its
+// default size 14); columns from 2 px in, their text 2 px further.
+namespace {
+constexpr int list_header_h = 12, list_y_shift = 2, list_x_shift = 2;
+}
 
-ThemesList::Scrollbar ThemesList::scrollbar(int count) const {
+int ListWnd::row_h() const { return 14; }
+
+int ListWnd::items_top() const { return m_rect.top + list_header_h + list_y_shift; }
+
+int ListWnd::rows_visible() const { return std::max(1, int(m_rect.bottom - items_top()) / row_h()); }
+
+int ListWnd::max_top(int count) const { return std::max(0, count - rows_visible()); }
+
+std::vector<int> ListWnd::widths(const std::vector<Column>& cols, int client_w) const {
+    // ListWnd::recalcHeaders: the dynamic columns share the client width less 2, less each fixed column + 1,
+    // less 1 more; nothing left over: they keep their own width.
+    std::vector<int> w;
+    int fixed = 0, dynamic = 0;
+    for (const Column& c : cols) {
+        w.push_back(c.width);
+        if (c.dynamic) ++dynamic;
+        else fixed += c.width + 1;
+    }
+    const int left = client_w - 2 - fixed;
+    if (dynamic && left > 1)
+        for (size_t i = 0; i < cols.size(); ++i)
+            if (cols[i].dynamic) w[i] = (left - 1) / dynamic;
+    return w;
+}
+
+ListWnd::Scrollbar ListWnd::scrollbar(int count) const {
     Scrollbar sb;
     if (!m_engine || max_top(count) == 0) return sb;
     const SkinData& skin = m_engine->skin();
@@ -2104,7 +2142,7 @@ ThemesList::Scrollbar ThemesList::scrollbar(int count) const {
     return sb;
 }
 
-int ThemesList::sb_part(const Scrollbar& sb, POINT p) const {
+int ListWnd::sb_part(const Scrollbar& sb, POINT p) const {
     if (!sb.width || !PtInRect(&sb.rect, p)) return sb_none;
     const int py = p.y - sb.rect.top, ch = sb.rect.bottom - sb.rect.top;
     if (py < sb.up_h) return sb_up;
@@ -2114,15 +2152,15 @@ int ThemesList::sb_part(const Scrollbar& sb, POINT p) const {
     return sb_thumb;
 }
 
-int ThemesList::item_at(POINT p) const {
+int ListWnd::item_at(POINT p) const {
     if (!PtInRect(&m_rect, p) || p.y < items_top()) return -1;
-    const auto v = items();
-    if (const Scrollbar sb = scrollbar(int(v.size())); sb.width && p.x >= sb.rect.left) return -1;
+    const int count = row_count();
+    if (const Scrollbar sb = scrollbar(count); sb.width && p.x >= sb.rect.left) return -1;
     const int i = m_top + (p.y - items_top()) / row_h();
-    return i < int(v.size()) ? i : -1;
+    return i < count ? i : -1;
 }
 
-void ThemesList::paint(Surface& s, int a) {
+void ListWnd::paint(Surface& s, int a) {
     if (!m_engine) return;
     // Through the color theme: a color's own gammagroup, else ListWnd's group: "" for skins of format version 1+
     // (the theme's general adjustment only: GammaFilter finds no group for the id), "Text" for older ones
@@ -2152,8 +2190,8 @@ void ThemesList::paint(Surface& s, int a) {
     const COLORREF head_bg = col({v1 ? "wasabi.list.column.background" : "studio.list.column.background"}, missing);
     const COLORREF head_fg = col({v1 ? "wasabi.list.column.text" : "studio.list.column.text"}, missing);
     const COLORREF head_sep = col({v1 ? "wasabi.list.column.frame.bottom" : "studio.list.column.separator"}, missing);
-    const auto v = items();
-    const Scrollbar sb = scrollbar(int(v.size()));
+    const int count = row_count();
+    const Scrollbar sb = scrollbar(count);
     const LONG right = m_rect.right - sb.width;
     // ScrlBkgWnd::drawBackground: that bitmap tiled (wantTileBg's default) from the top of the client area (under
     // the column headers, drawn above it), moved up by the scroll position modulo its height; without one, black
@@ -2162,17 +2200,20 @@ void ThemesList::paint(Surface& s, int a) {
     if (!lb) lb = m_engine->skin().bitmap("studio.list.background");
     if (lb && lb.height() > 0) {
         const int top0 = m_rect.top + list_header_h; // the client area: the items start Y_SHIFT below
-        const int off = (std::clamp(m_top, 0, max_top(int(v.size()))) * row_h()) % lb.height();
+        const int off = (std::clamp(m_top, 0, max_top(count)) * row_h()) % lb.height();
         s.push_clip(RECT{m_rect.left, top0, right, m_rect.bottom});
         s.tile(lb, RECT{m_rect.left, top0 - off, right, m_rect.bottom}, a);
         s.pop_clip();
     }
     s.push_clip(RECT{m_rect.left, m_rect.top, right, m_rect.bottom});
-    // the column header
+    // the column headers, each followed by a 1 px separator
+    const std::vector<Column> cols = columns();
+    const std::vector<int> cw = widths(cols, int(right - m_rect.left));
+    std::vector<int> cx; // each column's left
+    for (int i = 0, x = int(m_rect.left) + list_x_shift; i < int(cols.size()); x += cw[i], ++i) cx.push_back(x);
+    const int cols_r = cols.empty() ? int(m_rect.left) : cx.back() + cw.back();
     const RECT hr{m_rect.left, m_rect.top, right, m_rect.top + list_header_h};
     fill(hr, head_bg);
-    const int sep_x = m_rect.left + list_x_shift + list_column_w;
-    fill(RECT{sep_x, hr.top, sep_x + 1, hr.bottom}, head_sep);
     m_style->font_size = list_header_h; // Wasabi sizes the header text by the header height
     m_style->color = head_fg;
     m_style->bold = false;
@@ -2180,27 +2221,34 @@ void ThemesList::paint(Surface& s, int a) {
     // into a box that tall.
     const int th = m_engine->text_height(*m_style);
     const int text_y = hr.top + (list_header_h - 1 - th) / 2;
-    m_engine->draw_text(s, RECT{hr.left + 2, text_y, sep_x - 2, text_y + th}, L"Theme", *m_style, a, 0);
+    for (int i = 0; i < int(cols.size()); ++i) {
+        const int sep_x = cx[i] + cw[i];
+        fill(RECT{sep_x, hr.top, sep_x + 1, hr.bottom}, head_sep);
+        m_engine->draw_text(s, RECT{cx[i] - list_x_shift + 2, text_y, sep_x - 2, text_y + th}, cols[i].name, *m_style, a, 0);
+    }
     m_style->font_size = 14;
     // the items
-    const std::string& cur = m_engine->skin().gamma_set();
-    int sel = m_sel;
-    if (sel < 0)
-        for (int i = 0; i < int(v.size()); ++i)
-            if (iequals(v[i], cur)) sel = i;
+    const int sel = m_sel >= 0 ? m_sel : current();
     const int rowh = row_h();
     const int top = items_top();
-    m_top = std::clamp(m_top, 0, max_top(int(v.size())));
+    m_top = std::clamp(m_top, 0, max_top(count));
     s.push_clip(RECT{m_rect.left, hr.bottom, right, m_rect.bottom});
-    for (int i = m_top, py = top; i < int(v.size()) && py < m_rect.bottom; ++i, py += rowh) {
-        // Wasabi fills the selection across the columns only; the current theme is bold.
-        const RECT r{m_rect.left + list_x_shift, py, std::min<int>(sep_x - 1, right - list_x_shift), py + rowh};
+    for (int i = m_top, py = top; i < count && py < m_rect.bottom; ++i, py += rowh) {
+        // Wasabi fills the selection across the columns only.
+        const RECT r{m_rect.left + list_x_shift, py, std::min<int>(cols_r - 1, right - list_x_shift), py + rowh};
         if (i == sel) fill(r, sel_bg);
         m_style->color = i == sel ? sel_fg : fg;
-        m_style->bold = iequals(v[i], cur);
-        const RECT tr{r.left + 2, r.top, r.right - 4, r.bottom};
-        m_engine->draw_text(s, tr, widen(v[i]), *m_style, a, 0);
+        m_style->bold = bold(i);
+        for (int c = 0; c < int(cols.size()); ++c) {
+            // ListWnd::drawItems: the cell from the column's left, its width less 4, the text 2 px in and 4
+            // short of its right
+            const RECT tr{cx[c] + 2, r.top, cx[c] + cw[c] - 8, r.bottom};
+            if (tr.right <= tr.left) continue;
+            m_style->align = cols[c].right ? "right" : "left";
+            m_engine->draw_text(s, tr, cell(i, c), *m_style, a, 0);
+        }
     }
+    m_style->align = "left";
     s.pop_clip();
     s.pop_clip();
     if (sb.width) {
@@ -2219,9 +2267,9 @@ void ThemesList::paint(Surface& s, int a) {
     }
 }
 
-bool ThemesList::on_mouse_down(POINT p, MouseButton b) {
+bool ListWnd::on_mouse_down(POINT p, MouseButton b) {
     GuiObject::on_mouse_down(p, b);
-    const int count = int(items().size());
+    const int count = row_count();
     const Scrollbar sb = scrollbar(count);
     if (const int part = b == MouseButton::left ? sb_part(sb, p) : sb_none; part != sb_none) {
         const int rows = rows_visible();
@@ -2242,10 +2290,10 @@ bool ThemesList::on_mouse_down(POINT p, MouseButton b) {
     return true;
 }
 
-void ThemesList::on_mouse_move(POINT p) {
+void ListWnd::on_mouse_move(POINT p) {
     GuiObject::on_mouse_move(p);
     if (m_sb_pressed != sb_thumb) return;
-    const int count = int(items().size());
+    const int count = row_count();
     const Scrollbar sb = scrollbar(count);
     if (!sb.width || sb.travel <= 0) return;
     const int py = p.y - sb.rect.top - sb.up_h - m_drag_dy;
@@ -2256,7 +2304,7 @@ void ThemesList::on_mouse_move(POINT p) {
     }
 }
 
-void ThemesList::on_mouse_up(POINT p, MouseButton b) {
+void ListWnd::on_mouse_up(POINT p, MouseButton b) {
     GuiObject::on_mouse_up(p, b);
     if (m_sb_pressed != sb_none) {
         m_sb_pressed = sb_none;
@@ -2264,15 +2312,15 @@ void ThemesList::on_mouse_up(POINT p, MouseButton b) {
     }
 }
 
-void ThemesList::on_dblclick(POINT p) {
+void ListWnd::on_dblclick(POINT p) {
     GuiObject::on_dblclick(p);
     if (const int i = item_at(p); i >= 0) {
         m_sel = i;
-        on_action("colorthemes_switch", {});
+        activate(i);
     }
 }
 
-bool ThemesList::on_wheel(POINT, int delta) {
+bool ListWnd::on_wheel(POINT, int delta) {
     m_top = std::max(0, m_top + (delta > 0 ? -3 : 3)); // clamped when painted
     invalidate();
     return true;
@@ -2281,10 +2329,7 @@ bool ThemesList::on_wheel(POINT, int delta) {
 bool ThemesList::on_action(const std::string& action, const std::string&) {
     const std::string a = to_lower(action);
     if (a == "colorthemes_switch") {
-        const auto v = items();
-        if (m_sel >= 0 && m_sel < int(v.size())) m_engine->set_color_theme(v[m_sel]);
-        m_sel = -1;
-        invalidate();
+        activate(m_sel);
         return true;
     }
     if (a == "colorthemes_next") advance(1);
@@ -2305,6 +2350,46 @@ void ThemesList::advance(int n) {
     if (i < m_top) m_top = i;
     else if (i >= m_top + rows) m_top = i - rows + 1;
     m_engine->set_color_theme(v[i]);
+    invalidate();
+}
+
+PlaylistsList::PlaylistsList(Engine* e, Group* parent) : ListWnd(e, parent) {
+    tick();
+}
+
+bool PlaylistsList::tick() {
+    if (!m_engine) return false;
+    Host& h = m_engine->host();
+    const int rev = h.playlists_revision(), active = h.active_playlist();
+    if (rev == m_revision && active == m_active) return false;
+    m_revision = rev;
+    m_active = active;
+    m_rows.clear();
+    for (const auto& p : h.playlists()) m_rows.push_back({p.name, p.items, p.seconds});
+    if (m_sel >= int(m_rows.size())) m_sel = -1;
+    return true;
+}
+
+std::wstring PlaylistsList::cell(int row, int column) const {
+    if (row < 0 || row >= int(m_rows.size())) return {};
+    const Row& r = m_rows[row];
+    if (column == 0) return r.name;
+    if (column == 1) return std::to_wstring(r.items);
+    // TimeFmt::printHourMinSec, hours only when needed
+    wchar_t buf[32];
+    const int s = std::max(0, r.seconds);
+    if (s >= 3600) swprintf(buf, 32, L"%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+    else swprintf(buf, 32, L"%d:%02d", s / 60, s % 60);
+    return buf;
+}
+
+int PlaylistsList::current() const { return m_active; }
+
+void PlaylistsList::activate(int row) {
+    if (row < 0 || row >= int(m_rows.size()) || !m_engine) return;
+    m_engine->host().activate_playlist(row);
+    m_sel = -1; // follows the active one again
+    tick();
     invalidate();
 }
 

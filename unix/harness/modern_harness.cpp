@@ -62,6 +62,12 @@ public:
     std::wstring song_info() override { return idle ? L"" : L"320kbps stereo 44.1kHz"; }
     // the test tracks (skintest): the first (0:20) selected of four, 1:26 in all
     std::wstring playlist_info() override { return idle ? L"0:00/0:00" : L"0:20/1:26"; }
+    // PlDir lists: foobar2000's default playlist; idle (as Winamp's captures, no Media Library playlists): none
+    std::vector<PlaylistEntry> playlists() override {
+        if (idle) return {};
+        return {{L"Default", 3, 4 * 60 + 18}, {L"Library Selection", 128, 9 * 3600 + 7 * 60 + 41}};
+    }
+    int active_playlist() override { return idle ? -1 : 0; }
     int bitrate() override { return idle ? 0 : 320; }
     int samplerate() override { return idle ? 0 : 44100; }
     int channels() override { return idle ? 0 : 2; }

@@ -53,6 +53,16 @@ public:
     virtual int playlist_length() { return 0; }
     virtual std::wstring playlist_item_title(int) { return {}; }
     virtual int playlist_item_length_ms(int) { return -1; }
+    // The player's playlists (gen_ff's PlDir lists Winamp's): name, item count, total length in seconds.
+    struct PlaylistEntry {
+        std::wstring name;
+        int items = 0, seconds = 0;
+    };
+    virtual std::vector<PlaylistEntry> playlists() { return {}; }
+    // Changes whenever playlists() would give something else.
+    virtual int playlists_revision() { return 0; }
+    virtual int active_playlist() { return -1; }
+    virtual void activate_playlist(int) {}
     // Spectrum (75 bands, 0..1) and waveform (576 samples, -1..1); false when not playing.
     // Winamp's analyser data (export_sa_get): 75 spectrum values 0..255 plus the first scope value again
     // (spec[75]), and 75 scope values (-16..16). False (all 0) while stopped.

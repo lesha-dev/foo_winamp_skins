@@ -147,4 +147,16 @@
     <layer id="titlebar.center.inactive" x="9" y="1" w="-16" relatw="1" image="wasabi.titlebar.center.inactive" activeAlpha="0"/>
     <layer id="titlebar.right.inactive" x="-7" y="1" relatx="1" image="wasabi.titlebar.right.inactive" activeAlpha="0"/>
   </groupdef>
+  <!-- Winamp's sidecar bar (Wasabi:TabSheet type="2") for skins that don't define it: the skin's label frame
+       (wasabi.label.*) across it, the shown page's name, a down arrow at its right. Object ids as Winamp's: the
+       engine writes the page's name into buttonbar.text. -->
+  <groupdef id="wasabi.buttonbar.stack" default_h="18">
+    <grid id="" x="0" y="0" w="0" h="0" relatw="1" relath="1" topleft="wasabi.label.top.left" top="wasabi.label.top"
+      topright="wasabi.label.top.right" left="wasabi.label.left" middle="wasabi.label.middle" right="wasabi.label.right"
+      bottomleft="wasabi.label.bottom.left" bottom="wasabi.label.bottom" bottomright="wasabi.label.bottom.right"/>
+    <text id="buttonbar.text" x="5" y="0" w="-10" h="0" relatw="1" relath="1" font="Arial" fontsize="15"
+      color="wasabi.text.color" shadowcolor="wasabi.text.color.inverse" shadowx="1" shadowy="1"/>
+    <layer id="buttonbar.arrow" x="-15" y="7" relatx="1" image="wasabi.button.label.arrow.down"/>
+    <button id="mousetrap" x="0" y="0" w="0" h="0" relatw="1" relath="1" rectrgn="1"/>
+  </groupdef>
 </WinampAbstractionLayer>

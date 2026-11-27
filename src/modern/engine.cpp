@@ -1215,6 +1215,8 @@ void Engine::tick_object(GuiObject& o, double t) {
         if (!s->dragging) s->sync_from_player();
     } else if (auto* cb = dynamic_cast<ComponentBucket*>(&o)) {
         if (cb->is_visible() && cb->tick(t)) invalidate(cb);
+    } else if (auto* pl = dynamic_cast<PlaylistsList*>(&o)) {
+        if (pl->tick()) invalidate(pl);
     }
     if (auto* g = dynamic_cast<Group*>(&o)) {
         // children may change while iterating

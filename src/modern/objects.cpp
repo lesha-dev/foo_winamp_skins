@@ -290,6 +290,14 @@ bool WasabiContainer::apply_param(const std::string& n, const std::string& v) {
         return true;
     }
     if (n == "content" || n == "children") return true; // used by build()
+    if (kind == "tabsheet" && n == "windowtype") {
+        windowtype = to_lower(trim(v));
+        return true;
+    }
+    if (kind == "tabsheet" && n == "type") {
+        type = parse_int(v);
+        return true;
+    }
     return Group::apply_param(n, v);
 }
 
@@ -317,21 +325,63 @@ void WasabiContainer::build() {
     if (kind == "titlebox") {
         add_page(get_param("content"), 8, 16, -16, -23); // Winamp's titlebox.content placement
     } else {
+        // type 2: the stack bar (its groupdef's default_h tall) over pages without a border
+        // (wasabi.tabsheet.content.noborder); else under the tab bar, inside the 2 px panel border.
+        RECT pr{2, tab_h + 2, -4, -tab_h - 4};
+        if (type == 2) {
+            const XmlNode* def = m_engine->groupdef("wasabi.buttonbar.stack");
+            stack_h = def ? std::max(0, parse_int(def->get("default_h", "18"))) : 0;
+            if (def) {
+                stack_bar = add_page("wasabi.buttonbar.stack", 0, 0, 0, 0);
+                stack_bar->set_param("h", std::to_string(stack_h));
+                stack_bar->set_param("relath", "0");
+            }
+            pr = RECT{0, stack_h, 0, -stack_h};
+        }
+        auto add = [&](Group* g, std::wstring name) {
+            if (!g) return;
+            pages.push_back(g);
+            tab_names.push_back(std::move(name));
+            g->visible = pages.size() == 1;
+        };
         for (const auto& gid : split(get_param("children"), ';')) {
             if (trim(gid).empty()) continue;
             const XmlNode* def = m_engine->groupdef(trim(gid));
-            if (Group* g = add_page(gid, 2, tab_h + 2, -4, -tab_h - 4)) { // under the tab bar, inside the 2 px panel border
-                tab_names.push_back(widen(def->get("name", trim(gid))));
-                g->visible = tab_names.size() == 1;
-            }
+            add(add_page(gid, pr.left, pr.top, pr.right, pr.bottom), widen(def ? def->get("name", trim(gid)) : trim(gid)));
         }
+        // TypeSheet::load: the windows the player makes for that type; gen_ff makes one PlDir for "plsc"
+        // (named "Playlists"), none for any other.
+        if (windowtype == "plsc") {
+            Ref<Group> g(new Group(m_engine, cls::Group, this));
+            g->tag = "group";
+            for (const auto& [k, v] : std::initializer_list<std::pair<const char*, int>>{
+                     {"x", pr.left}, {"y", pr.top}, {"w", pr.right}, {"h", pr.bottom}, {"relatw", 1}, {"relath", 1}})
+                g->set_param(k, std::to_string(v));
+            Ref<PlaylistsList> list(new PlaylistsList(m_engine, g.get()));
+            list->tag = "pldir";
+            for (const char* k : {"x", "y", "w", "h"}) list->set_param(k, "0");
+            for (const char* k : {"relatw", "relath"}) list->set_param(k, "1");
+            g->children.push_back(list);
+            g->on_init();
+            children.push_back(g);
+            add(g.get(), L"Playlists");
+        }
+        update_stack_label();
     }
 }
 
+void WasabiContainer::update_stack_label() {
+    if (!stack_bar) return;
+    // ButtBar::setGroupLabel: the shown page's name in the bar's buttonbar.text
+    if (GuiObject* t = stack_bar->find_object("buttonbar.text"))
+        t->set_param("text", current_tab < int(tab_names.size()) ? narrow(tab_names[current_tab]) : std::string());
+}
+
 void WasabiContainer::select_tab(int i) {
-    if (i < 0 || i >= int(children.size()) || i == current_tab) return;
+    if (i < 0 || i >= int(pages.size()) || i == current_tab) return;
     current_tab = i;
-    for (int k = 0; k < int(children.size()); ++k) children[k]->visible = k == i;
+    for (int k = 0; k < int(pages.size()); ++k) pages[k]->visible = k == i;
+    update_stack_label();
     invalidate();
 }
 
@@ -387,7 +437,7 @@ void WasabiContainer::paint(Surface& s, int a) {
         } else {
             s.fill(RECT{f.left, f.top, f.right, f.top + 1}, line);
         }
-    } else {
+    } else if (type != 2) {
         // Minimal tabs: single-line edges; the selected tab is open at the bottom and has no fill, so it
         // merges with the page under it; the others sit 3 px lower, slightly darkened. Text colors come
         // from the skin's scheme.
@@ -444,7 +494,8 @@ void WasabiContainer::paint(Surface& s, int a) {
 }
 
 GuiObject* WasabiContainer::hit_child(POINT p) {
-    if (kind == "tabsheet" && p.y >= m_rect.top && p.y < m_rect.top + tab_h && p.x >= m_rect.left && p.x < m_rect.right)
+    const int bar_h = type == 2 ? stack_h : tab_h;
+    if (kind == "tabsheet" && p.y >= m_rect.top && p.y < m_rect.top + bar_h && p.x >= m_rect.left && p.x < m_rect.right)
         return this;
     return Group::hit_child(p);
 }
@@ -452,6 +503,19 @@ GuiObject* WasabiContainer::hit_child(POINT p) {
 bool WasabiContainer::on_mouse_down(POINT p, MouseButton b) {
     GuiObject::on_mouse_down(p, b);
     if (kind != "tabsheet" || b != MouseButton::left || !m_engine) return false;
+    if (type == 2) {
+        // ButtBar::onLeftPush: the pages in a menu
+        Ref<PopupMenuObject> menu(new PopupMenuObject(m_engine));
+        for (int i = 0; i < int(tab_names.size()); ++i) {
+            PopupMenuObject::Item it;
+            it.text = tab_names[i];
+            it.id = i;
+            menu->items.push_back(it);
+        }
+        const POINT c = m_engine->host().cursor_pos();
+        select_tab(menu->popup(c.x, c.y));
+        return true;
+    }
     Text style(m_engine, cls::Text, nullptr);
     style.font = "Arial";
     style.font_size = 13;
