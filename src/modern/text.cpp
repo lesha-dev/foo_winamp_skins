@@ -476,11 +476,8 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "display") {
         display = to_lower(v);
         if (display == "timeremaining") time_remaining = true;
-        static const char* const known[] = {"songname", "songtitle", "componentbucket", "songartist", "songalbum", "songlength", "songinfo",
-                                            "songinfo_localise", "songbitrate", "songsamplerate", "time", "timeelapsed", "timeremaining",
-                                            "pe_info", "vid_info"};
-        if (!display.empty() && std::none_of(std::begin(known), std::end(known), [&](const char* k) { return display == k; }))
-            unsupported_value(n, v);
+        // Other values are text feed ids in Wasabi (SkinParser::getDisplay -> DISPLAY_SERVICE); Winamp registers only
+        // PE_Info and VID_Info, so any other one shows just the text set on it (text/default, scripts), as here.
     } else if (n == "rightclickaction") {
         // As Wasabi's TextBase: the action on a right click; gen_ff's only one used is "trackmenu" (the playing
         // track's menu, which song titles get anyway)
