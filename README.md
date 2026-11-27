@@ -16,14 +16,6 @@ Put them into the skins folder (*Preferences → Display → Winamp Skins*; `<pr
 
 Now you can finally kick a llama's ass in foobar2000!
 
-## Command line
-
-- `foobar2000.exe "/winamp_skin:<path>"` selects a skin (`.wal` or a folder with `skin.xml` for Winamp Modern
-  Skins, else Winamp Skins); also works with foobar2000 already running.
-- `foobar2000.exe /winamp_skin_clock:12:00` (`HH:MM[:SS[.mmm]]`) makes modern skins show that time of day (until foobar2000 exits).
-  Used by the skin tests.
-- `foobar2000.exe /winamp_skin_prefs:about` opens Preferences on the modern skin's *Current skin* page.
-
 ## Not supported by decision
 
 - **EQ Auto mode.** The AUTO button only switches on and off; no per-track EQ presets are saved or loaded.
@@ -36,33 +28,22 @@ Now you can finally kick a llama's ass in foobar2000!
 
 See [BUILD.md](BUILD.md).
 
-## License
+## License and credits
 
-MIT, see [LICENSE](LICENSE). Third-party code keeps its own license:
+foo_winamp_skins is MIT licensed, see [LICENSE](LICENSE). Third-party code keeps its own license:
 
-| Component | License | Notes |
-|---|---|---|
-| foobar2000 SDK (incl. pfc) | BSD-style, see `3rdParty/foobar2000_sdk/sdk-license.txt` | linked statically |
-| miniz | MIT, see `3rdParty/miniz/LICENSE` | compiled in; its notice must ship with binaries |
-| Columns UI SDK | 0BSD-style, see `3rdParty/columns_ui-sdk/LICENCE` | compiled in |
-| FreeType | FreeType License (FTL), see `3rdParty/freetype/docs/FTL.TXT` | compiled in; its notice ships with binaries |
-| Basic⁴ font by Perru | CC BY 3.0, see `parts/fonts/basic4-license.txt` | converted from OpenType to TrueType outlines (same glyphs); ships in `foo_winamp_skins-parts.zip` with its license and readme |
+- [foobar2000 SDK](https://www.foobar2000.org/SDK) (incl. pfc) by Peter Pawlowski, BSD-style license: `3rdParty/foobar2000_sdk/sdk-license.txt`.
+- [Columns UI SDK](https://github.com/reupen/columns_ui-sdk) by Reupen Shah, 0BSD-style license: `3rdParty/columns_ui-sdk/LICENCE`.
+- [miniz](https://github.com/richgel999/miniz) by Rich Geldreich, MIT license: `3rdParty/miniz/LICENSE`.
+- [FreeType](https://freetype.org) by David Turner, Robert Wilhelm, Werner Lemberg et al., FreeType License (FTL): `3rdParty/freetype/docs/FTL.TXT`.
+- [Basic⁴](https://fontstruct.com/fontstructions/show/1948578) font by Perru, CC BY 3.0: `parts/fonts/basic4-license.txt`
+  (converted from OpenType to TrueType outlines, same glyphs).
+- Winamp (Nullsoft): its classic skin format and behaviour served as the reference; no Winamp code or assets are included.
 
 Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.
 
 Winamp and foobar2000 are trademarks of their respective owners.
-
 foo_winamp_skins is an independent project and is not affiliated with, sponsored by or endorsed by either.
-
 Winamp skins remain the property of their authors and are not included here.
-
-## Credits
-
-- [miniz](https://github.com/richgel999/miniz) by Rich Geldreich: .wsz archive reading.
-- [foobar2000 SDK](https://www.foobar2000.org/SDK) by Peter Pawlowski.
-- [Columns UI SDK](https://github.com/reupen/columns_ui-sdk) by Reupen Shah: hosting Columns UI panels.
-- [FreeType](https://freetype.org) by David Turner, Robert Wilhelm, Werner Lemberg et al.: drawing skin TrueType fonts as Winamp does.
-- [Basic⁴](https://fontstruct.com/fontstructions/show/1948578) by Perru (CC BY 3.0): the small font modern skins get when they don't bring Winamp's own.
-- Winamp (Nullsoft): its classic skin format and behaviour served as the reference; no Winamp code or assets are included.
 
 Project page: https://github.com/lesha-dev/foo_winamp_skins
