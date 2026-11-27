@@ -3,10 +3,12 @@
 - [~] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.
 
 ## Now
-- what api is not supported in current pack?
+- support api in current pack
+- test: screenshot all appearing/switching panels and modes
+- add all fully supported skins - make them zero in tests
+- decide on Apil Video
 - take next skin with lowest unsupported index
 - Rename Close to Exit in Main Window menu
-- Option to set scale
 
 ## Next
 - support skins with classicPro plugin

@@ -448,12 +448,12 @@ void register_object() {
     register_method(cls::GuiObject, "getparent", FN { UNUSED; return obj(gui(self).parent()); });
     register_method(cls::GuiObject, "getparentlayout", FN { UNUSED; return obj(gui(self).layout()); });
     register_method(cls::GuiObject, "gettopparent", FN { UNUSED; return obj(gui(self).layout()); });
-    register_method(cls::GuiObject, "clienttoscreenx", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::lround(A(0).to_int() * e.scale())) + (l ? e.to_script(l->screen_x) : 0)); });
-    register_method(cls::GuiObject, "clienttoscreeny", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::lround(A(0).to_int() * e.scale())) + (l ? e.to_script(l->screen_y) : 0)); });
-    register_method(cls::GuiObject, "screentoclientx", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::floor((A(0).to_int() - (l ? e.to_script(l->screen_x) : 0)) / e.scale()))); });
-    register_method(cls::GuiObject, "screentoclienty", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::floor((A(0).to_int() - (l ? e.to_script(l->screen_y) : 0)) / e.scale()))); });
-    register_method(cls::GuiObject, "clienttoscreenw", FN { UNUSED; return num(int(std::lround(A(0).to_int() * e.scale()))); });
-    register_method(cls::GuiObject, "clienttoscreenh", FN { UNUSED; return num(int(std::lround(A(0).to_int() * e.scale()))); });
+    register_method(cls::GuiObject, "clienttoscreenx", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::lround(A(0).to_int() * e.scale(l))) + (l ? e.to_script(l->screen_x) : 0)); });
+    register_method(cls::GuiObject, "clienttoscreeny", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::lround(A(0).to_int() * e.scale(l))) + (l ? e.to_script(l->screen_y) : 0)); });
+    register_method(cls::GuiObject, "screentoclientx", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::floor((A(0).to_int() - (l ? e.to_script(l->screen_x) : 0)) / e.scale(l)))); });
+    register_method(cls::GuiObject, "screentoclienty", FN { UNUSED; Layout* l = gui(self).layout(); return num(int(std::floor((A(0).to_int() - (l ? e.to_script(l->screen_y) : 0)) / e.scale(l)))); });
+    register_method(cls::GuiObject, "clienttoscreenw", FN { UNUSED; return num(int(std::lround(A(0).to_int() * e.scale(gui(self).layout())))); });
+    register_method(cls::GuiObject, "clienttoscreenh", FN { UNUSED; return num(int(std::lround(A(0).to_int() * e.scale(gui(self).layout())))); });
     register_method(cls::GuiObject, "getautowidth", FN { UNUSED; return num(gui(self).auto_width()); });
     register_method(cls::GuiObject, "getautoheight", FN { UNUSED; return num(gui(self).auto_height()); });
     register_noop(cls::GuiObject, "isactive", FN { UNUSED; e.note_noop(self, "isactive"); return num(1); });
@@ -528,13 +528,13 @@ void register_object() {
     register_method(cls::Group, "getmouseposx", FN {
         UNUSED;
         Layout* l = gui(self).layout();
-        const double f = e.host().dpi_scale() * e.scale(); // the window's pixels per layout pixel
+        const double f = e.host().dpi_scale() * e.scale(l); // the window's pixels per layout pixel
         return num(int(std::floor((e.host().cursor_pos().x - (l ? l->screen_x : 0)) / f)) - gui(self).rect().left);
     });
     register_method(cls::Group, "getmouseposy", FN {
         UNUSED;
         Layout* l = gui(self).layout();
-        const double f = e.host().dpi_scale() * e.scale();
+        const double f = e.host().dpi_scale() * e.scale(l);
         return num(int(std::floor((e.host().cursor_pos().y - (l ? l->screen_y : 0)) / f)) - gui(self).rect().top);
     });
 
@@ -566,8 +566,8 @@ void register_object() {
         return none();
     });
     register_method(cls::Layout, "isvisible", FN { UNUSED; return num(static_cast<Layout&>(self).shown ? 1 : 0); });
-    register_method(cls::Layout, "getscale", FN { UNUSED; return Value::of_double(e.scale()); });
-    register_method(cls::Layout, "setscale", FN { UNUSED; e.set_scale(A(0).to_double()); return none(); });
+    register_method(cls::Layout, "getscale", FN { UNUSED; return Value::of_double(e.scale(&static_cast<Layout&>(self))); });
+    register_method(cls::Layout, "setscale", FN { UNUSED; e.set_scale(&static_cast<Layout&>(self), A(0).to_double()); return none(); });
     register_noop(cls::Layout, "setredrawonresize", FN { UNUSED; e.note_noop(self, "setredrawonresize"); return none(); });
     register_noop(cls::Layout, "beforeredock", FN { UNUSED; e.note_noop(self, "beforeredock"); return none(); });
     register_noop(cls::Layout, "redock", FN { UNUSED; e.note_noop(self, "redock"); return none(); });

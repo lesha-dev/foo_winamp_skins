@@ -998,10 +998,7 @@ bool Button::apply_param(const std::string& n, const std::string& v) {
     else if (n == "activeimage") active = load_bmp(m_engine, v);
     else if (n == "center_image") center_image = parse_int(v) != 0; // WTOI
     else if (n == "autotoggle" && toggle) autotoggle = parse_int(v) != 0; // WTOI
-    else if (n == "action") {
-        action = to_lower(v);
-        if (!action.empty() && !is_supported_button_action(action)) unsupported_value(n, v);
-    }
+    else if (n == "action") action = to_lower(v); // checked in on_init, once action_target is known
     else if (n == "param") param = v;
     else if (n == "action_target" || n == "cbtarget") return true; // read when clicked
     else if (n == "text") text = widen(v);
@@ -1080,6 +1077,8 @@ void Button::on_mouse_leave() {
 
 void Button::on_init() {
     if (nstates > 1) set_state(0);
+    // With an action_target, Wasabi's Button sends any action to that object (its script's onAction), as ours.
+    if (!action.empty() && !is_supported_button_action(action) && get_param("action_target").empty()) unsupported_value("action", action);
 }
 
 void Button::set_state(int n) {

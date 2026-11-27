@@ -12,6 +12,7 @@
 
 namespace wsz::modern {
 
+class Container;
 class Layout;
 class GuiObject;
 
@@ -102,8 +103,13 @@ public:
     // Windows' display scaling (1.0 at 100%, 1.5 at 150%): the windows are drawn that much larger, and the
     // scripts see screen coordinates divided by it, as Winamp sees them when Windows enlarges it.
     virtual double dpi_scale() { return 1.0; }
-    // The skin's scale changed (Engine::set_scale): redraw and resize every window.
-    virtual void scale_changed() {}
+    // Window scales (Engine::scale): whether all windows share one (prefs Modern > Scale, "Link all windows",
+    // as Winamp's "Link all windows in all skins"), and that one (saved for every skin).
+    virtual bool scale_linked() { return true; }
+    virtual double linked_scale() { return 1.0; }
+    virtual void set_linked_scale(double) {}
+    // A scale changed (Engine::set_scale): redraw and resize the windows of `c`, or every window (null).
+    virtual void scale_changed(Container* /*c*/) {}
     virtual void navigate_url(const std::wstring&) {}
     virtual void message_box(const std::wstring& /*text*/, const std::wstring& /*title*/) {}
     virtual bool is_minimized() { return false; }

@@ -32,10 +32,15 @@ public:
 
     // Builds containers and runs the scripts' onScriptLoaded; shows default-visible containers.
     void start();
-    // The skin's scale (Layout.setScale on any of its windows, as Winamp with its windows' ratios linked): every
-    // window is drawn at it times Windows' display scaling. Saved per skin; 1 by default.
-    double scale() const { return m_scale; }
-    void set_scale(double s);
+    // A window's scale (Wasabi's render ratio; Layout.setScale, the window menu's Scaling, a scale grip): it's drawn
+    // at it times Windows' display scaling. Linked (Host::scale_linked): one for every window, the host's. Else each
+    // container's own, its layouts sharing it (Winamp's "WindowShade scale follows Normal Window Scale", on by
+    // default), saved per skin, the linked one until set. Null: the linked one.
+    double scale(const Layout* l) const;
+    void set_scale(Layout* l, double s);
+    // Host::scale_linked changed: unlinking keeps every window at the linked scale (as Winamp's layouts keep
+    // their ratio).
+    void scale_link_changed();
     // Screen coordinates between the screen's pixels and the scripts' (divided by Windows' display scaling).
     int to_script(int screen) const { return int(std::lround(screen / m_host.dpi_scale())); }
     int from_script(int v) const { return int(std::lround(v * m_host.dpi_scale())); }
@@ -248,7 +253,7 @@ private:
     int m_sa_mode_seen = 1; // Wasabi's "Spectrum analyzer mode" as the Vis objects last took it
     void poll_eq();
     bool m_started = false;
-    double m_scale = 1.0;
+    mutable std::map<std::string, double> m_scales; // unlinked: by lowercase container id (loaded on use)
     int m_last_status = 0;
 
 public:

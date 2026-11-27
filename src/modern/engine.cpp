@@ -319,9 +319,6 @@ void Engine::start() {
     const std::wstring theme = m_host.get_private(L"foo_winamp_skins", L"colortheme:" + m_skin->file_name(), L"");
     for (const auto& s : m_skin->gamma_sets())
         if (!theme.empty() && iequals(s.id, narrow(theme))) m_skin->set_gamma_set(s.id);
-    // The scale chosen for this skin last time.
-    if (const std::wstring sc = m_host.get_private(L"foo_winamp_skins", L"scale:" + m_skin->file_name(), L""); !sc.empty())
-        m_scale = std::clamp(_wtof(sc.c_str()), 0.1, 10.0);
     // Containers and layouts.
     for (const XmlNode* cn : m_skin->containers()) m_containers.push_back(build_container(*cn));
     for (const auto& c : m_containers)
@@ -524,16 +521,17 @@ void Engine::note_toggle_gaps() {
             auto* b = dynamic_cast<Button*>(c.get());
             if (!b) continue;
             // gen_ff's menu actions (menuactions.cpp): SYSMENU is the right-click menu (appContextMenu's
-            // triggerPopupMenu), as ours; CONTROLMENU only the window options (opacity, scaling, docking),
-            // where we show the common menu; MENU/presets the EQ presets menu.
-            if (b->action == "controlmenu")
-                note_param_gap("value", *b, "action", b->action + (b->param.empty() ? "" : " param=" + to_lower(b->param)));
+            // triggerPopupMenu), as ours; CONTROLMENU only the window options: their Scaling as ours, not their
+            // Opacity (Docked Toolbar only for layouts with appbar=, a gap of its own); MENU/presets the EQ presets menu.
+            if (b->action == "controlmenu") note_param_gap("value", *b, "action", "controlmenu (opacity)");
             else if (b->action == "menu" && !iequals(trim(b->param), "presets"))
                 note_param_gap("value", *b, "param", "menu:" + to_lower(b->param));
             if (b->action != "toggle") continue;
             const std::string alias = window_alias(b->param);
             // the playlist, library, video and visualization have stand-ins (generic windows, chosen in
             // Options), preferences and about foobar2000's; the EQ only the skin's
+            // an empty one: no component and no container (SkinParser::toggleContainer), nothing toggles in Winamp
+            if (trim(b->param).empty()) continue;
             if ((alias == "eq" && !find_container("eq")) || (alias.empty() && !find_container(trim(b->param))))
                 note_param_gap("value", *b, "param", "toggle:" + to_lower(b->param));
         }
@@ -795,21 +793,60 @@ void Engine::invalidate(GuiObject* o) {
     if (Layout* l = o->layout(); l && l->shown) m_host.invalidate(l);
 }
 
-void Engine::set_scale(double s) {
+static std::wstring scale_key(const SkinData& skin, const std::string& id) { return L"scale:" + skin.file_name() + L":" + widen(id); }
+
+double Engine::scale(const Layout* l) const {
+    const double linked = std::clamp(m_host.linked_scale(), 0.1, 10.0);
+    if (!l || !l->container || m_host.scale_linked()) return linked;
+    const std::string id = to_lower(l->container->id);
+    auto it = m_scales.find(id);
+    if (it == m_scales.end()) {
+        const std::wstring sc = m_host.get_private(L"foo_winamp_skins", scale_key(*m_skin, id), L"");
+        it = m_scales.emplace(id, sc.empty() ? linked : std::clamp(_wtof(sc.c_str()), 0.1, 10.0)).first;
+    }
+    return it->second;
+}
+
+void Engine::set_scale(Layout* l, double s) {
     s = std::clamp(s, 0.1, 10.0);
-    if (std::abs(s - m_scale) < 1e-6) return;
-    m_scale = s;
-    wchar_t buf[32];
-    swprintf_s(buf, L"%g", s);
-    m_host.set_private(L"foo_winamp_skins", L"scale:" + m_skin->file_name(), buf);
-    m_host.scale_changed();
+    if (std::abs(s - scale(l)) < 1e-6) return;
+    Container* only = nullptr;
+    if (m_host.scale_linked() || !l || !l->container) {
+        m_host.set_linked_scale(s);
+    } else {
+        only = l->container;
+        const std::string id = to_lower(only->id);
+        m_scales[id] = s;
+        wchar_t buf[32];
+        swprintf_s(buf, L"%g", s);
+        m_host.set_private(L"foo_winamp_skins", scale_key(*m_skin, id), buf);
+    }
+    m_host.scale_changed(only);
     // Layout::setRenderRatio: each window's onScale.
     const std::vector<Ref<Container>> containers = m_containers;
     for (const auto& c : containers) {
+        if (only && c.get() != only) continue;
         const std::vector<Ref<Layout>> layouts = c->layouts;
-        for (const auto& l : layouts)
-            if (l->alive()) l->fire("onscale", {Value::of_double(s)});
+        for (const auto& lay : layouts)
+            if (lay->alive()) lay->fire("onscale", {Value::of_double(s)});
     }
+}
+
+void Engine::scale_link_changed() {
+    if (m_host.scale_linked()) {
+        m_scales.clear(); // read again when unlinked
+    } else {
+        // every window stays as it is: at the linked scale
+        const double linked = std::clamp(m_host.linked_scale(), 0.1, 10.0);
+        wchar_t buf[32];
+        swprintf_s(buf, L"%g", linked);
+        for (const auto& c : m_containers) {
+            const std::string id = to_lower(c->id);
+            m_scales[id] = linked;
+            m_host.set_private(L"foo_winamp_skins", scale_key(*m_skin, id), buf);
+        }
+    }
+    m_host.scale_changed(nullptr);
 }
 
 void Engine::layout_changed(Layout* l) {

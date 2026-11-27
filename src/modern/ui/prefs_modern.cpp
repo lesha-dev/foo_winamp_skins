@@ -10,7 +10,12 @@
 
 #include <foobar2000/SDK/coreDarkMode.h>
 
-// Display > Winamp Skins > Modern (Default windows); > Current Skin: the skin's own about page (as
+#include <commctrl.h>
+
+#include <algorithm>
+#include <cmath>
+
+// Display > Winamp Skins > Modern (Default windows, Scale); > Current Skin: the skin's own about page (as
 // Winamp's), > Themes: its color themes (as Winamp's Color Themes tab), > Options: the skin's own options
 // (not supported yet).
 namespace wsz {
@@ -211,8 +216,74 @@ private:
     fb2k::CCoreDarkModeHooks m_dark;
 };
 
+// Modern's Scale: whether the skin's windows share one scale (config::modern_scale_link, Winamp's "Link all windows
+// in all skins") and that scale, 50% to 300% (Winamp's slider goes from 10%), snapping to the window menu's steps.
+// Applied at once, as Winamp's.
+class ScaleControls {
+public:
+    void init(HWND wnd) {
+        m_wnd = wnd;
+        HWND s = GetDlgItem(m_wnd, IDC_SCALE_SLIDER);
+        SendMessageW(s, TBM_SETRANGE, FALSE, MAKELPARAM(min_pct, max_pct));
+        SendMessageW(s, TBM_SETLINESIZE, 0, 5);
+        SendMessageW(s, TBM_SETPAGESIZE, 0, 25);
+        for (int st : steps) SendMessageW(s, TBM_SETTIC, 0, st);
+        refresh();
+    }
+    void reset() {
+        modern_ui::set_scale_link(true);
+        modern_ui::set_linked_scale(1.0);
+        refresh();
+    }
+    // The dialog's messages for the controls; true when handled.
+    bool handle(UINT msg, WPARAM wp, LPARAM lp) {
+        if (!m_wnd) return false;
+        if (msg == WM_COMMAND && LOWORD(wp) == IDC_SCALE_LINK && HIWORD(wp) == BN_CLICKED) {
+            modern_ui::set_scale_link(IsDlgButtonChecked(m_wnd, IDC_SCALE_LINK) == BST_CHECKED);
+            refresh();
+            return true;
+        }
+        if (msg == WM_HSCROLL && reinterpret_cast<HWND>(lp) == GetDlgItem(m_wnd, IDC_SCALE_SLIDER)) {
+            on_slide(LOWORD(wp));
+            return true;
+        }
+        return false;
+    }
+
+private:
+    static constexpr int min_pct = 50, max_pct = 300, snap = 4;
+    static constexpr int steps[] = {50, 75, 100, 125, 150, 200, 250, 300}; // the window menu's Scaling
+
+    void refresh() {
+        const bool linked = config::modern_scale_link.get();
+        CheckDlgButton(m_wnd, IDC_SCALE_LINK, linked ? BST_CHECKED : BST_UNCHECKED);
+        const int pct = int(std::lround(config::modern_scale.get() / 10.0));
+        SendDlgItemMessageW(m_wnd, IDC_SCALE_SLIDER, TBM_SETPOS, TRUE, std::clamp(pct, min_pct, max_pct));
+        show_value(pct);
+        for (int id : {IDC_SCALE_SLIDER, IDC_SCALE_MIN, IDC_SCALE_MAX, IDC_SCALE_VALUE}) EnableWindow(GetDlgItem(m_wnd, id), linked);
+    }
+
+    void show_value(int pct) { SetDlgItemTextW(m_wnd, IDC_SCALE_VALUE, (std::to_wstring(pct) + L"%").c_str()); }
+
+    // Dragged near a step, the thumb lands on it; the keys and clicks on the track move by 5% / 25% as they are.
+    void on_slide(WORD code) {
+        HWND s = GetDlgItem(m_wnd, IDC_SCALE_SLIDER);
+        int pct = int(SendMessageW(s, TBM_GETPOS, 0, 0));
+        if (code == TB_THUMBTRACK || code == TB_THUMBPOSITION) {
+            for (int st : steps)
+                if (std::abs(pct - st) <= snap) pct = st;
+            SendMessageW(s, TBM_SETPOS, TRUE, pct);
+        }
+        show_value(pct);
+        if (pct * 10 != config::modern_scale.get()) modern_ui::set_linked_scale(pct / 100.0);
+    }
+
+    HWND m_wnd = nullptr;
+};
+
 // Modern (IDD_PREFS_MODERN_GENERAL): Default windows, what opens for Winamp's own Media Library, Video
-// and AVS windows (config::modern_window_*): any Default UI element or Columns UI panel, or nothing.
+// and AVS windows (config::modern_window_*): any Default UI element or Columns UI panel, or nothing; Scale
+// (ScaleControls).
 class OptionsInstance : public preferences_page_instance {
 public:
     explicit OptionsInstance(preferences_page_callback::ptr cb) : m_cb(std::move(cb)) {}
@@ -232,6 +303,7 @@ public:
     }
     void reset() override {
         for (const auto& slot : slots()) select(slot, slot.def);
+        m_scale.reset();
         m_cb->on_state_changed();
     }
 
@@ -263,6 +335,7 @@ private:
         }
         auto* self = reinterpret_cast<OptionsInstance*>(GetWindowLongPtrW(wnd, DWLP_USER));
         if (!self) return FALSE;
+        if (self->m_scale.handle(msg, wp, lp)) return TRUE;
         if (msg == WM_COMMAND && HIWORD(wp) == CBN_SELCHANGE) {
             self->m_cb->on_state_changed();
             return TRUE;
@@ -290,6 +363,7 @@ private:
             }
             select(slot, slot.cfg->get().c_str());
         }
+        m_scale.init(m_wnd);
         m_dark.AddDialogWithControls(m_wnd);
     }
 
@@ -326,6 +400,7 @@ private:
     preferences_page_callback::ptr m_cb;
     HWND m_wnd = nullptr;
     std::vector<Item> m_items;
+    ScaleControls m_scale;
     fb2k::CCoreDarkModeHooks m_dark;
 };
 

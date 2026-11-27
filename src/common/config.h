@@ -18,6 +18,10 @@ extern cfg_bool modern_engine;        // the modern engine runs (the skin in cfg
 extern cfg_string modern_window_library;
 extern cfg_string modern_window_video;
 extern cfg_string modern_window_vis;
+// Modern skins' window scale (prefs Modern > Scale): one for every window (Winamp's "Link all windows in all
+// skins"), in thousandths, else each window's own (Engine::scale).
+extern cfg_bool modern_scale_link;
+extern cfg_int modern_scale;
 extern cfg_bool time_remaining;
 extern cfg_bool autoscroll;           // main window song title scrolls by itself
 extern cfg_bool double_size;

@@ -77,3 +77,8 @@
 #define IDC_SET_FALLBACK    1135
 #define IDC_FALLBACK_HELP   1136
 #define IDC_SKIN_TYPE       1137
+#define IDC_SCALE_LINK      1138
+#define IDC_SCALE_SLIDER    1139
+#define IDC_SCALE_VALUE     1140
+#define IDC_SCALE_MIN       1141
+#define IDC_SCALE_MAX       1142

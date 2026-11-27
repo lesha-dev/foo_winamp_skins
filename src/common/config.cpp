@@ -12,6 +12,8 @@ cfg_bool modern_engine(guids::cfg_modern_engine, false);
 cfg_string modern_window_library(guids::cfg_modern_window_library, "default");
 cfg_string modern_window_video(guids::cfg_modern_window_video, "");
 cfg_string modern_window_vis(guids::cfg_modern_window_vis, "default");
+cfg_bool modern_scale_link(guids::cfg_modern_scale_link, true);
+cfg_int modern_scale(guids::cfg_modern_scale, 1000);
 cfg_bool random_skin(guids::cfg_random_skin, false);
 cfg_bool random_skin_on_play(guids::cfg_random_skin_on_play, false);
 cfg_bool time_remaining(guids::cfg_time_remaining, false);
