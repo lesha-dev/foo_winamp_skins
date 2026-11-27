@@ -1212,7 +1212,9 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
     """Winamp captures (+ the other layouts of modern skins) into skintest/winamp_captures/<skin>. Modern skins
     replay the plan stored with their last capture; it's made again (modern_harness --modes, about 10 s a skin) only
     for skins without one or with one older than the engine's sources (src/modern), or for all with new_plans;
-    stored_plans: every stored one replayed, whatever its age (a recapture for a capture tool change)."""
+    stored_plans: every stored one replayed, whatever its age (a recapture for a capture tool change).
+    Returns {skin: why} for the skins Winamp can't show (winamp_capture's broken.txt: an error dialog instead of the
+    skin, Winamp exiting, no skin window): those keep their earlier capture, if any."""
     modern = [s for s in skins if m.kind(s) == 'modern']
     RUNS.mkdir(parents=True, exist_ok=True)
     plan = RUNS / 'plan.txt'
@@ -1242,12 +1244,19 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
     plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
     args = [winpath(WINAMP), winpath(CAPTURES), '--close-running', '--wait', str(wait), '--modes', winpath(plan), '--tracks', winpath(TRACKS)]
     print(f'capturing {len(skins)} skin(s) in Winamp (takes over the desktop)...', file=sys.stderr)
+    started = time.time() - 5
     r = run_tool('winamp_capture', args + [winpath(skin_path(m, s)) for s in skins], timeout=120 + 60 * len(skins))
     if r is None or r.returncode != 0:
         raise SetupError(f'winamp_capture failed: {"timeout" if r is None else (r.stdout + r.stderr)[-800:]}')
     if (WINAMP / 'Settings.before-capture').exists():  # winamp_capture couldn't put the user's Settings back
         raise SetupError(f'Winamp\'s Settings weren\'t restored: the user\'s are in {winpath(WINAMP / "Settings.before-capture")}')
+    broken = {}
     for s in skins:
+        bt = CAPTURES / s / 'broken.txt'
+        if bt.exists() and bt.stat().st_mtime >= started:
+            broken[s] = bt.read_text(encoding='utf-8', errors='replace').strip()
+            print(f'{s}: broken in Winamp ({broken[s]})' + ('; earlier capture kept' if (CAPTURES / s / 'windows.txt').exists() else ''), file=sys.stderr)
+            continue
         if not (CAPTURES / s / 'windows.txt').exists():
             raise SetupError(f'{s}: Winamp capture produced nothing ({(r.stdout + r.stderr)[-300:]})')
         # the plan stays with the capture: foobar2000 runs replay the same clicks
@@ -1256,20 +1265,33 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
     errs = [ln for ln in (r.stdout + r.stderr).splitlines() if "didn't open" in ln or 'no window' in ln]
     for ln in errs:
         print('winamp_capture: ' + ln, file=sys.stderr)
+    return broken
 
 
 def cmd_add(args):
     m = Manifest()
-    names = []
+    names, new = [], set()
     for n in args.skins:
         stem, file = find_skin_file(n)
         if stem not in m.skins:
+            new.add(stem)
             m.set(stem, 'file', file)
             m.set(stem, 'status', 'pending')
         names.append(stem)
     m.save()
     if not args.no_capture:
-        winamp_capture(m, names, args.wait)
+        broken = winamp_capture(m, names, args.wait)
+        if broken:  # nothing to compare with: not added
+            for s in broken:
+                if s in new:
+                    m.skins.pop(s, None)
+                    if not (CAPTURES / s / 'windows.txt').exists():
+                        shutil.rmtree(CAPTURES / s, ignore_errors=True)
+            m.save()
+            names = [n for n in names if n not in broken]
+            print(f'not added, broken in Winamp: {", ".join(broken)}', file=sys.stderr)
+            if not names:
+                return 1
     # foobar2000 too when its test install is set up (classic skins are checked only there)
     have_fb2k = fb2k_paths('x64')[0].exists() and not args.no_fb2k
     args.skins, args.fb2k, args.no_batch, args.verbose = names, 'x64' if have_fb2k else None, False, False

@@ -339,19 +339,55 @@ static void dismiss_prompts(DWORD pid) {
 
 static HWND find_window(DWORD pid, const std::wstring& id, const std::wstring& name);
 
+// A dialog of Winamp's other than the start-up prompts dismiss_prompts answers (e.g. "error parsing xml layer"):
+// its title and texts, '' if none.
+static std::wstring error_dialog(DWORD pid) {
+    std::vector<Found> wins;
+    std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
+    EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
+    for (const auto& f : wins) {
+        wchar_t cls[64] = {};
+        GetClassNameW(f.hwnd, cls, 64);
+        if (wcscmp(cls, L"#32770") != 0) continue;
+        std::wstring t = window_text(f.hwnd);
+        if (t == L"Winamp Portable Music Player Support") continue;
+        EnumChildWindows(f.hwnd, child_text_proc, reinterpret_cast<LPARAM>(&t));
+        for (auto& c : t)
+            if (c == L'\r' || c == L'\n' || c == L'\t') c = L' ';
+        return t;
+    }
+    return L"";
+}
+
 // After Winamp's start: its skin window shown (the skin's scripts start then), then the skin's settle time.
-static void wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_src, int wait_ms) {
+// '' when it started; else why the skin is broken in Winamp: Winamp exited, an error dialog with no skin window
+// (for 1 s), or no skin window in 15 s.
+static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_src, int wait_ms) {
     mark("started");
     WaitForInputIdle(pi.hProcess, 10000);
     mark("input idle");
-    for (int i = 0; i < 300 && !find_window(pi.dwProcessId, L"main", L""); ++i) {
+    int dialog_for = 0;
+    for (int i = 0; !find_window(pi.dwProcessId, L"main", L""); ++i) {
+        if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) return L"Winamp exited at start";
+        if (i >= 300) return L"no skin window in 15 s";
         dismiss_prompts(pi.dwProcessId);
+        const std::wstring err = error_dialog(pi.dwProcessId);
+        dialog_for = err.empty() ? 0 : dialog_for + 1;
+        if (dialog_for >= 20) return L"error dialog: " + err;
         Sleep(50);
     }
     mark("skin window shown");
     Sleep(static_cast<DWORD>(start_wait(skin_src, wait_ms)));
     dismiss_prompts(pi.dwProcessId);
     mark("settled");
+    return L"";
+}
+
+static void kill(PROCESS_INFORMATION& pi) {
+    TerminateProcess(pi.hProcess, 0);
+    WaitForSingleObject(pi.hProcess, 10000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
 }
 
 // Settings restored, the skin selected, Winamp started and given the skin's settle time (start_wait).
@@ -378,7 +414,12 @@ static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms
         fwprintf(stderr, L"%ls: can't start Winamp\n", skin_src.filename().c_str());
         return false;
     }
-    wait_started(pi, skin_src, wait_ms);
+    const std::wstring why = wait_started(pi, skin_src, wait_ms);
+    if (!why.empty()) {
+        fwprintf(stderr, L"%ls: broken in Winamp: %ls\n", skin_src.filename().c_str(), why.c_str());
+        kill(pi);
+        return false;
+    }
     return true;
 }
 
@@ -788,7 +829,15 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         fwprintf(stderr, L"%ls: can't start Winamp\n", skin_src.filename().c_str());
         return true;
     }
-    wait_started(pi, skin_src, wait_ms);
+    // a skin Winamp can't show: broken.txt says why (skintest reports it), its earlier capture is kept; no modes
+    // or tracks (each would start it again)
+    if (const std::wstring why = wait_started(pi, skin_src, wait_ms); !why.empty()) {
+        printf("%s: broken in Winamp: %s\n", utf8(skin_src.filename().wstring()).c_str(), utf8(why).c_str());
+        std::ofstream(out / L"broken.txt", std::ios::binary | std::ios::trunc) << utf8(why) << "\r\n";
+        kill(pi);
+        return true;
+    }
+    fs::remove(out / L"broken.txt", ec);
     dismiss_prompts(pi.dwProcessId);
     if (HWND main = find_window(pi.dwProcessId, L"main", L"")) bring_to_front(main); // drawn active, as in fb2k_capture
 
