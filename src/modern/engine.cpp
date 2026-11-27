@@ -618,8 +618,10 @@ void Engine::note_cfg_gaps() {
         if (_wcsicmp(item->name.c_str(), options_menu_item) == 0) continue;
         for (const auto& a : item->attrs) {
             const std::string key = a->key();
-            if (!a->declared && !cfg_attrib_supported(key) && !declined_feature(key))
-                m_param_gaps.insert("param config: " + key.substr(0, 80));
+            if (a->declared || cfg_attrib_supported(key) || declined_feature(key)) continue;
+            // Wasabi's skinned popup menu (its alpha) isn't built into Winamp 5: its menus are Win32 ones.
+            if (key == "skins and ui tweaks;popup menu alpha") m_param_gaps.insert("param ignored: config " + key + " (no effect in Winamp 5)");
+            else m_param_gaps.insert("param config: " + key.substr(0, 80));
         }
     }
 }
@@ -1117,11 +1119,14 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = t;
     } else if (tag == "wasabi:titlebox" || tag == "wasabi:tabsheet") {
         o = new WasabiContainer(this, tag == "wasabi:tabsheet" ? cls::TabSheet : cls::GuiObject, parent, tag.substr(7));
+    } else if (tag == "wasabi:button" || tag == "wasabi:togglebutton") {
+        auto* b = new WasabiButton(this, tag == "wasabi:button" ? cls::Button : cls::ToggleButton, parent);
+        b->toggle = tag == "wasabi:togglebutton";
+        o = b;
     } else if (tag.compare(0, 7, "wasabi:") == 0) {
         std::string kind = tag.substr(7);
         ClassId c = cls::GuiObject;
         if (kind == "checkbox") c = cls::CheckBox;
-        else if (kind == "button") c = cls::Button;
         else if (kind == "tabsheet") c = cls::TabSheet;
         else if (kind == "dropdownlist" || kind == "customdropdownlist") c = cls::DropDownList;
         o = new WasabiObject(this, c, parent, kind);

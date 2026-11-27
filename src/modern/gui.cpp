@@ -1035,6 +1035,30 @@ void Button::paint(Surface& s, int a) {
     s.pop_clip();
 }
 
+bool WasabiButton::apply_param(const std::string& n, const std::string& v) {
+    return Button::apply_param(n == "label" ? std::string("text") : n, v);
+}
+
+void WasabiButton::paint(Surface& s, int a) {
+    // ButtonWnd::onPaint with borders: the pushed art only while held (an activated toggle keeps the normal art)
+    const RECT r = m_rect;
+    if (r.right - r.left < 4 || r.bottom - r.top < 4) return;
+    const bool down_now = pressed && hovered;
+    if (m_engine) draw_button_art(m_engine->skin(), s, r, down_now, a);
+    else default_button_art(nullptr, s, r, down_now, a);
+    Button::paint(s, a);
+    if (text.empty() || !m_engine) return;
+    Text style(m_engine, cls::Text, nullptr);
+    style.font = "Arial"; // ButtonWnd: FontInfo's default face, DEFAULT_BUTTON_TEXT_SIZE
+    style.font_size = 14;
+    style.align = "center";
+    style.valign = "center";
+    style.color = m_engine->skin().button_text();
+    RECT tr = r;
+    if (down_now) OffsetRect(&tr, 1, 1);
+    m_engine->draw_text(s, tr, text, style, a, 0);
+}
+
 bool Button::hit(POINT p) const {
     if (!GuiObject::hit(p)) return false;
     if (rectrgn || !image) return true;
@@ -1078,7 +1102,9 @@ void Button::on_mouse_leave() {
 void Button::on_init() {
     if (nstates > 1) set_state(0);
     // With an action_target, Wasabi's Button sends any action to that object (its script's onAction), as ours.
-    if (!action.empty() && !is_supported_button_action(action) && get_param("action_target").empty()) unsupported_value("action", action);
+    // MB_* drive the embedded web browser, declined (shown as its address only).
+    if (!action.empty() && !is_supported_button_action(action) && get_param("action_target").empty() && action.rfind("mb_", 0) != 0)
+        unsupported_value("action", action);
 }
 
 void Button::set_state(int n) {

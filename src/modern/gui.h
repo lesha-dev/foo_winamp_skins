@@ -416,6 +416,19 @@ protected:
     bool apply_param(const std::string& name, const std::string& value) override;
 };
 
+// Winamp's Wasabi:Button / Wasabi:ToggleButton when the skin doesn't define them: a Button (ToggleButton) with
+// borders="1", clicked over its whole rect (wasabi.button.group): the button art, then the image, then the text.
+class WasabiButton : public Button {
+public:
+    WasabiButton(Engine* e, ClassId c, Group* parent) : Button(e, c, parent) { rectrgn = true; }
+    int auto_width() const override { return GuiObject::auto_width(); }
+    int auto_height() const override { return 16; }
+    void paint(Surface& s, int alpha) override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
 class Slider : public GuiObject {
 public:
     using GuiObject::GuiObject;

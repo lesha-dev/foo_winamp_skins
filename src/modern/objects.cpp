@@ -181,25 +181,7 @@ void WasabiObject::paint(Surface& s, int a) {
         return c;
     };
     auto pm = [](int opacity, COLORREF c) { return premul(uint8_t(opacity), GetRValue(c), GetGValue(c), GetBValue(c)); };
-    if (kind == "button") {
-        // Winamp's: the skin's button art (drawSysObject), our own default art without it.
-        const RECT r = m_rect;
-        if (r.right - r.left < 4 || r.bottom - r.top < 4) return;
-        const bool down = kind == "button" && down_inside;
-        if (m_engine) draw_button_art(m_engine->skin(), s, r, down, a);
-        else default_button_art(nullptr, s, r, down, a);
-        if (!text.empty() && m_engine) {
-            Text style(m_engine, cls::Text, nullptr);
-            style.font = "Arial"; // ButtonWnd: FontInfo's default face, DEFAULT_BUTTON_TEXT_SIZE
-            style.font_size = 14;
-            style.align = "center";
-            style.valign = "center";
-            style.color = m_engine->skin().button_text();
-            RECT tr = m_rect;
-            if (down) OffsetRect(&tr, 1, 1);
-            m_engine->draw_text(s, tr, text, style, a, 0);
-        }
-    } else if (kind == "checkbox" && m_engine && m_engine->skin().bitmap("wasabi.button.checkbox")) {
+    if (kind == "checkbox" && m_engine && m_engine->skin().bitmap("wasabi.button.checkbox")) {
         // Winamp's wasabi.checkbox.group: an 11x11 object frame at 2,4, the check button at 4,6 and a
         // Wasabi:Text (Tahoma 14, white) from 14,2.
         const SkinData& skin = m_engine->skin();
@@ -247,7 +229,7 @@ bool WasabiObject::on_mouse_down(POINT p, MouseButton b) {
     pressed = b == MouseButton::left;
     down_inside = pressed;
     invalidate();
-    return kind == "button" || kind == "checkbox";
+    return kind == "checkbox";
 }
 
 void WasabiObject::on_mouse_move(POINT p) {
@@ -275,9 +257,6 @@ void WasabiObject::on_mouse_up(POINT p, MouseButton b) {
         invalidate();
         if (!cfgattrib.empty()) m_engine->cfg_set(cfgattrib, checked ? 1 : 0);
         fire("ontoggle", {Value::of_int(checked ? 1 : 0)});
-    } else if (kind == "button") {
-        fire("onleftclick");
-        if (!action.empty() && m_engine) m_engine->run_action(*this, action, param);
     }
 }
 

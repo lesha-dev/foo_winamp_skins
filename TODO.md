@@ -23,6 +23,7 @@
 - [ ] When there are too many skins, there's no way to fit them into menu
 - [ ] Rename default panels
 - [ ] Show any visualization in classic panel
+- [ ] Modern opacity
 
 ## Low priority
 - [ ] Support AIMP skins
