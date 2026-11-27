@@ -112,6 +112,7 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
         for (const auto& [c, name] : s->event_handlers())
             if (!engine_fires(name)) {
                 const std::string key = std::string(c >= 0 ? class_info(c).name : "?") + "." + name;
+                if (declined_event(key)) continue;
                 if (m_unknown_logged.insert("event:" + key).second && m_unknown_logged.size() < 600) log("event not fired: " + key);
             }
         // Functions it imports that we don't have, called or not (a call reports the same key).
@@ -633,6 +634,14 @@ std::string cfg_key(const std::string& item, const std::string& attr) {
 }
 
 bool declined_feature(const std::string& s) { return s.find("crossfad") != std::string::npos; }
+
+bool declined_event(const std::string& key) {
+    // Keyboard: Winamp gives skins keys (System.onKeyDown) and accelerators (only from a language pack or the
+    // skin's <accelerators>, none in stock English Winamp); the test skins use them only to show or hide
+    // windows, which foobar2000's own keyboard shortcuts do.
+    return _stricmp(key.c_str(), "System.onkeydown") == 0 || _stricmp(key.c_str(), "System.onaccelerator") == 0 ||
+           _stricmp(key.c_str(), "Layout.onaccelerator") == 0;
+}
 
 bool cfg_attrib_supported(const std::string& key) {
     return key == cfg_always_on_top || key == cfg_repeat || key == cfg_shuffle || key == cfg_sa_mode;
