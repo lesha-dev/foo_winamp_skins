@@ -367,8 +367,8 @@ std::string cfg_key(const std::string& item, const std::string& attr);
 // Winamp features declined by decision (not reported as unsupported; their controls stay as they are):
 // crossfading (foobar2000 has none). Takes any lowercase config key, action, param or report line.
 bool declined_feature(const std::string& lower_text);
-// Script events left unfired by decision ("Class.event"): not reported as gaps.
-bool declined_event(const std::string& key);
+// Script events and functions left out by decision ("Class.name"): not reported as gaps.
+bool declined_script(const std::string& key);
 constexpr char cfg_always_on_top[] = "{280876cf-48c0-40bc-8e86-73ce6bb462e5};always on top";
 constexpr char cfg_repeat[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};repeat";   // 0 off, 1 all, -1 track
 constexpr char cfg_shuffle[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};shuffle"; // 0/1

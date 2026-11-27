@@ -112,20 +112,23 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
         for (const auto& [c, name] : s->event_handlers())
             if (!engine_fires(name)) {
                 const std::string key = std::string(c >= 0 ? class_info(c).name : "?") + "." + name;
-                if (declined_event(key)) continue;
+                if (declined_script(key)) continue;
                 if (m_unknown_logged.insert("event:" + key).second && m_unknown_logged.size() < 600) log("event not fired: " + key);
             }
-        // Functions it imports that we don't have, called or not (a call reports the same key).
-        for (const auto& [c, name] : s->imported_methods())
-            if (!method_implemented(c, name)) {
+        // Functions we don't have that code of it which can run calls (a call reports the same key); events
+        // called like methods fire the handlers.
+        for (const auto& [c, name] : s->called_methods())
+            if (name.compare(0, 2, "on") != 0 && name.compare(0, 5, "fx_on") != 0 && !method_implemented(c, name)) {
                 const std::string key = std::string(class_info(c).name) + "." + name;
-                if (m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600) log("not implemented: " + key);
+                if (!declined_script(key) && m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600)
+                    log("not implemented: " + key);
             }
         // No-ops its code calls, run or not (note_noop reports those that run, by the object's class).
         for (const auto& [c, name] : s->called_methods())
             if (method_noop(c, name)) {
                 const std::string key = std::string(class_info(c).name) + "." + (name.compare(0, 3, "fx_") == 0 && name != "fx_getenabled" ? "fx_*" : name);
-                if (m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 600) log("no-op: " + key);
+                if (!declined_script(key) && m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 600)
+                    log("no-op: " + key);
             }
         return s;
     } catch (const std::exception& e) {
@@ -625,7 +628,8 @@ void Engine::note_cfg_gaps() {
 
 void Engine::note_noop(const ScriptObject& self, const char* lname) {
     const std::string key = std::string(self.class_name()) + "." + lname;
-    if (m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 400) log("no-op: " + key);
+    if (!declined_script(key) && m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 400)
+        log("no-op: " + key);
 }
 
 std::string cfg_key(const std::string& item, const std::string& attr) {
@@ -637,12 +641,16 @@ std::string cfg_key(const std::string& item, const std::string& attr) {
 
 bool declined_feature(const std::string& s) { return s.find("crossfad") != std::string::npos; }
 
-bool declined_event(const std::string& key) {
-    // Keyboard: Winamp gives skins keys (System.onKeyDown) and accelerators (only from a language pack or the
-    // skin's <accelerators>, none in stock English Winamp); the test skins use them only to show or hide
-    // windows, which foobar2000's own keyboard shortcuts do.
-    return _stricmp(key.c_str(), "System.onkeydown") == 0 || _stricmp(key.c_str(), "System.onaccelerator") == 0 ||
-           _stricmp(key.c_str(), "Layout.onaccelerator") == 0;
+bool declined_script(const std::string& key) {
+    static const char* const declined[] = {
+        // Keyboard: Winamp gives skins keys (System.onKeyDown) and accelerators (only from a language pack or
+        // the skin's <accelerators>, none in stock English Winamp); the test skins use them only to show or
+        // hide windows, which foobar2000's own keyboard shortcuts do.
+        "System.onkeydown", "System.onaccelerator", "Layout.onaccelerator",
+        // The embedded web browser: shown as its address only, by decision.
+        "System.navigateurlbrowser", "System.popmainbrowser", "System.getmainbrowser"};
+    if (_strnicmp(key.c_str(), "Browser.", 8) == 0) return true;
+    return std::any_of(std::begin(declined), std::end(declined), [&](const char* d) { return _stricmp(key.c_str(), d) == 0; });
 }
 
 bool cfg_attrib_supported(const std::string& key) {
@@ -711,7 +719,8 @@ Value Engine::call(Script* s, ScriptObject* self, ClassId declared, const std::s
     }
     if (!fn) {
         const std::string key = std::string(self->class_name()) + "." + lname;
-        if (m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600) log("not implemented: " + key);
+        if (!declined_script(key) && m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600)
+            log("not implemented: " + key);
         return default_value(sig ? sig : find_signature(self->class_id(), lname));
     }
     Ref<ScriptObject> keep(self);

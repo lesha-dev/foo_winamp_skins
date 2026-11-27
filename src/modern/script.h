@@ -36,11 +36,11 @@ public:
     bool listens(std::string_view lname) const;
 
     // The events this script handles on engine objects: (declared class, lowercase name). Not those of
-    // script-defined classes (the scripts fire those themselves).
+    // script-defined classes (the scripts fire those themselves), nor handlers that can't run (reach()).
     std::vector<std::pair<ClassId, std::string>> event_handlers() const;
     // The engine-class functions this script imports (declared class, lowercase name), events excluded.
     std::vector<std::pair<ClassId, std::string>> imported_methods() const;
-    // Those of them its code calls somewhere (run or not).
+    // Those of them its code calls somewhere (run or not), in code that can run (reach()).
     std::vector<std::pair<ClassId, std::string>> called_methods() const;
 
     // Values of variables currently referencing objects (for liveness bookkeeping).
@@ -64,6 +64,11 @@ private:
         int dlf;
         int offset;
     };
+    struct Reach {
+        std::vector<bool> handlers; // by m_events index
+        std::vector<bool> called;   // by m_dlfs index
+    };
+    Reach reach() const;
     struct Slot {
         Value v;
         int var = -1; // variable it was pushed from, for assignments
