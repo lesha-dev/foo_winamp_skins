@@ -662,7 +662,7 @@ bool is_supported_button_action(const std::string& a) {
         // the UI (ModernUI::action)
         "play", "pause", "stop", "prev", "next", "eject", "close", "close_window", "minimize", "toggle", "switch", "menu",
         "sysmenu", "windowmenu", "controlmenu", "main_menu", "prefs", "preferences", "about", "eq_toggle", "eq_auto",
-        "view_file_info", "toggle_always_on_top", "volume_up", "volume_down", "reload_skin", "repeat", "shuffle",
+        "view_file_info", "trackinfo", "toggle_always_on_top", "volume_up", "volume_down", "reload_skin", "repeat", "shuffle",
         "toggle_repeat", "toggle_shuffle",
         // Button itself (ComponentBucket scrolling) and action_target objects (color themes list)
         "cb_prev", "cb_next", "cb_prevpage", "cb_nextpage", "colorthemes_switch", "colorthemes_next", "colorthemes_previous"};

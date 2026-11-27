@@ -498,6 +498,7 @@ public:
     bool tick(double now);
     bool nograb = false;
     bool is_song_title() const { return display == "songname" || display == "songtitle"; }
+    std::string rclick_action; // rightclickaction=, lowercase
     void on_dblclick(POINT p) override;
 
 private:

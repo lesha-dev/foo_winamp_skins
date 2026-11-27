@@ -1731,7 +1731,7 @@ private:
             config::eq_auto = !config::eq_auto.get();
             sync_toggle_buttons();
         }
-        else if (a == "view_file_info") player::show_file_info();
+        else if (a == "view_file_info" || a == "trackinfo") player::show_file_info(); // trackinfo: gen_ff's ACTION_TRACKINFO
         else if (a == "show_playing") {
             for (auto& [l, w] : m_windows)
                 for (auto& e : w->embedded)
@@ -2968,11 +2968,12 @@ private:
             } else if (b == MouseButton::right && !script_handled && !w.down_handled) {
                 POINT s = raw;
                 ClientToScreen(w.wnd, &s);
-                // As the classic main window: the song title gets the track's menu, a visualizer its modes,
-                // a transport button its commands; anything else (other buttons too) the common menu.
+                // As the classic main window: the song title (and a text with rightclickaction=trackmenu) gets the
+                // track's menu, a visualizer its modes, a transport button its commands; anything else (other buttons
+                // too) the common menu.
                 auto* t = dynamic_cast<Text*>(c.get());
                 auto* bt = dynamic_cast<Button*>(c.get());
-                if (t && t->is_song_title() && player::show_track_menu(w.wnd, s)) {
+                if (t && (t->is_song_title() || t->rclick_action == "trackmenu") && player::show_track_menu(w.wnd, s)) {
                 } else if (!(bt && player::show_transport_menu(w.wnd, s, bt->action))) {
                     show_menu(s, l);
                 }

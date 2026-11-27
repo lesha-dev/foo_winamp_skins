@@ -26,6 +26,9 @@ def table(*files):
     return s
 closed={'edit':table('api/skin/widgets/edit.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'eqvis':table('api/skin/widgets/seqvis.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        # Group's own table and GuiObject's (others reach only the group's scripts: onSetXuiParam, as ours)
+        'group':table('api/skin/widgets/group.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'text':table('api/skin/widgets/text.cpp','api/skin/widgets/textbase.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         # skin/skinelem.cpp: Font::installBitmapFont's arguments
         'bitmapfont':{'id','file','charwidth','charheight','hspacing','vspacing','allowmapping'}}
 def typo(item):
