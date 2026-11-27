@@ -639,7 +639,11 @@ std::string cfg_key(const std::string& item, const std::string& attr) {
     return i + ";" + to_lower(trim(attr));
 }
 
-bool declined_feature(const std::string& s) { return s.find("crossfad") != std::string::npos; }
+// Crossfading; gen_ff's AVS "Random" (the vis plug-in's random presets: foobar2000's hosted vis element has none we
+// could drive).
+bool declined_feature(const std::string& s) {
+    return s.find("crossfad") != std::string::npos || s.find("{0000000a-000c-0010-ff7b-01014263450c};random") != std::string::npos;
+}
 
 bool declined_script(const std::string& key) {
     static const char* const declined[] = {
