@@ -2122,7 +2122,7 @@ private:
         enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF,
                       id_open_folder = 0x800, id_reload, id_autoscroll,
                       id_view_first = 0x900, id_view_last = 0xFFF, id_close = 0x1000, id_lock_ui, id_toggle_eq,
-                      id_toggle_pl, id_window_settings, id_window_first = 0x1010, id_window_last = 0x10FF, id_playlist_first = 0x1100, id_playlist_last = 0x1FFF };
+                      id_toggle_pl, id_window_settings /* + scale steps */, id_exit = 0x100F, id_window_first = 0x1010, id_window_last = 0x10FF, id_playlist_first = 0x1100, id_playlist_last = 0x1FFF };
         constexpr UINT stride = 0x1000; // foobar2000's menus from 2 * stride
         static const std::pair<const GUID*, const wchar_t*> roots[] = {
             {&mainmenu_groups::file, L"&File"},         {&mainmenu_groups::edit, L"&Edit"},
@@ -2136,7 +2136,7 @@ private:
         const bool own_main = own && iequals(own->id, "main");
         Ref<Layout> keep_from(own ? from : nullptr); // the menu runs a message loop
         if (own) {
-            AppendMenuW(menu, MF_STRING, id_close, L"&Close");
+            AppendMenuW(menu, MF_STRING | (own_main ? MF_GRAYED : 0), id_close, L"&Close"); // the main window: Exit below
             if (own_main)
                 AppendMenuW(menu, MF_STRING | (config::autoscroll.get() ? MF_CHECKED : 0), id_autoscroll, L"Autoscroll song &title");
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window_menu(from, id_window_settings)), L"&Window settings");
@@ -2228,6 +2228,8 @@ private:
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), roots[i].second);
             managers.push_back(std::move(mgr));
         }
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, id_exit, L"E&xit");
         HWND owner = main_window();
         if (!owner) owner = m_app;
         SetForegroundWindow(owner);
@@ -2249,10 +2251,11 @@ private:
         } else if (cmd == id_close) {
             // looked up again: the menu ran a message loop
             Container* c = m_engine ? m_engine->find_container(own_id) : nullptr;
-            if (!c) return;
-            if (own_main) standard_commands::main_exit();
-            else c->hide();
+            if (!c || own_main) return;
+            c->hide();
             sync_toggle_buttons();
+        } else if (cmd == id_exit) {
+            standard_commands::main_exit();
         } else if (own && window_menu_command(keep_from, cmd, id_window_settings)) {
         } else if (cmd == id_lock_ui) {
             config::lock_ui = !config::lock_ui.get(); // shared with the classic skins

@@ -43,7 +43,7 @@ const MenuRoot menu_roots[] = {
 constexpr UINT menu_id_stride = 0x1000;
 enum : UINT { id_lock_ui = 1, id_vis_spectrum, id_vis_osc, id_vis_off,
     id_open_skins_folder, id_choose_skins_folder, id_toggle_eq, id_toggle_pl, id_autoscroll, id_random_skin, id_reload_skin,
-    id_panel_double = 0x80, id_panel_shade, id_panel_rename, id_panel_close,
+    id_panel_double = 0x80, id_panel_shade, id_panel_rename, id_panel_close, id_exit,
     id_skin_first = 0x100, id_skin_last = 0x7FF,
     id_playlist_first = 0x800, id_playlist_last = 0xBFF,
     id_element_first = 0xC00, id_element_last = 0xFFF }; // must stay below menu_id_stride
@@ -1054,7 +1054,7 @@ void MainWindow::show_context_menu(POINT pt, SkinWindow* panel) {
         AppendMenuW(menu, flags(dbl_can, dbl_on), id_panel_double, L"&Double size");
         AppendMenuW(menu, flags(shade_can, shade_on), id_panel_shade, L"&Windowshade");
         AppendMenuW(menu, flags(panel && panel->can_rename(), false), id_panel_rename, L"&Rename...");
-        AppendMenuW(menu, MF_STRING, id_panel_close, L"&Close");
+        AppendMenuW(menu, MF_STRING | (panel ? 0 : MF_GRAYED), id_panel_close, L"&Close"); // the main window: Exit below
         if (!panel) AppendMenuW(menu, MF_STRING | (config::autoscroll.get() ? MF_CHECKED : 0), id_autoscroll, L"Autoscroll song &title");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     }
@@ -1151,6 +1151,8 @@ void MainWindow::show_context_menu(POINT pt, SkinWindow* panel) {
         AppendMenuW(menu, MF_POPUP | MF_STRING, reinterpret_cast<UINT_PTR>(sub), menu_roots[i].label);
         managers.push_back(std::move(mgr));
     }
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, id_exit, L"E&xit");
 
     SetForegroundWindow(owner);
     const UINT cmd = track_menu(m_skin.get(), SkinCursor::normal, menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt, owner);
@@ -1161,7 +1163,8 @@ void MainWindow::show_context_menu(POINT pt, SkinWindow* panel) {
     case id_panel_double: toggle_double_size(panel); break;
     case id_panel_shade: if (panel) panel->toggle_shade(); else set_shade(!m_shade); break;
     case id_panel_rename: if (panel) panel->rename(); break;
-    case id_panel_close: if (panel) panel->show(false); else PostMessageW(m_wnd, WM_CLOSE, 0, 0); break;
+    case id_panel_close: if (panel) panel->show(false); break;
+    case id_exit: standard_commands::main_exit(); break;
     case id_lock_ui: config::lock_ui = !config::lock_ui.get(); break;
     case id_autoscroll:
         config::autoscroll = !config::autoscroll.get();

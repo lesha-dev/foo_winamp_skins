@@ -8,7 +8,6 @@
 - add all fully supported skins - make them zero in tests
 - decide on Apil Video
 - take next skin with lowest unsupported index
-- Rename Close to Exit in Main Window menu
 
 ## Next
 - support skins with classicPro plugin
