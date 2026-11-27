@@ -106,6 +106,9 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     // Wasabi's drop type for drags between its own windows ("pldr": Winamp3's playlist); Winamp 5 registers
     // no handler for any, so it does nothing there (file drops reach every window through gen_ff's default).
     else if (n == "droptarget") return ignored(n, "no effect in Winamp 5");
+    // Keyboard focus and Tab order (GUIOBJECT_WANTFOCUS): declined with the skins' other keyboard handling
+    // (declined_script), foobar2000's shortcuts do it. autofocus is WindowHolder's only; others ignore it.
+    else if (n == "wantfocus" || n == "autofocus") return true;
     // Shown and set by toggle buttons, checkboxes and sliders (Engine::cfg_get/cfg_set); items we
     // don't have leave them as they are. Reported by Engine::note_cfg_gaps (scripts may declare them).
     else if (n == "cfgattrib") cfgattrib = to_lower(trim(v));
