@@ -333,6 +333,18 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
 
 std::wstring find_skin(const std::wstring& dir, const std::wstring& name);
 
+// --scan <skin>: every script of a skin, loaded or not at startup (windows opened later, groups made by scripts):
+// the gaps the engine logs when it loads each (unfired events, missing methods, no-ops called), one line per gap.
+int scan(const std::wstring& path) {
+    FakeHost host;
+    Engine e(host, SkinData::load(path));
+    for (const auto& s : e.skin().script_files())
+        if (!e.check_script(s)) printf("unreadable: %s\n", s.c_str());
+    for (const auto& w : e.skin().warnings()) printf("warn: %s\n", w.c_str());
+    for (const auto& l : host.log_lines) printf("%s\n", l.c_str());
+    return 0;
+}
+
 int batch(const std::wstring& dir, const std::wstring& report, const std::vector<std::wstring>& names) {
     std::ofstream rep(report);
     std::map<std::string, int> counts;
@@ -366,6 +378,8 @@ int batch(const std::wstring& dir, const std::wstring& report, const std::vector
             e.use_simulated_clock();
             e.start();
             run_for(e, 0.3, true);
+            // and every other script of the skin: those of windows opened later or groups scripts make
+            for (const auto& sf : e.skin().script_files()) e.check_script(sf);
             int shown = 0;
             for (const auto& c : e.containers())
                 for (const auto& l : c->layouts) {
@@ -1477,6 +1491,7 @@ int wmain(int argc, wchar_t** argv) {
     SetUnhandledExceptionFilter(crash_filter);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (argc >= 4 && std::wstring(argv[1]) == L"--batch") return batch(argv[2], argv[3], std::vector<std::wstring>(argv + 4, argv + argc));
+    if (argc >= 3 && std::wstring(argv[1]) == L"--scan") return scan(argv[2]);
     if (argc >= 6 && std::wstring(argv[1]) == L"--sheet") return sheet(argv[2], argv[3], _wtoi(argv[4]), _wtoi(argv[5]));
     if (argc >= 5 && std::wstring(argv[1]) == L"--compare") return compare(argv[2], argv[3], argv[4], std::vector<std::wstring>(argv + 5, argv + argc));
     if (argc >= 4 && std::wstring(argv[1]) == L"--modes") return modes(argv[2], argv[3], std::vector<std::wstring>(argv + 4, argv + argc));

@@ -3,6 +3,7 @@
 
 #include <cwchar>
 #include <map>
+#include <set>
 #include <unordered_map>
 
 namespace wsz::modern {
@@ -77,6 +78,34 @@ const MethodSig* find_signature(ClassId c, std::string_view lname) {
 }
 
 void register_method(ClassId c, const char* lname, NativeFn fn) { native_map()[Key{c, lname}] = fn; }
+
+namespace {
+std::set<std::pair<ClassId, std::string>>& noop_set() {
+    static std::set<std::pair<ClassId, std::string>> s;
+    return s;
+}
+} // namespace
+
+void register_noop(ClassId c, const char* lname, NativeFn fn) {
+    register_method(c, lname, fn);
+    noop_set().emplace(c, lname);
+}
+
+// The implementation a call reaches (find_method's class walk), or for a method declared on a parent, any
+// descendant's (as method_implemented): a no-op there.
+bool method_noop(ClassId c, std::string_view lname) {
+    const auto& s = noop_set();
+    for (ClassId a = c, guard = 0; a >= 0 && guard < 32; a = g_classes[a].parent, ++guard) {
+        if (s.count({a, std::string(lname)})) return true;
+        if (native_map().count(Key{a, std::string(lname)})) return false;
+    }
+    for (const auto& [k, n] : s) {
+        if (n != lname) continue;
+        for (ClassId a = k, guard = 0; a >= 0 && guard < 32; a = g_classes[a].parent, ++guard)
+            if (a == c) return true;
+    }
+    return false;
+}
 
 NativeFn find_method(ClassId c, std::string_view lname) {
     auto& m = native_map();

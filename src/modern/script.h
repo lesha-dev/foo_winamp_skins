@@ -40,6 +40,8 @@ public:
     std::vector<std::pair<ClassId, std::string>> event_handlers() const;
     // The engine-class functions this script imports (declared class, lowercase name), events excluded.
     std::vector<std::pair<ClassId, std::string>> imported_methods() const;
+    // Those of them its code calls somewhere (run or not).
+    std::vector<std::pair<ClassId, std::string>> called_methods() const;
 
     // Values of variables currently referencing objects (for liveness bookkeeping).
     void drop_references(ScriptObject* obj);

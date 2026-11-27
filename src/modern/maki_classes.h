@@ -39,6 +39,10 @@ const MethodSig* find_signature(ClassId c, std::string_view lname);
 
 using NativeFn = Value (*)(Engine& e, ScriptObject& self, const Value* args, int nargs);
 void register_method(ClassId c, const char* lname, NativeFn fn);
+// A method we accept but that does nothing (its body calls Engine::note_noop): reported as a gap wherever a script
+// calls it, run or not (method_noop).
+void register_noop(ClassId c, const char* lname, NativeFn fn);
+bool method_noop(ClassId c, std::string_view lname);
 // Implementation for the object's class or nearest parent; null if none.
 NativeFn find_method(ClassId c, std::string_view lname);
 // Implemented for class c, its ancestors or any of its descendants (a script imports a method from the

@@ -895,6 +895,14 @@ size_t SkinData::doc_end(const XmlNode& n) const {
     return it == m_doc_pos.end() ? SIZE_MAX : it->second.second;
 }
 
+std::vector<std::string> SkinData::script_files() const {
+    std::vector<std::string> out;
+    if (m_archive)
+        for (const auto& p : m_archive->paths())
+            if (p.size() > 5 && p.compare(p.size() - 5, 5, ".maki") == 0) out.push_back(p);
+    return out;
+}
+
 const XmlNode* SkinData::groupdef(const std::string& id) const {
     auto it = m_groupdefs.find(to_lower(id));
     return it == m_groupdefs.end() ? nullptr : it->second;

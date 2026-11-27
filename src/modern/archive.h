@@ -22,6 +22,8 @@ public:
 
     // Skin root inside the archive: the directory holding skin.xml ("" or "SkinName/").
     const std::string& root() const { return m_root; }
+    // Every file's path relative to the root (normalised); files outside the root left out.
+    std::vector<std::string> paths() const;
 
 private:
     std::map<std::string, std::vector<uint8_t>> m_files; // normalised full path -> data

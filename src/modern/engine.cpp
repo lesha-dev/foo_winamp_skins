@@ -120,11 +120,24 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
                 const std::string key = std::string(class_info(c).name) + "." + name;
                 if (m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600) log("not implemented: " + key);
             }
+        // No-ops its code calls, run or not (note_noop reports those that run, by the object's class).
+        for (const auto& [c, name] : s->called_methods())
+            if (method_noop(c, name)) {
+                const std::string key = std::string(class_info(c).name) + "." + (name.compare(0, 3, "fx_") == 0 && name != "fx_getenabled" ? "fx_*" : name);
+                if (m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 600) log("no-op: " + key);
+            }
         return s;
     } catch (const std::exception& e) {
         m_skin->warn("script " + file + ": " + e.what());
         return nullptr;
     }
+}
+
+bool Engine::check_script(const std::string& file) {
+    XmlNode n;
+    n.tag = "script";
+    n.set("file", file);
+    return load_script(n, nullptr) != nullptr;
 }
 
 const XmlNode* Engine::groupdef(const std::string& id) const {

@@ -193,6 +193,10 @@ public:
     // Skin-wide ConfigItems (Config.newItem / getItem).
     std::map<std::wstring, Ref<ScriptObject>> config_items;
 
+    // Dev tools: parses a script file of the skin (archive path) without running it, logging its gaps (handlers of
+    // events we don't fire, imported methods we lack), as when a layout loads it. False when it can't be read.
+    bool check_script(const std::string& file);
+
 private:
     std::unique_ptr<Script> load_script(const XmlNode& node, Group* group);
     void start_script(Script& s);

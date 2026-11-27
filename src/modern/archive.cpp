@@ -93,6 +93,13 @@ std::string join_path(const std::string& dir, const std::string& rel) {
     return normalize_path(dir + rel);
 }
 
+std::vector<std::string> Archive::paths() const {
+    std::vector<std::string> out;
+    for (const auto& [name, data] : m_files)
+        if (name.compare(0, m_root.size(), m_root) == 0) out.push_back(name.substr(m_root.size()));
+    return out;
+}
+
 std::unique_ptr<Archive> Archive::load(const std::wstring& path, const std::string& root_file) {
     auto a = std::make_unique<Archive>();
     const DWORD attr = GetFileAttributesW(path.c_str());

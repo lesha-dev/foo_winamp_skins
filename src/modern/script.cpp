@@ -378,6 +378,49 @@ std::vector<std::pair<ClassId, std::string>> Script::imported_methods() const {
     return out;
 }
 
+std::vector<std::pair<ClassId, std::string>> Script::called_methods() const {
+    // The code read instruction by instruction (each opcode's operand sizes as run() reads them); an opcode run()
+    // doesn't know ends the walk there.
+    std::vector<bool> called(m_dlfs.size());
+    const uint8_t* code = m_code.data();
+    const size_t size = m_code.size();
+    auto rd32 = [&](size_t at) {
+        int32_t v = 0;
+        if (at + 4 <= size) std::memcpy(&v, code + at, 4);
+        return v;
+    };
+    for (size_t ip = 0; ip < size;) {
+        const uint8_t op = code[ip++];
+        switch (op) {
+        case op_push: case op_pop: case op_jiz: case op_jnz: case op_jmp: case op_callc: case op_new: case op_umv: ip += 4; break;
+        case op_callm: {
+            const int id = rd32(ip);
+            ip += 4;
+            if ((static_cast<uint32_t>(rd32(ip)) & 0xFFFF0000u) == 0xFFFF0000u && ip + 4 <= size) ip += 4; // parameter count
+            if (id >= 0 && id < int(called.size())) called[id] = true;
+            break;
+        }
+        case op_callm2: {
+            const int id = rd32(ip);
+            ip += 5;
+            if (id >= 0 && id < int(called.size())) called[id] = true;
+            break;
+        }
+        case op_nop: case op_popi: case op_cmpeq: case op_cmpne: case op_cmpa: case op_cmpae: case op_cmpb:
+        case op_cmpbe: case op_ret: case op_retf: case op_cmplt: case op_set: case op_incs: case op_decs: case op_incp:
+        case op_decp: case op_add: case op_sub: case op_mul: case op_div: case op_mod: case op_and: case op_or: case op_not:
+        case op_bnot: case op_neg: case op_xor: case op_land: case op_lor: case op_shl: case op_shr: case op_delete:
+            break;
+        default:
+            ip = size;
+        }
+    }
+    std::vector<std::pair<ClassId, std::string>> out;
+    for (size_t i = 0; i < m_dlfs.size(); ++i)
+        if (called[i] && m_dlfs[i].cls >= 0) out.emplace_back(m_dlfs[i].cls, m_dlfs[i].name);
+    return out;
+}
+
 void Script::call_method(int dlf, int nparams) {
     if (dlf < 0 || dlf >= (int)m_dlfs.size()) throw std::runtime_error("bad function index");
     Dlf& d = m_dlfs[dlf];
