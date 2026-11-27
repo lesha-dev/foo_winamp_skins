@@ -76,6 +76,7 @@ for s in sorted(skins,key=str.lower):
         elif e.startswith('no-op: '): add(e[len('no-op: '):]+' (no-op)')
         elif e.startswith('event not fired: '): add(e[len('event not fired: '):]+' (event)')
         elif e.startswith('plugin: '): add(e[len('plugin: '):]+' plugin')
+        elif e.startswith('feature: '): add(e[len('feature: '):])
     try:
         z=zipfile.ZipFile('skins_modern/'+s);found=set()
         for n in z.namelist():
@@ -106,6 +107,7 @@ f"{ok} have API ok.","",
 "           script errors  the skin's scripts call methods on missing objects",
 "           switchSkin     the skin's scripts switch skins (ignored)",
 "           old MAKI       a script in a MAKI version we can't run",
+"           skin options menu  the skin's own options (Winamp's Options menu) aren't shown",
 "           tag.attribute  XML attribute not implemented",
 "           tag.attr=value attribute value not handled",
 "         UNSUPPORTED.txt lists all of these by how many skins use them.",
@@ -130,11 +132,13 @@ for s,es in skins.items():
         elif e.startswith('no-op: '): use[('noop',e[len('no-op: '):])].add(s)
         elif e.startswith('event not fired: '): use[('event',e[len('event not fired: '):])].add(s)
         elif e.startswith('plugin: '): use[('plugin',e[len('plugin: '):])].add(s)
-labels={'plugin':'plugin','object':'object','method':'method','noop':'no-op','event':'event','config':'config','unknown':'attribute','value':'value','ignored':'ignored','typo':'typo'}
+        elif e.startswith('feature: '): use[('feature',e[len('feature: '):])].add(s)
+labels={'feature':'feature','plugin':'plugin','object':'object','method':'method','noop':'no-op','event':'event','config':'config','unknown':'attribute','value':'value','ignored':'ignored','typo':'typo'}
 items=sorted(use.items(),key=lambda kv:(kv[0][0] in ('ignored','typo'),kv[0][0]=='typo',-len(kv[1]),kv[0][1].lower()))
 u=["Unsupported in modern skins","",
 f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (regenerate with",
 "foo_winamp_skins/unix/harness/skins_report.py). Most used first; ignored ones and typos last.","",
+"feature    Winamp feature the skin offers that we don't (skin options menu: the skin's own options)",
 "plugin     Winamp plugin whose skin part (XML, scripts) the skin loads from the plugin's folder",
 "object     XML object not supported",
 "method     script function not implemented",
@@ -144,7 +148,9 @@ f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (rege
 "attribute  XML attribute not implemented (set in XML or by setXmlParam)",
 "value      attribute known, this value not handled (cfgattrib=: the control stays as it is)",
 "ignored    attribute skipped by decision (reason in parentheses)",
-"typo       attribute Winamp doesn't know either (a skin's mistake; not counted in SKINS.txt)","",
+"typo       attribute Winamp doesn't know either (a skin's mistake; not counted in SKINS.txt): Wasabi",
+"           ignores it (XmlObjectI::setXmlParam); a group or layout hands it to its scripts'",
+"           onSetXuiParam, as we do","",
 "Declined (not listed here or in SKINS.txt): crossfading - foobar2000 has none, the controls stay",
 "as they are (declined_feature in src/modern/engine.cpp); keyboard events System.onKeyDown,",
 "System/Layout.onAccelerator - the skins only show or hide windows with them, foobar2000's",

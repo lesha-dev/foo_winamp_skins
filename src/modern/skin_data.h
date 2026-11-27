@@ -135,8 +135,9 @@ public:
     std::string xui_group(const std::string& tag) const;
     const std::vector<const XmlNode*>& containers() const { return m_containers; }
     const std::vector<const XmlNode*>& scripts() const { return m_scripts; }
-    // Every .maki file in the skin, used or not (dev tools: Engine::check_script).
-    std::vector<std::string> script_files() const;
+    // The skin's .maki files its XML loads somewhere, at startup or later (dev tools: Engine::check_script).
+    // false: the other ones, leftovers nothing loads.
+    std::vector<std::string> script_files(bool used_ones = true) const;
 
     const std::vector<GammaSet>& gamma_sets() const { return m_gamma_sets; }
     // Active color theme; empty = the first set.

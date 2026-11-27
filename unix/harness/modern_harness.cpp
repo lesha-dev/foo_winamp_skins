@@ -335,13 +335,22 @@ std::wstring find_skin(const std::wstring& dir, const std::wstring& name);
 
 // --scan <skin>: every script of a skin, loaded or not at startup (windows opened later, groups made by scripts):
 // the gaps the engine logs when it loads each (unfired events, missing methods, no-ops called), one line per gap.
-int scan(const std::wstring& path) {
+// With --dead: then each script no XML loads ("dead script: <file>") and the gaps only those add.
+int scan(const std::wstring& path, bool dead) {
     FakeHost host;
     Engine e(host, SkinData::load(path));
     for (const auto& s : e.skin().script_files())
         if (!e.check_script(s)) printf("unreadable: %s\n", s.c_str());
     for (const auto& w : e.skin().warnings()) printf("warn: %s\n", w.c_str());
     for (const auto& l : host.log_lines) printf("%s\n", l.c_str());
+    if (dead) {
+        host.log_lines.clear();
+        for (const auto& s : e.skin().script_files(false)) {
+            printf("dead script: %s\n", s.c_str());
+            e.check_script(s);
+        }
+        for (const auto& l : host.log_lines) printf("  dead only: %s\n", l.c_str());
+    }
     return 0;
 }
 
@@ -1491,12 +1500,15 @@ int wmain(int argc, wchar_t** argv) {
     SetUnhandledExceptionFilter(crash_filter);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (argc >= 4 && std::wstring(argv[1]) == L"--batch") return batch(argv[2], argv[3], std::vector<std::wstring>(argv + 4, argv + argc));
-    if (argc >= 3 && std::wstring(argv[1]) == L"--scan") return scan(argv[2]);
+    if (argc >= 3 && std::wstring(argv[1]) == L"--scan") {
+        const bool dead = argc >= 4 && std::wstring(argv[2]) == L"--dead";
+        return scan(argv[dead ? 3 : 2], dead);
+    }
     if (argc >= 6 && std::wstring(argv[1]) == L"--sheet") return sheet(argv[2], argv[3], _wtoi(argv[4]), _wtoi(argv[5]));
     if (argc >= 5 && std::wstring(argv[1]) == L"--compare") return compare(argv[2], argv[3], argv[4], std::vector<std::wstring>(argv + 5, argv + argc));
     if (argc >= 4 && std::wstring(argv[1]) == L"--modes") return modes(argv[2], argv[3], std::vector<std::wstring>(argv + 4, argv + argc));
     if (argc < 3) {
-        printf("usage: modern_harness <skin> <outdir> [seconds] | --batch <dir> <report> [skin ...] | --compare <skins> <captures> <outdir> [skin ...] | --modes <skins> <plan.txt> [skin ...]\n");
+        printf("usage: modern_harness <skin> <outdir> [seconds] | --batch <dir> <report> [skin ...] | --scan [--dead] <skin> | --compare <skins> <captures> <outdir> [skin ...] | --modes <skins> <plan.txt> [skin ...]\n");
         return 2;
     }
     return single(argv[1], argv[2], argc > 3 ? _wtof(argv[3]) : 1.0);

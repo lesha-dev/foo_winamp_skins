@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
 
 namespace wsz::modern {
@@ -895,11 +896,23 @@ size_t SkinData::doc_end(const XmlNode& n) const {
     return it == m_doc_pos.end() ? SIZE_MAX : it->second.second;
 }
 
-std::vector<std::string> SkinData::script_files() const {
+std::vector<std::string> SkinData::script_files(bool used_ones) const {
     std::vector<std::string> out;
-    if (m_archive)
-        for (const auto& p : m_archive->paths())
-            if (p.size() > 5 && p.compare(p.size() - 5, 5, ".maki") == 0) out.push_back(p);
+    if (!m_archive || !m_doc) return out;
+    // The skin's own files its XML names in <script> anywhere (loaded at startup or not); leftovers in the
+    // archive that nothing loads (a base skin's scripts) don't count.
+    std::set<const std::vector<uint8_t>*> used;
+    std::function<void(const XmlNode&)> walk = [&](const XmlNode& n) {
+        if (n.tag == "script")
+            if (const auto* d = file(n.get("file"), n.dir)) used.insert(d);
+        for (const auto& c : n.children) walk(*c);
+    };
+    walk(*m_doc);
+    for (const auto& d : m_added) walk(*d);
+    for (const auto& p : m_archive->paths())
+        if (p.size() > 5 && p.compare(p.size() - 5, 5, ".maki") == 0 &&
+            (used.count(m_archive->find(p)) != 0) == used_ones)
+            out.push_back(p);
     return out;
 }
 
