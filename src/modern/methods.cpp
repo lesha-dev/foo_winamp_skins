@@ -200,6 +200,7 @@ void register_system() {
         Ref<Group> g(new Group(&e, cls::Group, nullptr));
         g->groupdef_id = to_lower(sa(A(0)));
         g->tag = "group";
+        g->id = sa(A(0)); // as SkinParser::newDynamicGroup: findObject finds it by its groupdef id
         for (const auto& [k, v] : def->attrs)
             if (k != "id" && k != "xuitag") g->set_param(k, v);
         e.fill_group(*g, *def);
