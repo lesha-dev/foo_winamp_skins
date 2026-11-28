@@ -269,6 +269,8 @@ bool WasabiContainer::apply_param(const std::string& n, const std::string& v) {
         return true;
     }
     if (n == "content" || n == "children") return true; // used by build()
+    // Not parameters of Winamp's TitleBox / TabSheet (nor of GuiObjectWnd): ignored there too.
+    if ((kind == "titlebox" && n == "color") || (kind == "tabsheet" && n == "border")) return true;
     if (kind == "tabsheet" && n == "windowtype") {
         windowtype = to_lower(trim(v));
         return true;
