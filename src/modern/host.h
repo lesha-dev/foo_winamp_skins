@@ -76,6 +76,8 @@ public:
     // PE_Add/Rem/Sel/Misc/List (gen_ff's playlist editor button menus): menu 0..4 at the button, `at` in
     // layout coordinates of `from`.
     virtual void playlist_menu(int /*menu*/, Layout* /*from*/, const RECT& /*at*/) {}
+    // The layout's snap_adjust changed.
+    virtual void snap_adjust_changed(Layout& /*l*/) {}
     // LayoutStatus.callme(name): its command button of that name pushed (StatusBar::fakeButtonPush), if it has one.
     virtual void status_command(GuiObject& /*status*/, const std::wstring& /*name*/) {}
     // The widths of the command button bars the UI puts in a LayoutStatus at its left and right (StatusBar's

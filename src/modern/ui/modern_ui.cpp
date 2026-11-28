@@ -1295,6 +1295,11 @@ private:
         std::vector<docking::SnapPoint> points;
         for (const auto& sp : w.layout->snap_points) points.push_back({sp.id, px(w.layout, sp.x), px(w.layout, sp.y), sp.from_left, sp.from_top});
         docking::set_snap_points(w.wnd, std::move(points));
+        const RECT& a = w.layout->snap_adjust;
+        docking::set_snap_adjust(w.wnd, {px(w.layout, a.left), px(w.layout, a.top), px(w.layout, a.right), px(w.layout, a.bottom)});
+    }
+    void snap_adjust_changed(Layout& l) override {
+        if (const auto it = m_windows.find(&l); it != m_windows.end() && it->second->wnd) set_snap_points(*it->second);
     }
     void scale_changed(Container* only) override {
         if (only) { // one window's own scale (unlinked)

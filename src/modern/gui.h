@@ -266,6 +266,9 @@ public:
         bool from_left = true, from_top = true;
     };
     std::vector<SnapPoint> snap_points;
+    // snapadjustleft/top/right/bottom, Layout.snapAdjust(): snapping and docking edges this far inside the window.
+    RECT snap_adjust{};
+    void set_snap_adjust(const RECT& r);
     void layout_now(); // recompute all rects from w/h
     bool shown = false;
     void* window = nullptr; // platform window, owned by the host

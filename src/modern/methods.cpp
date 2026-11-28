@@ -571,13 +571,18 @@ void register_object() {
     register_noop(cls::Layout, "setredrawonresize", FN { UNUSED; e.note_noop(self, "setredrawonresize"); return none(); });
     register_noop(cls::Layout, "beforeredock", FN { UNUSED; e.note_noop(self, "beforeredock"); return none(); });
     register_noop(cls::Layout, "redock", FN { UNUSED; e.note_noop(self, "redock"); return none(); });
-    register_noop(cls::Layout, "snapadjust", FN { UNUSED; e.note_noop(self, "snapadjust"); return none(); });
+    // As Wasabi: the script's (left, top, right, bottom) reach Layout::snapAdjust(left, right, top, bottom).
+    register_method(cls::Layout, "snapadjust", FN {
+        UNUSED;
+        static_cast<Layout&>(self).set_snap_adjust({LONG(A(0).to_int()), LONG(A(2).to_int()), LONG(A(1).to_int()), LONG(A(3).to_int())});
+        return none();
+    });
     register_noop(cls::Layout, "center", FN { UNUSED; e.note_noop(self, "center"); return none(); });
     register_method(cls::Layout, "istransparencysafe", FN { UNUSED; return num(1); });
-    register_noop(cls::Layout, "getsnapadjustleft", FN { UNUSED; e.note_noop(self, "getsnapadjustleft"); return num(0); });
-    register_noop(cls::Layout, "getsnapadjusttop", FN { UNUSED; e.note_noop(self, "getsnapadjusttop"); return num(0); });
-    register_noop(cls::Layout, "getsnapadjustright", FN { UNUSED; e.note_noop(self, "getsnapadjustright"); return num(0); });
-    register_noop(cls::Layout, "getsnapadjustbottom", FN { UNUSED; e.note_noop(self, "getsnapadjustbottom"); return num(0); });
+    register_method(cls::Layout, "getsnapadjustleft", FN { UNUSED; return num(static_cast<Layout&>(self).snap_adjust.left); });
+    register_method(cls::Layout, "getsnapadjusttop", FN { UNUSED; return num(static_cast<Layout&>(self).snap_adjust.top); });
+    register_method(cls::Layout, "getsnapadjustright", FN { UNUSED; return num(static_cast<Layout&>(self).snap_adjust.right); });
+    register_method(cls::Layout, "getsnapadjustbottom", FN { UNUSED; return num(static_cast<Layout&>(self).snap_adjust.bottom); });
 
     // Container
     register_method(cls::Container, "getlayout", FN { UNUSED; return obj(static_cast<Container&>(self).get_layout(sa(A(0)))); });

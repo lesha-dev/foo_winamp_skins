@@ -20,6 +20,10 @@ struct SnapPoint {
 };
 void set_snap_points(HWND wnd, std::vector<SnapPoint> points);
 
+// Wasabi's snapadjust (modern skins): how far in from each edge the window's snapping and docking edges
+// lie (`inset.right` from the right edge, ...).
+void set_snap_adjust(HWND wnd, const RECT& inset);
+
 // WM_WINDOWPOSCHANGING: snaps a move to the work area and to the other visible windows.
 void snap(HWND wnd, WINDOWPOS* wp);
 

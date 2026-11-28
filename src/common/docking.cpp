@@ -21,6 +21,25 @@ std::vector<Attachment> g_layout; // begin_relayout .. end_relayout
 bool g_relayout = false;
 POINT g_grab = {};         // cursor offset from its top-left corner
 std::vector<std::pair<HWND, std::vector<SnapPoint>>> g_snap_points;
+std::vector<std::pair<HWND, RECT>> g_snap_adjust;
+
+RECT inset_of(HWND w) {
+    for (const auto& [h, r] : g_snap_adjust)
+        if (h == w) return r;
+    return {};
+}
+
+// The window's snapping edges for its window rect `r` (Wasabi's snapAdjustWindowRect).
+RECT adjust(HWND w, RECT r) {
+    const RECT i = inset_of(w);
+    r.left += i.left;
+    r.top += i.top;
+    r.right -= i.right;
+    r.bottom -= i.bottom;
+    return r;
+}
+
+RECT raw_rect(HWND w) { RECT rc{}; GetWindowRect(w, &rc); return rc; }
 
 const std::vector<SnapPoint>* points_of(HWND w) {
     for (const auto& [h, p] : g_snap_points)
@@ -39,7 +58,8 @@ POINT point_at(const RECT& r, const SnapPoint& p, const SnapPoint& master) {
 // snapping aligns each axis on its own, so a window snapped on one axis only looked attached yet
 // stayed behind (overlapping, its edges don't touch either). Ours: points aligned on one axis and the
 // windows touching or overlapping count as docked too.
-bool points_meet(HWND master, const RECT& mr, HWND slave, const RECT& sr) {
+bool points_meet(HWND master, HWND slave) {
+    const RECT mr = raw_rect(master), sr = raw_rect(slave);
     const auto* mp = points_of(master);
     const auto* sp = points_of(slave);
     if (!mp || !sp) return false;
@@ -53,7 +73,8 @@ bool points_meet(HWND master, const RECT& mr, HWND slave, const RECT& sr) {
     return false;
 }
 
-RECT rect_of(HWND w) { RECT rc{}; GetWindowRect(w, &rc); return rc; }
+// Snapping and docking use the adjusted edges; moves use raw_rect.
+RECT rect_of(HWND w) { return adjust(w, raw_rect(w)); }
 
 bool overlaps(LONG a0, LONG a1, LONG b0, LONG b1) { return a0 < b1 && b0 < a1; }
 
@@ -87,9 +108,20 @@ void set_snap_points(HWND wnd, std::vector<SnapPoint> points) {
     g_snap_points.emplace_back(wnd, std::move(points));
 }
 
+void set_snap_adjust(HWND wnd, const RECT& inset) {
+    for (auto& [h, r] : g_snap_adjust)
+        if (h == wnd) {
+            r = inset;
+            return;
+        }
+    g_snap_adjust.emplace_back(wnd, inset);
+}
+
 void remove(HWND wnd) {
     g_snap_points.erase(std::remove_if(g_snap_points.begin(), g_snap_points.end(), [&](const auto& e) { return e.first == wnd; }),
                         g_snap_points.end());
+    g_snap_adjust.erase(std::remove_if(g_snap_adjust.begin(), g_snap_adjust.end(), [&](const auto& e) { return e.first == wnd; }),
+                        g_snap_adjust.end());
     g_windows.erase(std::remove(g_windows.begin(), g_windows.end(), wnd), g_windows.end());
     g_group.erase(std::remove(g_group.begin(), g_group.end(), wnd), g_group.end());
     if (g_leader == wnd) end_group_move();
@@ -104,12 +136,14 @@ void snap(HWND wnd, WINDOWPOS* wp) {
     const int snap_distance = std::clamp(static_cast<int>(config::snap_distance.get()), 1, 99);
     const bool leading = g_leader == wnd;
     if (g_leader && !leading && std::find(g_group.begin(), g_group.end(), wnd) != g_group.end()) return; // moved by its leader
-    const RECT cur = rect_of(wnd);
+    const RECT cur = raw_rect(wnd);
     const int w = (wp->flags & SWP_NOSIZE) ? cur.right - cur.left : wp->cx;
     const int h = (wp->flags & SWP_NOSIZE) ? cur.bottom - cur.top : wp->cy;
+    const RECT proposed{wp->x, wp->y, wp->x + w, wp->y + h};
 
-    // Moving rects at the proposed position: the window itself plus, for a group move, its docked windows.
-    std::vector<RECT> moving = { { wp->x, wp->y, wp->x + w, wp->y + h } };
+    // Moving rects (snapping edges) at the proposed position: the window itself plus, for a group move, its
+    // docked windows.
+    std::vector<RECT> moving = {adjust(wnd, proposed)};
     if (leading) {
         const int dx = wp->x - cur.left, dy = wp->y - cur.top;
         for (HWND g : g_group) {
@@ -124,13 +158,13 @@ void snap(HWND wnd, WINDOWPOS* wp) {
     // edge-snapped.
     bool point_x = false, point_y = false;
     if (const auto* mine = points_of(wnd)) {
-        RECT z = moving.front();
+        RECT z = proposed; // snap points are on the window rect
         for (HWND other : g_windows) {
             if (other == wnd || !IsWindowVisible(other) || IsIconic(other)) continue;
             if (leading && std::find(g_group.begin(), g_group.end(), other) != g_group.end()) continue;
             const auto* theirs = points_of(other);
             if (!theirs) continue;
-            const RECT o = rect_of(other);
+            const RECT o = raw_rect(other);
             for (const auto& m : *mine)
                 for (const auto& s : *theirs) {
                     if (m.id != s.id) continue;
@@ -146,7 +180,7 @@ void snap(HWND wnd, WINDOWPOS* wp) {
                 }
         }
         if (point_x || point_y) {
-            const int dx = z.left - moving.front().left, dy = z.top - moving.front().top;
+            const int dx = z.left - proposed.left, dy = z.top - proposed.top;
             wp->x += dx;
             wp->y += dy;
             for (RECT& m : moving) OffsetRect(&m, dx, dy);
@@ -184,7 +218,9 @@ void snap(HWND wnd, WINDOWPOS* wp) {
     if (!point_y && std::abs(best_y) < snap_distance) wp->y += best_y;
 }
 
-void snap_resize(HWND wnd, RECT& r, Edges edges) {
+namespace {
+// snap_resize on the snapping edges `r`.
+void snap_edges(HWND wnd, RECT& r, Edges edges) {
     const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
     if (config::snap.get() == shift || g_suppress) return;
     const int snap_distance = std::clamp(static_cast<int>(config::snap_distance.get()), 1, 99);
@@ -212,6 +248,17 @@ void snap_resize(HWND wnd, RECT& r, Edges edges) {
     if (edges.top) edge(r.top, ys);
     if (edges.bottom) edge(r.bottom, ys);
 }
+} // namespace
+
+void snap_resize(HWND wnd, RECT& r, Edges edges) {
+    const RECT before = adjust(wnd, r);
+    RECT a = before;
+    snap_edges(wnd, a, edges);
+    r.left += a.left - before.left;
+    r.top += a.top - before.top;
+    r.right += a.right - before.right;
+    r.bottom += a.bottom - before.bottom;
+}
 
 // Like Winamp, closed (hidden) windows touching the group move with it, so they reopen docked;
 // only open windows extend the chain further.
@@ -227,7 +274,7 @@ std::vector<HWND> docked_to(HWND leader) {
             const RECT r = rect_of(w);
             for (auto& [gw, g] : rects) {
                 // touching edges, or (Wasabi) same-id snap points that coincide
-                if (touching(r, g) || points_meet(gw, g, w, r)) {
+                if (touching(r, g) || points_meet(gw, w)) {
                     group.push_back(w);
                     if (IsWindowVisible(w)) { rects.emplace_back(w, r); grew = true; }
                     break;
@@ -240,19 +287,19 @@ std::vector<HWND> docked_to(HWND leader) {
 
 void begin_group_move(HWND leader) {
     g_leader = leader;
-    g_leader_rect = rect_of(leader);
+    g_leader_rect = raw_rect(leader);
     g_group = docked_to(leader);
 }
 
 void group_moved(HWND leader) {
     if (leader != g_leader || g_group.empty()) return;
-    const RECT now = rect_of(leader);
+    const RECT now = raw_rect(leader);
     const int dx = now.left - g_leader_rect.left, dy = now.top - g_leader_rect.top;
     g_leader_rect = now;
     if (!dx && !dy) return;
     HDWP dwp = BeginDeferWindowPos(static_cast<int>(g_group.size()));
     for (HWND w : g_group) {
-        const RECT r = rect_of(w);
+        const RECT r = raw_rect(w);
         if (dwp) dwp = DeferWindowPos(dwp, w, nullptr, r.left + dx, r.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
     if (dwp) EndDeferWindowPos(dwp);
@@ -266,7 +313,7 @@ void end_group_move() {
 void begin_move(HWND wnd, bool group) {
     POINT pt{};
     GetCursorPos(&pt);
-    const RECT rc = rect_of(wnd);
+    const RECT rc = raw_rect(wnd);
     g_move_wnd = wnd;
     g_grab = { pt.x - rc.left, pt.y - rc.top };
     if (group) begin_group_move(wnd);
@@ -337,7 +384,8 @@ void end_relayout(double offset_scale) {
         case Side::right: pos = { p.right, p.top + off }; break;
         case Side::left: pos = { p.left - w, p.top + off }; break;
         }
-        if (pos.x != r.left || pos.y != r.top) SetWindowPos(a.wnd, nullptr, pos.x, pos.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        const RECT in = inset_of(a.wnd);
+        if (pos.x != r.left || pos.y != r.top) SetWindowPos(a.wnd, nullptr, pos.x - in.left, pos.y - in.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
     g_suppress = false;
     g_layout.clear();
@@ -351,7 +399,7 @@ void resized(HWND wnd, const RECT& before, const RECT& after, const std::vector<
     g_suppress = true;
     for (HWND w : docked_before) {
         if (w == wnd) continue;
-        const RECT r = rect_of(w);
+        const RECT r = raw_rect(w);
         int x = r.left, y = r.top;
         if (r.top >= before.bottom) y += dy;
         if (r.left >= before.right) x += dx;

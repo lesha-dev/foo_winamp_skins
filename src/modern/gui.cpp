@@ -661,6 +661,11 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
         invalidate();
     }
     else if (n == "lockto") lock_to_main = true;
+    else if (n == "snapadjustleft" || n == "snapadjusttop" || n == "snapadjustright" || n == "snapadjustbottom") {
+        RECT r = snap_adjust;
+        (n == "snapadjustleft" ? r.left : n == "snapadjusttop" ? r.top : n == "snapadjustright" ? r.right : r.bottom) = parse_int(v);
+        set_snap_adjust(r);
+    }
     else if (n == "unlinked") unlinked = parse_int(v) != 0;
     else if (n == "linkwidth") link_width = v;
     else if (n == "linkheight") link_height = v;
@@ -669,6 +674,12 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
     else if (n == "x" || n == "y") return ignored(n, "windows open at the container's or the saved position");
     else return Group::apply_param(n, v);
     return true;
+}
+
+void Layout::set_snap_adjust(const RECT& r) {
+    snap_adjust = r;
+    if (m_engine) m_engine->host().snap_adjust_changed(*this);
+    if (alive()) fire("onsnapadjustchanged", {});
 }
 
 void Layout::size_limits(int& mnw, int& mnh, int& mxw, int& mxh) const {
@@ -814,6 +825,7 @@ void Container::hide() {
 // --- Layer -------------------------------------------------------------------------------------
 
 bool Layer::apply_param(const std::string& n, const std::string& v) {
+    if (n == "default") return true; // a Text parameter; Winamp's Layer doesn't read it either
     if (n == "image") {
         set_image(v);
         return true;
@@ -996,6 +1008,7 @@ bool AnimatedLayer::tick(double now) {
 // --- Button ------------------------------------------------------------------------------------
 
 bool Button::apply_param(const std::string& n, const std::string& v) {
+    if (n == "color") return true; // not a ButtonWnd / Button / ToggleButton parameter: ignored in Winamp too
     if (n == "image") image = load_bmp(m_engine, image_id = v);
     else if (n == "hoverimage") hover = load_bmp(m_engine, hover_id = v);
     else if (n == "downimage") down = load_bmp(m_engine, down_id = v);
@@ -1417,6 +1430,7 @@ void Status::paint(Surface& s, int a) {
 }
 
 bool Grid::apply_param(const std::string& n, const std::string& v) {
+    if (n == "tile") return true; // Wasabi's Grid reads only its nine images
     static const char* names[9] = {"topleft", "top", "topright", "left", "middle", "right", "bottomleft", "bottom", "bottomright"};
     for (int i = 0; i < 9; ++i) {
         if (n == names[i]) {
