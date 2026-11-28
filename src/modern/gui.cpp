@@ -1394,7 +1394,7 @@ void Slider::on_mouse_up(POINT p, MouseButton b) {
     dragging = false;
     if (action == "seek" && m_engine) {
         const int len = m_engine->host().length_ms();
-        if (len > 0) m_engine->host().seek_ms(int(int64_t(position) * len / 255));
+        if (len > 0) m_engine->seek(int(int64_t(position) * len / 255));
     }
     fire("onsetfinalposition", {Value::of_int(position)});
     invalidate();

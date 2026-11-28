@@ -99,7 +99,9 @@ public:
     void on_play_status_changed();
     void on_title_changed();
     void on_volume_changed();
-    void on_seek();
+    // A seek the skin makes (seeker, System.seekTo): as gen_ff's Core::setPosition, the only seeks that send
+    // System.onSeek (foobar2000's own or other seeks don't).
+    void seek(int ms);
     void on_eq_changed();
     // System.setEqBand / setEqPreAmp: Winamp's Core sends the change callback on every call, changed or not.
     void script_set_eq_band(int band, int value);

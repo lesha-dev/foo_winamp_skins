@@ -1557,7 +1557,10 @@ void Engine::on_title_changed() {
 
 void Engine::on_volume_changed() { fire_system("onvolumechanged", {Value::of_int(m_host.volume())}); }
 
-void Engine::on_seek() { fire_system("onseek", {Value::of_int(m_host.position_ms())}); }
+void Engine::seek(int ms) {
+    m_host.seek_ms(ms);
+    fire_system("onseek", {Value::of_int(ms)});
+}
 
 void Engine::on_eq_changed() { poll_eq(); }
 

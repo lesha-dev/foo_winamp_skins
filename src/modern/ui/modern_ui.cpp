@@ -1943,10 +1943,7 @@ private:
     void on_playback_pause(bool) {
         if (m_engine) m_engine->on_play_status_changed();
     }
-    void on_playback_seek(double) {
-        m_shown_pos = -1;
-        if (m_engine) m_engine->on_seek();
-    }
+    void on_playback_seek(double) { m_shown_pos = -1; } // System.onSeek: only the skin's own seeks (Engine::seek)
     void on_playback_dynamic_info_track(const file_info&) {
         if (m_engine) m_engine->on_title_changed();
     }

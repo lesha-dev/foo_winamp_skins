@@ -248,7 +248,7 @@ void register_system() {
     register_method(cls::System, "getsonginfotext", FN { UNUSED; return str(e.host().song_info()); });
     register_method(cls::System, "getsonginfotexttranslated", FN { UNUSED; return str(e.host().song_info()); });
     register_method(cls::System, "getposition", FN { UNUSED; return num(e.host().play_status() == 0 ? -1 : e.host().position_ms()); });
-    register_method(cls::System, "seekto", FN { UNUSED; e.host().seek_ms(A(0).to_int()); return none(); });
+    register_method(cls::System, "seekto", FN { UNUSED; e.seek(A(0).to_int()); return none(); });
     register_method(cls::System, "getstatus", FN { UNUSED; return num(e.host().play_status()); });
     register_method(cls::System, "getvolume", FN { UNUSED; return num(e.host().volume()); });
     register_method(cls::System, "setvolume", FN { UNUSED; e.host().set_volume(std::clamp(A(0).to_int(), 0, 255)); return none(); });

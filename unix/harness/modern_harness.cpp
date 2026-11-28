@@ -1257,8 +1257,7 @@ struct Probe {
         host.status = -1;
         host.pos_ms = 5000;
         host.vu = 80;
-        e->on_play_status_changed();
-        e->on_seek();
+        e->on_play_status_changed(); // an outside seek: no System.onSeek (as foobar2000, Winamp)
         return settle_wait(*e);
     }
     double m_steps_done_at = 0; // area_pixels: the engine time after its steps
