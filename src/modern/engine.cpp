@@ -665,7 +665,17 @@ bool cfg_attrib_supported(const std::string& key) {
     return key == cfg_always_on_top || key == cfg_repeat || key == cfg_shuffle || key == cfg_sa_mode;
 }
 
-bool declined_action(const std::string& a) { return a.rfind("mb_", 0) == 0 || a.rfind("vid_", 0) == 0; }
+// VIS_*: the hosted vis element's presets, full screen and menu: foobar2000 has no such interface.
+bool declined_action(const std::string& a) {
+    return a.rfind("mb_", 0) == 0 || a.rfind("vid_", 0) == 0 || a.rfind("vis_", 0) == 0;
+}
+
+static int pe_menu(const std::string& a) {
+    static const char* const names[] = {"pe_add", "pe_rem", "pe_sel", "pe_misc", "pe_list"};
+    for (int i = 0; i < 5; ++i)
+        if (a == names[i]) return i;
+    return -1;
+}
 
 bool is_supported_button_action(const std::string& a) {
     static const char* const known[] = {
@@ -673,7 +683,7 @@ bool is_supported_button_action(const std::string& a) {
         "play", "pause", "stop", "prev", "next", "eject", "close", "close_window", "minimize", "toggle", "switch", "menu",
         "sysmenu", "windowmenu", "controlmenu", "main_menu", "prefs", "preferences", "about", "eq_toggle", "eq_auto",
         "view_file_info", "trackinfo", "toggle_always_on_top", "volume_up", "volume_down", "reload_skin", "repeat", "shuffle",
-        "toggle_repeat", "toggle_shuffle",
+        "toggle_repeat", "toggle_shuffle", "pe_add", "pe_rem", "pe_sel", "pe_misc", "pe_list",
         // Button itself (ComponentBucket scrolling) and action_target objects (color themes list)
         "cb_prev", "cb_next", "cb_prevpage", "cb_nextpage", "colorthemes_switch", "colorthemes_next", "colorthemes_previous"};
     return std::any_of(std::begin(known), std::end(known), [&](const char* k) { return a == k; });
@@ -689,6 +699,10 @@ void Engine::run_action(GuiObject& from, const std::string& action, const std::s
                 send_action(*t, action, param, to_script(c.x), to_script(c.y), 0, 0, &from);
                 return;
             }
+    if (const int m = pe_menu(to_lower(action)); m >= 0) {
+        if (Layout* l = from.layout()) m_host.playlist_menu(m, l, from.rect());
+        return;
+    }
     m_host.action(action, param, from.layout());
 }
 

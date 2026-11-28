@@ -2461,18 +2461,32 @@ private:
                 InvalidateRect(wnd, nullptr, FALSE);
             }
         } release{wnd};
-        const auto menu = static_cast<playlist_actions::Menu>(hit);
+        POINT at{hit_rect.left, hit_rect.top};
+        ClientToScreen(wnd, &at);
+        track_playlist_menu(static_cast<playlist_actions::Menu>(hit), wnd, at, false);
+    }
+
+    // A playlist editor button menu with its bottom at `at` (its left there, or its right when `right`).
+    static void track_playlist_menu(playlist_actions::Menu menu, HWND wnd, POINT at, bool right) {
         HMENU m = CreatePopupMenu();
         for (int k = 0; k < playlist_actions::item_count(menu); ++k)
             AppendMenuW(m, MF_STRING, UINT(k + 1), playlist_actions::item_label(menu, k));
-        POINT at{hit_rect.left, hit_rect.top};
-        ClientToScreen(wnd, &at);
-        const UINT cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN | TPM_LEFTALIGN, at.x, at.y, 0, wnd, nullptr);
+        const UINT align = TPM_BOTTOMALIGN | (right ? TPM_RIGHTALIGN : TPM_LEFTALIGN);
+        const UINT cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | align, at.x, at.y, 0, wnd, nullptr);
         DestroyMenu(m);
         if (cmd)
             playlist_actions::run(menu, int(cmd - 1), wnd, [wnd](HMENU h, POINT pt) {
                 return UINT(TrackPopupMenu(h, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0, wnd, nullptr));
             });
+    }
+
+    // gen_ff's PE_* button actions: as the playlist editor's buttons, at the skin's button (PE_List right aligned).
+    void playlist_menu(int menu, Layout* from, const RECT& r) override {
+        const auto it = m_windows.find(from);
+        if (it == m_windows.end() || menu < 0 || menu > 4) return;
+        const RECT s = to_screen(*from, r);
+        const bool right = menu == 4;
+        track_playlist_menu(static_cast<playlist_actions::Menu>(menu), it->second->wnd, POINT{right ? s.right : s.left, s.top}, right);
     }
 
     // --- playlist scrollbar -------------------------------------------------------------------------
