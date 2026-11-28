@@ -900,9 +900,11 @@ std::vector<std::string> SkinData::script_files(bool used_ones) const {
     std::vector<std::string> out;
     if (!m_archive || !m_doc) return out;
     // The skin's own files its XML names in <script> anywhere (loaded at startup or not); leftovers in the
-    // archive that nothing loads (a base skin's scripts) don't count.
+    // archive that nothing loads (a base skin's scripts) don't count, nor do the scripts of Winamp 3's attribute
+    // editors (groupdefs studio.configgroup.*): Winamp 5 never creates those groups (getAttributeConfigGroup unused).
     std::set<const std::vector<uint8_t>*> used;
     std::function<void(const XmlNode&)> walk = [&](const XmlNode& n) {
+        if (n.tag == "groupdef" && to_lower(n.get("id")).rfind("studio.configgroup.", 0) == 0) return;
         if (n.tag == "script")
             if (const auto* d = file(n.get("file"), n.dir)) used.insert(d);
         for (const auto& c : n.children) walk(*c);
