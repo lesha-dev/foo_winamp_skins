@@ -119,6 +119,7 @@ TOOL_SOURCES = {
     'modern_harness': [REPO / 'unix' / 'harness' / 'modern_harness.cpp', REPO / 'src' / 'modern'],
     'winamp_capture': [REPO / 'unix' / 'harness' / 'winamp_capture.cpp', REPO / 'unix' / 'harness' / 'capture_util.h'],
     'fb2k_capture': [REPO / 'unix' / 'harness' / 'fb2k_capture.cpp', REPO / 'unix' / 'harness' / 'capture_util.h'],
+    'sandbox_window': [REPO / 'unix' / 'harness' / 'sandbox_window.cpp'],
 }
 
 
@@ -214,6 +215,11 @@ def run_in_sandbox(name, exe, args, timeout, env):
     if name not in _sandbox_said:
         _sandbox_said.add(name)
         print(f'{name}: running in Windows Sandbox', file=sys.stderr)
+    # a minimized sandbox doesn't draw (no foreground window there: the captures break): restored first
+    r = run_tool('sandbox_window', [], timeout=30)
+    if r is not None and r.returncode == 1:
+        print(f'{name}: {r.stdout.strip()}', file=sys.stderr)
+        time.sleep(2)  # its desktop drawn again
     jobs = SANDBOX / 'jobs'
     jobs.mkdir(parents=True, exist_ok=True)
     for f in jobs.iterdir():  # results of jobs whose skintest was stopped
