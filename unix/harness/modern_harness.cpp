@@ -141,13 +141,23 @@ bool write_png(const Surface& s, const std::wstring& path, bool keep_alpha = fal
             p = over(0xFF808080u, p);
             continue;
         }
-        const uint32_t a = p >> 24;
-        if (a == 0 || a == 255) {
-            p = a ? p : 0;
+        // As the capture tools read a window (capture_util.h grab_transparent: over black and over white, the white
+        // shot saturating): the same for ordinary pixels; a premultiplied channel above alpha (a color theme
+        // brightening a semi-transparent edge, CD_Amp) comes out as more alpha.
+        const int a0 = int(p >> 24);
+        if (a0 == 255) continue;
+        int d = 0;
+        for (int sh = 0; sh < 24; sh += 8) {
+            const int c = int((p >> sh) & 255);
+            d += std::min(255, c + 255 - a0) - c;
+        }
+        const int a = 255 - (d + 1) / 3;
+        if (a <= 0) {
+            p = 0;
             continue;
         }
-        uint32_t q = a << 24;
-        for (int sh = 0; sh < 24; sh += 8) q |= std::min<uint32_t>(255, (((p >> sh) & 255) * 255 + a / 2) / a) << sh;
+        uint32_t q = uint32_t(a) << 24;
+        for (int sh = 0; sh < 24; sh += 8) q |= uint32_t(std::min(255, (int((p >> sh) & 255) * 255 + a / 2) / a)) << sh;
         p = q;
     }
     fr->WritePixels(s.height(), s.width() * 4, UINT(px.size() * 4), reinterpret_cast<BYTE*>(px.data()));
@@ -869,32 +879,6 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                          wa.width(), wa.height(), ours.width(), ours.height(), share * 100);
                 lines += buf;
             }
-            // The skin's About page (winamp_capture's about_WxH.png): skin.about.group drawn at that size.
-            WIN32_FIND_DATAW afd;
-            HANDLE ah = FindFirstFileW((cap_dir + L"\\about_*.png").c_str(), &afd);
-            if (ah != INVALID_HANDLE_VALUE) {
-                FindClose(ah);
-                Surface wa, ours;
-                if (read_png(cap_dir + L"\\" + afd.cFileName, wa)) {
-                    char buf[512];
-                    if (e.render_group("skin.about.group", wa.width(), wa.height(), ours)) {
-                        // "prefs-about": not "about", which a skin's own window (e.g. Mini_Me's "About") may be
-                        // called; file names ignore case
-                        const double share = compare_images(wa, ours, skin_out + L"\\prefs-about.png");
-                        record("prefs-about", cap_dir + L"\\" + afd.cFileName, ours, false, share);
-                        worst = std::max(worst, share);
-                        const double px = double(wa.width()) * wa.height();
-                        total_diff += share * px;
-                        total_px += px;
-                        snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", "[about]", "skin.about.group", wa.width(),
-                                 wa.height(), ours.width(), ours.height(), share * 100);
-                    } else {
-                        snprintf(buf, sizeof buf, "  %-28s skin.about.group not drawn\n", "[about]");
-                        tsv_line(name, "#nomatch:prefs-about", cap_dir + L"\\" + afd.cFileName, L"", false, 1.0);
-                    }
-                    lines += buf;
-                }
-            }
             // Every other layout of every declared window (playlists aside), for the golden comparison only: Winamp
             // has no capture of them.
             for (const auto& cref : e.containers()) {
@@ -911,6 +895,34 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     paint_playlist_standin(*l, e, ours);
                     record(c->id + ":" + l->id, L"", ours, false, 0);
                     rendered.insert(c->id + ":" + l->id);
+                }
+            }
+            // The skin's About page (winamp_capture's about_WxH.png): skin.about.group live at that size, as
+            // long as winamp_capture shows it before its screenshot (1 s: fades and timers under way), after the
+            // layouts above so their time stays as it was.
+            WIN32_FIND_DATAW afd;
+            HANDLE ah = FindFirstFileW((cap_dir + L"\\about_*.png").c_str(), &afd);
+            if (ah != INVALID_HANDLE_VALUE) {
+                FindClose(ah);
+                Surface wa, ours;
+                if (read_png(cap_dir + L"\\" + afd.cFileName, wa)) {
+                    char buf[512];
+                    if (e.open_about(wa.width(), wa.height()) && (run_for(e, 1.0, true), e.render_about(ours))) {
+                        // "prefs-about": not "about", which a skin's own window (e.g. Mini_Me's "About") may be
+                        // called; file names ignore case
+                        const double share = compare_images(wa, ours, skin_out + L"\\prefs-about.png");
+                        record("prefs-about", cap_dir + L"\\" + afd.cFileName, ours, false, share);
+                        worst = std::max(worst, share);
+                        const double px = double(wa.width()) * wa.height();
+                        total_diff += share * px;
+                        total_px += px;
+                        snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", "[about]", "skin.about.group", wa.width(),
+                                 wa.height(), ours.width(), ours.height(), share * 100);
+                    } else {
+                        snprintf(buf, sizeof buf, "  %-28s skin.about.group not drawn\n", "[about]");
+                        tsv_line(name, "#nomatch:prefs-about", cap_dir + L"\\" + afd.cFileName, L"", false, 1.0);
+                    }
+                    lines += buf;
                 }
             }
             char head[256];
@@ -1357,7 +1369,9 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
             for (const auto& c : start.e->containers()) {
                 if (c->dynamic) continue;
                 for (const auto& l : c->layouts)
-                    each_object(*l, [&](GuiObject* o) {
+                    // not a layout shadowed by an earlier one of its id (never shown: Mutant1's Thinger, included
+                    // again inside its main container, adds a second "normal" there)
+                    if (c->get_layout(l->id) == l.get()) each_object(*l, [&](GuiObject* o) {
                         auto* a = dynamic_cast<AnimatedLayer*>(o);
                         if (!a || !a->autoplay || !a->autoreplay || a->frame_count() < 2) return;
                         // hidden (itself or a group around it, e.g. a panel a script hides at load): nothing shows
@@ -1415,7 +1429,9 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
             for (const auto& c : start.e->containers()) {
                 if (c->dynamic) continue;
                 for (const auto& l : c->layouts)
-                    each_object(*l, [&](GuiObject* o) {
+                    // not a layout shadowed by an earlier one of its id (never shown: Mutant1's Thinger, included
+                    // again inside its main container, adds a second "normal" there)
+                    if (c->get_layout(l->id) == l.get()) each_object(*l, [&](GuiObject* o) {
                         // shown only: a browser on a hidden tab (Mini_Me's User Guide) leaves the rest compared
                         // a bucket with the skin's own contents (wndtype other than "buck": Loonatics' characters) is
                         // drawn the same in both programs: compared
@@ -1424,9 +1440,64 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                         const bool bucket = dynamic_cast<ComponentBucket*>(o) != nullptr && (wt.empty() || wt == "buck");
                         if ((o->class_id() != cls::Browser && !bucket) || !o->is_visible()) return;
                         const RECT r = o->rect();
+                        if (bucket) {
+                            // only where it shows: a bucket covered or clipped away (Official_Hot_Action_Cop_Skin's,
+                            // under the layout's art) draws the same in both programs
+                            Surface with, without;
+                            start.e->render(*l, with);
+                            o->set_visible(false);
+                            start.e->render(*l, without);
+                            o->set_visible(true);
+                            bool shows = false;
+                            for (int y = std::max(0L, r.top); !shows && y < std::min<long>(r.bottom, with.height()); ++y)
+                                for (int x = std::max(0L, r.left); x < std::min<long>(r.right, with.width()); ++x)
+                                    if (with.at(x, y) != without.at(x, y)) {
+                                        shows = true;
+                                        break;
+                                    }
+                            if (!shows) return;
+                        }
                         out << (bucket ? "#bucket\t" : "#browser\t") << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << r.left << ',' << r.top << ','
                             << (r.right - r.left) << ',' << (r.bottom - r.top) << '\t' << l->width() << ',' << l->height() << "\r\n";
                     });
+            }
+            // stand-ins, masked in comparisons with Winamp only: where our system skin's art shows instead of Winamp's own
+            // (its standard frame, panel border, buttons... the skin lacks), and buttons toggling Winamp's embedded windows
+            // (library, visualizations: Winamp lights them only on a show event after start, a bug we don't copy)
+            for (const auto& c : start.e->containers()) {
+                if (c->dynamic) continue;
+                for (const auto& lref : c->layouts) {
+                    Layout* l = lref.get();
+                    if (c->get_layout(l->id) != l) continue; // shadowed by an earlier layout of its id: never shown
+                    auto line = [&](const RECT& r) {
+                        if (r.right <= r.left || r.bottom <= r.top) return;
+                        out << "#standin\t" << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << r.left << ',' << r.top << ','
+                            << (r.right - r.left) << ',' << (r.bottom - r.top) << '\t' << l->width() << ',' << l->height() << "\r\n";
+                    };
+                    for (const RECT& r : start.e->fallback_texture_area(*l, {}, true)) line(r);
+                    // a layout asking for desktop alpha with a web page in it: Winamp draws it opaque (a real child window
+                    // turns desktop alpha off: Group::isDesktopAlphaSafe); we keep the alpha, compared over black
+                    bool real_child = false;
+                    // every object, shown or not (Group::isDesktopAlphaSafe doesn't look at visibility)
+                    each_object(*l, [&](GuiObject* o) { real_child |= o->class_id() == cls::Browser; });
+                    if (l->desktop_alpha && real_child)
+                        out << "#opaque\t" << narrow(name) << '\t' << c->id << '\t' << l->id << "\t0,0," << l->width() << ',' << l->height() << "\r\n";
+                    each_object(*l, [&](GuiObject* o) {
+                        auto* b = dynamic_cast<Button*>(o);
+                        if (!b || !b->visible || b->param.empty()) return; // its own flag: other layouts aren't shown now
+                        // only while that window is open at start: Winamp's bug shows then
+                        const std::string a = window_alias(b->param);
+                        if (a != "library" && a != "vis") return;
+                        bool open = false;
+                        for (const auto& t : start.e->containers())
+                            if (t->visible && !t->dynamic && window_alias(t->id) == a) open = true;
+                        if (Container* t = toggle_target(*start.e, b->param); t && t->visible) open = true;
+                        for (const XmlNode* cn : start.e->skin().containers()) // by its component= (Vodafone_Zoozoo's MLibrary)
+                            if (window_alias(cn->get("component")) == a)
+                                if (Container* t = start.e->find_container(cn->get("id")); t && t->visible) open = true;
+                        if (open) line(o->rect());
+                    });
+                }
             }
             // how long after the start the windows settle (the capture tools wait that long)
             out << "#settle\t" << narrow(name) << '\t' << Probe().settle(path, {})[0] << "\r\n";

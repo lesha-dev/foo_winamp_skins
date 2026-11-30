@@ -27,9 +27,11 @@ void set_test_clock(int time_of_day_ms);
 void set_test_vis_off();
 // The modern engine runs.
 bool active();
-// The running skin's About page (Winamp's skin.about.group) drawn at w x h; false when the modern UI
-// isn't running or the skin has none.
+// The running skin's About page (Winamp's skin.about.group) drawn at w x h, live: opened on the first call and
+// kept running (scripts, timers, fades, vis) until close_about; false when the modern UI isn't running or the
+// skin has none.
 bool render_about(int w, int h, modern::Surface& out);
+void close_about();
 // The running skin's <skininfo> (name, author, comment...), empty when none.
 std::wstring skin_info_text();
 // The running skin's color themes (gamma sets) and the active one; empty when none is running.

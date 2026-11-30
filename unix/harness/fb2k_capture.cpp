@@ -375,7 +375,7 @@ void capture_about(const fs::path& exe, DWORD pid, const fs::path& out) {
                              reinterpret_cast<LPARAM>(&kids));
             for (HWND k : kids) {
                 if (GetDlgCtrlID(k) != 1128 || !IsWindowVisible(k)) continue; // IDC_SKIN_ABOUT
-                Sleep(150); // drawn
+                Sleep(1000); // as winamp_capture: 1 s after the page shows (the about group runs live: fades, timers)
                 // the client area only: the control's border isn't the skin's (Winamp's about group has none)
                 RECT r, c;
                 GetWindowRect(k, &r);

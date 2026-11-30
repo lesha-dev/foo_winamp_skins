@@ -151,17 +151,28 @@ const XmlNode* Engine::groupdef(const std::string& id) const {
     return d;
 }
 
+// gen_ff's onTweakContainerNameW (Container::setName): a container named after one of Winamp's embedded windows
+// takes that window's title, "Avs" "Visualizations" and "Media Library", "Winamp Library" or "Library"
+// "Media Library" (any case)
+static std::wstring tweak_container_name(const std::wstring& name) {
+    if (_wcsicmp(name.c_str(), L"Avs") == 0) return L"Visualizations";
+    for (const wchar_t* l : {L"Media Library", L"Winamp Library", L"Library"})
+        if (_wcsicmp(name.c_str(), l) == 0) return L"Media Library";
+    return name;
+}
+
 Ref<Container> Engine::build_container(const XmlNode& cn) {
     Ref<Container> c(new Container(this));
     c->id = cn.get("id");
-    c->name = widen(cn.get("name", c->id));
+    c->name = tweak_container_name(widen(cn.get("name", c->id)));
     c->named = !cn.get("name").empty();
     c->default_x = cn.get_int("default_x", -1);
     c->default_y = cn.get_int("default_y", -1);
     // The player window ("main") is always shown, like Winamp.
     // Dynamic containers are templates opened on demand.
     c->dynamic = parse_bool(cn.get("dynamic", "0"));
-    c->video = window_alias(c->id) == "video" || window_alias(cn.get("component")) == "video";
+    c->component = window_alias(cn.get("component"));
+    c->video = window_alias(c->id) == "video" || c->component == "video";
     c->default_visible = iequals(c->id, "main") || (!c->dynamic && parse_bool(cn.get("default_visible", "1"), true));
     // its layouts, and those of containers nested in it (Wasabi: not containers of their own, SkinData::collect)
     std::vector<const XmlNode*> layouts;
@@ -302,7 +313,7 @@ Container* Engine::open_component(const std::string& id, const std::wstring& nam
         for (const auto& l : c->layouts) hide(*l);
     }
     c->id = id;
-    c->name = name;
+    c->name = tweak_container_name(name);
     c->dynamic = true;
     c->default_visible = false;
     m_containers.push_back(c);
@@ -347,6 +358,7 @@ void Engine::start() {
 
 void Engine::stop() {
     if (!m_started) return;
+    close_about();
     fire_system("onscriptunloading");
     const std::vector<Ref<Container>> all = m_containers;
     for (const auto& c : all)
@@ -883,6 +895,11 @@ void Engine::show(Layout* l) {
     if (!l || l->shown || (l->container && l->container->video)) return; // also a script's layout.show()
     l->shown = true;
     l->layout_now();
+    Ref<Layout> hold(l);
+    // The window's first show sizes it (WM_SIZE): its scripts, loaded after it was made, get onResize
+    if (!std::exchange(l->shown_once, true) && m_started)
+        l->fire("onresize", {Value::of_int(0), Value::of_int(0), Value::of_int(l->width()), Value::of_int(l->height())});
+    if (!l->alive()) return;
     m_host.show_layout(l);
     Value a = Value::of_object(l);
     fire_system("onshowlayout", {a});
@@ -934,6 +951,9 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     Ref<GuiObject> o;
     const XmlNode* content = nullptr; // children source for groups
     std::string xui_group = m_skin->xui_group(tag);
+    // A static window is built as Winamp reads it (SkinParser: getXuiGroupDef at the tag): a skin's XUI tag defined
+    // only further on isn't known yet (Alpine9243Ramp's frames: Winamp's own built-in one shows instead).
+    if (!xui_group.empty() && m_groupdef_limit != SIZE_MAX && !m_skin->groupdef_before(xui_group, m_groupdef_limit)) xui_group.clear();
     // Winamp's built-in standard frames: the skin provides the groups, Winamp the tag mapping.
     const char* frame_margins = nullptr;
     if (xui_group.empty() && tag.compare(0, 21, "wasabi:standardframe:") == 0) {
@@ -1365,6 +1385,7 @@ void Engine::tick() {
         for (const auto& l : c->layouts)
             if (l->shown) layouts.push_back(l);
     for (const auto& l : layouts) tick_object(*l, t);
+    if (Ref<Layout> about = m_about; about && about->alive()) tick_object(*about, t); // open_about
 }
 
 void Engine::note_param_gap(const char* kind, const GuiObject& o, const std::string& name, const std::string& value,
@@ -1376,12 +1397,19 @@ void Engine::note_param_gap(const char* kind, const GuiObject& o, const std::str
     if (!declined_feature(to_lower(line))) m_param_gaps.insert(std::move(line));
 }
 
-std::vector<RECT> Engine::fallback_texture_area(Layout& l, const std::function<void(Surface&)>& after) {
+std::vector<RECT> Engine::fallback_texture_area(Layout& l, const std::function<void(Surface&)>& after, bool all_parts) {
     std::vector<RECT> out;
     // ours, shared by every use: put back below
     std::vector<std::vector<uint32_t>*> imgs;
-    if (const SkinData* sys = SkinData::system())
-        if (const BitmapRef fb = sys->bitmap("wasabi.frame.basetexture"); fb.img) imgs.push_back(&const_cast<Bitmap&>(*fb.img).px);
+    if (const SkinData* sys = SkinData::system()) {
+        if (all_parts) {
+            Surface warm; // loads what the layout draws of ours
+            render(l, warm);
+            for (Bitmap* b : sys->loaded_images()) imgs.push_back(&b->px);
+        } else if (const BitmapRef fb = sys->bitmap("wasabi.frame.basetexture"); fb.img) {
+            imgs.push_back(&const_cast<Bitmap&>(*fb.img).px);
+        }
+    }
     // the stand-ins for Winamp's own groups, whole (their art isn't drawn at all)
     std::function<void(Group&)> standins = [&](Group& g) {
         for (const auto& c : g.children) {
@@ -1399,13 +1427,16 @@ std::vector<RECT> Engine::fallback_texture_area(Layout& l, const std::function<v
     for (auto* p : imgs) saved.push_back(*p);
     Surface a, b;
     for (auto* p : imgs) std::fill(p->begin(), p->end(), 0xFF000000u);
-    m_own_font_fill = 0xFF000000u;
+    m_own_font_fill = all_parts ? 0 : 0xFF000000u; // all_parts: art only, not text in our fonts
+    m_own_art_fill = all_parts ? 0xFF000000u : 0;
     render(l, a);
     if (after) after(a);
     for (auto* p : imgs) std::fill(p->begin(), p->end(), 0xFFFFFFFFu);
-    m_own_font_fill = 0xFFFFFFFFu;
+    m_own_font_fill = all_parts ? 0 : 0xFFFFFFFFu;
+    m_own_art_fill = all_parts ? 0xFFFFFFFFu : 0;
     render(l, b);
     m_own_font_fill = 0;
+    m_own_art_fill = 0;
     if (after) after(b);
     for (size_t i = 0; i < imgs.size(); ++i) *imgs[i] = std::move(saved[i]);
     if (a.width() != b.width() || a.height() != b.height()) return out;
@@ -1540,6 +1571,43 @@ bool Engine::render_group(const std::string& id, int w, int h, Surface& s) {
     // so what the group leaves transparent shows black (premultiplied pixels over black: their colour as it is).
     for (size_t i = 0, n = size_t(s.width()) * s.height(); i < n; ++i) s.data()[i] |= 0xFF000000u;
     return true;
+}
+
+bool Engine::open_about(int w, int h) {
+    if (w <= 0 || h <= 0) return false;
+    if (m_about && m_about->alive()) {
+        if (m_about->w != w || m_about->h != h) {
+            m_about->w = w;
+            m_about->h = h;
+            m_about->layout_now();
+        }
+        return true;
+    }
+    const XmlNode* def = m_skin->groupdef("skin.about.group");
+    if (!def) return false;
+    Ref<Layout> l(new Layout(this, nullptr)); // detached: no window, no container
+    fill_group(*l, *def);
+    l->w = w;
+    l->h = h;
+    l->w_set = l->h_set = true;
+    l->layout_now();
+    m_about = l;
+    start_scripts(*l);
+    return m_about && m_about->alive();
+}
+
+bool Engine::render_about(Surface& s) {
+    if (!m_about || !m_about->alive()) return false;
+    render(*m_about, s);
+    for (size_t i = 0, n = size_t(s.width()) * s.height(); i < n; ++i) s.data()[i] |= 0xFF000000u; // as render_group
+    return true;
+}
+
+void Engine::close_about() {
+    Ref<Layout> l = std::move(m_about);
+    if (!l || !l->alive()) return;
+    stop_scripts(*l);
+    l->kill();
 }
 
 void Engine::on_play_status_changed() {

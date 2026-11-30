@@ -111,6 +111,14 @@ target_compile_options(foo_skintest PRIVATE -W4 -Wno-unused-parameter -Wno-micro
 target_link_libraries(foo_skintest PRIVATE foobar2000_component_client foobar2000_SDK pfc ${SDK}/foobar2000/shared/shared-${FB2K_PLATFORM}.lib
   user32 gdi32 shell32 comctl32 comdlg32 ole32 uuid shlwapi winmm)
 
+# --- test helper plug-in for skintest's Winamp captures (not shipped; x86: the test Winamp is 32-bit) ---
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86")
+  add_library(gen_skintest SHARED ${REPO}/unix/harness/gen_skintest.cpp)
+  target_compile_options(gen_skintest PRIVATE -W4 -Wno-unused-parameter -Wno-unused-command-line-argument)
+  target_link_libraries(gen_skintest PRIVATE user32)
+  set_target_properties(gen_skintest PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+endif()
+
 # --- captures foo_winamp_skins' windows in a portable test foobar2000 (not shipped) ---
 add_executable(fb2k_capture ${REPO}/unix/harness/fb2k_capture.cpp)
 target_compile_options(fb2k_capture PRIVATE -W4 -Wno-unused-parameter -Wno-unused-command-line-argument)

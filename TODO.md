@@ -3,13 +3,16 @@
 - [~] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.
 
 ## Now
-- support api in current pack
+- test: make plan refresh multithreaded
+- test: check that sandbox is not minimized
+- test: remove masked animated areas, use plugin
 - test: screenshot all appearing/switching panels and modes
-- add all fully supported skins - make them zero in tests
 - take next skin with lowest unsupported index
 
 ## Next
 - support skins with classicPro plugin
+- playback buttons in window thumbnail
+- [ ] When there are too many skins, there's no way to fit them into menu
 
 ## Backlog
 - [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel
@@ -19,7 +22,6 @@
       - [ ] Pick up current Playlist layout for Default UI's Playlist
       - [ ] Force fonts and colors to Columns UI
       - force set border to nested panel
-- [ ] When there are too many skins, there's no way to fit them into menu
 - [ ] Rename default panels
 - [ ] Show any visualization in classic panel
 - [ ] Modern opacity

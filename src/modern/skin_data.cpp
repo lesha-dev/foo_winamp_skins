@@ -11,6 +11,8 @@
 
 namespace wsz::modern {
 
+static void hoist_containers(XmlNode& node); // below
+
 namespace {
 
 constexpr int max_include_depth = 32;
@@ -257,6 +259,16 @@ std::unique_ptr<SkinData> SkinData::load_archive(const std::wstring& path) {
         s->m_format_version = atof(root->get("version").c_str());
     }
     s->expand(*s->m_doc, 0);
+    hoist_containers(*s->m_doc);
+    { // gen_ff's custom variables (getCustomVar): @HAVE_LIBRARY@ is 1 with the Media Library installed, as our
+      // library stand-in always is
+        auto subst = [](auto&& self, XmlNode& n) -> void {
+            for (auto& [k, v] : n.attrs)
+                for (size_t p; (p = to_lower(v).find("@have_library@")) != std::string::npos;) v.replace(p, 14, "1");
+            for (auto& c : n.children) self(self, *c);
+        };
+        subst(subst, *s->m_doc);
+    }
     s->collect(*s->m_doc, true);
     { // document order: each element's start and end (after its descendants), for groupdef_before
         size_t n = 0;
@@ -269,7 +281,16 @@ std::unique_ptr<SkinData> SkinData::load_archive(const std::wstring& path) {
         number(number, *s->m_doc);
         for (auto& [id, defs] : s->m_groupdef_history) std::sort(defs.begin(), defs.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     }
-    if (!s->m_gamma_sets.empty()) s->m_gamma = s->m_gamma_sets.front().id;
+    // GammaMgr::loadDefault: the set saved for the skin, else "Default" (GammaManagerAPI::setGammaSet: by name,
+    // any case), else the first
+    if (!s->m_gamma_sets.empty()) {
+        s->m_gamma = s->m_gamma_sets.front().id;
+        for (const auto& g : s->m_gamma_sets)
+            if (iequals(g.id, "Default")) {
+                s->m_gamma = g.id;
+                break;
+            }
+    }
     return s;
 }
 
@@ -319,6 +340,41 @@ std::string SkinData::resolve(const std::string& file, const std::string& dir) c
 
 const std::vector<uint8_t>* SkinData::file(const std::string& path, const std::string& dir) const {
     return raw(resolve(path, dir));
+}
+
+// Wasabi's static skin parse (SkinParser::_onXmlStartElement / _onXmlEndElement): inside a container, a <container>
+// tag is ignored and its layouts are the outer container's (Fiery_Gear's "equaliser"), but its end tag ends the
+// outer one (inContainer = 0, curContainer = NULL). A later <container> still inside it is a container of its own,
+// a later <layout> belongs to none. Vodafone_Zoozoo's main container includes xml/windows.xml: its first container
+// (MLibrary) adds to main, the others (eq, pledit...) are windows. Those are moved out after the outer one here.
+// A dynamic container is only recorded (instantiated as written): left as it is.
+static void hoist_containers(XmlNode& node) {
+    for (size_t i = 0; i < node.children.size(); ++i) {
+        XmlNode& c = *node.children[i];
+        if (c.tag == "groupdef") continue;
+        if (c.tag != "container") {
+            hoist_containers(c);
+            continue;
+        }
+        if (c.get("dynamic") == "1") continue;
+        std::vector<std::unique_ptr<XmlNode>> out;
+        bool ended = false;
+        for (size_t k = 0; k < c.children.size();) {
+            const std::string& t = c.children[k]->tag;
+            if (ended && t == "container") {
+                out.push_back(std::move(c.children[k]));
+                c.children.erase(c.children.begin() + k);
+                continue;
+            }
+            if (ended && t == "layout") {
+                c.children.erase(c.children.begin() + k);
+                continue;
+            }
+            if (t == "container") ended = true;
+            ++k;
+        }
+        for (size_t k = 0; k < out.size(); ++k) node.children.insert(node.children.begin() + i + 1 + k, std::move(out[k]));
+    }
 }
 
 void SkinData::expand(XmlNode& node, int depth) {
@@ -489,7 +545,11 @@ const char* system_alias(const std::string& id) {
 void SkinData::read_elements(const XmlNode& elements) {
     for (const auto& cp : elements.children) {
         const XmlNode& c = *cp;
-        const std::string id = to_lower(c.get("id"));
+        std::string id = to_lower(c.get("id"));
+        // As Wasabi (SkinElementsMgr): a bitmap or color defined under an alias id defines the alias' target
+        // (the alias stays): studio.BaseTexture with 15_June's gammagroup after its alias to wasabi.frame.basetexture.
+        if (c.tag == "bitmap" || c.tag == "color")
+            if (auto a = m_aliases.find(id); a != m_aliases.end()) id = a->second;
         if (c.tag == "elements") {
             read_elements(c);
         } else if (c.tag == "bitmap") {
@@ -511,7 +571,7 @@ void SkinData::read_elements(const XmlNode& elements) {
                 m_aliases.erase(to);
             }
             m_bitmaps[id] = std::move(d);
-            m_aliases.erase(id); // the skin's own bitmap beats an alias
+            m_aliases.erase(id); // an alias chain ends at the skin's own bitmap
         } else if (c.tag == "bitmapfont") {
             if (id.empty()) continue;
             // Font::installBitmapFont reads no gammagroup (a typo): the image gets its bitmap element's (file=
@@ -613,7 +673,17 @@ void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
         } else if (c.tag == "container") {
             // A container inside a container isn't one (Wasabi's skinparse: inContainer takes only layouts and
             // such): its layouts are the outer one's (Engine::build_container). Fiery_Gear's "equaliser".
-            if (!in_container) m_containers.push_back(&c);
+            // The same id again (Vodafone_Zoozoo includes xml/windows.xml twice: before its groups are defined and
+            // after): Wasabi makes both windows, the later one on top of the earlier, which is all that shows (the
+            // earlier one's groups had no definition yet: an empty Equalizer). Only the later one is kept.
+            if (!in_container) {
+                const std::string id = to_lower(c.get("id"));
+                if (!id.empty())
+                    m_containers.erase(std::remove_if(m_containers.begin(), m_containers.end(),
+                                                      [&](const XmlNode* o) { return to_lower(o->get("id")) == id; }),
+                                       m_containers.end());
+                m_containers.push_back(&c);
+            }
             collect(c, false, true); // nested groupdefs / elements
         } else if (c.tag == "script") {
             if (top) m_scripts.push_back(&c);
@@ -652,6 +722,7 @@ void SkinData::set_gamma_set(const std::string& id) {
     if (m_gamma == id) return;
     m_gamma = id;
     m_images.clear();
+    m_image_groups.clear();
 }
 
 const CursorDef* SkinData::cursor(const std::string& id) const {
@@ -680,6 +751,20 @@ const Bitmap* SkinData::image(const std::string& path, const std::string& gammag
     const std::string key = path + "|" + gammagroup;
     auto it = m_images.find(key);
     if (it != m_images.end()) return it->second.get();
+    // As Wasabi's image cache (imageLoader::requestSkinBitmap): a file is decoded once per gamma group, and the
+    // first copy loaded is reused when either side has no group (GammaMgr::gammaEqual): CD_Amp's frame close
+    // button (player.main.close, none) shows main.close's "Buttons" copy of close.png. One way only: we load at
+    // first paint, Wasabi mostly as objects are created, so which comes first differs; a grouped bitmap taking an
+    // ungrouped copy loaded first here would lose its theme where Winamp shows it (Rumbling_Amp's list
+    // scrollbars after the status bar's objectframe).
+    auto& groups = m_image_groups[path];
+    for (const std::string& g : groups)
+        if (gammagroup.empty() || iequals(g, gammagroup)) {
+            auto shared = m_images[path + "|" + g];
+            m_images[key] = shared;
+            return shared.get();
+        }
+    groups.push_back(gammagroup);
     std::shared_ptr<Bitmap> img;
     if (path.rfind("$solid#", 0) == 0 || path.rfind("$polygon#", 0) == 0) {
         Bitmap b;
@@ -776,6 +861,30 @@ BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir
     if (!img) return ref;
     auto it = m_images.find(path + "|" + gamma);
     ref.img = it->second;
+    if (x < -1 && w > 0 && y >= 0) {
+        // As Wasabi: only -1 means 0 (PaletteManager); a sub-bitmap further left reads its rows from
+        // y*width + x on (SkinBitmap / alphaToRegionRect: no clipping), so its left columns are the previous
+        // row's last ones (Barracuda_Winamp's component.region.top.right, x=-7: the image's top-right corner,
+        // one row down). Before the image's first pixel: transparent here (memory in front of Winamp's bits).
+        const int hh = std::min(h < 0 ? img->h - y : h, img->h - y);
+        const std::string key = path + "|" + gamma + "|" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(w) + "," + std::to_string(hh);
+        auto& sub = m_images[key];
+        if (!sub) {
+            sub = std::make_shared<Bitmap>();
+            sub->w = w;
+            sub->h = std::max(0, hh);
+            sub->px.assign(size_t(sub->w) * sub->h, 0);
+            const long long n = (long long)img->w * img->h;
+            for (int r = 0; r < sub->h; ++r)
+                for (int c = 0; c < w; ++c) {
+                    const long long i = (long long)(y + r) * img->w + x + c;
+                    if (i >= 0 && i < n) sub->px[size_t(r) * w + c] = img->px[size_t(i)];
+                }
+        }
+        ref.img = sub;
+        ref.src = {0, 0, sub->w, sub->h};
+        return ref;
+    }
     if (x < 0) x = 0;
     if (y < 0) y = 0;
     if (w < 0) w = img->w - x;
@@ -788,8 +897,17 @@ BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir
 
 const FontDef* SkinData::font(const std::string& id) const {
     auto it = m_fonts.find(to_lower(id));
-    if (it == m_fonts.end()) return m_system ? m_system->font(id) : nullptr; // Winamp's own fonts: the system skin's
-    return &it->second;
+    if (it != m_fonts.end()) return &it->second;
+    // As Font::requestSkinFont: an id no font has, matched against the installed TrueType fonts' face names,
+    // their file names up to the first dot (installTrueTypeFont): Eve_01_Amp's font="font" is its font.TTF.
+    for (const auto& [fid, d] : m_fonts) {
+        if (d.bitmap || !d.face.empty()) continue;
+        std::string stem = d.file;
+        if (const size_t slash = stem.find_last_of("/\\"); slash != std::string::npos) stem.erase(0, slash + 1);
+        if (const size_t dot = stem.find('.'); dot != std::string::npos) stem.erase(dot);
+        if (!stem.empty() && iequals(stem, id)) return &d;
+    }
+    return m_system ? m_system->font(id) : nullptr; // Winamp's own fonts: the system skin's
 }
 
 const ColorDef* SkinData::color_def(const std::string& key) const {

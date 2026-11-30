@@ -90,10 +90,19 @@ public:
     // (text drawn with them, as its box), as rectangles (rows of equal runs merged). Rendered with those
     // images and texts all black and all white (each render then passed to `after`, e.g. what the UI paints over it): the
     // pixels that differ.
-    std::vector<RECT> fallback_texture_area(Layout& l, const std::function<void(Surface&)>& after = {});
+    // all_parts: where any of our system skin's art shows (stand-ins for Winamp's own art), not only its frame texture
+    std::vector<RECT> fallback_texture_area(Layout& l, const std::function<void(Surface&)>& after = {}, bool all_parts = false);
+    uint32_t own_art_fill() const { return m_own_art_fill; }
     // Draws a groupdef on its own at w x h over opaque black, scripts not run (the skin's about page, skin.about.group).
     // False when the skin has no such group.
     bool render_group(const std::string& id, int w, int h, Surface& s);
+    // The skin's about page live, as Winamp's Preferences > Skins > Current skin hosts it: skin.about.group built on
+    // its own at w x h, its scripts started, ticked with the windows (timers, fades, vis, sliders) until
+    // close_about (another size: resized). False when the skin has no such group.
+    bool open_about(int w, int h);
+    // Draws it over opaque black, as render_group; false when it isn't open.
+    bool render_about(Surface& s);
+    void close_about();
 
     // Player notifications from the host.
     void on_play_status_changed();
@@ -224,6 +233,7 @@ private:
     double m_wall_at = 0;
     std::unique_ptr<SkinData> m_skin;
     std::vector<Ref<Container>> m_containers;
+    Ref<Layout> m_about; // open_about
     std::vector<std::unique_ptr<Script>> m_skin_scripts;
     std::set<Script*> m_live_scripts;
     std::vector<Timer*> m_timers;
@@ -267,6 +277,7 @@ public:
 private:
     std::unique_ptr<FontCache, FontCacheDeleter> m_fonts;
     uint32_t m_own_font_fill = 0; // fallback_texture_area: text in our fonts drawn as its box in this colour
+    uint32_t m_own_art_fill = 0;  // fallback_texture_area (all_parts): our drawn stand-ins (default buttons) in this colour
 };
 
 } // namespace wsz::modern

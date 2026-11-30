@@ -230,21 +230,37 @@ inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::f
 }
 
 // A window to a PNG with its transparency (grab_transparent), else opaque (grab; opaque = true).
-inline bool capture_transparent(HWND hwnd, const RECT& r, const std::wstring& path, bool& opaque) {
+inline bool capture_transparent(HWND hwnd, const RECT& r, const std::wstring& path, bool& opaque, std::vector<BYTE>* pixels = nullptr) {
     std::vector<BYTE> px = grab_transparent(hwnd, r);
     opaque = px.empty();
     if (opaque) {
         bool from_screen = false;
         px = grab(hwnd, r, from_screen);
     }
-    return !px.empty() && write_png(px, r.right - r.left, r.bottom - r.top, path);
+    const bool ok = !px.empty() && write_png(px, r.right - r.left, r.bottom - r.top, path);
+    if (pixels) *pixels = std::move(px);
+    return ok;
+}
+
+// Why a captured top-level window isn't one to compare, else nullptr: "unseen", it shows nothing (all of it fully
+// transparent: Vodafone_Zoozoo's second, empty Equalizer window), or "duplicate", the same pixels as one captured
+// before under the same title (its second Visualizer window). seen: the windows captured so far (title, pixels).
+inline const char* unseen_window(const std::wstring& title, const std::vector<BYTE>& px,
+                                 std::vector<std::pair<std::wstring, std::vector<BYTE>>>& seen) {
+    bool any = false;
+    for (size_t i = 3; i < px.size() && !any; i += 4) any = px[i] != 0;
+    if (!any) return "unseen";
+    for (const auto& [t, p] : seen)
+        if (t == title && p == px) return "duplicate";
+    seen.emplace_back(title, px);
+    return nullptr;
 }
 
 // capture_transparent of a window activated just now, after Wasabi's fade to its active alpha (AlphaMgr: 250 ms,
 // Winamp's default "Auto Opacity fade in time"; Shark_by_HH's top strip was caught half way).
-inline bool capture_settled(HWND hwnd, const RECT& r, const std::wstring& path, bool& opaque) {
+inline bool capture_settled(HWND hwnd, const RECT& r, const std::wstring& path, bool& opaque, std::vector<BYTE>* pixels = nullptr) {
     Sleep(300);
-    return capture_transparent(hwnd, r, path, opaque);
+    return capture_transparent(hwnd, r, path, opaque, pixels);
 }
 
 // The local time of day as "HH:MM:SS.mmm": when a screenshot is taken (the capture tools' "t=" fields; foobar2000's
@@ -388,14 +404,17 @@ inline std::map<std::wstring, std::vector<PlanEntry>> read_plan(const std::wstri
     return plan;
 }
 
-// A click (or double-click) posted to a window at window coordinates.
+// A click (or double-click) posted to a window at window coordinates. The second press of a double-click is
+// what Windows makes of it: WM_LBUTTONDBLCLK for a class with CS_DBLCLKS, else another WM_LBUTTONDOWN (Wasabi's
+// windows have none and tell double-clicks from two presses themselves: BaseWnd::checkDoubleClick).
 inline void post_click(HWND w, const PlanStep& s) {
     const LPARAM at = MAKELPARAM(s.x, s.y);
     PostMessageW(w, WM_MOUSEMOVE, 0, at);
     PostMessageW(w, WM_LBUTTONDOWN, MK_LBUTTON, at);
     PostMessageW(w, WM_LBUTTONUP, 0, at);
     if (s.kind == L"dblclick") {
-        PostMessageW(w, WM_LBUTTONDBLCLK, MK_LBUTTON, at);
+        const bool dblclks = (GetClassLongPtrW(w, GCL_STYLE) & CS_DBLCLKS) != 0;
+        PostMessageW(w, dblclks ? WM_LBUTTONDBLCLK : WM_LBUTTONDOWN, MK_LBUTTON, at);
         PostMessageW(w, WM_LBUTTONUP, 0, at);
     }
 }

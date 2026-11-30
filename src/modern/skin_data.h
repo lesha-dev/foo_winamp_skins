@@ -89,6 +89,13 @@ public:
     const BitmapDef* bitmap_def(const std::string& id) const;
     // A bitmap element, or a file name used directly as image. Empty ref if unknown.
     BitmapRef bitmap(const std::string& id_or_file, const std::string& dir = {}) const;
+    // Every image loaded so far (Engine::fallback_texture_area repaints the system skin's to find where they show).
+    std::vector<Bitmap*> loaded_images() const {
+        std::vector<Bitmap*> v;
+        for (const auto& [k, img] : m_images)
+            if (img) v.push_back(img.get());
+        return v;
+    }
     const FontDef* font(const std::string& id) const;
     const CursorDef* cursor(const std::string& id) const;
     // A color element or a literal "r,g,b"; false if neither.
@@ -182,6 +189,7 @@ private:
     std::string m_gamma;
     // image cache: path|gammagroup -> decoded (gamma applied)
     mutable std::map<std::string, std::shared_ptr<Bitmap>> m_images;
+    mutable std::map<std::string, std::vector<std::string>> m_image_groups; // per file: its gamma groups in load order
     const SkinData* m_system = nullptr; // system(), for a skin; null in the system skin itself
     static std::unique_ptr<SkinData> load_archive(const std::wstring& path);
 };

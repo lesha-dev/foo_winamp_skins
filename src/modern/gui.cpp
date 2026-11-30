@@ -235,6 +235,7 @@ void GuiObject::notify_children_visible(bool v) {
     const std::vector<Ref<GuiObject>> kids = g->children;
     for (const auto& c : kids) {
         if (!c->alive() || !c->visible) continue;
+        c->on_shown(v);
         c->notify_children_visible(v);
         if (c->alive()) c->fire("onsetvisible", {Value::of_bool(v)});
     }
@@ -245,6 +246,7 @@ void GuiObject::set_visible(bool v) {
     visible = v;
     invalidate();
     if (m_parent || class_id() != cls::Layout) {
+        on_shown(v);
         notify_children_visible(v);
         if (alive()) fire("onsetvisible", {Value::of_bool(v)});
     }
@@ -352,7 +354,9 @@ bool GuiObject::step_target(double now) {
         if (target.has_y) y = ny;
         if (target.has_w) { w = nw; w_set = true; rw = 0; }
         if (target.has_h) { h = nh; h_set = true; rh = 0; }
-        if (target.has_a) alpha = na;
+        // guiobject_setAlpha: BaseWnd::setAlpha(a), the inactive alpha the same (a text faded in from setAlpha(0)
+        // shows in an inactive window too: Simple_Skin_V5's about page)
+        if (target.has_a) alpha = inactive_alpha = na;
         if (m_parent) update_rect(m_parent->rect());
     }
     if (f >= 1.0) {
@@ -1061,7 +1065,7 @@ void WasabiButton::paint(Surface& s, int a) {
     const RECT r = m_rect;
     if (r.right - r.left < 4 || r.bottom - r.top < 4) return;
     const bool down_now = pressed && hovered;
-    if (m_engine) draw_button_art(m_engine->skin(), s, r, down_now, a);
+    if (m_engine) draw_button_art(m_engine->skin(), s, r, down_now, a, m_engine->own_art_fill());
     else default_button_art(nullptr, s, r, down_now, a);
     Button::paint(s, a);
     if (text.empty() || !m_engine) return;
@@ -1513,7 +1517,7 @@ void default_button_art(const SkinData* skin, Surface& s, const RECT& r, bool do
         }
 }
 
-void draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down, int a) {
+void draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down, int a, uint32_t standin_fill) {
     // Wasabi's button paint sets (paintset.cpp) use wasabi.button[.pressed].middle, which studio.button.middle
     // aliases; a skin with only .center gets Winamp's own middle there, for which the skin's .center stands in.
     static const char* const wasabi[9] = {"top.left", "top", "top.right", "left", "middle", "right", "bottom.left", "bottom", "bottom.right"};
@@ -1530,7 +1534,10 @@ void draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down,
         }
         return bool(p[4]);
     };
-    if (!load("wasabi.button.", wasabi) && !load("studio.button.", studio)) return default_button_art(&skin, s, r, down, a);
+    if (!load("wasabi.button.", wasabi) && !load("studio.button.", studio)) {
+        if (standin_fill) return s.fill(r, standin_fill);
+        return default_button_art(&skin, s, r, down, a);
+    }
     auto wd = [&](int i) { return p[i] ? p[i].width() : 0; };
     auto ht = [&](int i) { return p[i] ? p[i].height() : 0; };
     const int lw = std::max({wd(0), wd(3), wd(6)}), rw = std::max({wd(2), wd(5), wd(8)});
@@ -1730,15 +1737,22 @@ void EqVis::paint(Surface& s, int a) {
         for (int py = from; py <= to; ++py) pic[size_t(py) * vw + px] = row_color[size_t(py)];
         last = row;
     }
+    // The whole picture blitted (SkinBitmap::stretchToRectAlpha), its transparent pixels too: they take 1 off
+    // what's below, alpha included (CD_Amp's eqvis box over its opaque background: alpha 254).
     const SkinData& skin = m_engine->skin();
-    for (int py = 0; py < vh; ++py)
-        for (int px = 0; px < vw; ++px) {
-            const COLORREF c = pic[size_t(py) * vw + px];
-            if (c == CLR_INVALID) continue;
-            const COLORREF f = skin.filter_color(c, "Vis/Eq");
-            s.fill(RECT{m_rect.left + px, m_rect.top + py, m_rect.left + px + 1, m_rect.top + py + 1},
-                   premul(uint8_t(a), GetRValue(f), GetGValue(f), GetBValue(f)));
-        }
+    auto bmp = std::make_shared<Bitmap>();
+    bmp->w = vw;
+    bmp->h = vh;
+    bmp->px.assign(size_t(vw) * vh, 0);
+    for (size_t i = 0; i < pic.size(); ++i) {
+        if (pic[i] == CLR_INVALID) continue;
+        const COLORREF f = skin.filter_color(pic[i], "Vis/Eq");
+        bmp->px[i] = 0xFF000000u | (uint32_t(GetRValue(f)) << 16) | (uint32_t(GetGValue(f)) << 8) | GetBValue(f);
+    }
+    BitmapRef ref;
+    ref.img = bmp;
+    ref.src = {0, 0, vw, vh};
+    s.draw(ref, RECT{0, 0, vw, vh}, RECT{m_rect.left, m_rect.top, m_rect.left + vw, m_rect.top + vh}, a);
 }
 
 // --- ComponentBucket ---------------------------------------------------------------------------
@@ -2125,9 +2139,51 @@ int ListWnd::row_h() const { return 14; }
 
 int ListWnd::items_top() const { return m_rect.top + list_header_h + list_y_shift; }
 
-int ListWnd::rows_visible() const { return std::max(1, int(m_rect.bottom - items_top()) / row_h()); }
+// ScrlBkgWnd::getClientRect: below the column headers, less the scrollbars shown
+RECT ListWnd::client(const Bars& b) const {
+    RECT r{m_rect.left, m_rect.top + list_header_h, m_rect.right, m_rect.bottom};
+    if (b.v) r.right -= b.width;
+    if (b.h) r.bottom -= b.width;
+    if (r.right < r.left) r.right = r.left;
+    if (r.bottom < r.top) r.bottom = r.top;
+    return r;
+}
 
-int ListWnd::max_top(int count) const { return std::max(0, count - rows_visible()); }
+int ListWnd::client_h() const {
+    const RECT r = client(bars(row_count()));
+    return int(r.bottom - r.top);
+}
+
+// ListWnd::getContentsHeight (the items and Y_SHIFT above and below) less the client height
+int ListWnd::max_scroll(int count) const { return std::max(0, count * row_h() + 2 * list_y_shift - client_h()); }
+
+// ListWnd::getContentsWidth: the columns (each + 1 ... getColumnsWidth's + 1) and X_SHIFT, in this client width
+int ListWnd::contents_w(int client_w) const {
+    int w = 1 + list_x_shift;
+    for (int c : widths(columns(), client_w)) w += c;
+    return w;
+}
+
+void ListWnd::ensure_visible(int pos, bool bounds_reset) {
+    const int count = row_count();
+    if (count <= 0) return;
+    pos = std::clamp(pos, 0, count - 1);
+    const int rh = row_h(), ch = client_h();
+    if (!bounds_reset) { // ListWnd::calcBounds + fullyVisible
+        const double f = double(m_scroll - list_y_shift) / rh, l = double(m_scroll - list_y_shift + ch) / rh - 1.0;
+        int first = int(f), last = int(l);
+        bool last_complete = true, first_complete = true;
+        if (double(last) != l) ++last, last_complete = false;
+        if (double(first) != f && f >= 0) first_complete = false;
+        if ((last_complete ? pos <= last : pos < last) && (first_complete ? pos >= first : pos > first)) return;
+    }
+    int y = pos * rh;
+    if (m_scroll < y) y = y - ch + rh * 3;
+    else y -= rh * 2;
+    if (y < 0) y = 0;
+    else if (y + ch > count * rh + 2 * list_y_shift) y = count * rh + 2 * list_y_shift - ch;
+    m_scroll = std::clamp(y, 0, max_scroll(count));
+}
 
 std::vector<int> ListWnd::widths(const std::vector<Column>& cols, int client_w) const {
     // ListWnd::recalcHeaders: the dynamic columns share the client width less 2, less each fixed column + 1,
@@ -2146,59 +2202,116 @@ std::vector<int> ListWnd::widths(const std::vector<Column>& cols, int client_w) 
     return w;
 }
 
-ListWnd::Scrollbar ListWnd::scrollbar(int count) const {
+// One of ScrlBkgWnd's scrollbars (ScrollBar), from the skin's wasabi.scrollbar.{vertical,horizontal}.* bitmaps
+// (setBitmaps / setBackgroundBitmaps): "left" and "right" the up and down buttons, "button" the thumb; the track
+// background.top/middle/bottom (left/middle/right across). None: rect empty.
+ListWnd::Scrollbar ListWnd::make_bar(bool vertical, const RECT& rect, int scroll, int max) const {
     Scrollbar sb;
-    if (!m_engine || max_top(count) == 0) return sb;
+    sb.vertical = vertical;
     const SkinData& skin = m_engine->skin();
-    auto get = [&](const std::string& part) { return skin.bitmap("wasabi.scrollbar.vertical." + part); };
+    const std::string pre = vertical ? "wasabi.scrollbar.vertical." : "wasabi.scrollbar.horizontal.";
+    auto get = [&](const std::string& part) { return skin.bitmap(pre + part); };
     static const char* const states[3] = {"", ".hover", ".pressed"};
     for (int i = 0; i < 3; ++i) {
-        sb.up[i] = get(std::string("left") + states[i]);
-        sb.down[i] = get(std::string("right") + states[i]);
-        sb.thumb_top[i] = get(std::string("button.top") + states[i]);
-        sb.thumb_mid[i] = get(std::string("button.middle") + states[i]);
-        sb.thumb_bot[i] = get(std::string("button.bottom") + states[i]);
-        if (!sb.thumb_mid[i]) sb.thumb_mid[i] = get(std::string("button") + states[i]);
+        sb.a[i] = get(std::string("left") + states[i]);
+        sb.b[i] = get(std::string("right") + states[i]);
+        sb.thumb[i] = get(std::string("button") + states[i]);
         if (i > 0) {
-            if (!sb.up[i]) sb.up[i] = sb.up[0];
-            if (!sb.down[i]) sb.down[i] = sb.down[0];
-            if (!sb.thumb_top[i]) sb.thumb_top[i] = sb.thumb_top[0];
-            if (!sb.thumb_mid[i]) sb.thumb_mid[i] = sb.thumb_mid[0];
-            if (!sb.thumb_bot[i]) sb.thumb_bot[i] = sb.thumb_bot[0];
+            if (!sb.a[i]) sb.a[i] = sb.a[0];
+            if (!sb.b[i]) sb.b[i] = sb.b[0];
+            if (!sb.thumb[i]) sb.thumb[i] = sb.thumb[0];
         }
     }
-    sb.background = get("background");
+    sb.bg_a = get(vertical ? "background.top" : "background.left");
+    sb.bg_mid = get("background.middle");
+    sb.bg_b = get(vertical ? "background.bottom" : "background.right");
     // No skin art: none (Wasabi's own would be Winamp's system skin).
-    if (!sb.thumb_mid[0] || !sb.up[0] || !sb.down[0]) return sb;
-    sb.width = sb.thumb_mid[0].width();
-    sb.rect = RECT{m_rect.right - sb.width, m_rect.top, m_rect.right, m_rect.bottom};
-    const int ch = sb.rect.bottom - sb.rect.top;
-    sb.up_h = sb.up[0].height();
-    sb.down_h = sb.down[0].height();
-    if (sb.up_h + sb.down_h > ch) sb.up_h = sb.down_h = ch / 2;
-    const int th = sb.thumb_top[0].height() + sb.thumb_mid[0].height() + sb.thumb_bot[0].height();
-    sb.thumb_h = std::clamp(th, 0, ch - sb.up_h - sb.down_h);
-    sb.travel = ch - sb.up_h - sb.down_h - sb.thumb_h;
-    const int mt = max_top(count);
-    sb.thumb_y = sb.up_h + (sb.travel > 0 ? int(std::lround(sb.travel * double(std::clamp(m_top, 0, mt)) / mt)) : 0);
+    if (!sb.thumb[0] || !sb.a[0] || !sb.b[0]) return sb;
+    sb.rect = rect;
+    auto len = [vertical](const BitmapRef& bm) { return vertical ? bm.height() : bm.width(); };
+    const int l = vertical ? rect.bottom - rect.top : rect.right - rect.left;
+    sb.a_len = len(sb.a[0]);
+    sb.b_len = len(sb.b[0]);
+    if (sb.a_len + sb.b_len > l) sb.a_len = sb.b_len = l / 2;
+    sb.thumb_len = std::clamp(len(sb.thumb[0]), 0, std::max(0, l - sb.a_len - sb.b_len));
+    // ScrollBar::calcOverlapping: the thumb may slide under a button as far as their shapes (opaque pixels, each
+    // bitmap at its own size) don't meet; none meeting even when flush: the button's whole length
+    auto px = [vertical](const BitmapRef& bm, int along, int across) { return vertical ? bm.pixel(across, along) : bm.pixel(along, across); };
+    auto meet = [&](const BitmapRef& p, const BitmapRef& q, int d) { // q moved d along against p
+        const int across = std::min(vertical ? p.width() : p.height(), vertical ? q.width() : q.height());
+        for (int t = std::max(0, d); t < std::min(len(p), d + len(q)); ++t)
+            for (int c = 0; c < across; ++c)
+                if ((px(p, t, c) >> 24) && (px(q, t - d, c) >> 24)) return true;
+        return false;
+    };
+    sb.shift_a = sb.a_len;
+    int shift_b = sb.b_len;
+    for (int i = sb.a_len; i >= 0; --i)
+        if (meet(sb.a[0], sb.thumb[0], i)) {
+            sb.shift_a = i + 1;
+            break;
+        }
+    for (int i = 0; i >= -sb.b_len; --i)
+        if (meet(sb.thumb[0], sb.b[0], i + sb.thumb_len)) {
+            shift_b = sb.b_len + i + 1;
+            break;
+        }
+    // ScrollBar::calcXPosition: the thumb at its bitmap's length, moved over the length less it and the shifts,
+    // plus 1, by the position in 0..65535 (ScrlBkgWnd::updateScrollY / X)
+    sb.travel = std::max(0, l - (sb.thumb_len + sb.shift_a + shift_b) + 1);
+    const int pos = max > 0 ? int(float(std::clamp(scroll, 0, max)) / max * 65535) : 0;
+    sb.thumb_pos = sb.shift_a + int(float(pos) / 65535 * sb.travel);
     return sb;
 }
 
+// ScrlBkgWnd::setSlider: a scrollbar where the contents overflow the client area, the horizontal one (needHScroll)
+// with the vertical one's last state, then the vertical one (needVScroll); both as thick as the horizontal thumb is
+// tall (getScrollbarWidth), the vertical one above the horizontal one
+ListWnd::Bars ListWnd::bars(int count) const {
+    Bars r;
+    if (!m_engine) return r;
+    const SkinData& skin = m_engine->skin();
+    const BitmapRef hb = skin.bitmap("wasabi.scrollbar.horizontal.button"), vb = skin.bitmap("wasabi.scrollbar.vertical.button");
+    r.width = hb ? hb.height() : vb ? vb.width() : 0;
+    if (r.width <= 0) return r;
+    const int W = int(m_rect.right - m_rect.left), H = int(m_rect.bottom - m_rect.top);
+    const int contents_h = count * row_h() + 2 * list_y_shift;
+    bool v = false, h = false;
+    for (int k = 0; k < 2; ++k) {
+        const int cw = W - (v ? r.width : 0);
+        h = contents_w(cw) > cw;
+        v = contents_h > H - list_header_h - (h ? r.width : 0);
+    }
+    const LONG right = m_rect.right - (v ? r.width : 0), bottom = m_rect.bottom - (h ? r.width : 0);
+    if (v) r.v = make_bar(true, RECT{m_rect.right - r.width, m_rect.top, m_rect.right, bottom}, m_scroll,
+                          std::max(0, contents_h - int(bottom - m_rect.top - list_header_h)));
+    if (h) r.h = make_bar(false, RECT{m_rect.left, m_rect.bottom - r.width, right, m_rect.bottom}, m_scroll_x,
+                          std::max(0, contents_w(int(right - m_rect.left)) - int(right - m_rect.left)));
+    return r;
+}
+
+int ListWnd::max_scroll_x() const {
+    const RECT c = client(bars(row_count()));
+    return std::max(0, contents_w(int(c.right - c.left)) - int(c.right - c.left));
+}
+
 int ListWnd::sb_part(const Scrollbar& sb, POINT p) const {
-    if (!sb.width || !PtInRect(&sb.rect, p)) return sb_none;
-    const int py = p.y - sb.rect.top, ch = sb.rect.bottom - sb.rect.top;
-    if (py < sb.up_h) return sb_up;
-    if (py >= ch - sb.down_h) return sb_down;
-    if (py < sb.thumb_y) return sb_page_up;
-    if (py >= sb.thumb_y + sb.thumb_h) return sb_page_down;
+    if (!sb || !PtInRect(&sb.rect, p)) return sb_none;
+    const int pa = sb.vertical ? p.y - sb.rect.top : p.x - sb.rect.left;
+    const int l = sb.vertical ? sb.rect.bottom - sb.rect.top : sb.rect.right - sb.rect.left;
+    if (pa < sb.a_len) return sb_up;
+    if (pa >= l - sb.b_len) return sb_down;
+    if (pa < sb.thumb_pos) return sb_page_up;
+    if (pa >= sb.thumb_pos + sb.thumb_len) return sb_page_down;
     return sb_thumb;
 }
 
 int ListWnd::item_at(POINT p) const {
     if (!PtInRect(&m_rect, p) || p.y < items_top()) return -1;
     const int count = row_count();
-    if (const Scrollbar sb = scrollbar(count); sb.width && p.x >= sb.rect.left) return -1;
-    const int i = m_top + (p.y - items_top()) / row_h();
+    const RECT c = client(bars(count));
+    if (p.x >= c.right || p.y >= c.bottom) return -1; // on a scrollbar
+    const int i = (p.y - items_top() + m_scroll) / row_h();
     return i < count ? i : -1;
 }
 
@@ -2233,26 +2346,30 @@ void ListWnd::paint(Surface& s, int a) {
     const COLORREF head_fg = col({v1 ? "wasabi.list.column.text" : "studio.list.column.text"}, missing);
     const COLORREF head_sep = col({v1 ? "wasabi.list.column.frame.bottom" : "studio.list.column.separator"}, missing);
     const int count = row_count();
-    const Scrollbar sb = scrollbar(count);
-    const LONG right = m_rect.right - sb.width;
+    const Bars bs = bars(count);
+    const RECT client_r = client(bs);
+    const LONG right = client_r.right, bottom = client_r.bottom;
+    m_scroll = std::clamp(m_scroll, 0, max_scroll(count));
+    m_scroll_x = std::clamp(m_scroll_x, 0, max_scroll_x());
     // ScrlBkgWnd::drawBackground: that bitmap tiled (wantTileBg's default) from the top of the client area (under
     // the column headers, drawn above it), moved up by the scroll position modulo its height; without one, black
-    fill(m_rect, bg);
+    // the scrollbars' tracks stay transparent (ScrollBar draws no background of its own without bitmaps)
+    fill(RECT{m_rect.left, m_rect.top, right, bottom}, bg);
     BitmapRef lb = m_engine->skin().bitmap("wasabi.list.background");
     if (!lb) lb = m_engine->skin().bitmap("studio.list.background");
     if (lb && lb.height() > 0) {
         const int top0 = m_rect.top + list_header_h; // the client area: the items start Y_SHIFT below
-        const int off = (std::clamp(m_top, 0, max_top(count)) * row_h()) % lb.height();
-        s.push_clip(RECT{m_rect.left, top0, right, m_rect.bottom});
-        s.tile(lb, RECT{m_rect.left, top0 - off, right, m_rect.bottom}, a);
+        const int off = m_scroll % lb.height(), off_x = lb.width() > 0 ? m_scroll_x % lb.width() : 0;
+        s.push_clip(RECT{m_rect.left, top0, right, bottom});
+        s.tile(lb, RECT{m_rect.left - off_x, top0 - off, right, bottom}, a);
         s.pop_clip();
     }
-    s.push_clip(RECT{m_rect.left, m_rect.top, right, m_rect.bottom});
-    // the column headers, each followed by a 1 px separator
+    s.push_clip(RECT{m_rect.left, m_rect.top, right, bottom});
+    // the column headers, each followed by a 1 px separator; scrolled across with the items
     const std::vector<Column> cols = columns();
     const std::vector<int> cw = widths(cols, int(right - m_rect.left));
     std::vector<int> cx; // each column's left
-    for (int i = 0, x = int(m_rect.left) + list_x_shift; i < int(cols.size()); x += cw[i], ++i) cx.push_back(x);
+    for (int i = 0, x = int(m_rect.left) + list_x_shift - m_scroll_x; i < int(cols.size()); x += cw[i], ++i) cx.push_back(x);
     const int cols_r = cols.empty() ? int(m_rect.left) : cx.back() + cw.back();
     const RECT hr{m_rect.left, m_rect.top, right, m_rect.top + list_header_h};
     fill(hr, head_bg);
@@ -2273,11 +2390,11 @@ void ListWnd::paint(Surface& s, int a) {
     const int sel = m_sel >= 0 ? m_sel : current();
     const int rowh = row_h();
     const int top = items_top();
-    m_top = std::clamp(m_top, 0, max_top(count));
-    s.push_clip(RECT{m_rect.left, hr.bottom, right, m_rect.bottom});
-    for (int i = m_top, py = top; i < count && py < m_rect.bottom; ++i, py += rowh) {
-        // Wasabi fills the selection across the columns only.
-        const RECT r{m_rect.left + list_x_shift, py, std::min<int>(cols_r - 1, right - list_x_shift), py + rowh};
+    s.push_clip(RECT{m_rect.left, hr.bottom, right, bottom});
+    for (int i = m_scroll / rowh, py = top - m_scroll % rowh; i < count && py < bottom; ++i, py += rowh) {
+        // Wasabi fills the selection across the columns only (getItemRect: to the columns' width + 1 from the
+        // client's left, unscrolled), clipped to the client area.
+        const RECT r{m_rect.left + list_x_shift - m_scroll_x, py, std::min<int>(int(m_rect.left) + list_x_shift + (cols_r - cx.front()) - 1, right), py + rowh};
         if (i == sel) fill(r, sel_bg);
         m_style->color = i == sel ? sel_fg : fg;
         m_style->bold = bold(i);
@@ -2293,35 +2410,75 @@ void ListWnd::paint(Surface& s, int a) {
     m_style->align = "left";
     s.pop_clip();
     s.pop_clip();
-    if (sb.width) {
-        const RECT& b = sb.rect;
-        auto st = [&](int part) { return m_sb_pressed == part ? 2 : 0; };
-        if (sb.background) s.draw(sb.background, RECT{b.left, b.top + sb.up_h, b.right, b.bottom - sb.down_h}, a);
-        s.draw(sb.up[st(sb_up)], RECT{b.left, b.top, b.right, b.top + sb.up_h}, a);
-        s.draw(sb.down[st(sb_down)], RECT{b.left, b.bottom - sb.down_h, b.right, b.bottom}, a);
-        const int k = st(sb_thumb);
-        const int t0 = b.top + sb.thumb_y, t1 = t0 + sb.thumb_h;
-        const int top_h = std::min<int>(sb.thumb_top[k] ? sb.thumb_top[k].height() : 0, sb.thumb_h / 2);
-        const int bot_h = std::min<int>(sb.thumb_bot[k] ? sb.thumb_bot[k].height() : 0, sb.thumb_h / 2);
-        if (top_h) s.draw(sb.thumb_top[k], RECT{b.left, t0, b.right, t0 + top_h}, a);
-        s.draw(sb.thumb_mid[k], RECT{b.left, t0 + top_h, b.right, t1 - bot_h}, a);
-        if (bot_h) s.draw(sb.thumb_bot[k], RECT{b.left, t1 - bot_h, b.right, t1}, a);
+    for (const Scrollbar* sb : {&bs.v, &bs.h})
+        if (*sb) paint_bar(s, *sb, a);
+    // ScrlBkgWnd::onPaint: the square between the two, the base texture
+    if (bs.v && bs.h) paint_base_texture(s, RECT{bs.v.rect.left, bs.h.rect.top, m_rect.right, m_rect.bottom}, a);
+}
+
+// BaseWnd::renderBaseTexture: the background of the nearest group whose background gives it a shape (Group::
+// getBaseTextureWindow: a region from its opaque pixels), else the layout's, stretched over that group; a layout
+// without a background registers an empty one, drawn black
+void ListWnd::paint_base_texture(Surface& s, const RECT& r, int a) const {
+    const Group* base = nullptr;
+    for (const Group* g = parent(); g; g = g->parent()) {
+        base = g;
+        const BitmapRef& bg = g->base_texture();
+        bool shape = false;
+        for (int py = 0; bg && py < bg.height() && !shape; ++py)
+            for (int px = 0; px < bg.width(); ++px)
+                if (bg.pixel(px, py) >> 24) {
+                    shape = true;
+                    break;
+                }
+        if (shape) break;
     }
+    if (!base) return;
+    s.push_clip(r);
+    if (const BitmapRef& bg = base->base_texture()) s.draw(bg, base->rect(), a);
+    else s.fill(r, premul(uint8_t(a), 0, 0, 0));
+    s.pop_clip();
+}
+
+// ScrollBar::onPaint: the track's ends at their lengths and its middle stretched between, then the thumb, then
+// the buttons over it
+void ListWnd::paint_bar(Surface& s, const Scrollbar& sb, int a) const {
+    const RECT& r = sb.rect;
+    const bool hb = m_sb_horizontal == !sb.vertical;
+    auto st = [&](int part) { return hb && m_sb_pressed == part ? 2 : 0; };
+    auto seg = [&](int from, int to) { // along the bar, from its start
+        return sb.vertical ? RECT{r.left, r.top + from, r.right, r.top + to} : RECT{r.left + from, r.top, r.left + to, r.bottom};
+    };
+    auto len = [&](const BitmapRef& bm) { return sb.vertical ? bm.height() : bm.width(); };
+    const int l = sb.vertical ? r.bottom - r.top : r.right - r.left;
+    paint_base_texture(s, r, a);
+    int t0 = 0, t1 = l;
+    if (sb.bg_a) s.draw(sb.bg_a, seg(0, t0 = len(sb.bg_a)), a);
+    if (sb.bg_b) s.draw(sb.bg_b, seg(t1 = l - len(sb.bg_b), l), a);
+    if (sb.bg_mid && t1 > t0) s.draw(sb.bg_mid, seg(t0, t1), a);
+    s.draw(sb.thumb[st(sb_thumb)], seg(sb.thumb_pos, sb.thumb_pos + sb.thumb_len), a);
+    s.draw(sb.a[st(sb_up)], seg(0, sb.a_len), a);
+    s.draw(sb.b[st(sb_down)], seg(l - sb.b_len, l), a);
 }
 
 bool ListWnd::on_mouse_down(POINT p, MouseButton b) {
     GuiObject::on_mouse_down(p, b);
     const int count = row_count();
-    const Scrollbar sb = scrollbar(count);
-    if (const int part = b == MouseButton::left ? sb_part(sb, p) : sb_none; part != sb_none) {
-        const int rows = rows_visible();
-        if (part == sb_up) m_top -= 1;
-        else if (part == sb_down) m_top += 1;
-        else if (part == sb_page_up) m_top -= rows;
-        else if (part == sb_page_down) m_top += rows;
-        else m_drag_dy = p.y - (sb.rect.top + sb.thumb_y);
-        m_top = std::clamp(m_top, 0, max_top(count));
+    const Bars bs = bars(count);
+    for (const Scrollbar* sb : {&bs.v, &bs.h}) {
+        const int part = b == MouseButton::left ? sb_part(*sb, p) : sb_none;
+        if (part == sb_none) continue;
+        const RECT c = client(bs);
+        int& pos = sb->vertical ? m_scroll : m_scroll_x;
+        const int page = sb->vertical ? int(c.bottom - c.top) : int(c.right - c.left);
+        if (part == sb_up) pos -= row_h();
+        else if (part == sb_down) pos += row_h();
+        else if (part == sb_page_up) pos -= page;
+        else if (part == sb_page_down) pos += page;
+        else m_drag_dy = (sb->vertical ? p.y - sb->rect.top : p.x - sb->rect.left) - sb->thumb_pos;
+        pos = std::clamp(pos, 0, sb->vertical ? max_scroll(count) : max_scroll_x());
         m_sb_pressed = part;
+        m_sb_horizontal = !sb->vertical;
         invalidate();
         return true;
     }
@@ -2336,12 +2493,15 @@ void ListWnd::on_mouse_move(POINT p) {
     GuiObject::on_mouse_move(p);
     if (m_sb_pressed != sb_thumb) return;
     const int count = row_count();
-    const Scrollbar sb = scrollbar(count);
-    if (!sb.width || sb.travel <= 0) return;
-    const int py = p.y - sb.rect.top - sb.up_h - m_drag_dy;
-    const int t = std::clamp(int(std::lround(double(py) * max_top(count) / sb.travel)), 0, max_top(count));
-    if (t != m_top) {
-        m_top = t;
+    const Bars bs = bars(count);
+    const Scrollbar& sb = m_sb_horizontal ? bs.h : bs.v;
+    if (!sb || sb.travel <= 0) return;
+    const int pa = (sb.vertical ? p.y - sb.rect.top : p.x - sb.rect.left) - sb.shift_a - m_drag_dy;
+    const int max = sb.vertical ? max_scroll(count) : max_scroll_x();
+    const int t = std::clamp(int(std::lround(double(pa) * max / sb.travel)), 0, max);
+    int& pos = sb.vertical ? m_scroll : m_scroll_x;
+    if (t != pos) {
+        pos = t;
         invalidate();
     }
 }
@@ -2363,7 +2523,7 @@ void ListWnd::on_dblclick(POINT p) {
 }
 
 bool ListWnd::on_wheel(POINT, int delta) {
-    m_top = std::max(0, m_top + (delta > 0 ? -3 : 3)); // clamped when painted
+    m_scroll = std::max(0, m_scroll + (delta > 0 ? -3 : 3) * row_h()); // clamped when painted
     invalidate();
     return true;
 }
@@ -2380,6 +2540,19 @@ bool ThemesList::on_action(const std::string& action, const std::string&) {
     return true;
 }
 
+// ColorThemesList::onSetVisible: shown, it reloads the themes and scrolls the current one into view
+void ThemesList::on_shown(bool v) {
+    if (!v) return;
+    m_ensure = current();
+    m_ensure_reset = true;
+}
+
+void ThemesList::paint(Surface& s, int a) {
+    if (m_ensure >= 0) ensure_visible(m_ensure, m_ensure_reset);
+    m_ensure = -1;
+    ListWnd::paint(s, a);
+}
+
 void ThemesList::advance(int n) {
     const auto v = items();
     if (v.empty()) return;
@@ -2388,9 +2561,8 @@ void ThemesList::advance(int n) {
         if (iequals(v[k], m_engine->skin().gamma_set())) i = k;
     i = (i + n + int(v.size())) % int(v.size());
     m_sel = -1;
-    const int rows = std::max(1, height() / row_h());
-    if (i < m_top) m_top = i;
-    else if (i >= m_top + rows) m_top = i - rows + 1;
+    m_ensure = i;
+    m_ensure_reset = false;
     m_engine->set_color_theme(v[i]);
     invalidate();
 }

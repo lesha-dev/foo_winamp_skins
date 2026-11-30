@@ -83,6 +83,17 @@ def load(path):
 _CHECKER = (0x64, 0x9c)  # the gray squares (8 px) transparency is shown over
 
 
+def on_black(img):
+    """img (as load() returns) drawn over black: every pixel that shows at all made opaque (pixels are premultiplied,
+    so only their alpha changes); fully transparent ones stay so."""
+    w, h, px = img
+    out = bytearray(px)
+    for i in range(3, len(out), 4):
+        if out[i]:
+            out[i] = 255
+    return w, h, out
+
+
 def view(img):
     """The image as RGB (w, h, px with RGB triples) over a gray checkerboard, for looking at."""
     w, h, px = img

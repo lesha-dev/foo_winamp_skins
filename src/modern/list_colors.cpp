@@ -63,10 +63,13 @@ PlaylistColors playlist_colors(const SkinData& skin) {
         return x < w && y < h ? bm.pixel(x, y) : 0;
     };
     // getWindowBackground: wasabi.window.background, else (Winamp: the middle of a generic window it
-    // renders, else) wasabi.basetexture's first pixel: the skin's, else the system skin's (ours: the same
-    // 53,53,53 as Winamp's first pixel).
+    // renders: the skin's frame texture, stretched over it, so its middle pixel (Toby_Keith's 400x400 bg.png:
+    // black at 0,0, 193,52,24 there), else) wasabi.basetexture's first pixel: the skin's, else the system
+    // skin's (ours: the same 53,53,53 as Winamp's first pixel).
     uint32_t wb = 0xFF000000;
     if (uint32_t v; has("wasabi.window.background", v)) wb = swap(v);
+    else if (const BitmapRef ft = skin.defines_bitmap("wasabi.frame.basetexture") ? skin.bitmap("wasabi.frame.basetexture") : BitmapRef{})
+        wb = ft.pixel(ft.width() / 2, ft.height() / 2);
     else if (const BitmapRef bt = skin.bitmap("wasabi.basetexture")) wb = bt.pixel(0, 0);
 
     const bool interpolate = skin.format_version() * 10 < 10;

@@ -46,6 +46,10 @@ private:
         service_ptr_t<ModernPrefsInstance> keep(self);
         const INT_PTR ret = self->dlgproc(msg, wp, lp);
         if (msg == WM_DESTROY) {
+            if (GetDlgItem(wnd, IDC_SKIN_ABOUT)) {
+                KillTimer(wnd, kAboutTimer);
+                modern_ui::close_about();
+            }
             SetWindowLongPtrW(wnd, DWLP_USER, 0);
             self->m_wnd = nullptr;
             if (self->m_bold) {
@@ -60,6 +64,10 @@ private:
         switch (msg) {
         case WM_INITDIALOG:
             on_init();
+            return TRUE;
+        case WM_TIMER:
+            if (wp != kAboutTimer) return FALSE;
+            if (HWND about = GetDlgItem(m_wnd, IDC_SKIN_ABOUT)) InvalidateRect(about, nullptr, FALSE);
             return TRUE;
         case WM_DRAWITEM: {
             auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
@@ -88,6 +96,8 @@ private:
             GetWindowRect(about, &fr);
             const int fw = fr.right - fr.left, fh = fr.bottom - fr.top;
             SetWindowPos(about, nullptr, (page.right - fw) / 2, (page.bottom - fh) / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            // live, as Winamp's page: its scripts, fades and vis run while it shows (Simple_Skin_V5's texts)
+            SetTimer(m_wnd, kAboutTimer, 30, nullptr);
         }
         if (GetDlgItem(m_wnd, IDC_THEME_LIST)) fill_themes();
         if (GetDlgItem(m_wnd, IDC_SKIN_OPTIONS_TEXT)) {
@@ -144,10 +154,11 @@ private:
     void draw_about(HWND page, HDC dc, const RECT& rc) {
         HBRUSH bg = reinterpret_cast<HBRUSH>(SendMessageW(page, WM_CTLCOLORDLG, reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(page)));
         if (!bg) bg = GetSysColorBrush(COLOR_BTNFACE);
-        FillRect(dc, &rc, bg);
         const int w = rc.right - rc.left, h = rc.bottom - rc.top;
         modern::Surface s;
-        if (modern_ui::render_about(w, h, s)) {
+        const bool group = modern_ui::render_about(w, h, s);
+        if (!group) FillRect(dc, &rc, bg); // the group covers it all (opaque): no flicker each repaint
+        if (group) {
             LOGBRUSH lb = {};
             GetObjectW(bg, sizeof(lb), &lb);
             const COLORREF c = lb.lbColor;
@@ -213,6 +224,7 @@ private:
     HWND m_wnd = nullptr;
     std::wstring m_current_theme;
     HFONT m_bold = nullptr;
+    static constexpr UINT_PTR kAboutTimer = 1; // repaints the live about page
     fb2k::CCoreDarkModeHooks m_dark;
 };
 

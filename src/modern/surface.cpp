@@ -39,7 +39,7 @@ Bitmap decode_bitmap(const void* data, size_t size) {
     if (FAILED(dec->GetFrame(0, &frame))) return out;
     ComPtr<IWICFormatConverter> conv;
     if (FAILED(f->CreateFormatConverter(&conv))) return out;
-    if (FAILED(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0.0,
+    if (FAILED(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0.0,
                                 WICBitmapPaletteTypeCustom)))
         return out;
     UINT w = 0, h = 0;
@@ -48,6 +48,13 @@ Bitmap decode_bitmap(const void* data, size_t size) {
     out.h = int(h);
     out.px.resize(size_t(w) * h);
     if (FAILED(conv->CopyPixels(nullptr, w * 4, UINT(out.px.size() * 4), reinterpret_cast<BYTE*>(out.px.data())))) return {};
+    // Premultiplied as Winamp's PNG loader (premultiplyARGB32): c * a >> 8, opaque pixels as they are, so
+    // semi-transparent ones come out a little darker than with rounding (CD_Amp's antialiased rim).
+    for (auto& p : out.px) {
+        const uint32_t a = p >> 24;
+        if (a == 255) continue;
+        p = (a << 24) | ((((p >> 16) & 0xFF) * a >> 8) << 16) | ((((p >> 8) & 0xFF) * a >> 8) << 8) | ((p & 0xFF) * a >> 8);
+    }
     return out;
 }
 

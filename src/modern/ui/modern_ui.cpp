@@ -1175,7 +1175,7 @@ private:
             HGDIOBJ old = SelectObject(mem, dib);
             POINT src{0, 0}, dst{l->screen_x, l->screen_y};
             SIZE size{sw, sh};
-            BLENDFUNCTION bf{AC_SRC_OVER, 0, BYTE(std::clamp(l->alpha, 0, 255)), AC_SRC_ALPHA};
+            BLENDFUNCTION bf{AC_SRC_OVER, 0, BYTE(std::clamp(l->shown_alpha(), 0, 255)), AC_SRC_ALPHA};
             // The hosted windows first: Windows shows a layered window's update at once and moved
             // windows a frame later, so placing them after the skin left them a frame behind.
             sync_embedded(w);
@@ -1472,7 +1472,19 @@ private:
         swprintf(khz, 32, L" %.1fkHz", float(sr) / 1000.0f);
         return t + khz;
     }
-    int bitrate() override { return _wtoi(format("%bitrate%").c_str()); }
+    // As the classic UI (MainWindow::on_dynamic_info): Winamp shows a frame header's bitrate, so a CBR track's
+    // (codec_profile "CBR...") is its file info; foobar2000's dynamic one (bytes over time: 335 for a 320 kbps
+    // file) only for VBR.
+    int bitrate() override {
+        metadb_handle_ptr track;
+        metadb_info_container::ptr info;
+        if (playback_control::get()->get_now_playing(track) && track->get_info_ref(info)) {
+            const char* p = info->info().info_get("codec_profile");
+            const t_int64 br = info->info().info_get_int("bitrate");
+            if (p && strncmp(p, "CBR", 3) == 0 && br > 0) return static_cast<int>(br);
+        }
+        return _wtoi(format("%bitrate%").c_str());
+    }
     int samplerate() override { return _wtoi(format("%samplerate%").c_str()); }
     int channels() override { return _wtoi(format("$info(channels)").c_str()); } // %channels% is "stereo"/"mono" text
     // System.getPlayItemMetaDataString: gen_ff asks Winamp for the playing file's extended info
@@ -1775,9 +1787,17 @@ private:
         if (!m_engine) return nullptr;
         const std::string alias = window_alias(p);
         if (alias == "pledit") {
-            for (const char* id : {"pledit", "pl", "playlist", "playlisteditor", fallback_playlist_id})
+            for (const char* id : {"pledit", "pl", "playlist", "playlisteditor"})
                 if (Container* c = m_engine->find_container(id)) return c;
-            return nullptr;
+            // a container of another id for Winamp's playlist component, holding it (Barracuda_Winamp's "normal";
+            // not Fiery_Gear's browser, component="guid:pl" around a web page: Winamp shows its own playlist too)
+            for (const auto& c : m_engine->containers()) {
+                if (c->component != "pledit") continue;
+                std::vector<GuiObject*> holders;
+                for (const auto& l : c->layouts) find_playlist_holders(*l, holders);
+                if (!holders.empty()) return c.get();
+            }
+            return m_engine->find_container(fallback_playlist_id);
         }
         if (alias == "library" || alias == "vis" || alias == "video") {
             for (const char* id : alias == "library" ? std::initializer_list<const char*>{"ml", "library"}
@@ -3294,7 +3314,11 @@ GUID window_element(const char* which) {
 
 bool render_about(int w, int h, modern::Surface& out) {
     Engine* e = g_ui ? g_ui->engine() : nullptr;
-    return e && e->render_group("skin.about.group", w, h, out);
+    return e && e->open_about(w, h) && e->render_about(out);
+}
+
+void close_about() {
+    if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->close_about();
 }
 
 std::vector<std::wstring> color_themes(std::wstring& current) {

@@ -1,12 +1,13 @@
 // Development tool (not shipped): runs a portable Winamp once per skin and saves every visible
 // top-level window of its process as a PNG, for side-by-side comparison with modern_harness.
 //
-//   winamp_capture.exe <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--tracks folder] [--close-running] [skin.wal ...]
+//   winamp_capture.exe <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--tracks folder] [--plugin gen_skintest.dll] [--close-running] [skin.wal ...]
 //
 // <winamp_dir> must be a portable copy (paths.ini with inidir=<winamp_dir>\Settings). On first use
 // the current Settings folder is saved as Settings.clean; before each skin Settings is restored
 // from it, so every skin starts with its defaults; the Settings found at the start are put back at the
-// end. A running Winamp is waited for (single instance), or closed with --close-running. Output: <out_dir>\<skin>\NN_<title>_WxH.png and
+// end. --plugin: the test helper gen_skintest.dll, installed in Winamp's Plugins for the run (it turns the
+// visualizers off in the tracks state). A running Winamp is waited for (single instance), or closed with --close-running. Output: <out_dir>\<skin>\NN_<title>_WxH.png and
 // windows.txt (first line "#workarea<TAB>l,t,r,b": the primary work area, which skin scripts read as the
 // viewport; then one line per window: index, class, title, rect, ex-style, state, "t=" the local time it was taken
 // (HH:MM:SS.mmm; also in tracks.txt and modes.txt), child texts). A skin the --modes plan
@@ -455,6 +456,26 @@ static HWND find_window(DWORD pid, const std::wstring& id, const std::wstring& n
     return nullptr;
 }
 
+static fs::path g_plugin;     // gen_skintest.dll (--plugin): installed in Winamp's Plugins for the run
+
+// gen_skintest (unix/harness/gen_skintest.cpp): every Vis of the skin's windows set to mode, as a script's
+// Vis.setMode. How many were set; -1 without the plug-in.
+static int set_vis_mode(int mode) {
+    HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
+    return h ? static_cast<int>(SendMessageW(h, WM_APP + 1, static_cast<WPARAM>(mode), 0)) : -1;
+}
+
+// gen_skintest: the container of layout window w shown in layout (its Container.switchToLayout). 1: it was
+// already, 2: switched, 0: no such window or layout, -1: no plug-in.
+static int ensure_layout(HWND w, const std::wstring& layout) {
+    HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
+    if (!h) return -1;
+    struct { unsigned int window; wchar_t layout[64]; } s{static_cast<unsigned int>(reinterpret_cast<UINT_PTR>(w)), {}};
+    wcsncpy_s(s.layout, layout.c_str(), _TRUNCATE);
+    COPYDATASTRUCT cd{2, sizeof(s), &s};
+    return static_cast<int>(SendMessageW(h, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cd)));
+}
+
 static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs::path& out, int wait_ms) {
     const auto it = g_plan.find(skin_src.stem().wstring());
     if (it == g_plan.end()) return;
@@ -502,6 +523,25 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
                 steady = a == b && EqualRect(&ra, &rb2) ? steady + 1 : 0;
             }
             Sleep(static_cast<DWORD>(st.settle_ms + kRealTimeMargin));
+        }
+        // the layout the clicks lead to, where Winamp ignores them (Official_Midnight_Club_2_skin's top panel
+        // buttons): switched by gen_skintest as the skin's script would, then waited for as after a click
+        if (HWND w = ok && !g_plugin.empty() && !m.layout.empty() ? find_window(pi.dwProcessId, m.id, m.name) : nullptr) {
+            RECT rb{};
+            GetWindowRect(w, &rb);
+            const int sw = ensure_layout(w, m.layout);
+            if (sw != 1 && sw != 2) fwprintf(stderr, L"%ls: %ls %ls: gen_skintest couldn't check the layout (%d)\n", skin_src.filename().c_str(), m.id.c_str(), m.layout.c_str(), sw);
+            if (sw == 2) {
+                fwprintf(stderr, L"%ls: %ls %ls: the clicks didn't switch the layout; gen_skintest switched it\n", skin_src.filename().c_str(), m.id.c_str(), m.layout.c_str());
+                for (int i = 0; i < 60; ++i) { // the window rebuilt or resized, 3 s at most
+                    const HWND now = find_window(pi.dwProcessId, m.id, m.name);
+                    RECT rn{};
+                    if (now) GetWindowRect(now, &rn);
+                    if (now && (now != w || !EqualRect(&rn, &rb))) break;
+                    Sleep(50);
+                }
+                Sleep(static_cast<DWORD>((m.steps.empty() ? 100 : m.steps.back().settle_ms) + kRealTimeMargin));
+            }
         }
         if (ok) dismiss_prompts(pi.dwProcessId);
         if (HWND now = ok ? find_window(pi.dwProcessId, m.id, m.name) : nullptr) {
@@ -571,7 +611,9 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     if (files.size() < 4) { fwprintf(stderr, L"fewer than 4 .mp3 files in %ls\n", g_tracks.c_str()); return; }
     files.resize(4);
     // the visualizer off: by the plan's clicks where it has them (started on, as the start state: a skin's own
-    // mode, mode="1" or a script's, gives way only to a change at run time), else started off
+    // mode, mode="1" or a script's, gives way only to a change at run time), else started off, and for modern
+    // skins each Vis then set off (gen_skintest): one whose own mode overrode the setting at the start and that
+    // no click reaches (ghost="1": Vodafone_Zoozoo's)
     const auto vo = g_vis_off.find(skin_src.stem().wstring());
     PROCESS_INFORMATION pi;
     if (!launch(winamp, skin_src, wait_ms, pi, vo == g_vis_off.end())) return;
@@ -579,6 +621,13 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     if (!main) { quit(pi); return; }
     const bool classic = _wcsicmp(skin_src.extension().c_str(), L".wal") != 0;
     if (vo != g_vis_off.end()) Sleep(static_cast<DWORD>(vis_off_extra_ms(start_wait(skin_src, wait_ms))));
+    if (vo == g_vis_off.end() && !classic && !g_plugin.empty()) {
+        Sleep(static_cast<DWORD>(vis_off_extra_ms(start_wait(skin_src, wait_ms))));
+        const int n = set_vis_mode(0);
+        if (n < 0) fwprintf(stderr, L"%ls: gen_skintest isn't running (visualizer not turned off)\n", skin_src.filename().c_str());
+        else printf("  tracks: %d visualizer(s) turned off\n", n);
+        Sleep(200 + kRealTimeMargin);
+    }
     if (vo != g_vis_off.end())
         for (const PlanStep& st : vo->second) {
             HWND w = find_window(pi.dwProcessId, st.id, st.name);
@@ -664,6 +713,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     snprintf(wa_line, sizeof wa_line, "#workarea\t%ld,%ld,%ld,%ld\r\n", wa.left, wa.top, wa.right, wa.bottom);
     log << wa_line;
     int n = 0;
+    std::vector<std::pair<std::wstring, std::vector<BYTE>>> seen; // unseen_window
     for (const auto& f : wins) {
         wchar_t cls[256] = {};
         GetClassNameW(f.hwnd, cls, 256);
@@ -677,12 +727,17 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         if (!skip) bring_to_front(f.hwnd); // each window captured active (its title bar), as in fb2k_capture
         if (!skip && m4 && f.hwnd != m4) wait_time_shown(m4, 4000, nullptr, false);
         const std::string at = local_time_ms();
-        const bool ok = !skip && (classic ? capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque) // the paused time display is shown for a second only
-                                     : fresh ? capture_settled(f.hwnd, f.rect, (out / name).wstring(), opaque)
-                                             : capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque));
+        std::vector<BYTE> px;
+        const bool ok = !skip && (classic ? capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque, &px) // the paused time display is shown for a second only
+                                     : fresh ? capture_settled(f.hwnd, f.rect, (out / name).wstring(), opaque, &px)
+                                             : capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque, &px));
+        const char* unseen = ok ? unseen_window(title, px, seen) : nullptr;
+        std::error_code ec;
+        if (unseen) fs::remove(out / name, ec);
+        const std::string state = skip ? "skipped" : unseen ? std::string("skipped (") + unseen + ")" : ok ? "saved" : "failed";
         char line[1024];
         snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\tt=%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(), f.rect.left,
-                 f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), skip ? "skipped" : ok ? "saved" : "failed",
+                 f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)), state.c_str(),
                  opaque ? " (opaque)" : "", at.c_str());
         log << line;
         ++n;
@@ -863,6 +918,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     snprintf(wa_line, sizeof wa_line, "#workarea\t%ld,%ld,%ld,%ld\r\n", wa.left, wa.top, wa.right, wa.bottom);
     log << wa_line;
     int n = 0;
+    std::vector<std::pair<std::wstring, std::vector<BYTE>>> seen; // unseen_window
     for (const auto& f : wins) {
         wchar_t cls[256] = {};
         GetClassNameW(f.hwnd, cls, 256);
@@ -875,14 +931,19 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         const bool fresh = !skip && GetForegroundWindow() != f.hwnd; // activated just now: its alpha may still fade
         if (!skip) bring_to_front(f.hwnd); // each window captured active (its title bar), as in fb2k_capture
         const std::string at = local_time_ms();
-        const bool ok = !skip && (fresh ? capture_settled(f.hwnd, f.rect, (out / name).wstring(), opaque)
-                                         : capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque));
+        std::vector<BYTE> px;
+        const bool ok = !skip && (fresh ? capture_settled(f.hwnd, f.rect, (out / name).wstring(), opaque, &px)
+                                         : capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque, &px));
+        const char* unseen = ok ? unseen_window(title, px, seen) : nullptr;
+        std::error_code ec;
+        if (unseen) fs::remove(out / name, ec);
+        const std::string state = skip ? "skipped" : unseen ? std::string("skipped (") + unseen + ")" : ok ? "saved" : "failed";
         std::wstring children;
         EnumChildWindows(f.hwnd, child_text_proc, reinterpret_cast<LPARAM>(&children));
         char line[1024];
         snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\tt=%s\t%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(),
                  f.rect.left, f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)),
-                 skip ? "skipped" : ok ? "saved" : "failed", opaque ? " (opaque)" : "", at.c_str(), utf8(children).c_str());
+                 state.c_str(), opaque ? " (opaque)" : "", at.c_str(), utf8(children).c_str());
         log << line;
         ++n;
     }
@@ -933,7 +994,7 @@ static bool restore_settings(const fs::path& from, const fs::path& to) {
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) {
-        fwprintf(stderr, L"usage: winamp_capture <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--tracks folder] [--close-running] [skin.wal ...]\n");
+        fwprintf(stderr, L"usage: winamp_capture <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--tracks folder] [--plugin gen_skintest.dll] [--close-running] [skin.wal ...]\n");
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -961,6 +1022,8 @@ int wmain(int argc, wchar_t** argv) {
             }
         } else if (a == L"--tracks" && i + 1 < argc) {
             g_tracks = fs::absolute(argv[++i]).wstring();
+        } else if (a == L"--plugin" && i + 1 < argc) {
+            g_plugin = fs::absolute(argv[++i]);
         } else if (a == L"--close-running") {
             g_close_running = true;
         } else if (a == L"--list" && i + 1 < argc) {
@@ -994,8 +1057,16 @@ int wmain(int argc, wchar_t** argv) {
         printf("saved current Settings as Settings.clean\n");
     }
     fs::create_directories(out, ec);
+    const fs::path plugin_dst = winamp / L"Plugins" / L"gen_skintest.dll";
+    if (!g_plugin.empty()) {
+        fs::copy_file(g_plugin, plugin_dst, fs::copy_options::overwrite_existing, ec);
+        if (ec) { fwprintf(stderr, L"can't install %ls\n", g_plugin.c_str()); return 1; }
+    }
     for (const auto& s : skins)
         if (!run_skin(winamp, fs::absolute(s), out, wait_ms)) break;
+    // the helper out again once Winamp has ended (its file stays locked a moment)
+    if (!g_plugin.empty())
+        for (int i = 0; i < 50 && (fs::remove(plugin_dst, ec), fs::exists(plugin_dst)); ++i) Sleep(200);
     // Leave the last skin's state out of the user's next normal run: the Settings found at the start. Retried for
     // up to 10 s and checked file by file: a just-ended Winamp's files can stay locked a moment (in Windows Sandbox
     // the mapped folder keeps deleted files pending), and a half restore must not pass for a whole one.

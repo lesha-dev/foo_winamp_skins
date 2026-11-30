@@ -363,7 +363,11 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
             const int bw = std::max({1, rw, longest + 4}), bh = std::max(1, rh);
             std::vector<uint8_t> cov(size_t(bw) * bh);
             for (size_t k = 0; k < lines.size() && int(k) * lh < bh; ++k) fr.draw(ftf, fs, lines[k], 0, asc + int(k) * lh, cov, bw, bh);
-            finish(cov, bw, bh, r.left + st.offset_x, r.top + st.offset_y + 3, longest + 4 > rw - 2);
+            // Text::onPaint centres it as unwrapped text, on getTextHeight: the line height times the lines
+            // (valign top: at the top; Wasabi has no bottom case there). Street_Fighter_Modern_v2's PLTime.
+            int ty = r.top + st.offset_y;
+            if (st.valign != "top" && st.valign != "bottom") ty += (rh - lh * int(lines.size())) / 2;
+            finish(cov, bw, bh, r.left + st.offset_x, ty + 3, longest + 4 > rw - 2);
             return;
         }
         // Text::onPaint + textOut2: a bitmap the box's width (+1) and height, the text aligned in it unless it's
@@ -487,8 +491,13 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "rightpadding") rpadding = parse_int(v);
     else if (n == "font") font = v;
     else if (n == "fontsize") font_size = std::max(1, parse_int(v, 14));
-    else if (n == "color") m_engine->skin().color(v, color);
-    else if (n == "shadowcolor") { m_engine->skin().color(v, shadow_color); }
+    else if (n == "color") {
+        m_engine->skin().color(v, color);
+        color_param = v;
+    } else if (n == "shadowcolor") {
+        m_engine->skin().color(v, shadow_color);
+        shadow_color_param = v;
+    }
     else if (n == "shadowx") { shadow_x = parse_int(v); }
     else if (n == "shadowy") { shadow_y = parse_int(v); }
     else if (n == "align") {
@@ -537,7 +546,30 @@ std::wstring Text::shown_text() const {
         const Layout* l = layout();
         return l && l->container ? l->container->name : std::wstring();
     }
-    if (!text.empty()) return text;
+    if (!text.empty()) {
+        if (text.find_first_of(L":@") == std::wstring::npos) return text;
+        // As Wasabi's VarMgr::subst on a value: the variables within a longer text (case-sensitive), e.g.
+        // 666HIM666's "666 :componentname 666".
+        std::wstring t = text;
+        auto replace = [&t](const wchar_t* find, const std::wstring& with) {
+            const size_t n = wcslen(find);
+            for (size_t p = t.find(find); p != std::wstring::npos; p = t.find(find, p + with.size())) t.replace(p, n, with);
+        };
+        const Layout* l = layout();
+        if (l && l->container) {
+            const std::wstring id = widen(l->container->id);
+            replace(L":componentname", l->container->name);
+            replace(L"@COMPONENTNAME@", l->container->name);
+            replace(L":containerid", id);
+            replace(L"@CONTAINERID@", id);
+        }
+        if (const Group* g = parent()) {
+            const std::wstring id = widen(g->id);
+            replace(L":groupid", id);
+            replace(L"@GROUPID@", id);
+        }
+        return t;
+    }
     if (!display.empty() && m_engine) {
         Host& host = m_engine->host();
         const int st = host.play_status();
@@ -622,6 +654,21 @@ int Text::auto_height() const {
 
 void Text::paint(Surface& s, int a) {
     if (!m_engine) return;
+    // TextBase / Text: the colours go through the color theme (GammaFilter), an RGB one as gammagroup "Text" (its
+    // shadow "Text backgrounds"), a skin color by its own gammagroup
+    struct Themed {
+        COLORREF& c;
+        COLORREF saved;
+        ~Themed() { c = saved; }
+    };
+    auto themed = [&](const std::string& param, COLORREF c, const char* group) {
+        COLORREF t = c;
+        if (param.empty() || !m_engine->skin().themed_color(param, t, "")) t = m_engine->skin().filter_color(c, group);
+        return t;
+    };
+    const Themed keep_color{color, color}, keep_shadow{shadow_color, shadow_color};
+    color = themed(color_param, color, "Text");
+    shadow_color = themed(shadow_color_param, shadow_color, "Text backgrounds");
     std::wstring t = drawn_text();
     const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
     if (const size_t colon = t.find(L':'); time && colon != std::wstring::npos) {

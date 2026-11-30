@@ -42,6 +42,8 @@ public:
     std::string get_param(const std::string& name) const;
     // Applied after all initial params (images resolved, etc.).
     virtual void on_init() {}
+    // Shown or hidden (its onSetVisible): by set_visible, or with its layout or a parent.
+    virtual void on_shown(bool) {}
 
     // Geometry: x/y/w/h with Winamp's relat modes (0 absolute, 1 from the far edge, 2 percent).
     int x = 0, y = 0, w = 0, h = 0;
@@ -249,6 +251,10 @@ public:
     // Layout::updateOnTop) instead of following Always on top.
     bool no_parent = false, on_top = false;
     bool owner_resize = false;
+    // The window's opacity: Winamp links all layouts' opacity by default ("Link All layouts alpha" on, the linked
+    // value 255: Wasabi's AlphaMgr::getAlpha), so a layout's own alpha= or a script's setAlpha shows only on a
+    // noparent=1 window (Pebble's glass alpha="175" and shade alpha="100" show opaque).
+    int shown_alpha() const { return no_parent ? alpha : 255; }
 
     // Screen position (window) and size; the window code syncs these.
     int screen_x = 0, screen_y = 0;
@@ -271,6 +277,7 @@ public:
     void set_snap_adjust(const RECT& r);
     void layout_now(); // recompute all rects from w/h
     bool shown = false;
+    bool shown_once = false; // Engine::show: its first show resizes it (onResize)
     void* window = nullptr; // platform window, owned by the host
 
     void set_size(int nw, int nh);
@@ -298,6 +305,8 @@ public:
     // The skin's Video window (id video/vid, or the video component): never shown, foobar2000 plays no video (its
     // toggles open the Video element chosen in prefs Modern > Default windows instead).
     bool video = false;
+    // window_alias of its component= (e.g. "pledit": Barracuda_Winamp's playlist, id "normal")
+    std::string component;
     std::vector<Ref<Layout>> layouts;
     Layout* current = nullptr;
     std::wstring script_id() const override { return widen(id); }
@@ -362,7 +371,8 @@ class SkinData;
 void paint_grid(Surface& s, const RECT& r, const BitmapRef* parts, int a);
 // Wasabi's system button (drawSysObject): the skin's wasabi.button.* (or studio.button.*) parts, the
 // pressed ones when down; our own default_button_art when the skin has none.
-void draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down, int a);
+// standin_fill: instead of our default art, that colour (Engine::fallback_texture_area finding our stand-ins)
+void draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down, int a, uint32_t standin_fill = 0);
 // Our own grey button (instead of Winamp's system-skin art): a translucent dark ring, a black outline, a
 // 1px bevel and a shaded face, darker when down; colors through the skin's "Buttons" theme group (none
 // without a skin).
@@ -440,6 +450,10 @@ protected:
 class Slider : public GuiObject {
 public:
     using GuiObject::GuiObject;
+    // No w=/h=: BaseWnd's suggested 320x200 (SliderWnd doesn't override getPreferences), as Group::updatePos takes
+    // it (Official_Hot_Action_Cop_Skin's volume handcuff: a vertical thumb centred in 320 px from x=-142).
+    int auto_width() const override { return 320; }
+    int auto_height() const override { return 200; }
     BitmapRef thumb, thumb_down, thumb_hover, bar_left, bar_middle, bar_right;
     bool vertical = false;
     int low = 0, high = 255;
@@ -484,6 +498,7 @@ public:
     int font_size = 14;
     COLORREF color = RGB(255, 255, 255);
     COLORREF shadow_color = 0;
+    std::string color_param, shadow_color_param; // as given (an RGB value or a skin color's id): Text::paint themes them
     int shadow_x = 0, shadow_y = 0;
     bool shadow = false;
     std::string align = "left", valign = "center";
@@ -778,30 +793,48 @@ protected:
     virtual bool bold(int) const { return false; }
     virtual void activate(int) {}
     int row_h() const;
+    // ListWnd::ensureItemVisible: scrolls pos into view; bounds_reset as right after its items are reloaded
+    // (firstItemVisible/lastItemVisible -1: it always scrolls)
+    void ensure_visible(int pos, bool bounds_reset);
     int m_sel = -1; // -1: none (current() shows)
-    int m_top = 0;
+    int m_scroll = 0;   // pixels (ScrlBkgWnd's scroll y)
+    int m_scroll_x = 0; // and x
 
 private:
-    // Wasabi's vertical list scrollbar from the skin's wasabi.scrollbar.vertical.* bitmaps; shown when
-    // the items overflow and the skin has them.
+    // Wasabi's list scrollbars from the skin's wasabi.scrollbar.vertical.* / horizontal.* bitmaps; shown when
+    // the contents overflow and the skin has them. Lengths and positions run along the bar.
     struct Scrollbar {
-        BitmapRef up[3], down[3], thumb_top[3], thumb_mid[3], thumb_bot[3], background; // normal, hover, pressed
-        int width = 0;
+        bool vertical = true;
+        BitmapRef a[3], b[3], thumb[3]; // up (left), down (right), thumb: normal, hover, pressed
+        BitmapRef bg_a, bg_mid, bg_b;   // the track: its start, middle (stretched), end
         RECT rect{};
-        int up_h = 0, down_h = 0, thumb_y = 0, thumb_h = 0, travel = 0;
+        int a_len = 0, b_len = 0, thumb_pos = 0, thumb_len = 0, travel = 0;
+        int shift_a = 0; // where the thumb's travel starts (calcOverlapping)
+        explicit operator bool() const { return rect.right > rect.left && rect.bottom > rect.top; }
+    };
+    struct Bars {
+        Scrollbar v, h;
+        int width = 0; // thickness (getScrollbarWidth)
     };
     enum SbPart { sb_none, sb_up, sb_down, sb_thumb, sb_page_up, sb_page_down };
     int items_top() const;
-    int rows_visible() const;
-    int max_top(int count) const;
-    Scrollbar scrollbar(int count) const; // width 0: none
+    RECT client(const Bars& b) const; // below the column headers, less the scrollbars
+    int client_h() const;
+    int max_scroll(int count) const;
+    int max_scroll_x() const;
+    int contents_w(int client_w) const;
+    Bars bars(int count) const;
+    Scrollbar make_bar(bool vertical, const RECT& rect, int scroll, int max) const;
+    void paint_bar(Surface& s, const Scrollbar& sb, int alpha) const;
+    void paint_base_texture(Surface& s, const RECT& r, int alpha) const;
     int sb_part(const Scrollbar& sb, POINT p) const;
     int item_at(POINT p) const;
     // the columns' widths in this width (ListWnd::recalcHeaders)
     std::vector<int> widths(const std::vector<Column>& cols, int client_w) const;
     Ref<Text> m_style;
     int m_sb_pressed = sb_none;
-    int m_drag_dy = 0; // thumb drag: mouse offset in the thumb
+    bool m_sb_horizontal = false; // m_sb_pressed is on the horizontal bar
+    int m_drag_dy = 0;            // thumb drag: mouse offset in the thumb, along the bar
 };
 
 // ColorThemes:List: the skin's color themes (gamma sets), sorted; the current one bold. Double-click or
@@ -810,6 +843,8 @@ class ThemesList : public ListWnd {
 public:
     ThemesList(Engine* e, Group* parent) : ListWnd(e, parent) {}
     bool on_action(const std::string& action, const std::string& param) override;
+    void on_shown(bool v) override;
+    void paint(Surface& s, int alpha) override;
 
 protected:
     std::vector<Column> columns() const override { return {{L"Theme", 250}}; }
@@ -822,6 +857,10 @@ protected:
 private:
     std::vector<std::string> items() const;
     void advance(int n);
+    // ColorThemesList's ensure_on_paint: the row scrolled into view at the next paint (-1 none); reset: the
+    // list was (re)loaded (onSetVisible's loadThemes)
+    int m_ensure = -1;
+    bool m_ensure_reset = false;
 };
 
 // PlDir as gen_ff puts it in a playlist sidecar (Wasabi:TabSheet windowtype="plsc"): the player's playlists with

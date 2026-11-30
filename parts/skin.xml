@@ -96,7 +96,7 @@
     <bitmap id="wasabi.titlebar.right.inactive" file="titlebar/right.inactive.png"/>
 
     <!-- Winamp's vertical scrollbar (wasabi.scrollbar.vertical.*: up "left", down "right", thumb "button", track), as in
-         the color themes list: flat, dark, 10 px wide -->
+         the color themes list: flat, dark, at Winamp's sizes (13 px wide; buttons 17, thumb 41 long) -->
     <bitmap id="wasabi.scrollbar.vertical.left" file="scrollbar/left.png"/>
     <bitmap id="wasabi.scrollbar.vertical.right" file="scrollbar/right.png"/>
     <bitmap id="wasabi.scrollbar.vertical.button" file="scrollbar/button.png"/>
@@ -118,6 +118,25 @@
     <bitmap id="wsz.thinger.vis" file="thinger/vis.png"/>
     <bitmap id="wsz.thinger.vis.hilited" file="thinger/vis.hilited.png"/>
     <bitmap id="wsz.thinger.vis.selected" file="thinger/vis.selected.png"/>
+
+    <!-- Winamp's panel border (wasabi.panel.*, the grid of its wasabi.panel group): ours, a sunken 2 px edge -->
+    <bitmap id="wasabi.panel.top.left" file="panel/top.left.png"/>
+    <bitmap id="wasabi.panel.top" file="panel/top.png"/>
+    <bitmap id="wasabi.panel.top.right" file="panel/top.right.png"/>
+    <bitmap id="wasabi.panel.left" file="panel/left.png"/>
+    <bitmap id="wasabi.panel.right" file="panel/right.png"/>
+    <bitmap id="wasabi.panel.bottom.left" file="panel/bottom.left.png"/>
+    <bitmap id="wasabi.panel.bottom" file="panel/bottom.png"/>
+    <bitmap id="wasabi.panel.bottom.right" file="panel/bottom.right.png"/>
+
+    <!-- Winamp's small frame buttons: ">>" / "<<" (wasabi.button.more / less, e.g. an equalizer's advanced
+         layout) and close, 14x9 and 9x9, each also .pressed -->
+    <bitmap id="wasabi.button.more" file="buttons/more.png"/>
+    <bitmap id="wasabi.button.more.pressed" file="buttons/more.pressed.png"/>
+    <bitmap id="wasabi.button.less" file="buttons/less.png"/>
+    <bitmap id="wasabi.button.less.pressed" file="buttons/less.pressed.png"/>
+    <bitmap id="wasabi.button.close" file="buttons/close.png"/>
+    <bitmap id="wasabi.button.close.pressed" file="buttons/close.pressed.png"/>
   </elements>
 
   <!-- Winamp's built-in Wasabi:TitleBar, for skins that use it without defining it: the window's name in the title
@@ -159,4 +178,25 @@
     <layer id="buttonbar.arrow" x="-15" y="7" relatx="1" image="wasabi.button.label.arrow.down"/>
     <button id="mousetrap" x="0" y="0" w="0" h="0" relatw="1" relath="1" rectrgn="1"/>
   </groupdef>
+  <!-- Winamp's panel (groups/panel.xml): its border around whatever inherits it (inherit_group="wasabi.panel") -->
+  <groupdef id="wasabi.panel">
+    <grid id="panel.grid" x="0" y="0" w="0" h="0" relatw="1" relath="1" topleft="wasabi.panel.top.left" top="wasabi.panel.top"
+      topright="wasabi.panel.top.right" left="wasabi.panel.left" right="wasabi.panel.right" bottomleft="wasabi.panel.bottom.left"
+      bottom="wasabi.panel.bottom" bottomright="wasabi.panel.bottom.right"/>
+  </groupdef>
+  <!-- Winamp's built-in standard frames, for skins that use the tags without defining them (or define them only
+       after the window: Winamp builds a window as it reads it): the frame texture, the title bar and a close
+       button. The engine places the content= group in it as Winamp's frame script does (5,15,-10,-20; with a
+       status bar -34), and a shade= layout on the title bar's double-click. -->
+  <groupdef id="wasabi.standardframe.nostatusbar" background="wasabi.frame.basetexture" sysregion="1" xuitag="Wasabi:StandardFrame:NoStatus">
+    <Wasabi:TitleBar id="wasabi.titlebar" x="5" y="2" w="-22" h="11" relatw="1"/>
+    <button id="close" action="CLOSE" x="-14" y="3" relatx="1" image="wasabi.button.close" downImage="wasabi.button.close.pressed" rectrgn="1"/>
+  </groupdef>
+  <groupdef id="wasabi.standardframe.statusbar" background="wasabi.frame.basetexture" sysregion="1" xuitag="Wasabi:StandardFrame:Status">
+    <Wasabi:TitleBar id="wasabi.titlebar" x="5" y="2" w="-22" h="11" relatw="1"/>
+    <button id="close" action="CLOSE" x="-14" y="3" relatx="1" image="wasabi.button.close" downImage="wasabi.button.close.pressed" rectrgn="1"/>
+    <LayoutStatus id="standardframe.layoutstatus" x="4" y="-17" w="-23" h="15" relaty="1" relatw="1" exclude="{system}"/>
+  </groupdef>
+  <groupdef id="wasabi.standardframe.modal" inherit_group="wasabi.standardframe.nostatusbar" sysregion="1" xuitag="Wasabi:StandardFrame:Modal"/>
+  <groupdef id="wasabi.standardframe.static" inherit_group="wasabi.standardframe.nostatusbar" sysregion="1" xuitag="Wasabi:StandardFrame:Static"/>
 </WinampAbstractionLayer>
