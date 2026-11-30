@@ -1252,10 +1252,7 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
         lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip()]
     fresh = [s for s in modern if s not in stored]
     if fresh:  # every window the skin's clicks open and every layout they switch to (modern_harness --modes)
-        r = run_tool('modern_harness', ['--modes', winpath(SKIN_DIRS['modern']), winpath(plan)] + fresh, timeout=120 + 60 * len(fresh))
-        if r is None or r.returncode != 0:
-            raise SetupError('modern_harness --modes failed')
-        lines += plan.read_text(encoding='utf-8', errors='replace').splitlines()
+        lines += make_plans(fresh)
     if stored:
         print(f'{len(stored)} modern skin(s) replay their stored plans (--new-plans to make them again)', file=sys.stderr)
     if fresh:
@@ -1333,18 +1330,37 @@ def cmd_add(args):
     return rc
 
 
+PLAN_JOBS = int(os.environ.get('SKINTEST_JOBS') or os.cpu_count() or 2)
+
+
+def make_plans(skins):
+    """The click plans of modern skins (modern_harness --modes): one process per skin, SKINTEST_JOBS (default: the
+    CPU count) at a time, as each skin's plan is independent. Returns the plan lines in the skins' order."""
+    from concurrent.futures import ThreadPoolExecutor
+    out = RUNS / 'plans'
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    tool('modern_harness')  # built (if stale) once, before the workers
+
+    def one(job):
+        i, s = job
+        f = out / f'{i}.txt'
+        r = run_tool('modern_harness', ['--modes', winpath(SKIN_DIRS['modern']), winpath(f), s], timeout=300)
+        if r is None or r.returncode != 0 or not f.exists():
+            why = 'timeout (300 s)' if r is None else ' '.join((r.stdout + r.stderr).split()[-12:])
+            raise SetupError(f'modern_harness --modes failed for {s}: {why}')
+        return f.read_text(encoding='utf-8', errors='replace').splitlines()
+    with ThreadPoolExecutor(max(1, min(len(skins), PLAN_JOBS))) as ex:
+        return [ln for part in ex.map(one, enumerate(skins)) for ln in part]
+
+
 def refresh_plans(m, skins):
     """Rewrites the plan.txt of the skins' Winamp captures from the current harness, keeping their click entries
     (what Winamp was captured with): only the "#" lines (containers, animations, about) are updated."""
     modern = [s for s in skins if m.kind(s) == 'modern']
     if not modern:
         return
-    plan = RUNS / 'plan.txt'
-    RUNS.mkdir(parents=True, exist_ok=True)
-    r = run_tool('modern_harness', ['--modes', winpath(SKIN_DIRS['modern']), winpath(plan)] + modern, timeout=120 + 60 * len(modern))
-    if r is None or r.returncode != 0:
-        raise SetupError('modern_harness --modes failed')
-    lines = plan.read_text(encoding='utf-8', errors='replace').splitlines()
+    lines = make_plans(modern)
     for s in modern:
         pf = CAPTURES / s / 'plan.txt'
         old = pf.read_text(encoding='utf-8', errors='replace').splitlines() if pf.exists() else []

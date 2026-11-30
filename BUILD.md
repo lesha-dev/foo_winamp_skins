@@ -64,7 +64,7 @@ the focused row with tracks (ours draws it, Winamp doesn't). Each capture tool a
 capturing it (Winamp: 0.3 s more after an activation, Wasabi's fade to the active alpha). Windows and layouts:
 `modern_harness --modes` clicks every visible object in a fresh engine, two clicks deep, and records what opens
 or switches (TOGGLE/SWITCH buttons, double-click actions, the skin's scripts) as a click plan, kept with the
-Winamp capture as `plan.txt`; classic skins get windowshade of the main window, equalizer and playlist editor (the playlist editor's also in the tracks state: `tracks:pledit:shade`). Every window the
+Winamp capture as `plan.txt` (skintest runs one `--modes` per skin, `SKINTEST_JOBS` at a time, default the CPU count); classic skins get windowshade of the main window, equalizer and playlist editor (the playlist editor's also in the tracks state: `tracks:pledit:shade`). Every window the
 skin declares is open at start in both programs (Winamp: its saved `activated` windows in `studio.xnf`;
 foobar2000: our saved open windows in a per-run copy of the profile template), so all of them are tested, not
 just the default ones. The plan also lists looping animations (`#animated`: the 4x4 blocks their frames differ at, as rects; masked in
