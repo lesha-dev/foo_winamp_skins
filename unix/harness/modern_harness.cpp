@@ -509,9 +509,11 @@ struct CapturedWindow {
 
 // windows.txt: "#workarea<TAB>l,t,r,b", then "NN<TAB>class<TAB>title<TAB>x,y WxH<TAB>..."; skin windows only
 // (Wasabi's BaseWindow_RootWnd).
-std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_area) {
+// log/prefix: "tracks.txt"/"T" for the tracks state (its screenshots T<NN>_*.png).
+std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_area, const std::wstring& log = L"windows.txt",
+                                          const std::wstring& prefix = L"") {
     std::vector<CapturedWindow> out;
-    std::ifstream in(dir + L"\\windows.txt");
+    std::ifstream in(dir + L"\\" + log);
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         const std::vector<std::string> f = split(line, '\t');
@@ -526,7 +528,7 @@ std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_ar
         const size_t sp = f[3].find(' ');
         if (sp == std::string::npos || sscanf_s(f[3].c_str() + sp + 1, "%dx%d", &c.w, &c.h) != 2) continue;
         WIN32_FIND_DATAW fd;
-        HANDLE h = FindFirstFileW((dir + L"\\" + widen(f[0]) + L"_*.png").c_str(), &fd);
+        HANDLE h = FindFirstFileW((dir + L"\\" + prefix + widen(f[0]) + L"_*.png").c_str(), &fd);
         if (h != INVALID_HANDLE_VALUE) {
             c.png = dir + L"\\" + fd.cFileName;
             FindClose(h);
@@ -658,6 +660,14 @@ std::string winamp_window_alias(const std::string& title) {
     return {};
 }
 
+// The virtual time winamp_capture --clock held the start at (windows.txt "#virtual_time<TAB>ms"); -1 without.
+int capture_virtual_ms(const std::wstring& dir) {
+    std::ifstream in(dir + L"\\windows.txt");
+    for (std::string line; std::getline(in, line);)
+        if (line.rfind("#virtual_time\t", 0) == 0) return atoi(line.c_str() + 14);
+    return -1;
+}
+
 // When winamp_capture took the first window of the start state (windows.txt "t=HH:MM:SS.mmm"), ms since
 // midnight; -1 without.
 int capture_time_ms(const std::wstring& dir) {
@@ -707,6 +717,80 @@ bool is_playlist_container(const Container& c) {
     return window_alias(c.id) == "pledit" || iequals(narrow(c.name), "Playlist Editor") || iequals(c.id, "playlist");
 }
 
+// Winamp's windows only: what the skin opened by default closed, the captured ones (caps) opened; each capture
+// with the container shown for it (none: no match).
+std::vector<std::pair<const CapturedWindow*, Container*>> open_captured(Engine& e, const std::vector<CapturedWindow>& caps) {
+    std::vector<Container*> used;
+    std::vector<std::pair<const CapturedWindow*, Container*>> pairs;
+    // by title first for every window, then the rest: Winamp's own windows (its playlist, library, ...) in
+    // the skin's generic frame, as our UI opens its stand-ins (the playlist with the status bar: the command
+    // buttons; the others without), else a container of the window's size
+    std::vector<Container*> matched(caps.size(), nullptr);
+    for (size_t i = 0; i < caps.size(); ++i) {
+        const auto& c = caps[i];
+        if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title))) continue;
+        if ((matched[i] = match_container(e, c, used, false))) used.push_back(matched[i]);
+    }
+    for (size_t i = 0; i < caps.size(); ++i) {
+        const auto& c = caps[i];
+        if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title)) || matched[i]) continue;
+        Container* m = nullptr;
+        if (const std::string a = winamp_window_alias(c.title); !a.empty() && a != "eq")
+            m = e.open_component("fb2k.harness." + a, widen(c.title), a == "pledit");
+        else
+            m = match_container(e, c, used, true);
+        if ((matched[i] = m)) used.push_back(m);
+    }
+    for (size_t i = 0; i < caps.size(); ++i) {
+        const auto& c = caps[i];
+        if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title))) continue;
+        pairs.push_back({&c, matched[i]});
+    }
+    for (const auto& c : e.containers())
+        if (c->visible && std::find(used.begin(), used.end(), c.get()) == used.end()) c->hide();
+    for (Container* c : used) {
+        if (!c->visible) c->show();
+    }
+    std::set<std::string> open_aliases;
+    for (const auto& c : caps)
+        if (std::string a = winamp_window_alias(c.title); !a.empty()) open_aliases.insert(a);
+    sync_toggle_buttons(e, open_aliases);
+    return pairs;
+}
+
+// A click of the plan (modes, "#vis_off"; see the comment at plan_settle below for the format).
+struct PlanStep {
+    std::string id, name, kind, target, target_name;
+    POINT p{};
+    int settle_ms = 0;
+    std::string text() const {
+        return id + "|" + name + "|" + kind + "|" + std::to_string(p.x) + "|" + std::to_string(p.y) + "|" + target + "|" + target_name + "|" +
+               std::to_string(settle_ms);
+    }
+};
+
+// "#vis_off<TAB>skin<TAB>steps" of the plan: its steps ("id|name|kind|x|y|target|target_name|settle_ms", ';'
+// between); none without the line.
+std::vector<PlanStep> plan_vis_off(const std::wstring& plan, const std::wstring& skin) {
+    std::vector<PlanStep> out;
+    std::ifstream in(plan);
+    const std::string key = "#vis_off\t" + narrow(skin) + "\t";
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind(key, 0) != 0) continue;
+        for (const std::string& t : split(line.substr(key.size()), ';')) {
+            const std::vector<std::string> f = split(t, '|');
+            if (f.size() < 8) continue;
+            PlanStep st;
+            st.id = f[0], st.name = f[1], st.kind = f[2], st.target = f[5], st.target_name = f[6];
+            st.p = {atoi(f[3].c_str()), atoi(f[4].c_str())};
+            st.settle_ms = atoi(f[7].c_str());
+            out.push_back(st);
+        }
+    }
+    return out;
+}
+
 int compare(const std::wstring& skins, const std::wstring& captures, const std::wstring& out, const std::vector<std::wstring>& only) {
     CreateDirectoryW(out.c_str(), nullptr);
     std::vector<std::pair<double, std::string>> results; // worst window share, report block
@@ -753,47 +837,18 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             Engine e(host, SkinData::load(skin));
             host.engine = &e;
             e.use_simulated_clock();
+            // a start Winamp captured on its virtual clock: as long as it was held at, the multiplexer ticking every
+            // resolution exactly (gen_skintest drives it so); else the plan's settle wait
+            const int held_ms = capture_virtual_ms(cap_dir);
+            if (held_ms >= 0) e.use_exact_timer_ticks();
+            const int start_ms = held_ms >= 0 ? held_ms : plan_settle_ms(cap_dir + L"\\plan.txt", name);
             // the time of day Winamp's screenshot shows after the settle wait (its "t=" in windows.txt)
             if (const int at = capture_time_ms(cap_dir); at >= 0)
-                e.set_simulated_start((at - plan_settle_ms(cap_dir + L"\\plan.txt", name) + 24 * 3600 * 1000) % (24 * 3600 * 1000));
+                e.set_simulated_start((at - start_ms + 24 * 3600 * 1000) % (24 * 3600 * 1000));
             e.start();
             // Winamp's windows only: close what the skin opened by default, open the captured ones.
-            std::vector<Container*> used;
-            std::vector<std::pair<const CapturedWindow*, Container*>> pairs;
-            // by title first for every window, then the rest: Winamp's own windows (its playlist, library, ...) in
-            // the skin's generic frame, as our UI opens its stand-ins (the playlist with the status bar: the command
-            // buttons; the others without), else a container of the window's size
-            std::vector<Container*> matched(caps.size(), nullptr);
-            for (size_t i = 0; i < caps.size(); ++i) {
-                const auto& c = caps[i];
-                if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title))) continue;
-                if ((matched[i] = match_container(e, c, used, false))) used.push_back(matched[i]);
-            }
-            for (size_t i = 0; i < caps.size(); ++i) {
-                const auto& c = caps[i];
-                if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title)) || matched[i]) continue;
-                Container* m = nullptr;
-                if (const std::string a = winamp_window_alias(c.title); !a.empty() && a != "eq")
-                    m = e.open_component("fb2k.harness." + a, widen(c.title), a == "pledit");
-                else
-                    m = match_container(e, c, used, true);
-                if ((matched[i] = m)) used.push_back(m);
-            }
-            for (size_t i = 0; i < caps.size(); ++i) {
-                const auto& c = caps[i];
-                if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title))) continue;
-                pairs.push_back({&c, matched[i]});
-            }
-            for (const auto& c : e.containers())
-                if (c->visible && std::find(used.begin(), used.end(), c.get()) == used.end()) c->hide();
-            for (Container* c : used) {
-                if (!c->visible) c->show();
-            }
-            std::set<std::string> open_aliases;
-            for (const auto& c : caps)
-                if (std::string a = winamp_window_alias(c.title); !a.empty()) open_aliases.insert(a);
-            sync_toggle_buttons(e, open_aliases);
-            run_for(e, plan_settle_ms(cap_dir + L"\\plan.txt", name) / 1000.0, true); // as long as the capture tools wait
+            const std::vector<std::pair<const CapturedWindow*, Container*>> pairs = open_captured(e, caps);
+            run_for(e, start_ms / 1000.0, true); // as long as the capture tools wait
             const std::wstring skin_out = out + L"\\" + name, ours_dir = skin_out + L"\\ours";
             CreateDirectoryW(skin_out.c_str(), nullptr);
             CreateDirectoryW(ours_dir.c_str(), nullptr);
@@ -825,7 +880,9 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 // else the captured size, as the real UI restores a window the user resized (the layout's
                 // minimum/maximum still apply)
                 if (m->current && (m->current->width() != c->w || m->current->height() != c->h)) m->current->set_size(c->w, c->h);
-                run_for(e, 0.1, true);
+                // held on the virtual clock: every window at that same moment, as Winamp's (its time stands still)
+                if (held_ms >= 0) e.tick();
+                else run_for(e, 0.1, true);
                 Surface wa, ours;
                 if (!read_png(c->png, wa) || !m->current) continue;
                 e.render(*m->current, ours);
@@ -864,8 +921,19 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 }
                 if (!m->visible) m->show();
                 m->switch_to(l);
+                const int mode_settle_ms = std::max(100, plan_mode_settle_ms(cap_dir + L"\\plan.txt", name, f[0], f[1]));
+                // the time of day of that mode's own screenshot ("t=", a start of its own in Winamp) when the settle
+                // wait is over, as fb2k_capture's clock for it: the start's isn't it
+                for (const std::string& x : f) {
+                    int h = 0, mi = 0, sec = 0, ms = 0;
+                    if (x.rfind("t=", 0) == 0 && sscanf_s(x.c_str() + 2, "%d:%d:%d.%d", &h, &mi, &sec, &ms) == 4) {
+                        const long long at = ((h * 60LL + mi) * 60 + sec) * 1000 + ms, day = 24LL * 3600 * 1000;
+                        const long long start = at - static_cast<long long>((e.now() * 1000.0) + 0.5) - mode_settle_ms;
+                        e.set_simulated_start(int((start % day + day) % day));
+                    }
+                }
                 // as long as the capture tools wait after the click (Neptune's shade shows "Volume:" for a second)
-                run_for(e, std::max(100, plan_mode_settle_ms(cap_dir + L"\\plan.txt", name, f[0], f[1])) / 1000.0, true);
+                run_for(e, mode_settle_ms / 1000.0, true);
                 e.render(*l, ours);
                 paint_playlist_standin(*l, e, ours);
                 const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(m->id + "_" + f[1]) + L".png");
@@ -924,6 +992,106 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     }
                     lines += buf;
                 }
+            }
+            // The tracks state (tracks.txt, T<NN>_*.png) where Winamp captured it on its virtual clock ("#virtual_time<TAB>
+            // ms<TAB>t=<TAB>from=ms0"): a fresh start held at from= (the start's settle time), the visualizer turned off
+            // (the plan's "#vis_off" clicks, else its setting), the third test track played and paused at 0:05 with no
+            // time between (the tools do it while the time is held), then on to ms; each window as "tracks:<id>".
+            int t_ms = -1, t_from = -1, t_at = -1;
+            {
+                std::ifstream tin(cap_dir + L"\\tracks.txt");
+                for (std::string line; std::getline(tin, line);) {
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    if (line.rfind("#virtual_time\t", 0) != 0) continue;
+                    t_ms = atoi(line.c_str() + 14);
+                    for (const std::string& x : split(line, '\t')) {
+                        int h = 0, mi = 0, sec = 0, ms = 0;
+                        if (x.rfind("t=", 0) == 0 && sscanf_s(x.c_str() + 2, "%d:%d:%d.%d", &h, &mi, &sec, &ms) == 4) t_at = ((h * 60 + mi) * 60 + sec) * 1000 + ms;
+                        else if (x.rfind("from=", 0) == 0) t_from = atoi(x.c_str() + 5);
+                    }
+                }
+            }
+            RECT twa = work_area;
+            const std::vector<CapturedWindow> tcaps = t_ms >= 0 && t_from >= 0 ? read_captures(cap_dir, twa, L"tracks.txt", L"T") : std::vector<CapturedWindow>{};
+            if (!tcaps.empty()) {
+                FakeHost th;
+                th.idle = true;
+                th.work_area = work_area;
+                Engine te(th, SkinData::load(skin));
+                th.engine = &te;
+                te.use_simulated_clock();
+                te.use_exact_timer_ticks();
+                const int day = 24 * 3600 * 1000;
+                if (t_at >= 0) te.set_simulated_start(((t_at - t_ms) % day + day) % day);
+                // the visualizer setting off from the start without the clicks (winamp_capture: prepare_settings)
+                const std::vector<PlanStep> vis = plan_vis_off(cap_dir + L"\\plan.txt", name);
+                if (vis.empty()) th.sa_mode = 0;
+                te.start();
+                const auto tpairs = open_captured(te, tcaps);
+                run_for(te, t_from / 1000.0, true);
+                te.tick(); // the ticks up to from= run (run_for stops before its last), as before Winamp's hold there
+                if (vis.empty()) { // gen_skintest's setMode(0), /winamp_skin_vis:off: every Vis, its own mode= too
+                    te.cfg_set(cfg_sa_mode, 0);
+                    te.sync_cfg_objects();
+                }
+                for (const PlanStep& st : vis) {
+                    Container* c = te.find_container(st.id);
+                    if (!c || !c->visible || !c->current) break;
+                    Layout* l = c->current;
+                    GuiObject* o = l->hit_child(st.p);
+                    if (!o) break;
+                    if (st.kind == "dblclick") o->on_dblclick(st.p);
+                    else {
+                        o->on_mouse_down(st.p, MouseButton::left);
+                        if (GuiObject* o2 = l->hit_child(st.p)) o2->on_mouse_up(st.p, MouseButton::left);
+                    }
+                    te.tick();
+                }
+                // the third test track (vis-test "03 Tones -6dB.mp3": 22.5 s, 320 kbps joint stereo 44.1 kHz) as
+                // foobar2000's UI shows it in the tests (skintest's MAIN_TITLE_FORMAT for modern skins: [%artist% - ]%title%)
+                th.idle = false;
+                th.status = 1;
+                th.pos_ms = 0;
+                th.len_ms = 22000;
+                th.title_text = L"Visualizer test - Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";
+                th.vu = 150;
+                te.on_title_changed();
+                te.on_play_status_changed();
+                th.status = -1;
+                th.pos_ms = 5000;
+                th.vu = 80;
+                te.on_play_status_changed();
+                run_for(te, (t_ms - t_from) / 1000.0, true);
+                for (const auto& [c, m] : tpairs) {
+                    char buf[512];
+                    if (!m || !m->current) {
+                        tsv_line(name, "#nomatch:tracks:" + c->title, c->png, L"", false, 1.0);
+                        continue;
+                    }
+                    if (is_playlist_container(*m)) continue; // playlists aren't compared with Winamp
+                    if (m->current->width() != c->w || m->current->height() != c->h)
+                        for (const auto& l : m->layouts)
+                            if (l.get() != m->current && l->width() == c->w && l->height() == c->h) {
+                                m->switch_to(l.get());
+                                break;
+                            }
+                    Surface wa, ours;
+                    if (!read_png(c->png, wa)) continue;
+                    te.tick();
+                    te.render(*m->current, ours);
+                    paint_playlist_standin(*m->current, te, ours);
+                    const std::string key = "tracks:" + m->id;
+                    const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(key) + L".png");
+                    record(key, c->png, ours, false, share);
+                    worst = std::max(worst, share);
+                    const double px = double(std::max(wa.width(), ours.width())) * std::max(wa.height(), ours.height());
+                    total_diff += share * px;
+                    total_px += px;
+                    snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", "[tracks]", m->id.c_str(), wa.width(), wa.height(),
+                             ours.width(), ours.height(), share * 100);
+                    lines += buf;
+                }
+                te.stop();
             }
             char head[256];
             snprintf(head, sizeof head, ": %.1f%% of all pixels differ, worst window %.1f%%\n", total_px ? total_diff / total_px * 100 : 0.0, worst * 100);
@@ -1006,21 +1174,14 @@ void each_object(Group& g, const std::function<void(GuiObject*)>& f) {
 // animation, "#browser<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h<TAB>layout w,h" for each embedded web page (it
 // stretches with a resized window), "#bucket<TAB>..." in the same form for each component bucket (the Thinger:
 // Winamp's plug-in icons, ours foobar2000's windows) and "#about<TAB>skin" when
-// the skin declares skin.about.group.
+// the skin declares skin.about.group; "#ticker<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h" for each song text that scrolls
+// (ticker=1), masked in every state.
 // "#vis_off<TAB>skin<TAB>steps": the clicks (steps as above) that turn the visualizer off, replayed before the
 // tracks state is set up (no line: it starts with the visualizer off instead).
 // Waits: "#settle<TAB>skin<TAB>ms" after the start, "#settle_tracks<TAB>skin<TAB>ms" after the tracks state is
 // set up, and each step's 8th field after that click: how long the capture tools wait before capturing
 // (settle_wait).
-struct PlanStep {
-    std::string id, name, kind, target, target_name;
-    POINT p{};
-    int settle_ms = 0;
-    std::string text() const {
-        return id + "|" + name + "|" + kind + "|" + std::to_string(p.x) + "|" + std::to_string(p.y) + "|" + target + "|" + target_name + "|" +
-               std::to_string(settle_ms);
-    }
-};
+// (struct PlanStep: above, by open_captured)
 
 // The looping animations of a layout (autoplay + autoreplay AnimatedLayers) and its scrolling tickers (a
 // title wider than its text box): their rects. They never settle; comparisons mask them ("#animated").
@@ -1421,6 +1582,24 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             out << "#animated\t" << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << x << ',' << y << ','
                                 << w << ',' << h << "\r\n";
                         }
+                    });
+            }
+            // the song texts' tickers (ticker=1 on a title, artist, album, length or info display): their rects,
+            // whatever the text at start (the tracks state shows the long title), masked in every state for now
+            for (const auto& c : start.e->containers()) {
+                if (c->dynamic) continue;
+                for (const auto& l : c->layouts)
+                    if (c->get_layout(l->id) == l.get()) each_object(*l, [&](GuiObject* o) {
+                        auto* t = dynamic_cast<Text*>(o);
+                        if (!t || !t->ticker) return;
+                        const std::string& d = t->display;
+                        if (d != "songname" && d != "songtitle" && d != "songartist" && d != "songalbum" && d != "songlength" &&
+                            d != "songinfo" && d != "songinfo_localise")
+                            return;
+                        const RECT r = t->rect();
+                        if (r.right <= r.left || r.bottom <= r.top) return;
+                        out << "#ticker\t" << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << r.left << ',' << r.top << ','
+                            << (r.right - r.left) << ',' << (r.bottom - r.top) << "\r\n";
                     });
             }
             // embedded web pages (browser objects) and component buckets: their rects, masked in comparisons with

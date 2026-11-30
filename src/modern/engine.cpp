@@ -43,7 +43,7 @@ void Engine::use_simulated_clock() {
 
 int Engine::time_of_day_ms() const {
     if (m_sim_now >= 0) return int((m_sim_start_ms + static_cast<long long>(m_sim_now * 1000)) % (24 * 3600 * 1000));
-    if (m_wall_ms >= 0) return int((m_wall_ms + static_cast<long long>((now() - m_wall_at) * 1000)) % (24 * 3600 * 1000));
+    if (m_wall_ms >= 0) return int((m_wall_ms + static_cast<long long>((wall_now() - m_wall_at) * 1000)) % (24 * 3600 * 1000));
     SYSTEMTIME st;
     GetLocalTime(&st);
     return ((st.wHour * 60 + st.wMinute) * 60 + st.wSecond) * 1000 + st.wMilliseconds;
@@ -51,14 +51,42 @@ int Engine::time_of_day_ms() const {
 
 int Engine::unix_time() const {
     if (m_sim_now >= 0) return int(1767225600 + m_sim_start_ms / 1000 + m_sim_now); // 2026-01-01 (12:00:00 UTC by default)
-    if (m_wall_ms >= 0) return int(1767225600 + m_wall_ms / 1000 + (now() - m_wall_at)); // 2026-01-01 00:00:00 UTC + time
+    if (m_wall_ms >= 0) return int(1767225600 + m_wall_ms / 1000 + (wall_now() - m_wall_at)); // 2026-01-01 00:00:00 UTC + time
     return int(time(nullptr));
 }
 
-int Engine::tick_count() const { return m_sim_now >= 0 ? int(1000000 + m_sim_now * 1000) : int(GetTickCount()); }
+int Engine::tick_count() const {
+    if (m_sim_now >= 0) return int(1000000 + m_sim_now * 1000);
+    if (m_virt) return int(m_virt_tick0 + DWORD(now() * 1000));
+    return int(GetTickCount());
+}
+
+void Engine::use_virtual_time() {
+    if (m_wall_ms >= 0) m_wall_at -= real_now(); // a wall clock set before: from virtual time 0 on
+    m_virt = true;
+    m_exact_ticks = true;
+    m_virt_from = m_virt_to = 0;
+    m_virt_real_at = real_now();
+    m_virt_tick0 = GetTickCount();
+}
+
+void Engine::advance_virtual_time(double to_seconds) {
+    if (!m_virt) return;
+    m_virt_from = now();
+    m_virt_real_at = real_now();
+    m_virt_to = to_seconds;
+}
 
 double Engine::now() const {
     if (m_sim_now >= 0) return m_sim_now;
+    if (m_virt) {
+        const double v = m_virt_from + std::max(0.0, real_now() - m_virt_real_at);
+        return m_virt_to < 0 ? v : std::min(v, std::max(m_virt_to, m_virt_from));
+    }
+    return real_now();
+}
+
+double Engine::real_now() const {
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
     return double(t.QuadPart - m_t0.QuadPart) / double(m_freq.QuadPart);
@@ -1345,7 +1373,22 @@ void Engine::tick_object(GuiObject& o, double t) {
 }
 
 void Engine::tick() {
-    const double t = now();
+    // On exact ticks every multiplexer tick runs, objects included, at its own time, however late this call
+    // comes (as gen_skintest drives the test Winamp's: its proc once per resolution of virtual time)
+    if (m_exact_ticks) {
+        const long long last = timer_tick_at(now());
+        if (last > m_exact_done) {
+            for (long long n = std::max(m_exact_done + 1, last - 100); n <= last; ++n) {
+                m_exact_done = n;
+                tick_at((double(n) + 0.5) * tick_ms() / 1000.0);
+            }
+            return;
+        }
+    }
+    tick_at(now());
+}
+
+void Engine::tick_at(double t) {
     poll_eq();
     // Timers, as Wasabi's multiplexer runs them (TimerMultiplexer::onServerTimer): each tick its slice's timers,
     // each rescheduled delay / resolution slices on (the next one when that is its own slice); every

@@ -25,6 +25,10 @@
 // visualizer turned off by the plan's "#vis_off" clicks (as winamp_capture), or from --tracks-profile (the
 // visualizer saved off) for skins without them. The visualizer off in the running foobar2000: those clicks too, else
 // "/winamp_skin_vis:off".
+// A skin with a "#virtual_time<TAB>skin<TAB>ms" plan line (its Winamp start was captured on the virtual clock,
+// winamp_capture --clock): the start state at that virtual time, "/winamp_skin_time:<ms>" before the skin
+// (animations, timers and tickers stand at 0 while it loads, then advance to ms and stand still); after the start's
+// captures "/winamp_skin_time:real" (modes and tracks on real time, as in Winamp).
 // A running foobar2000 from <fb2k_dir> is closed first; others are left alone.
 
 #include "capture_util.h"
@@ -211,6 +215,10 @@ std::map<std::wstring, int> g_settle; // the plan's "#settle" lines: the wait af
 // (state "start", "tracks" or "<id>:<layout>"), ms since midnight, by "stem|state".
 std::map<std::wstring, int> g_clock;
 int g_forward_ms = 150; // how long the last forwarded /winamp_skin_clock took
+std::map<std::wstring, int> g_virtual_ms; // the plan's "#virtual_time" lines: the virtual time Winamp's start was held at, by skin stem
+// the plan's "#virtual_time_tracks<TAB>skin<TAB>ms<TAB>from" lines: Winamp's tracks state on the virtual clock, held
+// at ms for its captures, set up while held at from (its start's settle time), by skin stem
+std::map<std::wstring, std::pair<int, int>> g_virtual_tracks;
 
 int clock_of(const fs::path& skin, const std::wstring& state) {
     const auto it = g_clock.find(skin.stem().wstring() + L"|" + state);
@@ -279,13 +287,24 @@ bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, in
     // to animate when it's set exactly after the load (clock_then_wait); 12:00 without one
     const auto st = g_settle.find(skin.stem().wstring());
     const int settle_ms = st != g_settle.end() ? st->second : wait_ms;
+    // On the virtual clock (--clock, the start): Winamp's time is when its virtual time reached the settle time and
+    // stood still, so the clock starts that much before it, at virtual time 0, and stands still there with it.
+    // there: the virtual time Winamp's was held at (its settle wait, more than the plan's settle measure)
+    // The tracks state on it: held at Winamp's from= first (the state is set up there), its time of day that of
+    // its capture time ms.
+    const auto vt = g_virtual_ms.find(skin.stem().wstring());
+    const auto vtt = g_virtual_tracks.find(skin.stem().wstring());
+    const bool virt = state == L"start" ? vt != g_virtual_ms.end() : state == L"tracks" && vtt != g_virtual_tracks.end();
+    const int virt_ms = !virt ? settle_ms : state == L"start" ? vt->second : vtt->second.second;
+    const int virt_clock_ms = virt && state == L"tracks" ? vtt->second.first : virt_ms;
     std::wstring clock_arg = L" /winamp_skin_clock:12:00:00";
     if (const int at = clock_of(skin, state); at >= 0) {
-        const int day = 24 * 3600 * 1000, v = ((at - settle_ms - 1000) % day + day) % day;
+        const int day = 24 * 3600 * 1000, v = ((at - (virt ? virt_clock_ms : settle_ms + 1000)) % day + day) % day;
         wchar_t arg[64];
         swprintf(arg, 64, L" \"/winamp_skin_clock:%02d:%02d:%02d.%03d\"", v / 3600000, v / 60000 % 60, v / 1000 % 60, v % 1000);
         clock_arg = arg;
     }
+    if (virt) clock_arg += L" /winamp_skin_time:" + std::to_wstring(virt_ms);
     std::wstring cmd = L"\"" + exe.wstring() + L"\"" + clock_arg + L" \"/winamp_skin:" + skin.wstring() + L"\"" + extra;
     park_cursor();
     STARTUPINFOW si{};
@@ -314,7 +333,8 @@ bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, in
     }
     const ULONGLONG t1 = GetTickCount64();
     // the skin's settle time (the plan's measure, else --wait) after it's loaded
-    clock_then_wait(fb2k, clock_of(skin, state), settle_ms);
+    if (virt) Sleep(static_cast<DWORD>(virt_ms + 300)); // there and standing still: its clock set already
+    else clock_then_wait(fb2k, clock_of(skin, state), settle_ms);
     if (getenv("FB2K_CAPTURE_TIMES")) printf("  start: loaded after %llu ms, settled after %llu more\n", t1 - t0, GetTickCount64() - t1);
     return true;
 }
@@ -466,6 +486,8 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     t_launch = GetTickCount64() - t0;
     {
         capture_windows(l->pi, out, L"", L"windows.txt", n, saved);
+        // on real time from here: the about page, modes and tracks (as in Winamp)
+        if (g_virtual_ms.count(skin.stem().wstring())) forward(fb2k, L" /winamp_skin_time:real");
         const ULONGLONG ta = GetTickCount64();
         if (g_about.count(skin.stem().wstring())) capture_about(fb2k / L"foobar2000.exe", l->pi.dwProcessId, out);
         t_about = GetTickCount64() - ta;
@@ -568,7 +590,18 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                 clock_then_wait(fb2k, -1, st.settle_ms);
             }
         };
-        if (dirty.empty() && l && l->pi.hProcess && WaitForSingleObject(l->pi.hProcess, 0) == WAIT_TIMEOUT) {
+        const auto vtt = g_virtual_tracks.find(skin.stem().wstring());
+        if (vtt != g_virtual_tracks.end()) {
+            // on the virtual clock, as winamp_capture: a fresh start held at the start's settle time, the visualizer
+            // turned off and the tracks set up while held there (Winamp's order), then on to its capture time
+            l = std::make_unique<Launched>();
+            if (!launch(fb2k, vo != g_vis_off.end() || g_tracks_profile.empty() ? tmpl : g_tracks_profile, skin, wait_ms, *l, L"", L"tracks"))
+                return false;
+            ++launches;
+            if (vo != g_vis_off.end()) vis_off_clicks();
+            else forward(fb2k, L" /winamp_skin_vis:off");
+            forward(fb2k, tracks_arg);
+        } else if (dirty.empty() && l && l->pi.hProcess && WaitForSingleObject(l->pi.hProcess, 0) == WAIT_TIMEOUT) {
             // the running foobar2000 still shows the start (no mode changed a window): the visualizer off, as the
             // tracks profile has it, and the tracks added to it; no second start
             if (vo != g_vis_off.end()) vis_off_clicks();
@@ -597,7 +630,10 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             // modern skins: the skin's settle time for this state. Classic skins: the paused time display caught as it
             // switches to shown (it blinks), watched straight away, as winamp_capture does
             const auto st = g_settle_tracks.find(skin.stem().wstring());
-            if (!classic) clock_then_wait(fb2k, clock_of(skin, L"tracks"), st != g_settle_tracks.end() ? st->second : wait_ms);
+            if (vtt != g_virtual_tracks.end()) { // on to Winamp's capture time and held there (its clock set at the start)
+                forward(fb2k, L" /winamp_skin_time:" + std::to_wstring(vtt->second.first));
+                Sleep(static_cast<DWORD>((std::max)(0, vtt->second.first - vtt->second.second) + 300));
+            } else if (!classic) clock_then_wait(fb2k, clock_of(skin, L"tracks"), st != g_settle_tracks.end() ? st->second : wait_ms);
             HWND classic_main = nullptr;
             if (classic)
                 for (const auto& f : windows_of(l->pi.dwProcessId))
@@ -664,6 +700,14 @@ int wmain(int argc, wchar_t** argv) {
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();
                 if (ln.rfind("#about\t", 0) == 0) g_about.insert(widen(ln.substr(7)));
+                if (ln.rfind("#virtual_time\t", 0) == 0) {
+                    const std::vector<std::wstring> f = split_w(widen(ln), L'\t');
+                    if (f.size() >= 3) g_virtual_ms[f[1]] = _wtoi(f[2].c_str());
+                }
+                if (ln.rfind("#virtual_time_tracks\t", 0) == 0) {
+                    const std::vector<std::wstring> f = split_w(widen(ln), L'\t');
+                    if (f.size() >= 4) g_virtual_tracks[f[1]] = {_wtoi(f[2].c_str()), _wtoi(f[3].c_str())};
+                }
                 if (ln.rfind("#clock\t", 0) == 0) {
                     const std::vector<std::wstring> f = split_w(widen(ln), L'\t');
                     int h = 0, mi = 0, s = 0, ms = 0;

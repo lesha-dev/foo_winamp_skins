@@ -691,15 +691,16 @@ void register_widgets() {
         return none();
     });
     register_method(cls::AnimatedLayer, "getlength", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).frame_count()); });
-    register_method(cls::AnimatedLayer, "getstartframe", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).start_frame); });
+    register_method(cls::AnimatedLayer, "getstartframe", FN { UNUSED; return num(std::max(0, static_cast<AnimatedLayer&>(self).start_frame)); });
     register_method(cls::AnimatedLayer, "getendframe", FN {
         UNUSED;
         auto& l = static_cast<AnimatedLayer&>(self);
         return num(l.end_frame < 0 ? l.frame_count() - 1 : l.end_frame);
     });
     register_method(cls::AnimatedLayer, "getcurframe", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).frame); });
-    register_method(cls::AnimatedLayer, "setstartframe", FN { UNUSED; static_cast<AnimatedLayer&>(self).start_frame = A(0).to_int(); return none(); });
-    register_method(cls::AnimatedLayer, "setendframe", FN { UNUSED; static_cast<AnimatedLayer&>(self).end_frame = A(0).to_int(); return none(); });
+    // setStartFrame / setEndFrame: < 0 ignored
+    register_method(cls::AnimatedLayer, "setstartframe", FN { UNUSED; if (A(0).to_int() >= 0) static_cast<AnimatedLayer&>(self).start_frame = A(0).to_int(); return none(); });
+    register_method(cls::AnimatedLayer, "setendframe", FN { UNUSED; if (A(0).to_int() >= 0) static_cast<AnimatedLayer&>(self).end_frame = A(0).to_int(); return none(); });
     register_method(cls::AnimatedLayer, "setspeed", FN {
         UNUSED;
         // AnimatedLayer::setSpeed: a playing one's timer is set again
@@ -712,7 +713,8 @@ void register_widgets() {
     register_method(cls::AnimatedLayer, "getdirection", FN {
         UNUSED;
         auto& l = static_cast<AnimatedLayer&>(self);
-        return num(l.end_frame >= 0 && l.end_frame < l.start_frame ? -1 : 1);
+        // getDirection: getStartFrame() < getEndFrame() ? 1 : -1
+        return num(std::max(0, l.start_frame) < (l.end_frame < 0 ? l.frame_count() - 1 : l.end_frame) ? 1 : -1);
     });
 
     // Button / ToggleButton

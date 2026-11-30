@@ -29,7 +29,7 @@ void Timer::start() {
         next_ms = static_cast<long long>(t * 1000.0) + d;
         lost = 0;
     } else {
-        next_tick = m_engine->timer_tick_at(t) + 1 + (d / Engine::timer_resolution_ms) % Engine::timer_slices;
+        next_tick = m_engine->first_run_tick(t, (d / Engine::timer_resolution_ms) % Engine::timer_slices);
     }
     m_engine->register_timer(this);
 }

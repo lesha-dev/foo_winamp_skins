@@ -37,6 +37,7 @@ namespace {
 
 cfg_string cfg_skin(guids::cfg_modern_skin_path, "");
 int g_test_clock = -1; // set_test_clock
+int g_test_time = -1;  // set_test_time: the virtual time's target (ms); -1 none, -2 real time
 cfg_blob cfg_store(guids::cfg_modern_store);
 
 constexpr wchar_t app_class[] = L"foo_winamp_skins_modern_app";
@@ -414,6 +415,7 @@ private:
             try {
                 m_engine = std::make_unique<Engine>(static_cast<Host&>(*this), SkinData::load(path));
                 if (g_test_clock >= 0) m_engine->set_wall_clock(g_test_clock);
+                if (g_test_time != -1) m_engine->use_virtual_time();
                 for (const auto& w : m_engine->skin().warnings()) FB2K_console_formatter() << "foo_winamp_skins (modern): " << w.c_str();
                 // As Wasabi: a skin whose main window has no saved position is moved onto the screen
                 // as a whole once loaded (SkinParser::centerSkin).
@@ -426,6 +428,8 @@ private:
                 if (m_store.get(open_key(fallback_playlist_id), L"") == L"1")
                     if (Container* c = open_fallback_playlist()) c->show();
                 remember_skin(m_engine->skin().file_name());
+                // loaded and shown at virtual time 0: on to the test's time from here
+                if (m_engine->virtual_time()) m_engine->advance_virtual_time(g_test_time >= 0 ? g_test_time / 1000.0 : -1);
             } catch (const std::exception& e) {
                 FB2K_console_formatter() << "foo_winamp_skins: cannot load modern skin: " << e.what();
                 m_engine.reset();
@@ -3288,6 +3292,11 @@ bool active() { return g_ui != nullptr; }
 void set_test_clock(int time_of_day_ms) {
     g_test_clock = time_of_day_ms;
     if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->set_wall_clock(time_of_day_ms);
+}
+
+void set_test_time(int ms) {
+    g_test_time = ms >= 0 ? ms : -2;
+    if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->advance_virtual_time(ms >= 0 ? ms / 1000.0 : -1);
 }
 
 void set_test_vis_off() {

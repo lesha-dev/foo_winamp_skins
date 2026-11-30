@@ -343,13 +343,16 @@ protected:
 class AnimatedLayer : public Layer {
 public:
     using Layer::Layer;
-    int frame = 0, start_frame = 0, end_frame = -1, speed = 200;
+    // start_frame / end_frame -1: unset (Wasabi's startframe / endframe; getStartFrame reads 0, getEndFrame the last;
+    // play() goes to the raw startframe, so a script's play() without one starts at -1, a step before frame 0)
+    int frame = 0, start_frame = -1, end_frame = -1, speed = 200;
     int frame_w = 0, frame_h = 0;
     bool playing = false, autoreplay = true, autoplay = false;
     // Its frame timer (speed ms) on Wasabi's multiplexer: the tick of its next run (-1: (re)started at the next
     // tick()), the time of its last run and the runs lost to late ticks (TimerMultiplexer::runTimer's skip).
     long long next_tick = -1;
-    double last_run = -1, lost = 0;
+    double last_run = -1;
+    float lost = 0; // a float, as MultiplexedTimer::lost (0.1f ten times is past 1: the skip comes a tick earlier than in double)
     int frame_count() const;
     uint32_t pixel_at(POINT p) const override;
     int auto_width() const override;

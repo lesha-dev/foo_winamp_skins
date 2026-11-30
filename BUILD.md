@@ -67,8 +67,10 @@ or switches (TOGGLE/SWITCH buttons, double-click actions, the skin's scripts) as
 Winamp capture as `plan.txt` (skintest runs one `--modes` per skin, `SKINTEST_JOBS` at a time, default the CPU count); classic skins get windowshade of the main window, equalizer and playlist editor (the playlist editor's also in the tracks state: `tracks:pledit:shade`). Every window the
 skin declares is open at start in both programs (Winamp: its saved `activated` windows in `studio.xnf`;
 foobar2000: our saved open windows in a per-run copy of the profile template), so all of them are tested, not
-just the default ones. The plan also lists looping animations (`#animated`: the 4x4 blocks their frames differ at, as rects; masked in
-foobar2000 comparisons, which run in real time), embedded web pages and component buckets (`#browser`, `#bucket`: masked in Winamp
+just the default ones. The plan also lists looping animations (`#animated`: the 4x4 blocks their frames differ at, as rects; masked in modes and the tracks state, which run in real time; not in
+the start state: modern skins' start is taken on a virtual clock in all three programs, `winamp_capture --clock` with
+`gen_skintest` in Winamp, `/winamp_skin_time:` in foobar2000, the harness's simulated clock, held at the settle time,
+so every animation shows that moment's frame; `#virtual_time` in `windows.txt`; `SKINTEST_CLOCK=0`: off), embedded web pages and component buckets (`#browser`, `#bucket`: masked in Winamp
 comparisons; Winamp shows the page in Internet Explorer and its plug-ins in the Thinger; a Thinger with the skin's own contents, `wndtype` other than `buck`, is compared) and whether the skin
 declares an about page (`#about`: only then is it captured and
 compared). `recapture --plan-only` refreshes those lines without running Winamp.

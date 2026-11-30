@@ -3,10 +3,6 @@
 - [~] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.
 
 ## Now
-- test: make plan refresh multithreaded
-- test: check that sandbox is not minimized
-- test: remove masked animated areas, use plugin
-- test: screenshot all appearing/switching panels and modes
 - take next skin with lowest unsupported index
 
 ## Next

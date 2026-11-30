@@ -12,7 +12,10 @@
 // modern skins read that time of day from now on (until foobar2000 exits), so clocks show the same in every
 // test run. "/winamp_skin_prefs:about" opens Preferences on the modern UI's Current skin page (the skin's about
 // page). "/winamp_skin_vis:off" turns the running UI's visualizer off (the tracks state is captured that way, in the
-// same foobar2000 as the start). Used by the test tools (unix/harness/fb2k_capture) with a clean profile; harmless otherwise.
+// same foobar2000 as the start). "/winamp_skin_time:<ms>" puts modern skins' animations, timers and tickers on a
+// virtual time that stands at 0 while the skin loads, then advances to ms and stands still (as the test Winamp's
+// clock, unix/harness/gen_skintest), so looping animations show the same frame in both; given before
+// "/winamp_skin:", for that load; "/winamp_skin_time:real" lets it run on. Used by the test tools (unix/harness/fb2k_capture) with a clean profile; harmless otherwise.
 namespace wsz {
 namespace {
 
@@ -20,6 +23,7 @@ constexpr char prefix[] = "/winamp_skin:";
 constexpr char clock_prefix[] = "/winamp_skin_clock:";
 constexpr char prefs_token[] = "/winamp_skin_prefs:about";
 constexpr char vis_off_token[] = "/winamp_skin_vis:off";
+constexpr char time_prefix[] = "/winamp_skin_time:";
 
 
 // Set when a /winamp_skin: skin is loaded (or selected for the UI's start): the event
@@ -44,6 +48,14 @@ public:
         if (_stricmp(token, vis_off_token) == 0) {
             if (MainWindow* w = MainWindow::instance()) w->set_vis_mode(VisMode::off);
             else modern_ui::set_test_vis_off();
+            return RESULT_PROCESSED;
+        }
+        if (_strnicmp(token, time_prefix, sizeof(time_prefix) - 1) == 0) {
+            const char* v = token + sizeof(time_prefix) - 1;
+            int ms = 0;
+            if (_stricmp(v, "real") == 0) modern_ui::set_test_time(-1);
+            else if (sscanf_s(v, "%d", &ms) == 1 && ms >= 0) modern_ui::set_test_time(ms);
+            else FB2K_console_formatter() << COMPONENT_NAME ": /winamp_skin_time: expected <ms> or real";
             return RESULT_PROCESSED;
         }
         if (_strnicmp(token, clock_prefix, sizeof(clock_prefix) - 1) == 0) {

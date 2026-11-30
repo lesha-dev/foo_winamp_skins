@@ -215,11 +215,14 @@ def run_in_sandbox(name, exe, args, timeout, env):
     if name not in _sandbox_said:
         _sandbox_said.add(name)
         print(f'{name}: running in Windows Sandbox', file=sys.stderr)
-    # a minimized sandbox doesn't draw (no foreground window there: the captures break): restored first
-    r = run_tool('sandbox_window', [], timeout=30)
-    if r is not None and r.returncode == 1:
-        print(f'{name}: {r.stdout.strip()}', file=sys.stderr)
-        time.sleep(2)  # its desktop drawn again
+    # a minimized sandbox doesn't draw (no foreground window there: the captures stall): restored first, and
+    # again whenever it's minimized while the job runs
+    def keep_shown():
+        r = run_tool('sandbox_window', [], timeout=30)
+        if r is not None and r.returncode == 1:
+            print(f'{name}: {r.stdout.strip()}', file=sys.stderr)
+            time.sleep(2)  # its desktop drawn again
+    keep_shown()
     jobs = SANDBOX / 'jobs'
     jobs.mkdir(parents=True, exist_ok=True)
     for f in jobs.iterdir():  # results of jobs whose skintest was stopped
@@ -254,7 +257,7 @@ def run_in_sandbox(name, exe, args, timeout, env):
         time.sleep(0.1)
         for suf in ('.out', '.err', '.exit'):
             base.with_suffix(suf).unlink(missing_ok=True)
-    last = 0.0
+    last = shown = time.time()
     try:
         while not ext.exists():
             if time.time() > end:
@@ -265,6 +268,9 @@ def run_in_sandbox(name, exe, args, timeout, env):
             if time.time() - last >= 1:
                 heartbeat()
                 last = time.time()
+            if time.time() - shown >= 5:
+                keep_shown()
+                shown = time.time()
             time.sleep(0.2)
     except KeyboardInterrupt:
         print(f'{name}: stopping the sandbox job', file=sys.stderr)
@@ -763,15 +769,26 @@ def animated_masks(skin, kind='#animated'):
     anim = []
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
         f = ln.split('\t')
-        if f[0] == kind and len(f) >= 5:
+        # with the animations, the song texts' tickers ("#ticker"): masked in every state for now, on the virtual
+        # clock too (their scrolling isn't on Wasabi's timers yet)
+        if (f[0] == kind or (kind == '#animated' and f[0] == '#ticker')) and len(f) >= 5:
             # "#browser"/"#bucket" lines add the layout's size: the rect is sized for it (see winamp_only_masks)
-            anim.append((f[2], f[3], tuple(int(v) for v in f[4].split(',')) + (tuple(int(v) for v in f[5].split(',')) if len(f) > 5 else ())))
+            anim.append((f[2], f[3], tuple(int(v) for v in f[4].split(',')) + (tuple(int(v) for v in f[5].split(',')) if len(f) > 5 else ()),
+                         f[0] == '#ticker'))
+    # a start captured on the virtual clock (winamp_capture --clock: "#virtual_time" in its windows.txt; foobar2000's
+    # likewise): every animation at the frame of that moment in both programs, so the start windows aren't masked;
+    # the tracks state likewise when its capture was ("#virtual_time" in tracks.txt); modes run on real time
+    def on_clock(log):
+        p = CAPTURES / skin / log
+        return kind == '#animated' and p.exists() and '#virtual_time\t' in p.read_text(encoding='utf-8', errors='replace')
+    held, held_tracks = on_clock('windows.txt'), on_clock('tracks.txt')
     out = KeyMasks()
-    for cid, layout, rect in anim:
-        for key in {cid, f'{cid}:{layout}'}:
-            out.add(key, rect)
-            if ':' not in key:
-                out.add('tracks:' + key, rect)
+    for cid, layout, rect, ticker in anim:
+        if ticker or not held:
+            out.add(cid, rect)
+        if ticker or not held_tracks:
+            out.add('tracks:' + cid, rect)
+        out.add(f'{cid}:{layout}', rect)
     return out
 
 
@@ -1023,7 +1040,14 @@ def capture_times(folder):
     for log, state in (('windows.txt', 'start'), ('tracks.txt', 'tracks')):
         p = folder / log
         if p.exists():
-            for ln in p.read_text(encoding='utf-8', errors='replace').splitlines():
+            lines = p.read_text(encoding='utf-8', errors='replace').splitlines()
+            # a start on the virtual clock (winamp_capture --clock): the time of day it stood still at, which its
+            # clocks show (their timers stand still with it)
+            held = next((ln.split('\tt=')[1].split('\t')[0] for ln in lines if ln.startswith('#virtual_time\t') and '\tt=' in ln), None)
+            if held:
+                out[state] = held
+                continue
+            for ln in lines:
                 f = ln.split('\t')
                 at = next((x[2:] for x in f if x.startswith('t=')), None)
                 if not at:
@@ -1092,7 +1116,25 @@ def fb2k_capture(m, skins, arch, out, clear=True):
             stem = Path(m.get(s, 'file')).stem
             # the second Winamp's clocks showed: its screenshot came after their last tick (20:57:29.926 showed
             # 20:57:29; foobar2000 set to .926 had ticked to :30 by its own capture)
-            lines += [f'#clock\t{stem}\t{state}\t{at.split(".")[0]}.000' for state, at in capture_times(CAPTURES / s).items()]
+            # (a state held on the virtual clock: its exact time, which gen_skintest's time of day gave the skin's clocks)
+            held_states = {st for log, st in (('windows.txt', 'start'), ('tracks.txt', 'tracks'))
+                           if (CAPTURES / s / log).exists() and '#virtual_time\t' in (CAPTURES / s / log).read_text(encoding='utf-8', errors='replace')}
+            lines += [f'#clock\t{stem}\t{state}\t{at if state in held_states else at.split(".")[0] + ".000"}'
+                      for state, at in capture_times(CAPTURES / s).items()]
+            # the virtual time Winamp's start was held at (winamp_capture --clock: its settle wait), for foobar2000's
+            wf = CAPTURES / s / 'windows.txt'
+            held = next((ln.split('\t')[1] for ln in (wf.read_text(encoding='utf-8', errors='replace').splitlines() if wf.exists() else [])
+                         if ln.startswith('#virtual_time\t')), None)
+            if held:
+                lines.append(f'#virtual_time\t{stem}\t{held}')
+            # and its tracks state's: held at ms for the captures, set up while held at from=
+            tf = CAPTURES / s / 'tracks.txt'
+            for ln in (tf.read_text(encoding='utf-8', errors='replace').splitlines() if tf.exists() else []):
+                f = ln.split('\t')
+                frm = next((x[5:] for x in f if x.startswith('from=')), None)
+                if f[0] == '#virtual_time' and frm:
+                    lines.append(f'#virtual_time_tracks\t{stem}\t{f[1]}\t{frm}')
+                    break
         plan.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
         if kind == 'classic':
             tmpl, ttmpl = templates[kind], classic_vis_off(templates[kind], out.parent / f'{out.name}-template-tracks')
@@ -1277,11 +1319,13 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
         if not helper.exists() or helper.stat().st_mtime < (REPO / 'unix' / 'harness' / 'gen_skintest.cpp').stat().st_mtime:
             build('gen_skintest', REPO / 'unix' / 'build-x86')
         args += ['--plugin', winpath(helper)]
+        if VIRTUAL_CLOCK:  # and its virtual clock: the start state at the settle time
+            args.append('--clock')
     print(f'capturing {len(skins)} skin(s) in Winamp (takes over the desktop)...', file=sys.stderr)
     started = time.time() - 5
     r = run_tool('winamp_capture', args + [winpath(skin_path(m, s)) for s in skins], timeout=120 + 60 * len(skins))
     if r is None or r.returncode != 0:
-        raise SetupError(f'winamp_capture failed: {"timeout" if r is None else (r.stdout + r.stderr)[-800:]}')
+        raise SetupError(f'winamp_capture failed (exit {None if r is None else r.returncode}): {"timeout" if r is None else (r.stdout[-1500:] + "\n--stderr--\n" + r.stderr[-800:])}')
     if (WINAMP / 'Settings.before-capture').exists():  # winamp_capture couldn't put the user's Settings back
         raise SetupError(f'Winamp\'s Settings weren\'t restored: the user\'s are in {winpath(WINAMP / "Settings.before-capture")}')
     broken = {}
@@ -1336,6 +1380,11 @@ def cmd_add(args):
     return rc
 
 
+# Winamp captures (add, recapture) take modern skins' start state on gen_skintest's virtual clock, held at the
+# settle wait ("#virtual_time" in windows.txt, with the time of day it stood still at); the harness and foobar2000
+# (/winamp_skin_time:) then render that moment too, so looping animations aren't masked there (modes and tracks
+# run on real time). SKINTEST_CLOCK=0: off.
+VIRTUAL_CLOCK = os.environ.get('SKINTEST_CLOCK') != '0'
 PLAN_JOBS = int(os.environ.get('SKINTEST_JOBS') or os.cpu_count() or 2)
 
 

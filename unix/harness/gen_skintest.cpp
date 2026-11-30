@@ -15,6 +15,18 @@
 //     switched, 10-15 when a lookup fails (10 not a Wasabi window, 11 no script object, 12 no
 //     getContainer, 13 no container, 14 no Container functions, 15 no such layout).
 //
+//   SendMessage(that window, WM_APP + 2, command, ms): the virtual clock (only when Winamp was started with
+//     SKINTEST_CLOCK=1 in its environment; returns -1 otherwise). Wasabi's timing all comes from timer.w5s: one OS
+//     timer (SetTimer(NULL, ..., its server proc)) turns a wheel of timers, and GetTickCount says how many ticks a
+//     late timer lost (animated layers and tickers catch up by them). Here timer.w5s's and gen_ff.dll's
+//     GetTickCount and QueryPerformanceCounter read the virtual time, and timer.w5s's OS timer is taken over: its
+//     proc is called from here once per period of virtual time (its first OS timer, set before this plug-in
+//     loads, is dropped: the multiplexer's first event runs at virtual time 0 when the clock starts, after the
+//     skin's load, whatever the load pumped). The virtual time stands at 0 from the start
+//     (the skin loads and its scripts start at 0); commands: 0 none, 1 advance to ms at the real pace (then stand
+//     still there), 2 run on with real time, 4 (returns) the time of day on it (ms since midnight: gen_ff's
+//     _time64 and GetSystemTimeAsFileTime follow the virtual time). Returns the virtual time (ms).
+//
 // Built for x86 only (the test Winamp is 32-bit). Talks to Wasabi through its dispatch interfaces (Dispatchable:
 // one virtual method, each argument passed by pointer); the GUIDs and message numbers are Winamp's
 // (api_window.h, guiobject.h, scriptobj.h, objcontroller.h, sa.h, vcputypes.h, wasabi_std_wnd.h, gen.h;
@@ -89,6 +101,238 @@ void __cdecl quit();
 Plugin g_plugin{0x10, "skintest helper (test only)", init, config, quit, nullptr, nullptr};
 HWND g_wnd = nullptr;
 constexpr wchar_t kClass[] = L"skintest_winamp";
+
+// --- the virtual clock ---------------------------------------------------------------------------------------
+
+bool g_clock = false;            // SKINTEST_CLOCK=1: hooks installed
+DWORD g_base_tick = 0;           // GetTickCount at the start: the virtual time is added to it
+LONGLONG g_base_qpc = 0, g_qpf = 1;
+DWORD g_virtual = 0;             // ms
+DWORD g_target = 0;              // advancing to (ms); ~0u: with real time
+DWORD g_pace_real = 0, g_pace_virtual = 0; // where the real pace started
+bool g_advancing = false;
+TIMERPROC g_server = nullptr;    // timer.w5s's OS timer, taken over
+UINT g_server_ms = 10;
+constexpr UINT_PTR kServerId = 0x5157;
+// The id its proc is called with: the multiplexer finds its server by it (timerMultiplexerServerProc). kServerId for
+// one set through hook_set_timer; the OS timer's own for one set before this plug-in loaded (msg_hook)
+UINT_PTR g_server_id = kServerId;
+constexpr UINT_PTR kDriverId = 1;
+
+decltype(&GetTickCount) real_tick = GetTickCount;
+decltype(&SetTimer) real_set_timer = SetTimer;
+decltype(&KillTimer) real_kill_timer = KillTimer;
+
+// A thread waiting for the time to pass in a loop (while (GetTickCount() < t0 + dt): Wasabi has a few) would never
+// see it pass while it stands still, and Winamp would hang (Nitrous_Audio_CTI's start did): read more than kSpin
+// times with no driver tick between (its timer runs every 5 ms whenever the message loop does), the time creeps
+// on by a millisecond.
+DWORD g_spin = 0;
+constexpr DWORD kSpin = 50000;
+void spin() {
+    if (++g_spin > kSpin) {
+        g_spin = 0;
+        ++g_virtual;
+    }
+}
+DWORD WINAPI hook_tick() {
+    spin();
+    return g_base_tick + g_virtual;
+}
+// The time of day on the virtual clock too: gen_ff's _time64 (Maki's getTimeOfDay / getDate, through localtime)
+// and GetSystemTimeAsFileTime read the system time at the start plus the virtual time, so a skin's clock stands
+// still with its timers and shows a time the capture tool knows exactly (clock command 4).
+ULONGLONG g_base_ft = 0; // system time (FILETIME, UTC) when the clock started
+ULONGLONG virtual_ft() { return g_base_ft + ULONGLONG(g_virtual) * 10000; }
+void WINAPI hook_system_time_ft(LPFILETIME f) {
+    ULARGE_INTEGER u;
+    u.QuadPart = virtual_ft();
+    f->dwLowDateTime = u.LowPart;
+    f->dwHighDateTime = u.HighPart;
+}
+__int64 __cdecl hook_time64(__int64* p) {
+    const __int64 t = __int64((virtual_ft() - 116444736000000000ULL) / 10000000ULL); // since 1970, s
+    if (p) *p = t;
+    return t;
+}
+// The local time of day on it, ms since midnight.
+LRESULT virtual_time_of_day() {
+    ULARGE_INTEGER u;
+    u.QuadPart = virtual_ft();
+    FILETIME utc{u.LowPart, u.HighPart}, loc;
+    SYSTEMTIME st;
+    if (!FileTimeToLocalFileTime(&utc, &loc) || !FileTimeToSystemTime(&loc, &st)) return -1;
+    return LRESULT(((st.wHour * 60 + st.wMinute) * 60 + st.wSecond) * 1000 + st.wMilliseconds);
+}
+BOOL WINAPI hook_qpc(LARGE_INTEGER* c) {
+    spin();
+    c->QuadPart = g_base_qpc + LONGLONG(g_virtual) * g_qpf / 1000;
+    return TRUE;
+}
+// The multiplexer's first event: it sets the resolution (SetTimer again, hooked) and the wheel up, and runs slice 0.
+// timer.w5s's first OS timer is set before this plug-in loads (not hooked): its WM_TIMERs are swallowed (msg_hook),
+// so the first event doesn't come at some point of the skin's load, but at virtual time 0 when the clock starts
+// (clock_command): every timer set while the skin loads is then in the wheel set up by it (slice delay /
+// resolution), as foobar2000's engine has them (Engine::first_run_tick).
+bool g_first_event = false;
+bool g_start_pending = false; // clock_command asked to advance: drive starts it
+HHOOK g_msg_hook = nullptr;
+
+UINT_PTR WINAPI hook_set_timer(HWND w, UINT_PTR id, UINT ms, TIMERPROC proc) {
+    if (w || !proc) return real_set_timer(w, id, ms, proc);
+    g_first_event = true; // only the multiplexer's events reset it
+    g_server = proc; // the multiplexer's server timer (it sets it again when its resolution changes)
+    g_server_ms = ms ? ms : 10;
+    g_server_id = kServerId;
+    return kServerId;
+}
+BOOL WINAPI hook_kill_timer(HWND w, UINT_PTR id) {
+    if (!w && id == kServerId) { g_server = nullptr; return TRUE; }
+    return real_kill_timer(w, id);
+}
+
+// The import of fn (by name, from any DLL) in module m pointed at hook.
+void patch_import(HMODULE m, const char* fn, void* hook) {
+    auto* base = reinterpret_cast<BYTE*>(m);
+    auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (!dir.VirtualAddress) return;
+    for (auto* d = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); d->Name; ++d) {
+        if (!d->OriginalFirstThunk) continue;
+        auto* names = reinterpret_cast<IMAGE_THUNK_DATA*>(base + d->OriginalFirstThunk);
+        auto* addrs = reinterpret_cast<IMAGE_THUNK_DATA*>(base + d->FirstThunk);
+        for (; names->u1.AddressOfData; ++names, ++addrs) {
+            if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
+            auto* by_name = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + names->u1.AddressOfData);
+            if (lstrcmpA(reinterpret_cast<const char*>(by_name->Name), fn) != 0) continue;
+            DWORD old = 0;
+            VirtualProtect(&addrs->u1.Function, sizeof(void*), PAGE_READWRITE, &old);
+            addrs->u1.Function = reinterpret_cast<ULONG_PTR>(hook);
+            VirtualProtect(&addrs->u1.Function, sizeof(void*), old, &old);
+        }
+    }
+}
+
+std::set<HMODULE> g_patched;
+void patch_wasabi() {
+    for (const wchar_t* name : {L"timer.w5s", L"gen_ff.dll"}) {
+        HMODULE m = GetModuleHandleW(name);
+        if (!m || !g_patched.insert(m).second) continue;
+        patch_import(m, "GetTickCount", reinterpret_cast<void*>(hook_tick));
+        patch_import(m, "QueryPerformanceCounter", reinterpret_cast<void*>(hook_qpc));
+        if (lstrcmpiW(name, L"gen_ff.dll") == 0) {
+            patch_import(m, "_time64", reinterpret_cast<void*>(hook_time64));
+            patch_import(m, "GetSystemTimeAsFileTime", reinterpret_cast<void*>(hook_system_time_ft));
+        }
+        if (lstrcmpiW(name, L"timer.w5s") == 0) {
+            patch_import(m, "SetTimer", reinterpret_cast<void*>(hook_set_timer));
+            patch_import(m, "KillTimer", reinterpret_cast<void*>(hook_kill_timer));
+        }
+    }
+}
+
+// Winamp's own LoadLibrary: a Wasabi module loaded after this plug-in is patched as it comes
+HMODULE WINAPI hook_load_w(LPCWSTR f) {
+    HMODULE m = LoadLibraryW(f);
+    patch_wasabi();
+    return m;
+}
+HMODULE WINAPI hook_load_ex_w(LPCWSTR f, HANDLE h, DWORD fl) {
+    HMODULE m = LoadLibraryExW(f, h, fl);
+    patch_wasabi();
+    return m;
+}
+
+bool in_timer_module(const void* p) {
+    HMODULE m = nullptr;
+    return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                              static_cast<LPCWSTR>(p), &m) && m == GetModuleHandleW(L"timer.w5s");
+}
+
+// timer.w5s's unhooked OS timer: its proc taken over, its messages dropped (the clock calls the proc)
+LRESULT CALLBACK msg_hook(int code, WPARAM wp, LPARAM lp) {
+    auto* m = reinterpret_cast<MSG*>(lp);
+    if (code == HC_ACTION && wp == PM_REMOVE && m->message == WM_TIMER && !m->hwnd && m->lParam &&
+        in_timer_module(reinterpret_cast<void*>(m->lParam))) {
+        if (!g_server) {
+            // its proc from the message: its period is the resolution it was set to already, in an event before this
+            // plug-in loaded (else SetTimer would have come here): gen_ff's DEFAULT_TIMERRESOLUTION
+            g_server = reinterpret_cast<TIMERPROC>(m->lParam);
+            g_server_id = m->wParam;
+            g_server_ms = 33;
+        }
+        m->message = WM_NULL;
+    }
+    return CallNextHookEx(g_msg_hook, code, wp, lp);
+}
+
+void start_clock() {
+    wchar_t v[8] = {};
+    if (!GetEnvironmentVariableW(L"SKINTEST_CLOCK", v, 8) || v[0] != L'1') return;
+    g_clock = true;
+    g_base_tick = real_tick();
+    LARGE_INTEGER q;
+    QueryPerformanceFrequency(&q);
+    g_qpf = q.QuadPart;
+    QueryPerformanceCounter(&q);
+    g_base_qpc = q.QuadPart;
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    g_base_ft = (ULONGLONG(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+    patch_wasabi();
+    HMODULE exe = GetModuleHandleW(nullptr);
+    patch_import(exe, "LoadLibraryW", reinterpret_cast<void*>(hook_load_w));
+    patch_import(exe, "LoadLibraryExW", reinterpret_cast<void*>(hook_load_ex_w));
+    g_msg_hook = SetWindowsHookExW(WH_GETMESSAGE, msg_hook, nullptr, GetCurrentThreadId());
+}
+
+// The virtual time moved on to what the real pace allows (up to the target), timer.w5s's proc called once per
+// period on the way.
+void drive() {
+    g_spin = 0;
+    // a start asked for: the multiplexer's first event first, at the time it stands at (once its proc is known: the
+    // first swallowed WM_TIMER), then on from there at the real pace
+    if (g_start_pending) {
+        if (!g_first_event) {
+            if (!g_server) return;
+            g_first_event = true;
+            g_server(nullptr, WM_TIMER, g_server_id, hook_tick());
+        }
+        g_start_pending = false;
+        g_pace_real = real_tick();
+        g_pace_virtual = g_virtual;
+        g_advancing = g_target > g_virtual;
+    }
+    if (!g_advancing) return;
+    const DWORD real = real_tick() - g_pace_real;
+    DWORD allowed = g_pace_virtual + real;
+    if (g_target != ~0u && allowed > g_target) allowed = g_target;
+    while (g_virtual < allowed) {
+        // on the grid of periods from virtual 0, however long it was held between (at a time off it: a hold's target,
+        // the busy-wait creep), as foobar2000's engine ticks (Engine::timer_tick_at)
+        const DWORD step = g_server ? g_server_ms - g_virtual % g_server_ms : allowed - g_virtual;
+        if (g_virtual + step > allowed) break;
+        g_virtual += step;
+        if (g_server) g_server(nullptr, WM_TIMER, g_server_id, hook_tick());
+    }
+    if (g_target != ~0u && g_virtual + (g_server ? g_server_ms - g_virtual % g_server_ms : 0) > g_target) { // no tick before it
+        g_virtual = g_target;
+        g_advancing = false;
+    }
+}
+
+LRESULT clock_command(WPARAM cmd, LPARAM ms) {
+    if (!g_clock) return -1;
+    if (cmd == 4) return virtual_time_of_day();
+    if (cmd == 1 || cmd == 2) { // started by drive
+        g_target = cmd == 2 ? ~0u : DWORD(ms);
+        g_advancing = false;
+        g_start_pending = true;
+        drive();
+    }
+    return LRESULT(g_virtual);
+}
 
 // The Vis's script method by name (its class controller's table).
 void* script_function(void* object, const wchar_t* name) {
@@ -179,6 +423,11 @@ int switch_layout(HWND layout_wnd, const wchar_t* layout) {
 
 LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_APP + 1) return set_vis_mode(int(wp));
+    if (msg == WM_APP + 2) return clock_command(wp, lp);
+    if (msg == WM_TIMER && wp == kDriverId) {
+        drive();
+        return 0;
+    }
     if (msg == WM_COPYDATA) {
         const auto* cd = reinterpret_cast<const COPYDATASTRUCT*>(lp);
         if (cd->dwData == 2 && cd->cbData == sizeof(SwitchLayout)) {
@@ -198,10 +447,16 @@ int __cdecl init() {
     wc.lpszClassName = kClass;
     RegisterClassW(&wc);
     g_wnd = CreateWindowExW(0, kClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, g_plugin.instance, nullptr);
+    if (g_clock) {
+        patch_wasabi();
+        real_set_timer(g_wnd, kDriverId, 5, nullptr);
+    }
     return 0;
 }
 
 void __cdecl quit() {
+    if (g_msg_hook) UnhookWindowsHookEx(g_msg_hook);
+    g_msg_hook = nullptr;
     if (g_wnd) DestroyWindow(g_wnd);
     g_wnd = nullptr;
     UnregisterClassW(kClass, g_plugin.instance);
@@ -210,3 +465,9 @@ void __cdecl quit() {
 } // namespace
 
 extern "C" __declspec(dllexport) Plugin* __cdecl winampGetGeneralPurposePlugin() { return &g_plugin; }
+
+// SKINTEST_CLOCK: the hooks in as soon as this DLL is loaded, before Winamp calls the plug-ins' init
+extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, void*) {
+    if (reason == DLL_PROCESS_ATTACH) start_clock();
+    return TRUE;
+}

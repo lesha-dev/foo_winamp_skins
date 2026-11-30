@@ -311,7 +311,7 @@ void GuiObject::goto_target() {
     if (!target.has_a) target.a1 = alpha;
     // guiobject_gotoTarget: start_time = 0, the target timer (20 ms) set: its first run is the next tick
     target.t0 = -1;
-    target.next_tick = m_engine ? m_engine->timer_tick_at(m_engine->now()) + 1 : 0;
+    target.next_tick = m_engine ? m_engine->first_run_tick(m_engine->now(), 0) : 0;
     target.active = true;
 }
 
@@ -323,7 +323,7 @@ bool GuiObject::step_target(double now) {
         const long long tick = m_engine->timer_tick_at(now);
         if (tick < target.next_tick) return true; // nothing until its timer runs
         target.next_tick = tick + 1;
-        now = double(tick) * Engine::timer_tick_ms / 1000.0; // when that tick ran
+        now = double(tick) * m_engine->tick_ms() / 1000.0; // when that tick ran
     }
     const int ttime = std::max(0, 250 * target.speed);
     int n;
@@ -917,8 +917,8 @@ bool AnimatedLayer::apply_param(const std::string& n, const std::string& v) {
     else if (n == "speed") speed = std::max(1, parse_int(v, 200));
     else if (n == "autoreplay") autoreplay = parse_bool(v, true);
     else if (n == "autoplay") autoplay = parse_bool(v);
-    else if (n == "start") start_frame = parse_int(v);
-    else if (n == "end") end_frame = parse_int(v);
+    else if (n == "start") { if (parse_int(v) >= 0) start_frame = parse_int(v); } // setStartFrame: < 0 ignored
+    else if (n == "end") { if (parse_int(v) >= 0) end_frame = parse_int(v); }
     else return Layer::apply_param(n, v);
     return true;
 }
@@ -947,6 +947,7 @@ void AnimatedLayer::on_init() {
         else if (image.height() != h) frame_h = h;
     }
     if (autoplay) {
+        if (start_frame < 0) start_frame = 0; // onInit: setStartFrame(0) when unset, then play()
         playing = true;
         frame = start_frame; // AnimatedLayer::play: gotoFrame(startframe)
         next_tick = -1;
@@ -956,7 +957,10 @@ void AnimatedLayer::on_init() {
 void AnimatedLayer::paint(Surface& s, int a) {
     if (!image) return;
     const int n = frame_count();
-    const int f = std::clamp(frame, 0, std::max(0, n - 1));
+    // getSourceOffsetX/Y: frame * size, 0 past the last frame; before the first (-1: a script's play() without a
+    // start frame, until its first step) the source is above the strip: nothing drawn
+    if (frame < 0) return;
+    const int f = frame > n - 1 ? 0 : frame;
     RECT src;
     if (frame_w > 0 && frame_h <= 0) src = {f * frame_w, 0, (f + 1) * frame_w, image.height()};
     else {
@@ -975,23 +979,22 @@ bool AnimatedLayer::tick(double now) {
     const int k = (d / Engine::timer_resolution_ms) % Engine::timer_slices;
     const long long tick = m_engine->timer_tick_at(now);
     if (next_tick < 0) {
-        next_tick = tick + 1 + k;
+        next_tick = m_engine->first_run_tick(now, k);
         last_run = -1;
         lost = 0;
-        return false;
     }
     if (tick < next_tick) return false;
     next_tick = tick + (k == 0 ? 1 : k);
-    const double t = double(tick) * Engine::timer_tick_ms; // ms
+    const double t = double(tick) * m_engine->tick_ms(); // ms
     const double spent = last_run < 0 ? 0 : t - last_run;
     last_run = t;
-    if (spent > d) lost += (std::floor(spent) - d) / double(d);
+    if (spent > d) lost += float(int(std::floor(spent)) - d) / float(d);
     const int skipped = int(lost);
     lost -= skipped;
     const int n = frame_count();
     const int first = std::clamp(start_frame, 0, std::max(0, n - 1));
     const int last = end_frame < 0 ? n - 1 : std::clamp(end_frame, 0, std::max(0, n - 1));
-    const int dir = last >= first ? 1 : -1;
+    const int dir = first < last ? 1 : -1; // getDirection
     const int old = frame;
     for (int i = 0; i < skipped + 1; ++i) {
         if (frame == last) {

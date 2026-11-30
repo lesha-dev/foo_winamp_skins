@@ -74,11 +74,20 @@ public:
     int time_of_day_ms() const;
     int unix_time() const;
     int tick_count() const;
-    // Tests in the real UI: the time of day starts at time_of_day_ms now and runs on (2026-01-01 as the date).
+    // Tests in the real UI: the time of day starts at time_of_day_ms now and runs on (2026-01-01 as the date); on
+    // the virtual time (use_virtual_time) with it, standing still where it does, as a skin's clock does in the
+    // test Winamp (it redraws on a timer, and the timers stand still there).
     void set_wall_clock(int time_of_day_ms) {
         m_wall_ms = time_of_day_ms;
-        m_wall_at = now();
+        m_wall_at = m_virt ? now() : real_now();
     }
+    // Tests in the real UI ("/winamp_skin_time:", as the test Winamp's gen_skintest virtual clock): timers,
+    // animations, tickers and getTickCount on a virtual time that stands at 0 from here (the skin loads and its
+    // scripts start at 0) until advance_virtual_time; the time of day stays real (set_wall_clock).
+    void use_virtual_time();
+    // From the virtual time now on at the real pace up to to_seconds, and standing still there (< 0: on and on).
+    void advance_virtual_time(double to_seconds);
+    bool virtual_time() const { return m_virt; }
     void advance_clock(double seconds) { if (m_sim_now >= 0) m_sim_now += seconds; }
     // Timers, animations, tickers; call often (~every 10-20 ms). Returns the earliest next deadline.
     void tick();
@@ -231,6 +240,14 @@ private:
     int m_sim_start_ms = 12 * 3600 * 1000; // set_simulated_start
     int m_wall_ms = -1; // set_wall_clock
     double m_wall_at = 0;
+    bool m_exact_ticks = false; // use_exact_timer_ticks
+    long long m_exact_done = -1; // on exact ticks: the last tick run with its own time (tick)
+    void tick_at(double t);
+    bool m_virt = false; // use_virtual_time: now() = m_virt_from + the real time since m_virt_real_at, up to m_virt_to
+    double m_virt_from = 0, m_virt_real_at = 0, m_virt_to = 0;
+    DWORD m_virt_tick0 = 0; // GetTickCount when it started: getTickCount's base
+    double real_now() const; // seconds since start, real
+    double wall_now() const { return m_virt ? now() : real_now(); } // what set_wall_clock's time runs on
     std::unique_ptr<SkinData> m_skin;
     std::vector<Ref<Container>> m_containers;
     Ref<Layout> m_about; // open_about
@@ -252,7 +269,21 @@ public:
     // (64 Hz), so a tick every 46.875 ms while the slices still count 33 ms (measured on Winamp: 3Sat's
     // fade, a step per tick, loses ~64 alpha a second).
     static constexpr double timer_tick_ms = 15.625 * ((timer_resolution_ms * 64 + 999) / 1000);
-    long long timer_tick_at(double t) const { return static_cast<long long>(std::floor(t * 1000.0 / timer_tick_ms)); }
+    // The tick period in use: timer_tick_ms, or the resolution itself on exact ticks (the test Winamp's virtual
+    // clock, gen_skintest, calls the multiplexer's proc once per resolution of virtual time).
+    double tick_ms() const { return m_exact_ticks ? double(timer_resolution_ms) : timer_tick_ms; }
+    long long timer_tick_at(double t) const { return static_cast<long long>(std::floor(t * 1000.0 / tick_ms())); }
+    // Tests: ticks every resolution exactly (use_virtual_time sets it; the harness for a Winamp start captured on
+    // the virtual clock).
+    void use_exact_timer_ticks() { m_exact_ticks = true; }
+    // The tick a multiplexed timer set at t first runs at, k slices on (TimerMultiplexer::distribute: slice k after
+    // the next one to run). On exact ticks, in tick 0 (the virtual time stands at 0 while the skin loads; the
+    // multiplexer's first event comes then, after the load: it sets the wheel up and runs slice 0 at once), slice
+    // k is tick k: a timer set while the skin loads runs a tick earlier.
+    long long first_run_tick(double t, int k) const {
+        const long long n = timer_tick_at(t);
+        return (m_exact_ticks && n <= 0 ? 0 : n + 1) + k;
+    }
 private:
     std::vector<Ref<ScriptObject>> m_instances; // NEW'd objects
     Script* m_current = nullptr;

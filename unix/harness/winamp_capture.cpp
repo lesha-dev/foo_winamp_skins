@@ -360,15 +360,74 @@ static std::wstring error_dialog(DWORD pid) {
     return L"";
 }
 
+// --clock (with --plugin): the start state captured at a fixed virtual time (gen_skintest's virtual clock, by
+// SKINTEST_CLOCK=1 in Winamp's environment): Wasabi's time stands at 0 while the skin loads, then advances at
+// the real pace to the skin's settle time and stands still there for the captures, so every looping animation
+// shows the frame of that moment. Modes and tracks run on real time.
+static bool g_clock = false;
+static int g_clock_held = -1; // the virtual time the last start was held at (ms; -1: none)
+static std::string g_clock_tod; // the time of day when it got there (skins' clocks stand still at it, as their timers)
+
+// gen_skintest's clock command (0 none, 1 advance to ms, 2 real time): the virtual time, -1 without it.
+static long long clock_command(int cmd, int ms = 0) {
+    HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
+    return h ? static_cast<long long>(static_cast<LONG_PTR>(SendMessageW(h, WM_APP + 2, static_cast<WPARAM>(cmd), ms))) : -1;
+}
+
+// The time of day on gen_skintest's virtual clock (what Wasabi reads, so what a held skin's clock shows):
+// "HH:MM:SS.mmm"; the real one without it.
+static std::string clock_time_of_day() {
+    const long long v = clock_command(4);
+    if (v < 0 || v >= 24LL * 3600 * 1000) return local_time_ms();
+    char b[16];
+    snprintf(b, sizeof b, "%02d:%02d:%02d.%03d", int(v / 3600000), int(v / 60000 % 60), int(v / 1000 % 60), int(v % 1000));
+    return b;
+}
+
+// The skin's main window shown, faded in or not (with the virtual clock held, Wasabi's fade-in doesn't run).
+static bool main_window_up(DWORD pid) {
+    struct Ctx { DWORD pid; bool found; } c{pid, false};
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto& c = *reinterpret_cast<Ctx*>(lp);
+        DWORD p = 0;
+        GetWindowThreadProcessId(h, &p);
+        if (p != c.pid || !IsWindowVisible(h)) return TRUE;
+        wchar_t cls[64] = {};
+        GetClassNameW(h, cls, 64);
+        const std::wstring title = window_text(h);
+        if (wcscmp(cls, L"BaseWindow_RootWnd") == 0 && title.rfind(L"Winamp", 0) == 0) { c.found = true; return FALSE; }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&c));
+    return c.found;
+}
+
+// gen_skintest's virtual clock advanced to ms (at the real pace) and held there; false (with a message) when it
+// doesn't get there.
+static bool advance_clock(const fs::path& skin_src, int ms) {
+    const long long at = clock_command(1, ms);
+    long long now = at;
+    for (int i = 0; now >= 0 && now < ms && i < (ms + 15000) / 20; ++i) {
+        Sleep(20);
+        now = clock_command(0);
+    }
+    if (now == ms) {
+        printf("%s: virtual clock held at %d ms (from %lld)\n", utf8(skin_src.filename().wstring()).c_str(), ms, at);
+        return true;
+    }
+    fwprintf(stderr, L"%ls: virtual clock %ls (at %lld ms)\n", skin_src.filename().c_str(),
+             now < 0 ? L"not running (no gen_skintest?)" : L"didn't reach its time", now);
+    return false;
+}
+
 // After Winamp's start: its skin window shown (the skin's scripts start then), then the skin's settle time.
 // '' when it started; else why the skin is broken in Winamp: Winamp exited, an error dialog with no skin window
 // (for 1 s), or no skin window in 15 s.
-static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_src, int wait_ms) {
+static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_src, int wait_ms, bool clock = false) {
     mark("started");
     WaitForInputIdle(pi.hProcess, 10000);
     mark("input idle");
     int dialog_for = 0;
-    for (int i = 0; !find_window(pi.dwProcessId, L"main", L""); ++i) {
+    for (int i = 0; !find_window(pi.dwProcessId, L"main", L"") && !(clock && main_window_up(pi.dwProcessId)); ++i) {
         if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) return L"Winamp exited at start";
         if (i >= 300) return L"no skin window in 15 s";
         dismiss_prompts(pi.dwProcessId);
@@ -378,7 +437,16 @@ static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_s
         Sleep(50);
     }
     mark("skin window shown");
-    Sleep(static_cast<DWORD>(start_wait(skin_src, wait_ms)));
+    const int settle = start_wait(skin_src, wait_ms);
+    g_clock_held = -1;
+    if (clock) {
+        if (advance_clock(skin_src, settle)) {
+            g_clock_held = settle;
+            g_clock_tod = clock_time_of_day();
+        }
+    } else {
+        Sleep(static_cast<DWORD>(settle));
+    }
     dismiss_prompts(pi.dwProcessId);
     mark("settled");
     return L"";
@@ -392,7 +460,9 @@ static void kill(PROCESS_INFORMATION& pi) {
 }
 
 // Settings restored, the skin selected, Winamp started and given the skin's settle time (start_wait).
-static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms, PROCESS_INFORMATION& pi, bool tracks = false) {
+// clock: on gen_skintest's virtual clock (held at 0 while the skin loads, then at its settle time: wait_started).
+static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms, PROCESS_INFORMATION& pi, bool tracks = false,
+                   bool clock = false) {
     if (!wait_for_no_winamp()) return false;
     const fs::path settings = winamp / L"Settings", clean = winamp / L"Settings.clean";
     std::error_code ec;
@@ -411,11 +481,14 @@ static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     pi = {};
-    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, winamp.c_str(), &si, &pi)) {
+    if (clock) SetEnvironmentVariableW(L"SKINTEST_CLOCK", L"1"); // gen_skintest's virtual clock, for this start only
+    const BOOL started = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, winamp.c_str(), &si, &pi);
+    if (clock) SetEnvironmentVariableW(L"SKINTEST_CLOCK", nullptr);
+    if (!started) {
         fwprintf(stderr, L"%ls: can't start Winamp\n", skin_src.filename().c_str());
         return false;
     }
-    const std::wstring why = wait_started(pi, skin_src, wait_ms);
+    const std::wstring why = wait_started(pi, skin_src, wait_ms, clock);
     if (!why.empty()) {
         fwprintf(stderr, L"%ls: broken in Winamp: %ls\n", skin_src.filename().c_str(), why.c_str());
         kill(pi);
@@ -615,11 +688,15 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     // skins each Vis then set off (gen_skintest): one whose own mode overrode the setting at the start and that
     // no click reaches (ghost="1": Vodafone_Zoozoo's)
     const auto vo = g_vis_off.find(skin_src.stem().wstring());
+    const bool classic = _wcsicmp(skin_src.extension().c_str(), L".wal") != 0;
+    // --clock (modern skins): the start held at its settle time as the start state's; the state set up while it's
+    // held there, then on to a fixed time after it (the tracks settle wait) and held for the captures
+    const bool clock = g_clock && !g_plugin.empty() && !classic;
     PROCESS_INFORMATION pi;
-    if (!launch(winamp, skin_src, wait_ms, pi, vo == g_vis_off.end())) return;
+    if (!launch(winamp, skin_src, wait_ms, pi, vo == g_vis_off.end(), clock)) return;
+    const int t_start = clock ? g_clock_held : -1;
     HWND main = winamp_main(pi.dwProcessId);
     if (!main) { quit(pi); return; }
-    const bool classic = _wcsicmp(skin_src.extension().c_str(), L".wal") != 0;
     if (vo != g_vis_off.end()) Sleep(static_cast<DWORD>(vis_off_extra_ms(start_wait(skin_src, wait_ms))));
     if (vo == g_vis_off.end() && !classic && !g_plugin.empty()) {
         Sleep(static_cast<DWORD>(vis_off_extra_ms(start_wait(skin_src, wait_ms))));
@@ -692,7 +769,18 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     // the paused time display caught as it switches to shown (it blinks), watched straight away: its second
     // appearance after the pause (a settle wait first would let it pass)
     const auto st = g_settle_tracks.find(skin_src.stem().wstring());
-    if (!classic) Sleep(static_cast<DWORD>((st != g_settle_tracks.end() ? st->second : wait_ms) + 500));
+    const int settle_tracks = st != g_settle_tracks.end() ? st->second : wait_ms;
+    int t_tracks = -1;
+    std::string tod_tracks;
+    if (t_start >= 0) {
+        // as long as the tracks settle wait and the margin after the start's (more than the SeekBar's 500 ms poll)
+        if (advance_clock(skin_src, t_start + settle_tracks + kRealTimeMargin)) {
+            t_tracks = t_start + settle_tracks + kRealTimeMargin;
+            tod_tracks = clock_time_of_day();
+        }
+    } else if (!classic) {
+        Sleep(static_cast<DWORD>(settle_tracks + 500));
+    }
     if (HWND m3 = classic ? find_window(pi.dwProcessId, L"main", L"") : nullptr) {
         const ULONGLONG t_watch = GetTickCount64() - t_pause;
         std::string trace;
@@ -712,6 +800,8 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     char wa_line[96];
     snprintf(wa_line, sizeof wa_line, "#workarea\t%ld,%ld,%ld,%ld\r\n", wa.left, wa.top, wa.right, wa.bottom);
     log << wa_line;
+    // these windows: at that virtual time, reached at that time of day; the state set up at from= (the start's)
+    if (t_tracks >= 0) log << "#virtual_time\t" << t_tracks << "\tt=" << tod_tracks << "\tfrom=" << t_start << "\r\n";
     int n = 0;
     std::vector<std::pair<std::wstring, std::vector<BYTE>>> seen; // unseen_window
     for (const auto& f : wins) {
@@ -880,13 +970,17 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, winamp.c_str(), &si, &pi)) {
+    const bool clock = g_clock && !g_plugin.empty() && _wcsicmp(skin_src.extension().c_str(), L".wal") == 0; // Wasabi's: modern skins
+    if (clock) SetEnvironmentVariableW(L"SKINTEST_CLOCK", L"1"); // gen_skintest's virtual clock, for this start only
+    const BOOL started = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, winamp.c_str(), &si, &pi);
+    if (clock) SetEnvironmentVariableW(L"SKINTEST_CLOCK", nullptr);
+    if (!started) {
         fwprintf(stderr, L"%ls: can't start Winamp\n", skin_src.filename().c_str());
         return true;
     }
     // a skin Winamp can't show: broken.txt says why (skintest reports it), its earlier capture is kept; no modes
     // or tracks (each would start it again)
-    if (const std::wstring why = wait_started(pi, skin_src, wait_ms); !why.empty()) {
+    if (const std::wstring why = wait_started(pi, skin_src, wait_ms, clock); !why.empty()) {
         printf("%s: broken in Winamp: %s\n", utf8(skin_src.filename().wstring()).c_str(), utf8(why).c_str());
         std::ofstream(out / L"broken.txt", std::ios::binary | std::ios::trunc) << utf8(why) << "\r\n";
         kill(pi);
@@ -917,6 +1011,8 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     char wa_line[96];
     snprintf(wa_line, sizeof wa_line, "#workarea\t%ld,%ld,%ld,%ld\r\n", wa.left, wa.top, wa.right, wa.bottom);
     log << wa_line;
+    // these windows: at that virtual time, reached at that time of day (foobar2000's test clock is set to it)
+    if (g_clock_held >= 0) log << "#virtual_time\t" << g_clock_held << "\tt=" << g_clock_tod << "\r\n";
     int n = 0;
     std::vector<std::pair<std::wstring, std::vector<BYTE>>> seen; // unseen_window
     for (const auto& f : wins) {
@@ -949,6 +1045,11 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     }
     printf("%s: %d windows\n", utf8(skin_src.filename().wstring()).c_str(), n);
     mark("captured");
+    // the start's windows taken: on real time from here (the about page fades in, as in foobar2000)
+    if (g_clock_held >= 0) clock_command(2);
+    // the start's windows taken: Wasabi's time runs on from here (a frozen one hangs Nitrous_Audio_CTI's about page
+    // in Preferences, and nothing else of this start is captured)
+    if (g_clock_held >= 0) clock_command(2);
     if (g_about.count(skin_src.stem().wstring())) capture_about(pi.dwProcessId, out); // only where the skin has one
 
     TerminateProcess(pi.hProcess, 0);
@@ -993,6 +1094,7 @@ static bool restore_settings(const fs::path& from, const fs::path& to) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+    setvbuf(stdout, nullptr, _IONBF, 0); // a job killed in the sandbox still leaves what it printed
     if (argc < 3) {
         fwprintf(stderr, L"usage: winamp_capture <winamp_dir> <out_dir> [--wait secs] [--list file] [--modes plan.txt] [--tracks folder] [--plugin gen_skintest.dll] [--close-running] [skin.wal ...]\n");
         return 2;
@@ -1024,6 +1126,8 @@ int wmain(int argc, wchar_t** argv) {
             g_tracks = fs::absolute(argv[++i]).wstring();
         } else if (a == L"--plugin" && i + 1 < argc) {
             g_plugin = fs::absolute(argv[++i]);
+        } else if (a == L"--clock") {
+            g_clock = true;
         } else if (a == L"--close-running") {
             g_close_running = true;
         } else if (a == L"--list" && i + 1 < argc) {
