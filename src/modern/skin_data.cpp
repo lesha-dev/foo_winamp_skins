@@ -570,6 +570,7 @@ void SkinData::read_elements(const XmlNode& elements) {
                 m_bitmaps[to] = d;
                 m_aliases.erase(to);
             }
+            m_bitmap_history[id].push_back({&c, d});
             m_bitmaps[id] = std::move(d);
             m_aliases.erase(id); // an alias chain ends at the skin's own bitmap
         } else if (c.tag == "bitmapfont") {
@@ -736,7 +737,7 @@ const CursorDef* SkinData::cursor(const std::string& id) const {
     return it == m_cursors.end() ? nullptr : &it->second;
 }
 
-const BitmapDef* SkinData::bitmap_def(const std::string& id) const {
+const BitmapDef* SkinData::bitmap_def(const std::string& id, size_t limit) const {
     std::string key = to_lower(id);
     for (int guard = 0; guard < 8; ++guard) {
         auto a = m_aliases.find(key);
@@ -744,7 +745,16 @@ const BitmapDef* SkinData::bitmap_def(const std::string& id) const {
         key = a->second;
     }
     auto it = m_bitmaps.find(key);
-    return it == m_bitmaps.end() ? nullptr : &it->second;
+    if (it == m_bitmaps.end()) return nullptr;
+    if (limit != SIZE_MAX)
+        if (auto h = m_bitmap_history.find(key); h != m_bitmap_history.end() && h->second.size() > 1) {
+            // the last definition starting before the limit; none yet (defined later only): the last
+            const BitmapDef* found = nullptr;
+            for (const auto& [node, def] : h->second)
+                if (auto p = m_doc_pos.find(node); p != m_doc_pos.end() && p->second.first < limit) found = &def;
+            if (found) return found;
+        }
+    return &it->second;
 }
 
 const Bitmap* SkinData::image(const std::string& path, const std::string& gammagroup) const {
@@ -833,12 +843,12 @@ COLORREF SkinData::filter_color(COLORREF c, const std::string& gammagroup) const
     return RGB((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
 }
 
-BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir) const {
+BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir, size_t limit) const {
     BitmapRef ref;
     if (id_or_file.empty()) return ref;
     std::string path, gamma;
     int x = -1, y = -1, w = -1, h = -1;
-    if (const BitmapDef* d = bitmap_def(id_or_file)) {
+    if (const BitmapDef* d = bitmap_def(id_or_file, limit)) {
         path = d->file;
         gamma = d->gammagroup;
         x = d->x;

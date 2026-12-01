@@ -26,6 +26,9 @@ class GuiObject : public ScriptObject {
 public:
     GuiObject(Engine* e, ClassId c, Group* parent);
     ~GuiObject() override;
+    // The document position its layout was built at (Engine::build_limit; SIZE_MAX: all): its images take the
+    // bitmap definitions read so far (CLS-JO's main.vol.*, redefined later for the Equalizer's shade).
+    const size_t bmp_limit;
 
     void kill() override;
     std::wstring script_id() const override { return widen(id); }

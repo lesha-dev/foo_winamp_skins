@@ -10,7 +10,8 @@ namespace wsz::modern {
 namespace {
 
 
-BitmapRef load_bmp(Engine* e, const std::string& id) { return e->skin().bitmap(id); }
+// with the bitmap definitions its layout was built with (GuiObject::bmp_limit)
+BitmapRef load_bmp(const GuiObject* o, const std::string& id) { return o->engine()->skin().bitmap(id, {}, o->bmp_limit); }
 
 int clamp255(int v) { return std::clamp(v, 0, 255); }
 
@@ -18,7 +19,8 @@ int clamp255(int v) { return std::clamp(v, 0, 255); }
 
 // --- GuiObject ---------------------------------------------------------------------------------
 
-GuiObject::GuiObject(Engine* e, ClassId c, Group* parent) : ScriptObject(e, c), m_parent(parent) {}
+GuiObject::GuiObject(Engine* e, ClassId c, Group* parent)
+    : ScriptObject(e, c), bmp_limit(e ? e->build_limit() : SIZE_MAX), m_parent(parent) {}
 
 GuiObject::~GuiObject() = default;
 
@@ -388,7 +390,7 @@ void Group::kill() {
 bool Group::apply_param(const std::string& n, const std::string& v) {
     if (n == "background") {
         background = v;
-        background_bmp = load_bmp(m_engine, v);
+        background_bmp = load_bmp(this, v);
         draw_background = true; // Wasabi: setBaseTexture + setDrawBackground(1)
         invalidate();
         return true;
@@ -661,7 +663,7 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
     } else if (n == "alphabackground") {
         desktop_alpha = true; // as Wasabi: setWantDesktopAlpha(1)
         alpha_background = v;
-        alpha_background_bmp = load_bmp(m_engine, v);
+        alpha_background_bmp = load_bmp(this, v);
         draw_background = true; // Wasabi: setDrawBackground(1)
         invalidate();
     }
@@ -837,7 +839,7 @@ bool Layer::apply_param(const std::string& n, const std::string& v) {
     }
     if (n == "inactiveimage") {
         inactive_image_id = v;
-        inactive_image = load_bmp(m_engine, v);
+        inactive_image = load_bmp(this, v);
         return true;
     }
     if (n == "tile") {
@@ -860,7 +862,7 @@ bool Layer::apply_param(const std::string& n, const std::string& v) {
 
 void Layer::set_image(const std::string& iid) {
     image_id = iid;
-    image = load_bmp(m_engine, iid);
+    image = load_bmp(this, iid);
     if (m_parent) update_rect(m_parent->rect());
     invalidate();
 }
@@ -1017,10 +1019,10 @@ bool AnimatedLayer::tick(double now) {
 
 bool Button::apply_param(const std::string& n, const std::string& v) {
     if (n == "color") return true; // not a ButtonWnd / Button / ToggleButton parameter: ignored in Winamp too
-    if (n == "image") image = load_bmp(m_engine, image_id = v);
-    else if (n == "hoverimage") hover = load_bmp(m_engine, hover_id = v);
-    else if (n == "downimage") down = load_bmp(m_engine, down_id = v);
-    else if (n == "activeimage") active = load_bmp(m_engine, v);
+    if (n == "image") image = load_bmp(this, image_id = v);
+    else if (n == "hoverimage") hover = load_bmp(this, hover_id = v);
+    else if (n == "downimage") down = load_bmp(this, down_id = v);
+    else if (n == "activeimage") active = load_bmp(this, v);
     else if (n == "center_image") center_image = parse_int(v) != 0; // WTOI
     else if (n == "autotoggle" && toggle) autotoggle = parse_int(v) != 0; // WTOI
     else if (n == "action") action = to_lower(v); // checked in on_init, once action_target is known
@@ -1138,9 +1140,9 @@ void Button::set_state(int n) {
     activated = state != 0;
     if (!one_visual_state) {
         const std::string s = std::to_string(state);
-        image = load_bmp(m_engine, image_id + s);
-        down = load_bmp(m_engine, down_id + s);
-        hover = load_bmp(m_engine, hover_id + s);
+        image = load_bmp(this, image_id + s);
+        down = load_bmp(this, down_id + s);
+        hover = load_bmp(this, hover_id + s);
         active = {};
     }
     cfgval = state_cfgval();
@@ -1207,12 +1209,12 @@ void Button::click() {
 // --- Slider ------------------------------------------------------------------------------------
 
 bool Slider::apply_param(const std::string& n, const std::string& v) {
-    if (n == "thumb") thumb = load_bmp(m_engine, v);
-    else if (n == "downthumb") thumb_down = load_bmp(m_engine, v);
-    else if (n == "hoverthumb") thumb_hover = load_bmp(m_engine, v);
-    else if (n == "barleft") bar_left = load_bmp(m_engine, v);
-    else if (n == "barmiddle") bar_middle = load_bmp(m_engine, v);
-    else if (n == "barright") bar_right = load_bmp(m_engine, v);
+    if (n == "thumb") thumb = load_bmp(this, v);
+    else if (n == "downthumb") thumb_down = load_bmp(this, v);
+    else if (n == "hoverthumb") thumb_hover = load_bmp(this, v);
+    else if (n == "barleft") bar_left = load_bmp(this, v);
+    else if (n == "barmiddle") bar_middle = load_bmp(this, v);
+    else if (n == "barright") bar_right = load_bmp(this, v);
     else if (n == "orientation") vertical = !v.empty() && (v[0] == 'v' || v[0] == 'V');
     else if (n == "low") low = parse_int(v);
     else if (n == "high") high = parse_int(v, 255);
@@ -1422,9 +1424,9 @@ void Slider::on_mouse_leave() {
 // --- Status / Grid / Placeholder ---------------------------------------------------------------
 
 bool Status::apply_param(const std::string& n, const std::string& v) {
-    if (n == "playbitmap") playing = load_bmp(m_engine, v);
-    else if (n == "pausebitmap") paused = load_bmp(m_engine, v);
-    else if (n == "stopbitmap") stopped = load_bmp(m_engine, v);
+    if (n == "playbitmap") playing = load_bmp(this, v);
+    else if (n == "pausebitmap") paused = load_bmp(this, v);
+    else if (n == "stopbitmap") stopped = load_bmp(this, v);
     else return GuiObject::apply_param(n, v);
     return true;
 }
@@ -1443,7 +1445,7 @@ bool Grid::apply_param(const std::string& n, const std::string& v) {
     static const char* names[9] = {"topleft", "top", "topright", "left", "middle", "right", "bottomleft", "bottom", "bottomright"};
     for (int i = 0; i < 9; ++i) {
         if (n == names[i]) {
-            parts[i] = load_bmp(m_engine, v);
+            parts[i] = load_bmp(this, v);
             invalidate();
             return true;
         }

@@ -235,6 +235,9 @@ private:
     void send_notifies(GuiObject& o);
     Ref<Container> build_container(const XmlNode& cn);
     size_t m_groupdef_limit = SIZE_MAX; // groupdef(): the document position a layout is built at
+public:
+    size_t build_limit() const { return m_groupdef_limit; }
+private:
     const XmlNode& generic_container(bool status);
     std::unique_ptr<XmlNode> m_generic[2]; // open_component's own containers: without, with a status bar
     void tick_object(GuiObject& o, double now);

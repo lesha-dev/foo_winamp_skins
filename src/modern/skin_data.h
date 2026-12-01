@@ -86,9 +86,11 @@ public:
     const std::vector<uint8_t>* file(const std::string& path, const std::string& dir = {}) const;
 
     // Elements; ids case-insensitive, aliases followed.
-    const BitmapDef* bitmap_def(const std::string& id) const;
+    // limit: a document position (doc_end) - an id defined more than once takes its last definition before it
+    // (a static layout's objects, built at </layout>: PaletteManager::getBitmapElement finds the last one read).
+    const BitmapDef* bitmap_def(const std::string& id, size_t limit = SIZE_MAX) const;
     // A bitmap element, or a file name used directly as image. Empty ref if unknown.
-    BitmapRef bitmap(const std::string& id_or_file, const std::string& dir = {}) const;
+    BitmapRef bitmap(const std::string& id_or_file, const std::string& dir = {}, size_t limit = SIZE_MAX) const;
     // Every image loaded so far (Engine::fallback_texture_area repaints the system skin's to find where they show).
     std::vector<Bitmap*> loaded_images() const {
         std::vector<Bitmap*> v;
@@ -170,6 +172,8 @@ private:
     SkinInfo m_info;
     std::vector<std::string> m_warnings;
     std::map<std::string, BitmapDef> m_bitmaps;
+    // ids defined more than once: every definition, with its node (start position in m_doc_pos)
+    std::map<std::string, std::vector<std::pair<const XmlNode*, BitmapDef>>> m_bitmap_history;
     std::map<std::string, FontDef> m_fonts;
     std::map<std::string, ColorDef> m_colors;
     // A color element by lowercase id: the skin's, else the system skin's.

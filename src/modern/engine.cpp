@@ -218,6 +218,9 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
     };
     gather(gather, cn);
     for (const XmlNode* ln : layouts) {
+        // a static container's layout is made at its </layout>, with the groupdefs (and bitmaps) read so far
+        // (SkinParser::_onXmlEndElement: curLayout->init); a dynamic one later, with all of them
+        const size_t saved_limit = std::exchange(m_groupdef_limit, c->dynamic ? SIZE_MAX : m_skin->doc_end(*ln));
         Ref<Layout> l(new Layout(this, c.get()));
         l->tag = "layout";
         for (const auto& [k, v] : ln->attrs) l->set_param(k, v);
@@ -225,9 +228,6 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
         if (const XmlNode* def = m_skin->groupdef(ln->get("id"))) {
             (void)def;
         }
-        // a static container's layout is made at its </layout>, with the groupdefs read so far
-        // (SkinParser::_onXmlEndElement: curLayout->init); a dynamic one later, with all of them
-        const size_t saved_limit = std::exchange(m_groupdef_limit, c->dynamic ? SIZE_MAX : m_skin->doc_end(*ln));
         fill_group(*l, *ln);
         l->on_init();
         m_groupdef_limit = saved_limit;

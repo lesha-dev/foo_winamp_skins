@@ -840,7 +840,15 @@ void register_utility() {
     register_noop(cls::Timer, "getskipped", FN { UNUSED; e.note_noop(self, "getskipped"); return num(0); });
 
     // Map
-    register_method(cls::Map, "loadmap", FN { UNUSED; static_cast<MapObject&>(self).bmp = e.skin().bitmap(sa(A(0))); return none(); });
+    // with the bitmap definitions the calling script's layout was built with: CLS-JO's volume.maki loads
+    // main.vol.map as its main window has it, not the Equalizer shade's later one
+    register_method(cls::Map, "loadmap", FN {
+        UNUSED;
+        const Script* s = e.current_script();
+        const size_t limit = s && s->group ? s->group->bmp_limit : SIZE_MAX;
+        static_cast<MapObject&>(self).bmp = e.skin().bitmap(sa(A(0)), {}, limit);
+        return none();
+    });
     register_method(cls::Map, "getvalue", FN { UNUSED; return num(static_cast<MapObject&>(self).value(A(0).to_int(), A(1).to_int())); });
     register_method(cls::Map, "getargbvalue", FN {
         UNUSED;
