@@ -814,9 +814,13 @@ def animated_masks(skin, kind='#animated'):
     pf = CAPTURES / skin / 'plan.txt'
     if not pf.exists():
         return KeyMasks()
-    anim = []
+    anim, switched, starts = [], set(), {}
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
         f = ln.split('\t')
+        if not ln.startswith('#') and len(f) >= 4:  # a mode entry: the layout its clicks switch to (not the start's)
+            switched.add((f[1], f[3]))
+        if f[0] == '#container' and len(f) >= 5 and f[4]:  # the layout the window starts in
+            starts[f[2]] = f[4]
         # with the animations, the song texts' tickers ("#ticker"): masked in every state for now, on the virtual
         # clock too (their scrolling isn't on Wasabi's timers yet)
         if (f[0] == kind or (kind == '#animated' and f[0] == '#ticker')) and len(f) >= 5:
@@ -832,10 +836,13 @@ def animated_masks(skin, kind='#animated'):
     held, held_tracks = on_clock('windows.txt'), on_clock('tracks.txt')
     out = KeyMasks()
     for cid, layout, rect, ticker in anim:
-        if ticker or not held:
-            out.add(cid, rect)
-        if ticker or not held_tracks:
-            out.add('tracks:' + cid, rect)
+        # a layout the clicks switch to is only in its mode capture: its rects don't belong on the window as it starts
+        # (Battlefield_Vietnam's shade ticker fell in the transparent top of its normal layout)
+        if (layout == starts[cid]) if cid in starts else (cid, layout) not in switched:
+            if ticker or not held:
+                out.add(cid, rect)
+            if ticker or not held_tracks:
+                out.add('tracks:' + cid, rect)
         out.add(f'{cid}:{layout}', rect)
     return out
 
