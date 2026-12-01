@@ -306,7 +306,7 @@ def run_tool(name, args, timeout, env=None):
 
 class Manifest:
     """skintest/skins.txt: INI-like. A [section] per skin with file, status (pending/accepted), note, and accepted
-    values: winamp.<window> / fb2k.<window> (% of pixels differing from Winamp), mask.winamp.<window> /
+    values: winamp.<window> / fb2k.<window> (pixels differing from Winamp), mask.winamp.<window> /
     mask.fb2k.<window> (x,y,w,h rectangles separated by spaces, excluded from comparisons), tolerance.fb2k.<window>
     (pixels a foobar2000 capture may differ from its golden: a window animating on its own). Anything after ';'
     is a comment, kept when the tool rewrites the file."""
@@ -403,8 +403,8 @@ class Results:
             print(f"{tag:<5} {i['skin']}  {i['gate']}  {i['key']}{': ' + i['msg'] if i['msg'] else ''}")
         for (skin, gate), group in news.items():
             tag = 'pend' if self.m.get(skin, 'status') != 'accepted' else 'NEW'
-            if 'share' in group[0]:
-                what = ', '.join(f"{i['key']} {pct(i['share']):.2f}%" for i in group)
+            if 'px' in group[0]:
+                what = ', '.join(f"{i['key']} {i['px']} px" for i in group)
             else:
                 what = f"{len(group)} without {'golden' if 'golden' in gate else 'baseline'}: " + ', '.join(i['key'] for i in group)
             print(f'{tag:<5} {skin}  {gate}  {what}')
@@ -434,27 +434,26 @@ def load_last():
     return json.loads(LAST.read_text(encoding='utf-8'))['items']
 
 
-def pct(share):
-    return round(share * 100, 2)
+def png_area(path):
+    """Pixels in a PNG (width x height from its header): a window shown by only one side differs everywhere."""
+    if not path or not Path(path).exists():
+        return 0
+    h = Path(path).open('rb').read(24)
+    return int.from_bytes(h[16:20], 'big') * int.from_bytes(h[20:24], 'big')
 
 
-def score(res, skin, gate, key, share, accepted, tol=0.0, **extra):
-    """A window against Winamp passes only when it's the same (0%, masks aside; tol: the window's own run-to-run
-    variation, in %). Anything else fails, whatever was accepted before: the accepted value (skins.txt) is only
-    shown, to tell a regression from an improvement."""
-    value = pct(share)
-    if value <= 0.005 + tol:
-        res.add(skin, gate, key, 'pass', f'{value:.2f}%', share=share, **extra)
+def score(res, skin, gate, key, px, accepted, tol=0, **extra):
+    """A window against Winamp passes only when no pixel differs (masks aside; tol: the window's own run-to-run
+    variation, in pixels). Anything else fails, whatever was accepted before: the accepted value (skins.txt, in
+    pixels) is only shown, to tell a regression from an improvement."""
+    if px <= tol:
+        res.add(skin, gate, key, 'pass', f'{px} px differ (tolerance {tol})' if px else '', px=px, **extra)
         return
-    if accepted is None:
-        was = ''
-    elif value > float(accepted) + 0.005 + tol:
-        was = f' (worse: accepted {float(accepted):.2f}%)'
-    elif value < float(accepted) - 0.005 - tol:
-        was = f' (improved: accepted {float(accepted):.2f}%)'
-    else:
-        was = f' (as accepted)'
-    res.add(skin, gate, key, 'fail', f'{value:.2f}% differ{was}', share=share, **extra)
+    was = ''
+    if accepted is not None:
+        a = int(float(accepted))
+        was = f' (worse: accepted {a} px)' if px > a + tol else f' (improved: accepted {a} px)' if px < a - tol else ' (as accepted)'
+    res.add(skin, gate, key, 'fail', f'{px} px differ{was}', px=px, **extra)
 
 
 def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, sheet=True, **extra):
@@ -518,8 +517,7 @@ def diff_sheet(skin, gate, key, cur, ref, what, rects=(), pts=None, counted=None
         pts, counted = pngimg.diff_points(ref, cur, rects)
     p = sheet_path(skin, gate, key)
     DIFFS.mkdir(parents=True, exist_ok=True)
-    share = f' ({100.0 * len(pts) / counted:.2f}%)' if counted else ''
-    pngimg.save(p, *pngimg.sheet(cur, ref, [sheet_sources(gate)[0], what, f'difference: {len(pts)} px{share}'], rects, pts=pts))
+    pngimg.save(p, *pngimg.sheet(cur, ref, [sheet_sources(gate)[0], what, f'difference: {len(pts)} px'], rects, pts=pts))
     return str(p)
 
 
@@ -564,7 +562,7 @@ def harness_checks(res, m, skins, batch=True):
         if key.startswith('#nomatch:'):
             key = key[len('#nomatch:'):]
             seen[skin].add(key)
-            score(res, skin, 'winamp', key, 1.0, m.get(skin, 'winamp.' + key), detail='no matching window or layout in the skin',
+            score(res, skin, 'winamp', key, png_area(winamp_png), m.get(skin, 'winamp.' + key), detail='no matching window or layout in the skin',
                   winamp=str(winamp_png), **missing_sheet(skin, 'winamp', key, winamp_png))
             continue
         if key.startswith('fb2k.harness.'):  # our stand-in frame for a Winamp window (library, playlist editor)
@@ -578,16 +576,16 @@ def harness_checks(res, m, skins, batch=True):
         if m.kind(skin) == 'modern' and is_playlist(key):
             continue  # a modern skin's playlist (by its key, as the foobar2000 gate tells them): not compared with Winamp's
         rects = m.masks(skin, 'winamp', key) + animated_masks(skin).get(key, []) + winamp_only_masks(skin, key, winamp_png)
-        extra = {}
-        if rects or share > 0 or opaque_in_winamp(skin, key):
+        extra, px = {}, 0
+        if True:  # always from the PNGs: the harness' share is rounded (a pixel in a big window prints as 0)
             a, b = pngimg.load(winamp_png), winamp_view(skin, key, pngimg.load(ours_png))
             pts, counted = pngimg.diff_points(a, b, rects)
             # from the PNGs, always: ours is written as the capture tools read a window (modern_harness write_png:
             # a color theme's over-bright premultiplied edges as more alpha), the harness' own share isn't
-            share = len(pts) / counted if counted else 0.0
+            px = len(pts)
             if pts:
                 extra['sheet'] = diff_sheet(skin, 'winamp', key, b, a, 'Winamp', rects, pts, counted)
-        score(res, skin, 'winamp', key, share, m.get(skin, 'winamp.' + key), winamp=str(winamp_png), image=str(ours_png),
+        score(res, skin, 'winamp', key, px, m.get(skin, 'winamp.' + key), winamp=str(winamp_png), image=str(ours_png),
               compare=str(out / skin / ours_png.name), frame_only=frame_only, **extra)
     for skin in skins:
         for key in m.keys(skin, 'winamp.'):
@@ -1213,8 +1211,7 @@ def fb2k_checks(res, m, skins, arch):
                 n = len(pts)
                 dup = n and as_idle(key, png, wa[key], wa.get(key[len('tracks:'):]), rects)
                 sheet = {'sheet': diff_sheet(skin, gate + ':winamp', key, b, a, 'Winamp', rects, pts, counted)} if n and not dup else {}
-                score(res, skin, gate + ':winamp', key, n / counted if counted else 0.0, m.get(skin, 'fb2k.' + key),
-                      tol=100.0 * tol / counted if counted else 0.0, arch=arch, winamp=str(wa[key]), image=str(png), **sheet)
+                score(res, skin, gate + ':winamp', key, n, m.get(skin, 'fb2k.' + key), tol=tol, arch=arch, winamp=str(wa[key]), image=str(png), **sheet)
             elif key != 'prefs-about':  # an about page without skin.about.group: Winamp shows none to capture
                 res.add(skin, gate + ':winamp', key, 'info', 'no such window in the Winamp capture', arch=arch, image=str(png))
         if focus:  # inconclusive, not a regression
@@ -1223,7 +1220,7 @@ def fb2k_checks(res, m, skins, arch):
                     i['state'], i['msg'] = 'info', 'inconclusive (no focus): ' + i['msg']
         for key in wa:  # Winamp shows it, foobar2000 doesn't: 100% different until fixed or accepted
             if key not in seen and key.split(':')[-1] not in WINAMP_OWN:
-                score(res, skin, gate + ':winamp', key, 1.0, m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
+                score(res, skin, gate + ':winamp', key, png_area(wa[key]), m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
                       **missing_sheet(skin, gate + ':winamp', key, wa[key]))
 
 
@@ -1465,8 +1462,8 @@ def cmd_accept(args):
             for k in m.keys(skin, 'winamp.'):
                 m.set(skin, 'winamp.' + k, None)
             for i in mine:
-                if i['gate'] == 'winamp' and 'share' in i:
-                    m.set(skin, 'winamp.' + i['key'], f"{pct(i['share']):.2f}")
+                if i['gate'] == 'winamp' and 'px' in i:
+                    m.set(skin, 'winamp.' + i['key'], str(i['px']))
             done.append('winamp')
         if 'batch' in gates:
             for i in mine:
@@ -1484,13 +1481,13 @@ def cmd_accept(args):
                     d = FB2K_GOLDENS / i['arch'] / skin
                     d.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(i['image'], d / (fname(i['key']) + '.png'))
-                elif i['gate'].endswith(':winamp') and 'share' in i:
-                    worst[i['key']] = max(worst.get(i['key'], 0.0), i['share'])
+                elif i['gate'].endswith(':winamp') and 'px' in i:
+                    worst[i['key']] = max(worst.get(i['key'], 0), i['px'])
             if worst:
                 for k in m.keys(skin, 'fb2k.'):
                     m.set(skin, 'fb2k.' + k, None)
                 for k, v in worst.items():
-                    m.set(skin, 'fb2k.' + k, f'{pct(v):.2f}')
+                    m.set(skin, 'fb2k.' + k, str(v))
             done.append('fb2k')
         m.set(skin, 'status', 'accepted')
         if args.note:
