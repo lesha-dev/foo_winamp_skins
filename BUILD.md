@@ -105,6 +105,9 @@ Exit code 0: passed; 1: a check failed or an accepted skin has unaccepted result
 tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after `--`.
 
 - After a change: `check`; after UI-layer or classic changes and before a release: `check --fb2k both`.
+- After changing masks, accepted values or the comparison itself: `check --reuse [--fb2k x64]` compares the last run's
+  harness renders and foobar2000 captures again, without rendering or capturing (about a minute for all skins). Comparisons
+  run one skin per process, `SKINTEST_JOBS` at a time (default the CPU count).
 - A release package: `SKINTEST_COMPONENT=out/foo_winamp_skins-<ver>.fb2k-component skintest.py check --fb2k both`
   runs foobar2000 with the package's DLLs (x86 at its root, x64 in `x64/`) instead of the newest build; the harness
   gates still test the sources.

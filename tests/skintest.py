@@ -5,7 +5,7 @@ Runs the same from WSL (python3) and Windows (py -3). The skin list and accepted
 ../skintest/skins.txt, next to the skin art (goldens, captures), outside the repo. See BUILD.md ("Skin tests") for the
 workflow. Exit codes: 0 everything passed, 1 a check failed, 2 a setup problem.
 
-  skintest.py check [skin ...] [--fb2k x64|x86|both] [--no-batch] [-v]
+  skintest.py check [skin ...] [--fb2k x64|x86|both] [--no-batch] [--reuse] [-v]
   skintest.py fb2k [x64|x86|both] [skin ...]       foobar2000 checks only
   skintest.py add <skin> ... [--wait secs]          capture in Winamp, add as pending, check
   skintest.py recapture [skin ...] [--wait secs]    capture again in Winamp, check
@@ -372,6 +372,37 @@ class Manifest:
         self.path.write_text('\n'.join(out) + '\n', encoding='utf-8', newline='\n')
 
 
+# --- comparing in parallel --------------------------------------------------------------------------------
+
+COMPARE_JOBS = int(os.environ.get('SKINTEST_JOBS') or os.cpu_count() or 1)
+WORKER_M = None  # the manifest, for the worker processes (forked: shared, not pickled)
+
+
+class SkinItems:
+    """One skin's results in a worker: Results.add's items, merged into the run's Results in skin order."""
+    def __init__(self):
+        self.items = []
+
+    def add(self, skin, gate, key, state, msg='', **extra):
+        self.items.append(dict(skin=skin, gate=gate, key=key, state=state, msg=msg, **extra))
+
+
+def per_skin(res, fn, jobs):
+    """fn(*job) for every job (one per skin) in worker processes (PNG decoding is pure Python: threads would
+    share one core), results appended in the jobs' order."""
+    global WORKER_M
+    WORKER_M = res.m
+    if COMPARE_JOBS <= 1 or len(jobs) <= 1:
+        for j in jobs:
+            res.items += fn(*j)
+        return
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(min(len(jobs), COMPARE_JOBS), mp_context=multiprocessing.get_context('fork')) as ex:
+        for items in ex.map(fn, *zip(*jobs)):
+            res.items += items
+
+
 # --- results ------------------------------------------------------------------------------------------
 
 class Results:
@@ -531,10 +562,13 @@ def missing_sheet(skin, gate, key, wa_png):
 
 # --- harness checks (modern skins: golden, winamp, batch) --------------------------------------------------
 
-def harness_checks(res, m, skins, batch=True):
+def harness_checks(res, m, skins, batch=True, reuse=False):
     if not skins:
         return
     out = RUNS / 'harness'
+    if reuse:  # the renders of the last run compared again (masks, accepted values or the comparison changed)
+        harness_compare(res, m, skins, out, batch, reuse=True)
+        return
     for s in skins:  # only these skins' renders: other skins' last results stay acceptable
         shutil.rmtree(out / s, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
@@ -542,17 +576,35 @@ def harness_checks(res, m, skins, batch=True):
     r = run_tool('modern_harness', ['--compare', winpath(SKIN_DIRS['modern']), winpath(CAPTURES), winpath(out)] + skins, timeout=60 + 30 * len(skins))
     if r is None or r.returncode != 0:
         raise SetupError(f'modern_harness --compare failed: {"timeout" if r is None else r.stdout[-500:] + r.stderr[-500:]}')
-    seen = {s: set() for s in skins}
-    for s in skins:
-        clear_sheets(s, ('golden', 'winamp'))
-    tsv = (out / 'results.tsv').read_text(encoding='utf-8', errors='replace').splitlines()
-    for line in tsv:
+    harness_compare(res, m, skins, out, batch)
+
+
+def harness_compare(res, m, skins, out, batch, reuse=False):
+    """The harness renders in out compared; their lines of results.tsv are kept with each skin's renders
+    (<skin>/results.tsv), for --reuse."""
+    def read(f):
+        return f.read_text(encoding='utf-8', errors='replace').splitlines() if f.exists() else []
+    lines = {s: [] for s in skins}
+    for line in (l for s in skins for l in read(out / s / 'results.tsv')) if reuse else read(out / 'results.tsv'):
         f = line.split('\t')
-        if len(f) < 6:
-            continue
+        if len(f) >= 6 and f[0] in lines:
+            lines[f[0]].append(f)
+    if not reuse:
+        for s, rows in lines.items():
+            if (out / s).is_dir():
+                (out / s / 'results.tsv').write_text(''.join('\t'.join(f) + '\n' for f in rows), encoding='utf-8')
+    per_skin(res, harness_skin, [(s, lines[s], str(out)) for s in skins])
+    if batch:
+        batch_checks(res, m, skins)
+
+
+def harness_skin(skin, rows, out):
+    """The harness and Winamp gates of one skin, from its lines of modern_harness' results.tsv (a worker: per_skin)."""
+    m, res, out = WORKER_M, SkinItems(), Path(out)
+    seen = {skin: set()}
+    clear_sheets(skin, ('golden', 'winamp'))
+    for f in rows:
         skin, key, wa, ours, frame_only, share = f[0], f[1], f[2], f[3], f[4] == '1', float(f[5])
-        if skin not in seen:
-            continue
         if key == '#error':
             res.add(skin, 'winamp', '-', 'fail', 'not compared (no capture, skin not found or load failed): see ' + str(out / 'report.txt'))
             continue
@@ -587,18 +639,16 @@ def harness_checks(res, m, skins, batch=True):
                 extra['sheet'] = diff_sheet(skin, 'winamp', key, b, a, 'Winamp', rects, pts, counted)
         score(res, skin, 'winamp', key, px, m.get(skin, 'winamp.' + key), winamp=str(winamp_png), image=str(ours_png),
               compare=str(out / skin / ours_png.name), frame_only=frame_only, **extra)
-    for skin in skins:
-        for key in m.keys(skin, 'winamp.'):
-            if key not in seen[skin] and not any(i['skin'] == skin and i['key'] == '-' for i in res.items):
-                res.add(skin, 'winamp', key, 'fail', 'window no longer compared (accepted value but no result)')
-        gdir = GOLDENS / skin
-        if gdir.exists():
-            have = {Path(i['image']).name for i in res.items if i['skin'] == skin and i['gate'] == 'golden'}
-            for g in gdir.glob('*.png'):
-                if g.name not in have:
-                    res.add(skin, 'golden', g.stem, 'fail', 'golden image has no render any more')
-    if batch:
-        batch_checks(res, m, skins)
+    for key in m.keys(skin, 'winamp.'):
+        if key not in seen[skin] and not any(i['skin'] == skin and i['key'] == '-' for i in res.items):
+            res.add(skin, 'winamp', key, 'fail', 'window no longer compared (accepted value but no result)')
+    gdir = GOLDENS / skin
+    if gdir.exists():
+        have = {Path(i['image']).name for i in res.items if i['skin'] == skin and i['gate'] == 'golden'}
+        for g in gdir.glob('*.png'):
+            if g.name not in have:
+                res.add(skin, 'golden', g.stem, 'fail', 'golden image has no render any more')
+    return res.items
 
 
 def batch_block(report_text, skin_file):
@@ -1153,75 +1203,83 @@ def no_focus(m, skin, out):
     return p.exists() and '#foreground\tfailed' in p.read_text(encoding='utf-8', errors='replace')
 
 
-def fb2k_checks(res, m, skins, arch):
+def fb2k_checks(res, m, skins, arch, reuse=False):
     out = RUNS / f'fb2k-{arch}'
-    t0 = time.time()
-    fb2k_capture(m, skins, arch, out)
-    print(f'fb2k {arch}: captured in {time.time() - t0:.1f} s', file=sys.stderr)
-    retry = [s for s in skins if no_focus(m, s, out)]
-    if retry:  # another program kept the focus: once more for those
-        fb2k_capture(m, retry, arch, out, clear=False)
-    gate = f'fb2k:{arch}'
-    for skin in skins:
-        stem = Path(m.get(skin, 'file')).stem
-        ours = all_windows(out / stem, skin)
-        wa = {k: png for k, cls, title, png, state in all_windows(CAPTURES / skin, skin)}
-        if not ours:
-            res.add(skin, gate, '-', 'fail', 'no windows captured in foobar2000', arch=arch)
-            continue
-        focus = no_focus(m, skin, out)
-        if focus:
-            res.add(skin, gate, '-', 'info', 'another program kept the focus (twice): title bars may be drawn inactive; '
-                    'golden differences of this skin are reported as info', arch=arch)
-        first = len(res.items)
-        seen = set()
-        clear_sheets(skin, (gate + ':golden', gate + ':winamp'))
-        idle = {k: p for k, cls, title, p, state in ours if not k.startswith('tracks:')}
-        gdir = FB2K_GOLDENS / arch / skin
+    if not reuse:  # reuse: the captures of the last run compared again
+        t0 = time.time()
+        fb2k_capture(m, skins, arch, out)
+        print(f'fb2k {arch}: captured in {time.time() - t0:.1f} s', file=sys.stderr)
+        retry = [s for s in skins if no_focus(m, s, out)]
+        if retry:  # another program kept the focus: once more for those
+            fb2k_capture(m, retry, arch, out, clear=False)
+    per_skin(res, fb2k_skin, [(s, arch, str(out)) for s in skins])
 
-        def as_idle(key, png, ref, ref_idle, rects):
-            """A tracks-state window that looks just as it does idle, and so does its reference: the idle
-            window's sheet shows it already (e.g. a Thinger, which shows nothing of the track)."""
-            base = key[len('tracks:'):]
-            return key.startswith('tracks:') and same_picture(png, idle.get(base), rects) and same_picture(ref, ref_idle, rects)
-        for key, cls, title, png, state in ours:
-            if state == 'other' and cls == 'tooltips_class32':
-                continue  # the real mouse happened to rest on a window: not part of the test
-            if state == 'other':
-                res.add(skin, gate, key, 'fail', f'unexpected window {cls} "{title}" (an error message?)', arch=arch)
-                continue
-            if not png:
-                res.add(skin, gate, key, 'fail', f'capture {state}', arch=arch)
-                continue
-            seen.add(key)
-            rects = fb2k_masks(m, skin, key)
-            tol = int(m.get(skin, 'tolerance.fb2k.' + key, 0))
-            golden = gdir / (fname(key) + '.png')
-            golden_check(res, skin, gate + ':golden', key, png, golden, rects, tol,
-                         sheet=not as_idle(key, png, golden, gdir / (fname(key[len('tracks:'):]) + '.png'), rects), arch=arch)
-            if m.kind(skin) == 'modern' and is_playlist(key, title) and wa.get(key):
-                # modern playlists: their default masks (command bar, scrollbar, the list's left edge, track lines with
-                # tracks) and mask.winamp.<window> (Winamp's own drawing we don't copy, as in the harness gate)
-                rects = rects + m.masks(skin, 'winamp', key) + playlist_masks(
-                    png, *(((idle.get(key[7:]), wa.get(key[7:])), wa[key]) if key.startswith('tracks:') else ()))
-            if key in wa and wa[key]:
-                rects = rects + winamp_only_masks(skin, key, wa[key])  # web pages (Winamp's IE, our link), Thinger icons
-                a, b = pngimg.load(wa[key]), winamp_view(skin, key, pngimg.load(png))
-                pts, counted = pngimg.diff_points(a, b, rects)
-                n = len(pts)
-                dup = n and as_idle(key, png, wa[key], wa.get(key[len('tracks:'):]), rects)
-                sheet = {'sheet': diff_sheet(skin, gate + ':winamp', key, b, a, 'Winamp', rects, pts, counted)} if n and not dup else {}
-                score(res, skin, gate + ':winamp', key, n, m.get(skin, 'fb2k.' + key), tol=tol, arch=arch, winamp=str(wa[key]), image=str(png), **sheet)
-            elif key != 'prefs-about':  # an about page without skin.about.group: Winamp shows none to capture
-                res.add(skin, gate + ':winamp', key, 'info', 'no such window in the Winamp capture', arch=arch, image=str(png))
-        if focus:  # inconclusive, not a regression
-            for i in res.items[first:]:
-                if i['state'] == 'fail' and i['gate'].endswith(':golden'):
-                    i['state'], i['msg'] = 'info', 'inconclusive (no focus): ' + i['msg']
-        for key in wa:  # Winamp shows it, foobar2000 doesn't: 100% different until fixed or accepted
-            if key not in seen and key.split(':')[-1] not in WINAMP_OWN:
-                score(res, skin, gate + ':winamp', key, png_area(wa[key]), m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
-                      **missing_sheet(skin, gate + ':winamp', key, wa[key]))
+
+def fb2k_skin(skin, arch, out):
+    """The foobar2000 gates of one skin, from its captures in out (a worker: per_skin)."""
+    m, res, out = WORKER_M, SkinItems(), Path(out)
+    gate = f'fb2k:{arch}'
+    stem = Path(m.get(skin, 'file')).stem
+    ours = all_windows(out / stem, skin)
+    wa = {k: png for k, cls, title, png, state in all_windows(CAPTURES / skin, skin)}
+    if not ours:
+        res.add(skin, gate, '-', 'fail', 'no windows captured in foobar2000', arch=arch)
+        return res.items
+    focus = no_focus(m, skin, out)
+    if focus:
+        res.add(skin, gate, '-', 'info', 'another program kept the focus (twice): title bars may be drawn inactive; '
+                'golden differences of this skin are reported as info', arch=arch)
+    first = len(res.items)
+    seen = set()
+    clear_sheets(skin, (gate + ':golden', gate + ':winamp'))
+    idle = {k: p for k, cls, title, p, state in ours if not k.startswith('tracks:')}
+    gdir = FB2K_GOLDENS / arch / skin
+
+    def as_idle(key, png, ref, ref_idle, rects):
+        """A tracks-state window that looks just as it does idle, and so does its reference: the idle
+        window's sheet shows it already (e.g. a Thinger, which shows nothing of the track)."""
+        base = key[len('tracks:'):]
+        return key.startswith('tracks:') and same_picture(png, idle.get(base), rects) and same_picture(ref, ref_idle, rects)
+    for key, cls, title, png, state in ours:
+        if state == 'other' and cls == 'tooltips_class32':
+            continue  # the real mouse happened to rest on a window: not part of the test
+        if state == 'other':
+            res.add(skin, gate, key, 'fail', f'unexpected window {cls} "{title}" (an error message?)', arch=arch)
+            continue
+        if not png:
+            res.add(skin, gate, key, 'fail', f'capture {state}', arch=arch)
+            continue
+        seen.add(key)
+        rects = fb2k_masks(m, skin, key)
+        tol = int(m.get(skin, 'tolerance.fb2k.' + key, 0))
+        golden = gdir / (fname(key) + '.png')
+        golden_check(res, skin, gate + ':golden', key, png, golden, rects, tol,
+                     sheet=not as_idle(key, png, golden, gdir / (fname(key[len('tracks:'):]) + '.png'), rects), arch=arch)
+        if m.kind(skin) == 'modern' and is_playlist(key, title) and wa.get(key):
+            # modern playlists: their default masks (command bar, scrollbar, the list's left edge, track lines with
+            # tracks) and mask.winamp.<window> (Winamp's own drawing we don't copy, as in the harness gate)
+            rects = rects + m.masks(skin, 'winamp', key) + playlist_masks(
+                png, *(((idle.get(key[7:]), wa.get(key[7:])), wa[key]) if key.startswith('tracks:') else ()))
+        if key in wa and wa[key]:
+            rects = rects + winamp_only_masks(skin, key, wa[key])  # web pages (Winamp's IE, our link), Thinger icons
+            a, b = pngimg.load(wa[key]), winamp_view(skin, key, pngimg.load(png))
+            pts, counted = pngimg.diff_points(a, b, rects)
+            n = len(pts)
+            dup = n and as_idle(key, png, wa[key], wa.get(key[len('tracks:'):]), rects)
+            sheet = {'sheet': diff_sheet(skin, gate + ':winamp', key, b, a, 'Winamp', rects, pts, counted)} if n and not dup else {}
+            score(res, skin, gate + ':winamp', key, n, m.get(skin, 'fb2k.' + key), tol=tol, arch=arch, winamp=str(wa[key]), image=str(png), **sheet)
+        elif key != 'prefs-about':  # an about page without skin.about.group: Winamp shows none to capture
+            res.add(skin, gate + ':winamp', key, 'info', 'no such window in the Winamp capture', arch=arch, image=str(png))
+    if focus:  # inconclusive, not a regression
+        for i in res.items[first:]:
+            if i['state'] == 'fail' and i['gate'].endswith(':golden'):
+                i['state'], i['msg'] = 'info', 'inconclusive (no focus): ' + i['msg']
+    for key in wa:  # Winamp shows it, foobar2000 doesn't: 100% different until fixed or accepted
+        if key not in seen and key.split(':')[-1] not in WINAMP_OWN:
+            score(res, skin, gate + ':winamp', key, png_area(wa[key]), m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
+                  **missing_sheet(skin, gate + ':winamp', key, wa[key]))
+
+    return res.items
 
 
 # --- commands ------------------------------------------------------------------------------------------
@@ -1257,9 +1315,9 @@ def cmd_check(args, fb2k_only=False):
     skins = select(m, args.skins, getattr(args, 'kind', None))
     res = Results(m)
     if not fb2k_only:
-        harness_checks(res, m, [s for s in skins if m.kind(s) == 'modern'], batch=not args.no_batch)
+        harness_checks(res, m, [s for s in skins if m.kind(s) == 'modern'], batch=not args.no_batch, reuse=getattr(args, 'reuse', False))
     for arch in archs_of(args.fb2k) if args.fb2k else []:
-        fb2k_checks(res, m, skins, arch)
+        fb2k_checks(res, m, skins, arch, reuse=getattr(args, 'reuse', False))
     res.save()
     return res.report(args.verbose, started)
 
@@ -1754,6 +1812,7 @@ def main():
     p.add_argument('--fb2k', choices=['x64', 'x86', 'both'])
     p.add_argument('--kind', choices=['classic', 'modern'], help='only classic or only modern skins (e.g. after changes to src/classic or src/modern only)')
     p.add_argument('--no-batch', action='store_true')
+    p.add_argument('--reuse', action='store_true', help="compare the last run's renders and captures again: no harness render, no foobar2000 capture")
     p.add_argument('-v', '--verbose', action='store_true')
     p = sub.add_parser('fb2k', help='foobar2000 checks only')
     p.add_argument('--kind', choices=['classic', 'modern'], help='only classic or only modern skins (e.g. after changes to src/classic or src/modern only)')
