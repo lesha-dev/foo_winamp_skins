@@ -59,6 +59,17 @@ public:
     int length_ms() override { return idle ? -1 : len_ms; }
     std::wstring title_text = L"1. Artist - Song Title (harness)";
     std::wstring title() override { return idle ? L"" : title_text; }
+    // the playing track's tags (getPlayItemMetaDataString): none unless a state sets them
+    std::wstring tag_artist, tag_album, tag_title;
+    std::wstring metadata(const std::wstring& field) override {
+        if (idle) return {};
+        std::wstring f = field;
+        for (auto& ch : f) ch = towlower(ch);
+        if (f == L"artist") return tag_artist;
+        if (f == L"album") return tag_album;
+        if (f == L"title") return tag_title;
+        return {};
+    }
     std::wstring song_info() override { return idle ? L"" : L"320kbps stereo 44.1kHz"; }
     // the test tracks (skintest): the first (0:20) selected of four, 1:26 in all
     std::wstring playlist_info() override { return idle ? L"0:00/0:00" : L"0:20/1:26"; }
@@ -997,11 +1008,14 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             // ms<TAB>t=<TAB>from=ms0"): a fresh start held at from= (the start's settle time), the visualizer turned off
             // (the plan's "#vis_off" clicks, else its setting), the third test track played and paused at 0:05 with no
             // time between (the tools do it while the time is held), then on to ms; each window as "tracks:<id>".
-            int t_ms = -1, t_from = -1, t_at = -1;
+            // The paused VU level the skin's scripts read there ("#vu<TAB>left<TAB>right", gen_skintest); without it
+            // Winamp's after the seek while paused: its idle SA level, 96 (see VuMeter in modern_ui.cpp).
+            int t_ms = -1, t_from = -1, t_at = -1, t_vu = 96;
             {
                 std::ifstream tin(cap_dir + L"\\tracks.txt");
                 for (std::string line; std::getline(tin, line);) {
                     if (!line.empty() && line.back() == '\r') line.pop_back();
+                    if (line.rfind("#vu\t", 0) == 0) t_vu = atoi(line.c_str() + 4);
                     if (line.rfind("#virtual_time\t", 0) != 0) continue;
                     t_ms = atoi(line.c_str() + 14);
                     for (const std::string& x : split(line, '\t')) {
@@ -1054,12 +1068,14 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 th.pos_ms = 0;
                 th.len_ms = 22000;
                 th.title_text = L"Visualizer test - Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";
+                th.tag_artist = th.tag_album = L"Visualizer test";
+                th.tag_title = L"Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";
                 th.vu = 150;
                 te.on_title_changed();
                 te.on_play_status_changed();
                 th.status = -1;
                 th.pos_ms = 5000;
-                th.vu = 80;
+                th.vu = t_vu;
                 te.on_play_status_changed();
                 run_for(te, (t_ms - t_from) / 1000.0, true);
                 for (const auto& [c, m] : tpairs) {

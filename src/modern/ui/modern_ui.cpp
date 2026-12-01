@@ -27,7 +27,6 @@
 #include <cmath>
 #include <map>
 #include <memory>
-#include <thread>
 
 namespace wsz::modern_ui {
 
@@ -119,8 +118,6 @@ std::wstring wide(const char* s) { return pfc::stringcvt::string_wide_from_utf8(
 // a loudness-following peak, squared and smoothed (fast attack, slow release), 0..255.
 class VuMeter {
 public:
-    VuMeter() : m_self(std::make_shared<VuMeter*>(this)) {}
-    ~VuMeter() { *m_self = nullptr; }
     // Winamp computes the level as it decodes, whether a skin reads it or not (classic_vis.cpp calcVuData), so a
     // skin that starts reading while paused gets what was last played: updated every UI tick.
     int get(bool right) const { return m_ok ? m_out[right ? 1 : 0] : 0; }
@@ -135,12 +132,17 @@ public:
         }
         auto pc = playback_control::get();
         // paused: the level stays (vu.cpp vu_get: the data at the output time, which doesn't move); foobar2000's
-        // stream has no time then. Moved while paused (foobar2000 reports no seek then): Winamp's decoder goes on
-        // filling its buffer from the new place, so vu_get finds the first block there: decoded here.
+        // stream has no time then. Moved while paused (foobar2000 reports no seek then): Winamp's output takes no
+        // data while paused, so nothing is decoded at the new place and vu_get finds no block within 200 ms of it;
+        // gen_ff then reads the SA data (wa2core.cpp core_getLeftVuMeter), which has none there either and gives
+        // its idle pattern (SA.cpp sa_get: 7 * sin, whose peak truncates to 6): 6 * 16 on both channels.
         if (pc->is_paused()) {
             const double pos = pc->playback_get_position();
             // (from the last place seen playing: the seek can come before the first paused tick)
-            if (m_at >= 0 && std::abs(pos - m_at) > 0.25) decode_at(pos);
+            if (m_at >= 0 && std::abs(pos - m_at) > 0.2) {
+                m_out[0] = m_out[1] = kIdleSaLevel;
+                m_ok = true;
+            }
             m_at = pos;
             return;
         }
@@ -177,43 +179,7 @@ private:
         }
     }
 
-    // The first 576 samples of the playing track at pos, decoded in a worker, then fed in the main thread
-    // (the latest request only).
-    void decode_at(double pos) {
-        metadb_handle_ptr track;
-        if (!playback_control::get()->get_now_playing(track)) return;
-        const unsigned gen = ++m_gen;
-        std::weak_ptr<VuMeter*> self = m_self;
-        std::thread([track, pos, gen, self] {
-            try {
-                abort_callback_dummy abort;
-                input_decoder::ptr dec;
-                input_entry::g_open_for_decoding(dec, nullptr, track->get_path(), abort);
-                dec->initialize(track->get_subsong_index(), input_flag_simpledecode, abort);
-                dec->seek(pos, abort);
-                audio_chunk_impl chunk;
-                std::vector<audio_sample> buf;
-                unsigned ch = 0;
-                while (buf.size() < size_t(576) * std::max(1u, ch) && dec->run(chunk, abort)) {
-                    if (!ch) ch = std::max(1u, chunk.get_channels());
-                    if (chunk.get_channels() != ch) break;
-                    buf.insert(buf.end(), chunk.get_data(), chunk.get_data() + chunk.get_sample_count() * ch);
-                }
-                if (!ch || buf.empty()) return;
-                fb2k::inMainThread([self, gen, ch, buf = std::move(buf)] {
-                    auto p = self.lock();
-                    VuMeter* m = p ? *p : nullptr;
-                    if (!m || gen != m->m_gen || !playback_control::get()->is_paused()) return;
-                    m->feed(buf.data(), std::min<size_t>(buf.size() / ch, 576), ch);
-                    m->m_ok = true;
-                });
-            } catch (...) {
-            }
-        }).detach();
-    }
-
-    std::shared_ptr<VuMeter*> m_self;
-    unsigned m_gen = 0;
+    static constexpr int kIdleSaLevel = 96;
     double m_at = -1; // the playback position at the last update
     visualisation_stream_v2::ptr m_stream;
     audio_chunk_impl m_chunk;

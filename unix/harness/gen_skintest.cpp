@@ -322,7 +322,37 @@ void drive() {
     }
 }
 
+// The VU levels a skin reads now (gen_ff wa2core.cpp core_getLeft/RightVuMeter: Winamp's export_vu_get, else the
+// peak of the SA data's oscilloscope half x16): left | right << 8, | 1 << 16 when they came from the SA data.
+LRESULT vu_levels() {
+    using VuGet = int(__cdecl*)(int);
+    using SaGet = char*(__cdecl*)(char*);
+    using SaGetOld = char*(__cdecl*)();
+    HWND wa = g_plugin.hwnd_parent;
+    auto vu = reinterpret_cast<VuGet>(SendMessageW(wa, WM_USER, 0, 801));     // IPC_GETVUDATAFUNC
+    if (reinterpret_cast<intptr_t>(vu) == -1) vu = nullptr;
+    auto sa = reinterpret_cast<SaGet>(SendMessageW(wa, WM_USER, 2, 800));     // IPC_GETSADATAFUNC: export_sa_get
+    auto sa_old = reinterpret_cast<SaGetOld>(SendMessageW(wa, WM_USER, 0, 800)); // export_sa_get_deprecated
+    bool from_sa = false;
+    auto sa_level = [&]() -> int {
+        from_sa = true;
+        char data[75 * 2 + 8] = {};
+        const char* p = sa ? sa(data) : sa_old ? sa_old() : nullptr;
+        if (!p) return 0;
+        int m = 0;
+        for (int i = 75; i < 150; i++) m = (std::max)(std::abs(m), int(p[i]));
+        return (std::min)(255, m * 16);
+    };
+    int l = vu ? vu(0) : -1;
+    if (l == -1) l = sa_level();
+    int r = vu ? vu(1) : -1;
+    if (r == -1 && vu) r = vu(0);
+    if (r == -1) r = sa_level();
+    return LRESULT(l & 0xff) | LRESULT(r & 0xff) << 8 | LRESULT(from_sa ? 1 : 0) << 16;
+}
+
 LRESULT clock_command(WPARAM cmd, LPARAM ms) {
+    if (cmd == 5) return vu_levels();
     if (!g_clock) return -1;
     if (cmd == 4) return virtual_time_of_day();
     if (cmd == 1 || cmd == 2) { // started by drive

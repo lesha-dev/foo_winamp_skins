@@ -772,11 +772,15 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     const int settle_tracks = st != g_settle_tracks.end() ? st->second : wait_ms;
     int t_tracks = -1;
     std::string tod_tracks;
+    // the VU levels the skin's scripts read (gen_skintest): as the state is set up, and at the captures
+    const long long vu_from = clock_command(5);
+    long long vu_at = -1;
     if (t_start >= 0) {
         // as long as the tracks settle wait and the margin after the start's (more than the SeekBar's 500 ms poll)
         if (advance_clock(skin_src, t_start + settle_tracks + kRealTimeMargin)) {
             t_tracks = t_start + settle_tracks + kRealTimeMargin;
             tod_tracks = clock_time_of_day();
+            vu_at = clock_command(5);
         }
     } else if (!classic) {
         Sleep(static_cast<DWORD>(settle_tracks + 500));
@@ -802,6 +806,10 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     log << wa_line;
     // these windows: at that virtual time, reached at that time of day; the state set up at from= (the start's)
     if (t_tracks >= 0) log << "#virtual_time\t" << t_tracks << "\tt=" << tod_tracks << "\tfrom=" << t_start << "\r\n";
+    // "#vu": left, right (sa: from the SA data, as gen_ff falls back to it), and as the state was set up
+    if (vu_at >= 0)
+        log << "#vu\t" << (vu_at & 0xff) << '\t' << (vu_at >> 8 & 0xff) << "\tsa=" << (vu_at >> 16 & 1) << "\tfrom=" << (vu_from & 0xff) << ','
+            << (vu_from >> 8 & 0xff) << "\r\n";
     int n = 0;
     std::vector<std::pair<std::wstring, std::vector<BYTE>>> seen; // unseen_window
     for (const auto& f : wins) {
