@@ -315,23 +315,19 @@ const XmlNode& Engine::generic_container(bool status) {
 
 Container* Engine::open_component(const std::string& id, const std::wstring& name, bool status) {
     if (Container* c = find_container(id)) return c;
-    auto holds_all = [](const XmlNode& n) {
-        return to_lower(n.get("hold")).find("@all@") != std::string::npos ||
-               to_lower(n.get("component")).find("@all@") != std::string::npos;
-    };
-    // Like Winamp: the skin's last generic container, unless one is "resizable_status" (or, without a
-    // status bar, "resizable_nostatus").
+    // As SkinParser::loadContainerForWindowHolder with gen_ff's WASABI_DEFAULT_STDCONTAINER: the last container
+    // with that id - the skin's "resizable_status" (or, without a status bar, "resizable_nostatus"), else Winamp's
+    // own (freeform/xml/wasabi/xml/components.xml, always loaded: generic_container). A skin's other generic
+    // (hold="@all@") containers come after that id, so they're never used here (Anexa's "Component", minimum
+    // 303x232: Winamp's 320x200 instead).
     const char* preferred = status ? "resizable_status" : "resizable_nostatus";
     const XmlNode* tmpl = nullptr;
     const auto& all = m_skin->containers();
-    for (auto it = all.rbegin(); it != all.rend(); ++it) {
-        if (!holds_all(**it)) continue;
-        if (!tmpl) tmpl = *it;
-        if (iequals((*it)->get("id"), preferred)) {
+    for (auto it = all.rbegin(); it != all.rend(); ++it)
+        if (iequals((*it)->get("id"), preferred)) { // GuiTree::getContainerById: by id alone
             tmpl = *it;
             break;
         }
-    }
     if (!tmpl) tmpl = &generic_container(status);
     Ref<Container> c = build_container(*tmpl);
     if (!status) { // a skin template with a status bar anyway: hide it (not a frame's system-buttons one)
