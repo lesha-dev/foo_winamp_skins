@@ -74,6 +74,10 @@ public:
     int time_of_day_ms() const;
     int unix_time() const;
     int tick_count() const;
+    // Maki's System.random: Winamp's is the C runtime's rand() (seeded with the time at Wasabi's start); this is the
+    // same generator (214013 / 2531011, 15 bits), seeded with the time, or 1 on a test clock (the simulated one, or
+    // use_virtual_time), where the test Winamp's gen_skintest seeds gen_ff's rand with 1 too.
+    int random();
     // Tests in the real UI: the time of day starts at time_of_day_ms now and runs on (2026-01-01 as the date); on
     // the virtual time (use_virtual_time) with it, standing still where it does, as a skin's clock does in the
     // test Winamp (it redraws on a timer, and the timers stand still there).
@@ -246,6 +250,7 @@ private:
     bool m_virt = false; // use_virtual_time: now() = m_virt_from + the real time since m_virt_real_at, up to m_virt_to
     double m_virt_from = 0, m_virt_real_at = 0, m_virt_to = 0;
     DWORD m_virt_tick0 = 0; // GetTickCount when it started: getTickCount's base
+    unsigned m_rand = unsigned(GetTickCount()); // random()'s state
     double real_now() const; // seconds since start, real
     double wall_now() const { return m_virt ? now() : real_now(); } // what set_wall_clock's time runs on
     std::unique_ptr<SkinData> m_skin;

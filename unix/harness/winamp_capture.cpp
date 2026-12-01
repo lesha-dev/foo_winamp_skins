@@ -1045,6 +1045,9 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     log << wa_line;
     // these windows: at that virtual time, reached at that time of day (foobar2000's test clock is set to it)
     if (g_clock_held >= 0) log << "#virtual_time\t" << g_clock_held << "\tt=" << g_clock_tod << "\r\n";
+    // how often gen_ff's rand was called by then (Maki's random, Wasabi's window placement, after gen_skintest loaded):
+    // a skin that calls it may pick something at random
+    if (const long long rc = clock_command(6); rc > 0) log << "#rand\t" << rc << "\r\n";
     int n = 0;
     std::vector<std::pair<std::wstring, std::vector<BYTE>>> seen; // unseen_window
     for (const auto& f : wins) {

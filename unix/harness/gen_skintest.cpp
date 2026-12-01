@@ -162,6 +162,21 @@ __int64 __cdecl hook_time64(__int64* p) {
     if (p) *p = t;
     return t;
 }
+// gen_ff's rand (Maki's System.random, Wasabi's random32: window placement) on a generator of its own, the C
+// runtime's (214013 / 2531011, 15 bits) seeded with 1, whatever srand is given (Wasabi seeds it with the time):
+// a skin that picks something at random (New_York_Minute_Winamp5_Skin's start layout) picks the same in every run,
+// as foobar2000's engine does on its test clock (Engine::random).
+// It runs only once this plug-in has loaded: Winamp loads gen_ff first (Winamp/gen.cpp preload), and a script's
+// random at onScriptLoaded is called before (a skin that picks its look at load gets a copy per variant in the
+// tests, its rand.maki patched: New_York_Minute_Winamp5_Skin_rand0/_rand1).
+unsigned g_rand = 1;
+LONG g_rand_calls = 0; // command 6 returns it
+int __cdecl hook_rand() {
+    ++g_rand_calls;
+    g_rand = g_rand * 214013u + 2531011u;
+    return int(g_rand >> 16 & 0x7fff);
+}
+void __cdecl hook_srand(unsigned) {}
 // The local time of day on it, ms since midnight.
 LRESULT virtual_time_of_day() {
     ULARGE_INTEGER u;
@@ -231,6 +246,8 @@ void patch_wasabi() {
         if (lstrcmpiW(name, L"gen_ff.dll") == 0) {
             patch_import(m, "_time64", reinterpret_cast<void*>(hook_time64));
             patch_import(m, "GetSystemTimeAsFileTime", reinterpret_cast<void*>(hook_system_time_ft));
+            patch_import(m, "rand", reinterpret_cast<void*>(hook_rand));
+            patch_import(m, "srand", reinterpret_cast<void*>(hook_srand));
         }
         if (lstrcmpiW(name, L"timer.w5s") == 0) {
             patch_import(m, "SetTimer", reinterpret_cast<void*>(hook_set_timer));
@@ -371,6 +388,7 @@ LRESULT clock_command(WPARAM cmd, LPARAM ms) {
     if (cmd == 5) return vu_levels();
     if (!g_clock) return -1;
     if (cmd == 4) return virtual_time_of_day();
+    if (cmd == 6) return LRESULT(g_rand_calls);
     if (cmd == 1 || cmd == 2) { // started by drive
         g_target = cmd == 2 ? ~0u : DWORD(ms);
         g_advancing = false;

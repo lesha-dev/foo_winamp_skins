@@ -38,7 +38,12 @@ Engine::~Engine() { stop(); }
 
 void Engine::use_simulated_clock() {
     m_sim_now = 0;
-    srand(1);
+    m_rand = 1;
+}
+
+int Engine::random() {
+    m_rand = m_rand * 214013u + 2531011u;
+    return int(m_rand >> 16 & 0x7fff);
 }
 
 int Engine::time_of_day_ms() const {
@@ -68,6 +73,7 @@ void Engine::use_virtual_time() {
     m_virt_from = m_virt_to = 0;
     m_virt_real_at = real_now();
     m_virt_tick0 = GetTickCount();
+    m_rand = 1; // as the test Winamp's (gen_skintest): Maki's random the same in both
 }
 
 void Engine::advance_virtual_time(double to_seconds) {

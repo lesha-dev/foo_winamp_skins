@@ -153,7 +153,7 @@ void register_system() {
         return str(p == std::wstring::npos ? L"" : s.substr(p + 1));
     });
     // Math
-    register_method(cls::System, "random", FN { UNUSED; const int m = A(0).to_int(); return num(m > 0 ? rand() % m : 0); });
+    register_method(cls::System, "random", FN { UNUSED; const int m = A(0).to_int(); return num(m > 0 ? e.random() % m : 0); });
     register_method(cls::System, "integer", FN { UNUSED; return num(int(A(0).to_double())); });
     register_method(cls::System, "frac", FN { UNUSED; double ip; return Value::of_double(modf(A(0).to_double(), &ip)); });
     register_method(cls::System, "sin", FN { UNUSED; return Value::of_double(std::sin(A(0).to_double())); });
