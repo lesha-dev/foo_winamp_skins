@@ -821,12 +821,11 @@ def animated_masks(skin, kind='#animated'):
             switched.add((f[1], f[3]))
         if f[0] == '#container' and len(f) >= 5 and f[4]:  # the layout the window starts in
             starts[f[2]] = f[4]
-        # with the animations, the song texts' tickers ("#ticker"): masked in every state for now, on the virtual
-        # clock too (their scrolling isn't on Wasabi's timers yet)
-        if (f[0] == kind or (kind == '#animated' and f[0] == '#ticker')) and len(f) >= 5:
+        # the song texts' tickers ("#ticker" lines) aren't masked: they don't scroll in tests (gen_skintest turns
+        # Winamp's off, foobar2000 and the harness have /winamp_skin_tickers:off)
+        if f[0] == kind and len(f) >= 5:
             # "#browser"/"#bucket" lines add the layout's size: the rect is sized for it (see winamp_only_masks)
-            anim.append((f[2], f[3], tuple(int(v) for v in f[4].split(',')) + (tuple(int(v) for v in f[5].split(',')) if len(f) > 5 else ()),
-                         f[0] == '#ticker'))
+            anim.append((f[2], f[3], tuple(int(v) for v in f[4].split(',')) + (tuple(int(v) for v in f[5].split(',')) if len(f) > 5 else ())))
     # a start captured on the virtual clock (winamp_capture --clock: "#virtual_time" in its windows.txt; foobar2000's
     # likewise): every animation at the frame of that moment in both programs, so the start windows aren't masked;
     # the tracks state likewise when its capture was ("#virtual_time" in tracks.txt); modes run on real time
@@ -835,13 +834,13 @@ def animated_masks(skin, kind='#animated'):
         return kind == '#animated' and p.exists() and '#virtual_time\t' in p.read_text(encoding='utf-8', errors='replace')
     held, held_tracks = on_clock('windows.txt'), on_clock('tracks.txt')
     out = KeyMasks()
-    for cid, layout, rect, ticker in anim:
+    for cid, layout, rect in anim:
         # a layout the clicks switch to is only in its mode capture: its rects don't belong on the window as it starts
-        # (Battlefield_Vietnam's shade ticker fell in the transparent top of its normal layout)
+        # (Battlefield_Vietnam's shade ticker, when tickers were masked, fell in the transparent top of its normal layout)
         if (layout == starts[cid]) if cid in starts else (cid, layout) not in switched:
-            if ticker or not held:
+            if not held:
                 out.add(cid, rect)
-            if ticker or not held_tracks:
+            if not held_tracks:
                 out.add('tracks:' + cid, rect)
         out.add(f'{cid}:{layout}', rect)
     return out

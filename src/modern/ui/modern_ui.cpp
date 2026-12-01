@@ -3265,6 +3265,10 @@ void set_test_time(int ms) {
     if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->advance_virtual_time(ms >= 0 ? ms / 1000.0 : -1);
 }
 
+void set_test_tickers_off() {
+    g_test_tickers_off = true;
+}
+
 void set_test_vis_off() {
     if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->cfg_set(cfg_sa_mode, 0);
 }

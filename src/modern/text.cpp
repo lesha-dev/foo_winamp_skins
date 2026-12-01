@@ -9,6 +9,8 @@
 
 namespace wsz::modern {
 
+bool g_test_tickers_off = false;
+
 namespace {
 
 // Family name from a TrueType/OpenType 'name' table (nameID 1).
@@ -283,6 +285,9 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         // (x2 - n * adv + hs / 2), centred it's halfway to that (x + (hs / 2 + w - n * adv) / 2)
         const int pad = def->hspacing / 2;
         if (centred) x = r.left + (pad + rw - tw) / 2 + st.offset_x;
+        // centred and wider than the box: in its buffer, the text's width + 2 (over_pen 1), the half spacing is
+        // halved with the rest: x + (hs / 2 + 2) / 2 (Echerry's hspacing -5: +0, not 1 - 2)
+        else if (over_pen == 1) x += (pad + 2) / 2 - over_pen;
         else x += pad;
         if (st.wrap && adv > 0) {
             // Word wrap from the top, as Winamp's bitmap fonts do: whole words per line, a word longer
@@ -517,7 +522,7 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     }
     else if (n == "italic") italic = parse_bool(v);
     else if (n == "antialias") antialias = parse_bool(v, true);
-    else if (n == "ticker") ticker = parse_bool(v);
+    else if (n == "ticker") ticker = parse_bool(v) && !g_test_tickers_off;
     else if (n == "tickerstep") ticker_step = parse_int(v, 1);
     else if (n == "wrap") wrap = parse_bool(v);
     else if (n == "offsetx") offset_x = parse_int(v);

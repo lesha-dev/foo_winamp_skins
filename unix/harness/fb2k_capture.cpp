@@ -305,7 +305,8 @@ bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, in
         clock_arg = arg;
     }
     if (virt) clock_arg += L" /winamp_skin_time:" + std::to_wstring(virt_ms);
-    std::wstring cmd = L"\"" + exe.wstring() + L"\"" + clock_arg + L" \"/winamp_skin:" + skin.wstring() + L"\"" + extra;
+    // tickers off, as the test Winamp's gen_skintest has them (captures show the texts unscrolled)
+    std::wstring cmd = L"\"" + exe.wstring() + L"\"" + clock_arg + L" /winamp_skin_tickers:off \"/winamp_skin:" + skin.wstring() + L"\"" + extra;
     park_cursor();
     STARTUPINFOW si{};
     si.cb = sizeof(si);

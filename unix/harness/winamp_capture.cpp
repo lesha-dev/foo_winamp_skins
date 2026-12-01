@@ -374,6 +374,17 @@ static long long clock_command(int cmd, int ms = 0) {
     return h ? static_cast<long long>(static_cast<LONG_PTR>(SendMessageW(h, WM_APP + 2, static_cast<WPARAM>(cmd), ms))) : -1;
 }
 
+// gen_skintest: every Text's ticker off (and its text back at the start), so no capture catches a ticker part way;
+// foobar2000 and the harness don't scroll them either (/winamp_skin_tickers:off). Sent as the skin shows (nothing
+// has scrolled yet on the held clock), and again before captures (a layout a click switched to, or a text that
+// changed, starts with its own ticker); then a moment to repaint. How many Text were set; -1 without the plug-in.
+static int tickers_off(bool repaint = true) {
+    HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
+    const int n = h ? static_cast<int>(SendMessageW(h, WM_APP + 3, 0, 0)) : -1;
+    if (n > 0 && repaint) Sleep(150);
+    return n;
+}
+
 // The time of day on gen_skintest's virtual clock (what Wasabi reads, so what a held skin's clock shows):
 // "HH:MM:SS.mmm"; the real one without it.
 static std::string clock_time_of_day() {
@@ -437,6 +448,7 @@ static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_s
         Sleep(50);
     }
     mark("skin window shown");
+    tickers_off(false);
     const int settle = start_wait(skin_src, wait_ms);
     g_clock_held = -1;
     if (clock) {
@@ -447,6 +459,7 @@ static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_s
     } else {
         Sleep(static_cast<DWORD>(settle));
     }
+    tickers_off();
     dismiss_prompts(pi.dwProcessId);
     mark("settled");
     return L"";
@@ -626,6 +639,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
                 settle(m.steps.empty() ? 100 : m.steps.back().settle_ms);
             }
         }
+        if (ok) tickers_off();
         if (ok) dismiss_prompts(pi.dwProcessId);
         if (HWND now = ok ? find_window(pi.dwProcessId, m.id, m.name) : nullptr) {
             bring_to_front(now);
@@ -797,6 +811,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         if (!wait_time_shown(m3, 4000, &trace)) fwprintf(stderr, L"  tracks: the time display didn't blink\n");
         printf("  tracks: time display shown %llu ms after the pause (watched from %llu:%s)\n", GetTickCount64() - t_pause, t_watch, trace.c_str());
     }
+    tickers_off();
     wins.clear();
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
     // classic skins: the main window first, while its time display is shown (a second only; activating each other

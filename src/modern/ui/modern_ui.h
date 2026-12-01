@@ -27,6 +27,8 @@ void set_test_clock(int time_of_day_ms);
 // skin loads, then advances at the real pace to ms and stands still there (as the test Winamp's gen_skintest
 // clock); ms < 0: from where it is on with real time. Given before the skin loads, it applies to that load.
 void set_test_time(int ms);
+// Tests: Text tickers off from the next skin load (g_test_tickers_off), as the test Winamp's gen_skintest has them.
+void set_test_tickers_off();
 // Tests: the visualizer off in the running skin (Wasabi's spectrum analyzer mode 0), as the tracks state is captured.
 void set_test_vis_off();
 // The modern engine runs.

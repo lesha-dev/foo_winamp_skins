@@ -804,6 +804,7 @@ std::vector<PlanStep> plan_vis_off(const std::wstring& plan, const std::wstring&
 
 int compare(const std::wstring& skins, const std::wstring& captures, const std::wstring& out, const std::vector<std::wstring>& only) {
     CreateDirectoryW(out.c_str(), nullptr);
+    g_test_tickers_off = true; // as the test Winamp (gen_skintest) and foobar2000 (/winamp_skin_tickers:off) have them
     std::vector<std::pair<double, std::string>> results; // worst window share, report block
     std::ofstream tsv(out + L"\\results.tsv", std::ios::binary | std::ios::trunc);
     auto tsv_line = [&](const std::wstring& skin, const std::string& key, const std::wstring& wa, const std::wstring& ours, bool frame_only,

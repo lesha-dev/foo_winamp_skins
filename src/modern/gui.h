@@ -490,6 +490,10 @@ protected:
     int pos_from_point(POINT p) const;
 };
 
+// Tests: tickers off (ticker="1" ignored): the test Winamp's gen_skintest turns every Text's ticker off, so captures
+// show the texts unscrolled ("/winamp_skin_tickers:off", modern_harness --compare).
+extern bool g_test_tickers_off;
+
 class Text : public GuiObject {
 public:
     using GuiObject::GuiObject;
