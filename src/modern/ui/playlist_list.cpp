@@ -176,6 +176,11 @@ void PlaylistList::changed() {
     clamp_scroll();
     update_scrollbar();
     if (m_wnd) InvalidateRect(m_wnd, nullptr, FALSE);
+    if (on_changed) on_changed();
+}
+
+bool PlaylistList::overflows() const {
+    return playlist_manager::get()->activeplaylist_get_item_count() > size_t(rows());
 }
 
 // --- painting -------------------------------------------------------------------------------------
@@ -193,7 +198,8 @@ void PlaylistList::paint() {
         SetBkColor(dc, col);
         ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &r, nullptr, 0, nullptr);
     };
-    fill(RECT{0, 0, cw, ch}, m_colors.background);
+    if (paint_backdrop) paint_backdrop(dc, cw, ch);
+    else fill(RECT{0, 0, cw, ch}, m_colors.background);
 
     auto pm = playlist_manager::get();
     const size_t count = pm->activeplaylist_get_item_count();

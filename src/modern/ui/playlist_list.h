@@ -35,6 +35,11 @@ public:
 
     // Right-click outside the selection (empty list area): the host's menu, at screen coordinates.
     std::function<void(POINT)> on_menu;
+    // Set: paints the list's background (client size) instead of its background color. gen_ff's PlaylistEditor, a
+    // Wasabi ListWnd: the skin's list background bitmap tiled over the skin under it.
+    std::function<void(HDC, int, int)> paint_backdrop;
+    std::function<void()> on_changed; // the rows changed (added, removed, another playlist)
+    bool overflows() const;           // more rows than fit
 
 private:
     class Callbacks;

@@ -28,7 +28,10 @@
 // A skin with a "#virtual_time<TAB>skin<TAB>ms" plan line (its Winamp start was captured on the virtual clock,
 // winamp_capture --clock): the start state at that virtual time, "/winamp_skin_time:<ms>" before the skin
 // (animations, timers and tickers stand at 0 while it loads, then advance to ms and stand still); after the start's
-// captures "/winamp_skin_time:real" (modes and tracks on real time, as in Winamp).
+// captures "/winamp_skin_time:real" (the about page and tracks on real time, as in Winamp). Its modes on the virtual
+// clock too, as winamp_capture --clock: each entry from a fresh start held there, every click sent while the time
+// stands still, then its settle wait (and winamp_capture's margin) on the virtual clock, so the capture comes at
+// Winamp's virtual time (and time of day: the start's clock stands still with it).
 // A running foobar2000 from <fb2k_dir> is closed first; others are left alone.
 
 #include "capture_util.h"
@@ -214,6 +217,7 @@ std::map<std::wstring, int> g_settle; // the plan's "#settle" lines: the wait af
 // The plan's "#clock<TAB>skin<TAB>state<TAB>HH:MM:SS.mmm" lines: when Winamp's screenshot of that state was taken
 // (state "start", "tracks" or "<id>:<layout>"), ms since midnight, by "stem|state".
 std::map<std::wstring, int> g_clock;
+constexpr int kRealTimeMargin = 700; // winamp_capture's: added to each click's settle wait on the virtual clock
 int g_forward_ms = 150; // how long the last forwarded /winamp_skin_clock took
 std::map<std::wstring, int> g_virtual_ms; // the plan's "#virtual_time" lines: the virtual time Winamp's start was held at, by skin stem
 // the plan's "#virtual_time_tracks<TAB>skin<TAB>ms<TAB>from" lines: Winamp's tracks state on the virtual clock, held
@@ -500,16 +504,21 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     if (const auto it = g_plan.find(skin.stem().wstring()); it != g_plan.end()) {
         std::ofstream mlog(out / L"modes.txt", std::ios::binary | std::ios::trunc);
         for (const PlanEntry& m : it->second) {
-            bool fresh = dirty.count(m.id) > 0;
+            // on the virtual clock: every entry from a fresh start (the first one's switched to real time)
+            const auto vt = g_virtual_ms.find(skin.stem().wstring());
+            int t = vt != g_virtual_ms.end() ? vt->second : -1; // the virtual time the entry's clicks have reached (ms)
+            bool fresh = t >= 0 || dirty.count(m.id) > 0;
             for (const PlanStep& st : m.steps) fresh |= dirty.count(st.id) || (!st.target.empty() && dirty.count(st.target));
             if (fresh) {
                 l = std::make_unique<Launched>();
-                if (!launch(fb2k, tmpl, skin, wait_ms, *l, L"", m.id + L":" + m.layout)) return false;
+                if (!launch(fb2k, tmpl, skin, wait_ms, *l, L"", t >= 0 ? std::wstring(L"start") : m.id + L":" + m.layout)) return false;
                 dirty.clear();
                 ++launches;
             }
             const DWORD pid = l->pi.dwProcessId;
             bool ok = true;
+            // "<layout>@<name>": a panel the clicks show in a window that keeps its layout and size (modern_harness --modes)
+            const bool panel = m.layout.find(L'@') != std::wstring::npos;
             for (const PlanStep& st : m.steps) {
                 if (st.kind == L"open" && find_window(pid, st.target, st.target_name)) continue;
                 HWND w = find_window(pid, st.id, st.name);
@@ -528,12 +537,17 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                 RECT rb{};
                 if (before) GetWindowRect(before, &rb);
                 post_click(w, st);
+                if (t >= 0) { // the time for the click's effects first: it stands still otherwise
+                    t += st.settle_ms + kRealTimeMargin;
+                    forward(fb2k, L" /winamp_skin_time:" + std::to_wstring(t));
+                    Sleep(static_cast<DWORD>(st.settle_ms + kRealTimeMargin + 300));
+                }
                 // the window the click leads to changed first, then the step's settle time
                 for (int i = 0; i < 60; ++i) { // 3 s at most
                     const HWND now = find_window(pid, id, name);
                     RECT rn{};
                     if (now) GetWindowRect(now, &rn);
-                    if (now && (!last || now != before || rn.right - rn.left != rb.right - rb.left || rn.bottom - rn.top != rb.bottom - rb.top)) break;
+                    if (now && (!last || panel || now != before || rn.right - rn.left != rb.right - rb.left || rn.bottom - rn.top != rb.bottom - rb.top)) break;
                     Sleep(50);
                 }
                 // then its size steady for 100 ms (Winamp resizes a window in steps, e.g. to shade it)
@@ -547,7 +561,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                     steady = a == b && EqualRect(&ra, &rb2) ? steady + 1 : 0;
                 }
                 // the window's capture: the clock as Winamp's screenshot of this layout shows it
-                clock_then_wait(fb2k, &st == &m.steps.back() ? clock_of(skin, m.id + L":" + m.layout) : -1, st.settle_ms);
+                if (t < 0) clock_then_wait(fb2k, &st == &m.steps.back() ? clock_of(skin, m.id + L":" + m.layout) : -1, st.settle_ms);
                 dirty.insert(st.id);
                 if (!st.target.empty()) dirty.insert(st.target);
             }

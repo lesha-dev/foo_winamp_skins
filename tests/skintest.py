@@ -349,7 +349,7 @@ class Manifest:
         return {k[len(prefix):]: v[0] for k, v in self.skins.get(skin, {}).get('values', {}).items() if k.startswith(prefix)}
 
     def masks(self, skin, gate, key):
-        v = self.get(skin, f'mask.{gate}.{key}')
+        v = next((x for x in (self.get(skin, f'mask.{gate}.{k}') for k in panel_keys(key)) if x), None)
         if not v:
             return []
         return [tuple(int(n) for n in r.split(',')) for r in v.split()]
@@ -796,11 +796,24 @@ def is_playlist(key, title=''):
     return key.lower() == 'pledit' or bool(PLAYLIST_TITLE.match(title)) or bool(PLAYLIST_TITLE.match(key.replace('_', ' ')))
 
 
+def panel_keys(key):
+    """A window key and, for a panel state ("<id>:<layout>@<name>": a panel the clicks show in a window that keeps its
+    layout, modern_harness --modes), the keys whose masks it takes too: "<id>:<layout>", then "<id>" (the window as
+    it starts)."""
+    if '@' not in key:
+        return [key]
+    base = key.split('@', 1)[0]
+    return [key, base, base.split(':', 1)[0] if ':' in base and not base.startswith('tracks:') else base]
+
+
 class KeyMasks(dict):
     """{window key: [rects]} looked up ignoring case: the harness keys windows by container id as declared ("Main"),
-    the capture tools' main window is "main"."""
+    the capture tools' main window is "main". A panel state's key takes its window's masks (panel_keys)."""
     def get(self, key, default=None):
-        return super().get(key.lower(), default)
+        for k in panel_keys(key):
+            if k.lower() in self:
+                return super().get(k.lower())
+        return default
 
     def add(self, key, rect):
         self.setdefault(key.lower(), []).append(rect)

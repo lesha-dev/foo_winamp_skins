@@ -175,7 +175,7 @@
       bottomleft="wasabi.label.bottom.left" bottom="wasabi.label.bottom" bottomright="wasabi.label.bottom.right"/>
     <text id="buttonbar.text" x="5" y="0" w="-10" h="0" relatw="1" relath="1" font="Arial" fontsize="15"
       color="wasabi.text.color" shadowcolor="wasabi.text.color.inverse" shadowx="1" shadowy="1"/>
-    <layer id="buttonbar.arrow" x="-15" y="7" relatx="1" image="wasabi.button.label.arrow.down"/>
+    <layer id="buttonbar.arrow" x="-15" y="8" relatx="1" image="wasabi.button.label.arrow.down"/>
     <button id="mousetrap" x="0" y="0" w="0" h="0" relatw="1" relath="1" rectrgn="1"/>
   </groupdef>
   <!-- Winamp's panel (groups/panel.xml): its border around whatever inherits it (inherit_group="wasabi.panel") -->

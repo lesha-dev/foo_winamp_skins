@@ -22,6 +22,7 @@
 //     button in an open window) and switch every window to each of its other layouts (a SWITCH button or
 //     dblclickaction), as click sequences from a fresh start; see modes().
 
+#include <sstream>
 #include <functional>
 #include <set>
 #include "modern/objects.h"
@@ -181,12 +182,14 @@ bool write_png(const Surface& s, const std::wstring& path, bool keep_alpha = fal
 // background; under it, or in the frame's status bar, Winamp's command buttons), as far as a harness can: the list
 // area filled, the bar strip filled only where the skin leaves it transparent. No rows (idle), no buttons.
 void paint_playlist_standin(Group& root, Engine& e, Surface& s) {
-    std::vector<GuiObject*> holders;
+    std::vector<GuiObject*> holders, editors;
     GuiObject* status = nullptr;
     std::function<void(Group&)> walk = [&](Group& g) {
         for (const auto& c : g.children) {
             if (c->is_a(cls::LayoutStatus) && !status && to_lower(c->get_param("includeonly")).find("{system}") == std::string::npos) status = c.get();
             if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+            // a PlaylistEditor: a Wasabi ListWnd, the skin's list background bitmap tiled, else the skin under it (modern_ui too)
+            else if (c->is_a(cls::WindowHolder) && c->tag == "playlisteditor") editors.push_back(c.get());
             else if (c->is_a(cls::WindowHolder)) {
                 const std::string ref = to_lower(c->get_param("param") + ";" + c->get_param("hold") + ";" + c->get_param("component"));
                 if (ref.find("45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d") != std::string::npos || ref.find("guid:pl") != std::string::npos) holders.push_back(c.get());
@@ -194,6 +197,14 @@ void paint_playlist_standin(Group& root, Engine& e, Surface& s) {
         }
     };
     walk(root);
+    BitmapRef lb = e.skin().bitmap("wasabi.list.background");
+    if (!lb) lb = e.skin().bitmap("studio.list.background");
+    for (GuiObject* h : editors)
+        if (lb && h->is_visible() && h->width() > 0 && h->height() > 0) {
+            s.push_clip(h->rect());
+            s.tile(lb, h->rect());
+            s.pop_clip();
+        }
     if (holders.empty()) return;
     const COLORREF bg = playlist_colors(e.skin()).background;
     const uint32_t fill = premul(255, GetRValue(bg), GetGValue(bg), GetBValue(bg));
@@ -780,6 +791,47 @@ struct PlanStep {
     }
 };
 
+// The steps of the plan's line reaching <container id>:<layout> ("<layout>@<name>" for a panel); none without one.
+std::vector<PlanStep> plan_mode_steps(const std::wstring& plan, const std::wstring& skin, const std::string& id, const std::string& layout) {
+    std::vector<PlanStep> out;
+    std::ifstream in(plan);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const std::vector<std::string> f = split(line, '\t');
+        if (f.size() < 5 || f[0] != narrow(skin) || f[1] != id || f[3] != layout) continue;
+        for (const std::string& t : split(f[4], ';')) {
+            const std::vector<std::string> g = split(t, '|');
+            if (g.size() < 8) continue;
+            PlanStep st;
+            st.id = g[0], st.name = g[1], st.kind = g[2], st.target = g[5], st.target_name = g[6];
+            st.p = {atoi(g[3].c_str()), atoi(g[4].c_str())};
+            st.settle_ms = atoi(g[7].c_str());
+            out.push_back(st);
+        }
+        break;
+    }
+    return out;
+}
+
+// A step's click on the engine (an "open" step whose target is open already: nothing); false if its window or
+// object isn't there.
+bool click_step(Engine& e, const PlanStep& st) {
+    Container* c = e.find_container(st.id);
+    if (!c || !c->visible || !c->current) return false;
+    if (st.kind == "open")
+        if (Container* t = e.find_container(st.target); t && t->visible) return true;
+    Layout* l = c->current;
+    GuiObject* o = l->hit_child(st.p);
+    if (!o) return false;
+    if (st.kind == "dblclick") {
+        o->on_dblclick(st.p);
+    } else {
+        o->on_mouse_down(st.p, MouseButton::left);
+        if (GuiObject* o2 = l->hit_child(st.p)) o2->on_mouse_up(st.p, MouseButton::left);
+    }
+    return true;
+}
+
 // "#vis_off<TAB>skin<TAB>steps" of the plan: its steps ("id|name|kind|x|y|target|target_name|settle_ms", ';'
 // between); none without the line.
 std::vector<PlanStep> plan_vis_off(const std::wstring& plan, const std::wstring& skin) {
@@ -922,6 +974,56 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 const std::vector<std::string> f = split(line, '\t');
                 if (f.size() < 3) continue;
                 char buf[512];
+                if (f[1].find('@') != std::string::npos) { // a panel: its clicks replayed in a fresh start
+                    Surface wa, ours;
+                    const std::vector<PlanStep> steps = plan_mode_steps(cap_dir + L"\\plan.txt", name, f[0], f[1]);
+                    FakeHost ph;
+                    ph.idle = true;
+                    ph.work_area = work_area;
+                    Engine pe(ph, SkinData::load(skin));
+                    ph.engine = &pe;
+                    pe.use_simulated_clock();
+                    if (held_ms >= 0) pe.use_exact_timer_ticks();
+                    // Winamp's: held at the start's settle time, then each click and its settle wait + 700 ms
+                    // (winamp_capture run_modes); the time of day its screenshot shows then ("t=")
+                    int total_ms = start_ms;
+                    for (const PlanStep& st : steps) total_ms += st.settle_ms + 700;
+                    for (const std::string& x : f) {
+                        int h = 0, mi = 0, sec = 0, ms = 0;
+                        if (x.rfind("t=", 0) == 0 && sscanf_s(x.c_str() + 2, "%d:%d:%d.%d", &h, &mi, &sec, &ms) == 4) {
+                            const int day = 24 * 3600 * 1000, at = ((h * 60 + mi) * 60 + sec) * 1000 + ms;
+                            pe.set_simulated_start(((at - total_ms) % day + day) % day);
+                        }
+                    }
+                    pe.start();
+                    open_captured(pe, caps);
+                    run_for(pe, start_ms / 1000.0, true);
+                    bool ok = !steps.empty();
+                    for (const PlanStep& st : steps) {
+                        if (!(ok = click_step(pe, st))) break;
+                        run_for(pe, (st.settle_ms + 700) / 1000.0, true);
+                    }
+                    Container* pm = ok ? pe.find_container(f[0]) : nullptr;
+                    if (!pm || !pm->current || !read_png(cap_dir + L"\\" + widen(f[2]), wa)) {
+                        snprintf(buf, sizeof buf, "  %-28s %-12s panel not reached or no capture\n", ("[" + f[1] + "]").c_str(), f[0].c_str());
+                        lines += buf;
+                        tsv_line(name, "#nomatch:" + f[0] + ":" + f[1], cap_dir + L"\\" + widen(f[2]), L"", false, 1.0);
+                        continue;
+                    }
+                    pe.render(*pm->current, ours);
+                    paint_playlist_standin(*pm->current, pe, ours);
+                    const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(f[0] + "_" + f[1]) + L".png");
+                    record(f[0] + ":" + f[1], cap_dir + L"\\" + widen(f[2]), ours, false, share);
+                    rendered.insert(f[0] + ":" + f[1]);
+                    worst = std::max(worst, share);
+                    const double px = double(std::max(wa.width(), ours.width())) * std::max(wa.height(), ours.height());
+                    total_diff += share * px;
+                    total_px += px;
+                    snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", ("[" + f[1] + "]").c_str(), f[0].c_str(),
+                             wa.width(), wa.height(), ours.width(), ours.height(), share * 100);
+                    lines += buf;
+                    continue;
+                }
                 Container* m = e.find_container(f[0]);
                 Layout* l = m ? m->get_layout(f[1]) : nullptr;
                 Surface wa, ours;
@@ -1179,13 +1281,126 @@ void each_object(Group& g, const std::function<void(GuiObject*)>& f) {
     }
 }
 
+// The "#animated" lines (see --modes) of a layout's looping animations (autoplay + autoreplay AnimatedLayers that show),
+// where their frames differ, as layout lay_name (a panel state's "<layout>@<name>" too: Manutd's EQ panel, hidden at
+// the start, loops ani.intro).
+template <class C, class L>
+static void write_looping(std::ostream& out, const std::string& skin, C& c, L& l, const std::string& lay_name) {
+    each_object(l, [&](GuiObject* o) {
+        auto* a = dynamic_cast<AnimatedLayer*>(o);
+        if (!a || !a->autoplay || !a->autoreplay || a->frame_count() < 2) return;
+        // hidden (itself or a group around it, e.g. a panel a script hides at load): nothing shows
+        if (!a->is_visible()) return;
+        const RECT r = a->rect();
+        // only where its frames differ (4x4 blocks merged into rects): a window-sized animation
+        // (WinAMPloid's flashing glow) leaves the rest of the window compared
+        const int W = r.right - r.left, H = r.bottom - r.top, B = 4;
+        if (W <= 0 || H <= 0) return;
+        const int bw = (W + B - 1) / B, bh = (H + B - 1) / B;
+        std::vector<char> blk(size_t(bw) * bh, 0);
+        std::vector<uint32_t> first(size_t(W) * H);
+        const int saved = a->frame, fc = a->frame_count();
+        for (int f = 0; f < fc; ++f) {
+            a->frame = f;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const uint32_t px = a->pixel_at(POINT{r.left + x, r.top + y});
+                    if (f == 0) first[size_t(y) * W + x] = px;
+                    else if (px != first[size_t(y) * W + x]) blk[size_t(y / B) * bw + x / B] = 1;
+                }
+        }
+        a->frame = saved;
+        struct Run { int x0, x1, y0, y1; };
+        std::vector<Run> open, done;
+        for (int by = 0; by <= bh; ++by) {
+            std::vector<Run> row;
+            for (int bx = 0; by < bh && bx < bw;) {
+                if (!blk[size_t(by) * bw + bx]) { ++bx; continue; }
+                int e = bx;
+                while (e < bw && blk[size_t(by) * bw + e]) ++e;
+                row.push_back({bx, e, by, by + 1});
+                bx = e;
+            }
+            std::vector<Run> next;
+            for (auto& o2 : open) {
+                auto it = std::find_if(row.begin(), row.end(), [&](const Run& q) { return q.x0 == o2.x0 && q.x1 == o2.x1; });
+                if (it != row.end()) { o2.y1 = by + 1; next.push_back(o2); row.erase(it); }
+                else done.push_back(o2);
+            }
+            for (auto& q : row) next.push_back(q);
+            open = std::move(next);
+        }
+        for (const Run& q : done) {
+            const int x = r.left + q.x0 * B, y = r.top + q.y0 * B;
+            const int w = std::min(q.x1 * B, W) - q.x0 * B, h = std::min(q.y1 * B, H) - q.y0 * B;
+            out << "#animated\t" << skin << '\t' << c.id << '\t' << lay_name << '\t' << x << ',' << y << ','
+                << w << ',' << h << "\r\n";
+        }
+    });
+}
+
+// The "#browser" and "#bucket" lines (see --modes) for what a layout shows: browser objects (with browsers) and
+// component buckets that show (the Thinger: Winamp's plug-in icons, ours foobar2000's windows), as layout lay_name
+// (a panel state's "<layout>@<name>" too: a Thinger its click opens, D-K9's).
+template <class C, class L>
+static void write_shown_parts(std::ostream& out, const std::string& skin, Engine& e, C& c, L& l, const std::string& lay_name, bool browsers) {
+    each_object(l, [&](GuiObject* o) {
+        // shown only: a browser on a hidden tab (Mini_Me's User Guide) leaves the rest compared
+        // a bucket with the skin's own contents (wndtype other than "buck": Loonatics' characters) is
+        // drawn the same in both programs: compared
+        std::string wt = o->get_param("wndtype");
+        std::transform(wt.begin(), wt.end(), wt.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+        const bool bucket = dynamic_cast<ComponentBucket*>(o) != nullptr && (wt.empty() || wt == "buck");
+        // a window holder of Winamp's own Media Library, Video or AVS window (Nitrous_Audio_CTI's): Winamp's window
+        // there, ours empty: masked as a stand-in. Not the playlist's (its window, or a PlaylistEditor: Shark_by_HH's
+        // drawer): empty in these states, compared (by request)
+        bool own = false;
+        if (o->is_a(cls::WindowHolder)) {
+            const std::string ref = to_lower(o->get_param("param") + ";" + o->get_param("hold") + ";" + o->get_param("component"));
+            for (const char* g : {"6b0edf80-c9a5-11d3-9f26-00c04f39ffc6", "f0816d7b-fffc-4343-80f2-e8199aa15cc3", "0000000a-000c-0010-ff7b-01014263450c",
+                                  "guid:ml", "guid:video", "guid:avs"})
+                own |= ref.find(g) != std::string::npos;
+        }
+        if ((!browsers || o->class_id() != cls::Browser) && !bucket && !own) return;
+        if (!o->is_visible()) return;
+        const RECT r = o->rect();
+        if (own) {
+            out << "#standin\t" << skin << '\t' << c.id << '\t' << lay_name << '\t' << r.left << ',' << r.top << ',' << (r.right - r.left) << ','
+                << (r.bottom - r.top) << '\t' << l.width() << ',' << l.height() << "\r\n";
+            return;
+        }
+        if (bucket) {
+            // only where it shows: a bucket covered or clipped away (Official_Hot_Action_Cop_Skin's,
+            // under the layout's art) draws the same in both programs
+            Surface with, without;
+            e.render(l, with);
+            o->set_visible(false);
+            e.render(l, without);
+            o->set_visible(true);
+            bool shows = false;
+            for (int y = std::max(0L, r.top); !shows && y < std::min<long>(r.bottom, with.height()); ++y)
+                for (int x = std::max(0L, r.left); x < std::min<long>(r.right, with.width()); ++x)
+                    if (with.at(x, y) != without.at(x, y)) {
+                        shows = true;
+                        break;
+                    }
+            if (!shows) return;
+        }
+        out << (bucket ? "#bucket\t" : "#browser\t") << skin << '\t' << c.id << '\t' << lay_name << '\t' << r.left << ',' << r.top << ','
+            << (r.right - r.left) << ',' << (r.bottom - r.top) << '\t' << l.width() << ',' << l.height() << "\r\n";
+    });
+}
+
 // The click plan for winamp_capture / fb2k_capture --modes: every window state (a declared window open, a
 // window in another layout) that clicks reach from a fresh start, found by clicking every visible object in
 // a fresh engine and seeing what opens or switches (TOGGLE / SWITCH buttons, dblclick actions and the skin's
 // own scripts), two clicks deep. One line per state: "skin<TAB>container id<TAB>container name<TAB>layout<TAB>
 // steps", steps "id|name|kind|x|y|target id|target name" joined by ";" (the window clicked: container id and
 // name; window coordinates; kind click, dblclick, or open: a click that opens the target window, skipped when
-// it's already open). Playlist windows are left out; windows nothing opens are listed as
+// it's already open). Panels: a click that shows, hides or slides a panel in a window that keeps its layout (a group
+// with panel content, a one-shot animation played to its end, other objects of 1000 square px; not an effect's
+// animations and buttons alone) and makes it look different is a state too, its layout "<layout>@<clicked object
+// id>"; past the first click only where an earlier click revealed the object clicked. Playlist windows are left out; windows nothing opens are listed as
 // "#unreachable<TAB>skin<TAB>container id", and every declared window as "#container<TAB>skin<TAB>id<TAB>name<TAB>layout" (name empty: no name= given; layout: the one it starts in)
 // (the capture tools open them all at start), "#animated<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h" (the parts its frames differ at, several lines) for each looping
 // animation, "#browser<TAB>skin<TAB>id<TAB>layout<TAB>x,y,w,h<TAB>layout w,h" for each embedded web page (it
@@ -1287,32 +1502,18 @@ struct Probe {
             if (!c->dynamic && !c->layouts.empty() && !c->visible && !is_untested_container(*c)) c->show();
     }
     // a fresh engine with the steps done; false if a step's window or object isn't there
-    bool run(const std::wstring& path, const std::vector<PlanStep>& steps) {
+    // step_wait: after each click (panels: as long as the capture tools wait, so a later click finds the panel in place)
+    bool run(const std::wstring& path, const std::vector<PlanStep>& steps, double step_wait = 0.3) {
         start(path);
         run_for(*e, 0.5, true);
         for (const PlanStep& st : steps) {
             if (!step(st)) return false;
-            run_for(*e, 0.3, true);
+            run_for(*e, step_wait, true);
         }
         return true;
     }
     // A step's click (an "open" step whose target is open already: nothing); false if its window or object isn't there.
-    bool step(const PlanStep& st) {
-        Container* c = e->find_container(st.id);
-        if (!c || !c->visible || !c->current) return false;
-        if (st.kind == "open")
-            if (Container* t = e->find_container(st.target); t && t->visible) return true;
-        Layout* l = c->current;
-        GuiObject* o = l->hit_child(st.p);
-        if (!o) return false;
-        if (st.kind == "dblclick") {
-            o->on_dblclick(st.p);
-        } else {
-            o->on_mouse_down(st.p, MouseButton::left);
-            if (GuiObject* o2 = l->hit_child(st.p)) o2->on_mouse_up(st.p, MouseButton::left);
-        }
-        return true;
-    }
+    bool step(const PlanStep& st) { return click_step(*e, st); }
     // The visualizers' areas (container id, rect) in the tracks state reached after the steps (from a settled
     // start; as settle_tracks). Bare: no steps but as much time (a ticker crossing the areas has scrolled as far)
     // and every Vis hidden: what the areas show with no visualizer at all.
@@ -1457,7 +1658,92 @@ struct Probe {
             if (!c->dynamic) s[c->id] = c->visible && c->current ? c->current->id : "";
         return s;
     }
+    // What each open window's layout shows (container id -> one entry per object in tree order: shown, a group,
+    // its rect): a click that changes it without switching the layout shows or hides a panel (Motorcycle's bottom
+    // panel, -Flo-'s equalizer controls).
+    // group: a group with content of a panel in it (not only animations and buttons: Motorcycle's smoke is an effect,
+    // not a panel); effect: an AnimatedLayer or a button (shown or hidden with an effect's on/off); frame: a one-shot
+    // AnimatedLayer's played to an end frame (setEndFrame, -Flo-'s reveal; -1: none; not one a value sets with
+    // gotoFrame, ProjectDU_Fridge's equalizer bands)
+    struct Shown { bool on; bool group; bool effect; RECT r; int frame; std::string id; };
+    // What each open window looks like (container id -> a hash of its render, looping animations and tickers left
+    // out): two panel states are one if they look the same (an object moved where nothing shows it: Motorcycle's
+    // top panel past the window's edge).
+    std::map<std::string, size_t> looks() const {
+        std::map<std::string, size_t> s;
+        for (const auto& c : e->containers()) {
+            if (c->dynamic || !c->visible || !c->current) continue;
+            Surface surf;
+            e->render(*c->current, surf);
+            for (const RECT& r : looping_rects(*c->current))
+                for (int y = std::max(0L, r.top); y < std::min(long(surf.height()), r.bottom); ++y)
+                    for (int x = std::max(0L, r.left); x < std::min(long(surf.width()), r.right); ++x) surf.data()[size_t(y) * surf.width() + x] = 0;
+            size_t h = std::hash<std::string_view>()(std::string_view(reinterpret_cast<const char*>(surf.data()), size_t(surf.width()) * surf.height() * 4));
+            s[c->id] = h ^ (size_t(surf.width()) << 20) ^ size_t(surf.height());
+        }
+        return s;
+    }
+    std::map<std::string, std::vector<Shown>> shown() const {
+        std::map<std::string, std::vector<Shown>> s;
+        for (const auto& c : e->containers()) {
+            if (c->dynamic || !c->visible || !c->current) continue;
+            auto& v = s[c->id];
+            const RECT win{0, 0, c->current->width(), c->current->height()};
+            each_object(*c->current, [&](GuiObject* o) {
+                // shown: visible and within the window (a panel slid out of it isn't: Motorcycle's top panel)
+                RECT r = o->rect(), in{};
+                const bool on = o->is_visible() && IntersectRect(&in, &r, &win);
+                auto* a = dynamic_cast<AnimatedLayer*>(o);
+                const bool effect = a || dynamic_cast<Button*>(o);
+                bool panel_group = false;
+                if (auto* g = dynamic_cast<Group*>(o))
+                    each_object(*g, [&](GuiObject* x) {
+                        if (!dynamic_cast<Group*>(x) && !dynamic_cast<AnimatedLayer*>(x) && !dynamic_cast<Button*>(x)) panel_group = true;
+                    });
+                // a group of animations and buttons only (Motorcycle's exhaust cloud, "wolke"): an effect too
+                const bool effect_group = dynamic_cast<Group*>(o) && !panel_group;
+                v.push_back({on, panel_group, effect || effect_group, r, a && !a->autoreplay && a->end_frame >= 0 ? a->frame : -1, o->id});
+            });
+        }
+        return s;
+    }
 };
+
+// A panel shown, hidden or slid between two states of one layout (Probe::shown): a group with panel content whose
+// visibility, place or size changed (-Flo-'s drawer slides: gotoTarget), a one-shot animation of 1000 square px left on
+// another frame (-Flo-'s equalizer reveal), or other objects of 1000 square px together shown or hidden; animations
+// and buttons alone are an effect switched on or off, not a panel (Motorcycle's smoke and exhaust); the
+// signature of what the layout shows then (to tell panel states apart).
+bool panel_change(const std::vector<Probe::Shown>& a, const std::vector<Probe::Shown>& b) {
+    if (a.size() != b.size()) return true; // groups instantiated or removed
+    if (getenv("SKINTEST_PANEL_DEBUG")) // what changed (modern_harness --modes, for a skin's panel states)
+        for (size_t i = 0; i < a.size(); ++i)
+            if (a[i].on != b[i].on || a[i].frame != b[i].frame || (a[i].on && b[i].on && !EqualRect(&a[i].r, &b[i].r)))
+                fprintf(stderr, "  %s on %d->%d group %d effect %d frame %d->%d rect %ld,%ld,%ld,%ld\n", a[i].id.c_str(), a[i].on, b[i].on, a[i].group,
+                        a[i].effect, a[i].frame, b[i].frame, b[i].r.left, b[i].r.top, b[i].r.right, b[i].r.bottom);
+    long long area = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i].group && a[i].on && b[i].on && !EqualRect(&a[i].r, &b[i].r)) return true;
+        // a one-shot animation played to another frame and left there (-Flo-'s "EQ and Systems" button)
+        if (a[i].on && b[i].on && a[i].frame != b[i].frame &&
+            (long long)(a[i].r.right - a[i].r.left) * (a[i].r.bottom - a[i].r.top) >= 1000) return true;
+        if (a[i].on == b[i].on) continue;
+        if (a[i].group) return true;
+        if (a[i].effect) continue; // an effect's animation or its on/off buttons
+        const RECT& r = a[i].on ? a[i].r : b[i].r;
+        area += std::max(0L, r.right - r.left) * std::max(0L, r.bottom - r.top);
+    }
+    return area >= 1000;
+}
+std::string shown_signature(const std::vector<Probe::Shown>& v) {
+    std::string s;
+    for (const auto& x : v) {
+        s += x.on ? '1' : '0';
+ if (x.frame >= 0 && x.on) s += "[" + std::to_string(x.frame) + "]";
+        if (x.group && x.on) s += "(" + std::to_string(x.r.left) + "," + std::to_string(x.r.top) + "," + std::to_string(x.r.right) + "," + std::to_string(x.r.bottom) + ")";
+    }
+    return s;
+}
 
 int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<std::wstring>& names) {
     std::vector<std::wstring> skins = names;
@@ -1489,32 +1775,123 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
             }
             for (const auto& [id, lay] : start_state)
                 if (!lay.empty()) seen.insert(id + ":" + lay);
+            std::set<std::string> panel_names; // "id:layout@name" given
+            std::set<std::string> start_points; // "id|x|y": the start's click points
+            {   // the start's panels (what each window shows as it starts), so a click back to them isn't a state
+                Probe settled;
+                if (settled.run(path, {}))
+                {
+                    run_for(*settled.e, 3.0, true);
+                    for (const auto& [id, h] : settled.looks()) seen.insert(id + ":" + start_state.at(id) + "@" + std::to_string(h));
+                }
+            }
             std::vector<std::vector<PlanStep>> frontier{{}};
             for (int depth = 0; depth < 2 && !frontier.empty(); ++depth) {
                 std::vector<std::vector<PlanStep>> next;
                 for (const auto& base : frontier) {
                     Probe here;
-                    if (!here.run(path, base)) continue;
+                    if (!here.run(path, base, 3.0)) continue;
                     const auto before = here.state();
                     // candidate clicks: every visible object of every open window, at a point where it's on top
                     std::vector<PlanStep> cands;
+                    std::vector<std::string> cand_ids; // the clicked object's id (a panel state's name)
+                    run_for(*here.e, 3.0, true); // a sliding panel there (drawer) in place, an opening animation over
+                    const auto before_shown = here.shown();
+                    const auto before_looks = here.looks();
                     for (const auto& c : here.e->containers()) {
                         if (c->dynamic || !c->visible || !c->current) continue;
                         std::set<std::pair<int, int>> pts;
+                        if (depth == 0) // what the first clicks can click (the start's objects)
+                            each_object(*c->current, [&](GuiObject* o) {
+                                POINT pt{};
+                                if (o->is_visible() && !o->ghost && click_point(*c->current, o, pt))
+                                    start_points.insert(c->id + "|" + std::to_string(pt.x) + "|" + std::to_string(pt.y));
+                            });
                         each_object(*c->current, [&](GuiObject* o) {
                             if (!o->is_visible() || o->ghost) return;
                             POINT pt{};
                             if (!click_point(*c->current, o, pt) || !pts.insert({pt.x, pt.y}).second) return;
-                            cands.push_back({c->id, narrow(c->name), "click", "", "", pt});
-                            if (!o->dblclick_action.empty()) cands.push_back({c->id, narrow(c->name), "dblclick", "", "", pt});
+                            // a button without an image: Winamp's mouse doesn't reach it (its region is the image's),
+                            // so winamp_capture clicks it through gen_skintest ("leftclick": Button.leftClick), the
+                            // others with the mouse (Official_Midnight_Club_2_skin's vistoggle)
+                            const bool no_image = dynamic_cast<Button*>(o) && o->get_param("image").empty() && !o->id.empty();
+                            cands.push_back({c->id, narrow(c->name), no_image ? "leftclick" : "click", no_image ? o->id : "", "", pt});
+                            cand_ids.push_back(o->id);
+                            if (!o->dblclick_action.empty()) {
+                                cands.push_back({c->id, narrow(c->name), "dblclick", "", "", pt});
+                                cand_ids.push_back(o->id + "-dbl");
+                            }
                         });
                     }
-                    for (PlanStep st : cands) {
+                    for (size_t ci = 0; ci < cands.size(); ++ci) {
+                        const PlanStep& st = cands[ci];
                         std::vector<PlanStep> steps = base;
                         steps.push_back(st);
                         Probe p;
-                        if (!p.run(path, steps)) continue;
+                        if (!p.run(path, base, 3.0) || !p.step(st)) continue;
+                        run_for(*p.e, 0.3, true);
                         bool found = false;
+                        // a panel shown or hidden in a window that keeps its layout, steady a second later (not a
+                        // blinking object): "<layout>@<clicked object id>"
+                        run_for(*p.e, 3.0, true); // a sliding panel (drawer) in place, an opening animation over (-Flo-'s)
+                        const auto after_shown = p.shown();
+                        const auto after_looks = p.looks();
+                        const auto after_state = p.state();
+                        run_for(*p.e, 1.0, true);
+                        const auto later_shown = p.shown();
+                        // past the first click, only a panel the earlier clicks revealed the clicked object in (Motorcycle:
+                        // its bottom panel, then the EQ button on it), not every combination of independent toggles
+                        const bool revealed = depth == 0 || !start_points.count(st.id + "|" + std::to_string(st.p.x) + "|" + std::to_string(st.p.y));
+                        for (const auto& [id, v] : revealed ? after_shown : decltype(after_shown){}) {
+                            const std::string lay = after_state.at(id);
+                            if (lay.empty() || before.at(id) != lay || playlists.count(id) || untested.count(id)) continue;
+                            const auto b = before_shown.find(id);
+                            const auto l = later_shown.find(id);
+                            if (b == before_shown.end() || l == later_shown.end() || shown_signature(l->second) != shown_signature(v)) continue;
+                            if (!panel_change(b->second, v)) continue;
+                            // and it shows: the window looks different (not the same as before, nor as a state found)
+                            if (before_looks.count(id) && after_looks.count(id) && before_looks.at(id) == after_looks.at(id)) continue;
+                            const std::string key = id + ":" + lay + "@" + std::to_string(after_looks.count(id) ? after_looks.at(id) : 0);
+                            if (seen.count(key)) continue;
+                            seen.insert(key);
+                            std::string label;
+                            for (char ch : cand_ids[ci]) label += (isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-' || ch == '.') ? ch : '_';
+                            if (label.empty()) label = "panel";
+                            std::string name_l = lay + "@" + label;
+                            for (int k = 2; panel_names.count(id + ":" + name_l); ++k) name_l = lay + "@" + label + std::to_string(k);
+                            panel_names.insert(id + ":" + name_l);
+                            std::vector<PlanStep> s2 = steps;
+                            const std::vector<int> waits = Probe().settle(path, s2);
+                            for (size_t k = 0; k < s2.size(); ++k) s2[k].settle_ms = k + 1 < waits.size() ? waits[k + 1] : 100;
+                            // the last click: at least as long as the panel was watched for here (a panel can start
+                            // sliding in a while after it: Motorcycle's top panel)
+                            s2.back().settle_ms = std::max(s2.back().settle_ms, 3000);
+                            std::string txt;
+                            for (const auto& x : s2) txt += (txt.empty() ? "" : ";") + x.text();
+                            out << narrow(name) << '\t' << id << '\t' << narrow(names_of[id]) << '\t' << name_l << '\t' << txt << "\r\n";
+                            // what the click shows that's masked there: a Thinger (D-K9's mainthingertoggle), a web page (Nokia_5800's), Winamp's own windows
+                            // (Nitrous_Audio_CTI's), a looping animation (Manutd's EQ panel)
+                            for (const auto& c : p.e->containers())
+                                if (c->id == id)
+                                    if (auto* l = c->get_layout(lay)) {
+                                        // only what the start doesn't show already (a panel state takes its window's masks)
+                                        std::ostringstream was, now;
+                                        for (const auto& c0 : start.e->containers())
+                                            if (c0->id == id)
+                                                if (auto* l0 = c0->get_layout(lay)) {
+                                                    write_shown_parts(was, narrow(name), *start.e, *c0, *l0, name_l, true);
+                                                    write_looping(was, narrow(name), *c0, *l0, name_l);
+                                                }
+                                        write_shown_parts(now, narrow(name), *p.e, *c, *l, name_l, true);
+                                        write_looping(now, narrow(name), *c, *l, name_l);
+                                        const std::string w = was.str();
+                                        std::istringstream lines(now.str());
+                                        for (std::string ln; std::getline(lines, ln);)
+                                            if (w.find(ln + "\n") == std::string::npos) out << ln << "\n";
+                                    }
+                            ++n;
+                            next.push_back(s2);
+                        }
                         for (const auto& [id, lay] : p.state()) {
                             if (lay.empty() || before.at(id) == lay || playlists.count(id) || untested.count(id) || seen.count(id + ":" + lay)) continue;
                             std::vector<PlanStep> s2 = steps;
@@ -1550,57 +1927,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                 for (const auto& l : c->layouts)
                     // not a layout shadowed by an earlier one of its id (never shown: Mutant1's Thinger, included
                     // again inside its main container, adds a second "normal" there)
-                    if (c->get_layout(l->id) == l.get()) each_object(*l, [&](GuiObject* o) {
-                        auto* a = dynamic_cast<AnimatedLayer*>(o);
-                        if (!a || !a->autoplay || !a->autoreplay || a->frame_count() < 2) return;
-                        // hidden (itself or a group around it, e.g. a panel a script hides at load): nothing shows
-                        if (!a->is_visible()) return;
-                        const RECT r = a->rect();
-                        // only where its frames differ (4x4 blocks merged into rects): a window-sized animation
-                        // (WinAMPloid's flashing glow) leaves the rest of the window compared
-                        const int W = r.right - r.left, H = r.bottom - r.top, B = 4;
-                        if (W <= 0 || H <= 0) return;
-                        const int bw = (W + B - 1) / B, bh = (H + B - 1) / B;
-                        std::vector<char> blk(size_t(bw) * bh, 0);
-                        std::vector<uint32_t> first(size_t(W) * H);
-                        const int saved = a->frame, fc = a->frame_count();
-                        for (int f = 0; f < fc; ++f) {
-                            a->frame = f;
-                            for (int y = 0; y < H; ++y)
-                                for (int x = 0; x < W; ++x) {
-                                    const uint32_t px = a->pixel_at(POINT{r.left + x, r.top + y});
-                                    if (f == 0) first[size_t(y) * W + x] = px;
-                                    else if (px != first[size_t(y) * W + x]) blk[size_t(y / B) * bw + x / B] = 1;
-                                }
-                        }
-                        a->frame = saved;
-                        struct Run { int x0, x1, y0, y1; };
-                        std::vector<Run> open, done;
-                        for (int by = 0; by <= bh; ++by) {
-                            std::vector<Run> row;
-                            for (int bx = 0; by < bh && bx < bw;) {
-                                if (!blk[size_t(by) * bw + bx]) { ++bx; continue; }
-                                int e = bx;
-                                while (e < bw && blk[size_t(by) * bw + e]) ++e;
-                                row.push_back({bx, e, by, by + 1});
-                                bx = e;
-                            }
-                            std::vector<Run> next;
-                            for (auto& o2 : open) {
-                                auto it = std::find_if(row.begin(), row.end(), [&](const Run& q) { return q.x0 == o2.x0 && q.x1 == o2.x1; });
-                                if (it != row.end()) { o2.y1 = by + 1; next.push_back(o2); row.erase(it); }
-                                else done.push_back(o2);
-                            }
-                            for (auto& q : row) next.push_back(q);
-                            open = std::move(next);
-                        }
-                        for (const Run& q : done) {
-                            const int x = r.left + q.x0 * B, y = r.top + q.y0 * B;
-                            const int w = std::min(q.x1 * B, W) - q.x0 * B, h = std::min(q.y1 * B, H) - q.y0 * B;
-                            out << "#animated\t" << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << x << ',' << y << ','
-                                << w << ',' << h << "\r\n";
-                        }
-                    });
+                    if (c->get_layout(l->id) == l.get()) write_looping(out, narrow(name), *c, *l, l->id);
             }
             // the song texts' tickers (ticker=1 on a title, artist, album, length or info display): their rects,
             // whatever the text at start (the tracks state shows the long title), masked in every state for now
@@ -1628,35 +1955,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                 for (const auto& l : c->layouts)
                     // not a layout shadowed by an earlier one of its id (never shown: Mutant1's Thinger, included
                     // again inside its main container, adds a second "normal" there)
-                    if (c->get_layout(l->id) == l.get()) each_object(*l, [&](GuiObject* o) {
-                        // shown only: a browser on a hidden tab (Mini_Me's User Guide) leaves the rest compared
-                        // a bucket with the skin's own contents (wndtype other than "buck": Loonatics' characters) is
-                        // drawn the same in both programs: compared
-                        std::string wt = o->get_param("wndtype");
-                        std::transform(wt.begin(), wt.end(), wt.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
-                        const bool bucket = dynamic_cast<ComponentBucket*>(o) != nullptr && (wt.empty() || wt == "buck");
-                        if ((o->class_id() != cls::Browser && !bucket) || !o->is_visible()) return;
-                        const RECT r = o->rect();
-                        if (bucket) {
-                            // only where it shows: a bucket covered or clipped away (Official_Hot_Action_Cop_Skin's,
-                            // under the layout's art) draws the same in both programs
-                            Surface with, without;
-                            start.e->render(*l, with);
-                            o->set_visible(false);
-                            start.e->render(*l, without);
-                            o->set_visible(true);
-                            bool shows = false;
-                            for (int y = std::max(0L, r.top); !shows && y < std::min<long>(r.bottom, with.height()); ++y)
-                                for (int x = std::max(0L, r.left); x < std::min<long>(r.right, with.width()); ++x)
-                                    if (with.at(x, y) != without.at(x, y)) {
-                                        shows = true;
-                                        break;
-                                    }
-                            if (!shows) return;
-                        }
-                        out << (bucket ? "#bucket\t" : "#browser\t") << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << r.left << ',' << r.top << ','
-                            << (r.right - r.left) << ',' << (r.bottom - r.top) << '\t' << l->width() << ',' << l->height() << "\r\n";
-                    });
+                    if (c->get_layout(l->id) == l.get()) write_shown_parts(out, narrow(name), *start.e, *c, *l, l->id, true);
             }
             // stand-ins, masked in comparisons with Winamp only: where our system skin's art shows instead of Winamp's own
             // (its standard frame, panel border, buttons... the skin lacks), and buttons toggling Winamp's embedded windows

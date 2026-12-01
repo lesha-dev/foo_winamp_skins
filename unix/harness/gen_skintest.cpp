@@ -15,6 +15,12 @@
 //     switched, 10-15 when a lookup fails (10 not a Wasabi window, 11 no script object, 12 no
 //     getContainer, 13 no container, 14 no Container functions, 15 no such layout).
 //
+//   WM_COPYDATA, dwData 3, data SwitchLayout {window, object id}
+//     a click on that object of the layout window's layout, as a skin script's Button.leftClick does (its
+//     onLeftClick and action): for a button the mouse doesn't reach in Winamp, one without an image
+//     (Official_Midnight_Club_2_skin's vistoggle). Returns 2 when clicked, 10-13 when a lookup fails (10 not a
+//     Wasabi window, 11 no script object, 12 no findObject, 13 no such object), 14 when it has no leftClick.
+//
 //   SendMessage(that window, WM_APP + 3, 0, 0): every Text of the skin's windows stops scrolling (ticker="0" through
 //     its setXmlParam, as a script's would: Text::setTickering, which also puts the text back at its start), so
 //     tickers aren't caught at some point of their scrolling. Returns how many Text were set.
@@ -507,6 +513,23 @@ int switch_layout(HWND layout_wnd, const wchar_t* layout) {
     return 2;
 }
 
+int left_click(HWND layout_wnd, const wchar_t* id) {
+    wchar_t cls[64];
+    if (!IsWindow(layout_wnd) || !GetClassNameW(layout_wnd, cls, 64) || lstrcmpW(cls, kWasabiClass) != 0) return 10;
+    void* w = reinterpret_cast<void*>(GetWindowLongPtrW(layout_wnd, GWLP_USERDATA));
+    void* gui = w ? call(w, kWndGetGuiObject, static_cast<void*>(nullptr)) : nullptr;
+    void* layout = gui ? call(gui, kGuiGetScriptObject, static_cast<void*>(nullptr)) : nullptr;
+    if (!layout) return 11;
+    auto find_object = reinterpret_cast<Fn1>(script_function(layout, L"findObject")); // in its groups too
+    if (!find_object) return 12;
+    void* obj = find_object(nullptr, -1, layout, string_var(id)).v.p;
+    if (!obj) return 13;
+    auto click = reinterpret_cast<Fn0>(script_function(obj, L"leftClick"));
+    if (!click) return 14;
+    click(nullptr, -1, obj);
+    return 2;
+}
+
 LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_APP + 1) return set_vis_mode(int(wp));
     if (msg == WM_APP + 2) return clock_command(wp, lp);
@@ -521,6 +544,11 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             SwitchLayout s = *static_cast<const SwitchLayout*>(cd->lpData);
             s.layout[63] = 0;
             return switch_layout(reinterpret_cast<HWND>(static_cast<UINT_PTR>(s.window)), s.layout);
+        }
+        if (cd->dwData == 3 && cd->cbData == sizeof(SwitchLayout)) {
+            SwitchLayout s = *static_cast<const SwitchLayout*>(cd->lpData);
+            s.layout[63] = 0;
+            return left_click(reinterpret_cast<HWND>(static_cast<UINT_PTR>(s.window)), s.layout);
         }
         return 0;
     }

@@ -314,7 +314,9 @@ void WasabiContainer::build() {
             stack_h = def ? std::max(0, parse_int(def->get("default_h", "18"))) : 0;
             if (def) {
                 stack_bar = add_page("wasabi.buttonbar.stack", 0, 0, 0, 0);
-                stack_bar->set_param("h", std::to_string(stack_h));
+                // TabSheet::onResize: the bar 1 px taller than its height, its last row under the pages (drawn
+                // after it): Shark_by_HH's sidecar shows the bar's bottom edge a row lower
+                stack_bar->set_param("h", std::to_string(stack_h + 1));
                 stack_bar->set_param("relath", "0");
             }
             pr = RECT{0, stack_h, 0, -stack_h};

@@ -86,10 +86,11 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "y") y = parse_int(v);
     else if (n == "w") { w = parse_int(v); w_set = true; }
     else if (n == "h") { h = parse_int(v); h_set = true; }
-    else if (n == "relatx") rx = parse_int(v);
-    else if (n == "relaty") ry = parse_int(v);
-    else if (n == "relatw") rw = parse_int(v);
-    else if (n == "relath") rh = parse_int(v);
+    // relat*: a value starting with "%" is 2 (percent), as Wasabi's GuiObject (Nitrous_Audio_CTI's vis halves)
+    else if (n == "relatx") rx = !v.empty() && v[0] == '%' ? 2 : parse_int(v);
+    else if (n == "relaty") ry = !v.empty() && v[0] == '%' ? 2 : parse_int(v);
+    else if (n == "relatw") rw = !v.empty() && v[0] == '%' ? 2 : parse_int(v);
+    else if (n == "relath") rh = !v.empty() && v[0] == '%' ? 2 : parse_int(v);
     else if (n == "visible") visible = parse_bool(v, true);
     // Wasabi: alpha= sets both alphas, activeAlpha= / inactiveAlpha= one each (BaseWnd::setAlpha: 254 is 255, 1 is
     // 0; a value with a comma, probably a color, is 255).
@@ -1078,7 +1079,8 @@ void WasabiButton::paint(Surface& s, int a) {
     style.align = "center";
     style.valign = "center";
     style.color = m_engine->skin().button_text();
-    RECT tr = r;
+    // centred as Winamp shows it: (w - textw - 1) / 2 from the left (Nitrous_Audio_CTI's ADD / REM / SEL)
+    RECT tr{r.left, r.top, r.right - 1, r.bottom};
     if (down_now) OffsetRect(&tr, 1, 1);
     m_engine->draw_text(s, tr, text, style, a, 0);
 }
@@ -2386,7 +2388,11 @@ void ListWnd::paint(Surface& s, int a) {
     for (int i = 0; i < int(cols.size()); ++i) {
         const int sep_x = cx[i] + cw[i];
         fill(RECT{sep_x, hr.top, sep_x + 1, hr.bottom}, head_sep);
-        m_engine->draw_text(s, RECT{cx[i] - list_x_shift + 2, text_y, sep_x - 2, text_y + th}, cols[i].name, *m_style, a, 0);
+        // ListWnd::drawColumnHeaders: COLUMNS_MARGIN (2) in from the column's left, but X_SHIFT back for the first
+        // (from the list's edge); to the column's width - 1 - 2 margins (+ X_SHIFT for the first): Shark_by_HH's
+        // sidecar "Items" / "Time"
+        const int hl = cx[i] + (i ? 2 : 0);
+        m_engine->draw_text(s, RECT{hl, text_y, cx[i] + cw[i] - 3, text_y + th}, cols[i].name, *m_style, a, 0);
     }
     m_style->font_size = 14;
     // the items

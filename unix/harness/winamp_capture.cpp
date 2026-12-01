@@ -562,6 +562,22 @@ static int ensure_layout(HWND w, const std::wstring& layout) {
     return static_cast<int>(SendMessageW(h, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cd)));
 }
 
+// A plan step's click. "leftclick" (modern_harness --modes: a button without an image, which Winamp's mouse doesn't
+// reach: Official_Midnight_Club_2_skin's vistoggle): gen_skintest clicks the object (st.target) as a script's
+// Button.leftClick; without the plug-in or the object, the mouse click as for any other step.
+static void click_step(HWND w, const PlanStep& st, const fs::path& skin_src) {
+    if (st.kind == L"leftclick") {
+        HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
+        struct { unsigned int window; wchar_t id[64]; } s{static_cast<unsigned int>(reinterpret_cast<UINT_PTR>(w)), {}};
+        wcsncpy_s(s.id, st.target.c_str(), _TRUNCATE);
+        COPYDATASTRUCT cd{3, sizeof(s), &s};
+        const LRESULT r = h ? SendMessageW(h, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cd)) : -1;
+        if (r == 2) return;
+        fwprintf(stderr, L"%ls: %ls not clicked by gen_skintest (%d): a mouse click instead\n", skin_src.filename().c_str(), st.target.c_str(), int(r));
+    }
+    post_click(w, st);
+}
+
 static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs::path& out, int wait_ms) {
     const auto it = g_plan.find(skin_src.stem().wstring());
     if (it == g_plan.end()) return;
@@ -575,6 +591,10 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
         PROCESS_INFORMATION pi;
         if (!launch(winamp, skin_src, wait_ms, pi, false, clock)) return;
         int t = clock ? g_clock_held : -1; // the virtual time the entry's clicks have reached (ms; -1: real time)
+        // "<layout>@<name>": a panel the clicks show in a window that keeps its layout and size (modern_harness --modes)
+        const size_t at_sign = m.layout.find(L'@');
+        const bool panel = at_sign != std::wstring::npos;
+        const std::wstring base_layout = m.layout.substr(0, at_sign);
         auto settle = [&](int ms) { // after a click: its settle wait, on the virtual clock where it runs
             if (t >= 0 && advance_clock(skin_src, t + ms + kRealTimeMargin)) t += ms + kRealTimeMargin;
             else { t = -1; Sleep(static_cast<DWORD>(ms + kRealTimeMargin)); }
@@ -597,7 +617,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
             const HWND before = find_window(pi.dwProcessId, id, name);
             RECT rb{};
             if (before) GetWindowRect(before, &rb);
-            post_click(w, st);
+            click_step(w, st, skin_src);
             if (t >= 0) settle(st.settle_ms); // the time for the click's effects first: it stands still otherwise
             // the window the click leads to changed first (Winamp rebuilds a window to switch its layout), then
             // the step's settle time
@@ -605,7 +625,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
                 const HWND now = find_window(pi.dwProcessId, id, name);
                 RECT rn{};
                 if (now) GetWindowRect(now, &rn);
-                if (now && (!last || now != before || rn.right - rn.left != rb.right - rb.left || rn.bottom - rn.top != rb.bottom - rb.top)) break;
+                if (now && (!last || panel || now != before || rn.right - rn.left != rb.right - rb.left || rn.bottom - rn.top != rb.bottom - rb.top)) break;
                 Sleep(50);
             }
             // then its size steady for 100 ms (Winamp resizes a window in steps, e.g. to shade it)
@@ -622,10 +642,10 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
         }
         // the layout the clicks lead to, where Winamp ignores them (Official_Midnight_Club_2_skin's top panel
         // buttons): switched by gen_skintest as the skin's script would, then waited for as after a click
-        if (HWND w = ok && !g_plugin.empty() && !m.layout.empty() ? find_window(pi.dwProcessId, m.id, m.name) : nullptr) {
+        if (HWND w = ok && !g_plugin.empty() && !base_layout.empty() ? find_window(pi.dwProcessId, m.id, m.name) : nullptr) {
             RECT rb{};
             GetWindowRect(w, &rb);
-            const int sw = ensure_layout(w, m.layout);
+            const int sw = ensure_layout(w, base_layout);
             if (sw != 1 && sw != 2) fwprintf(stderr, L"%ls: %ls %ls: gen_skintest couldn't check the layout (%d)\n", skin_src.filename().c_str(), m.id.c_str(), m.layout.c_str(), sw);
             if (sw == 2) {
                 fwprintf(stderr, L"%ls: %ls %ls: the clicks didn't switch the layout; gen_skintest switched it\n", skin_src.filename().c_str(), m.id.c_str(), m.layout.c_str());
@@ -733,7 +753,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         for (const PlanStep& st : vo->second) {
             HWND w = find_window(pi.dwProcessId, st.id, st.name);
             if (!w) { fwprintf(stderr, L"%ls: no window for %ls (visualizer off)\n", skin_src.filename().c_str(), st.name.c_str()); break; }
-            post_click(w, st);
+            click_step(w, st, skin_src);
             Sleep(static_cast<DWORD>(st.settle_ms + kRealTimeMargin));
         }
     // four tracks, the third playing, paused (straight away: barely a sound) at 0:05

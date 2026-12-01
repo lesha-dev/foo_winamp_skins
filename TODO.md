@@ -8,6 +8,7 @@
 ## Next
 - support skins with classicPro plugin
 - playback buttons in window thumbnail
+- paddings in About window
 - [ ] When there are too many skins, there's no way to fit them into menu
 
 ## Backlog

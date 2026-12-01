@@ -241,12 +241,15 @@ struct LayoutWindow {
         RECT bar_placed{};
         bool bar_shown = false;
         uint64_t bar_art = 0; // hash of the skin under the bar (bar_layout) it last copied
-        // Skinned vertical scrollbar beside the list, always shown (the element's own one is clipped off).
+        // Skinned vertical scrollbar beside the list, always shown (the element's own one is clipped off); for a
+        // PlaylistEditor (a Wasabi ListWnd) only while its rows overflow.
         HWND sb = nullptr;
         RECT sb_layout{};
         RECT sb_placed{};
         bool sb_shown = false;
         uint64_t sb_art = 0; // hash of the skin under the scrollbar (sb_layout)
+        RECT list_layout{};   // the list's rect (layout coordinates)
+        uint64_t list_art = 0; // no_bar: hash of the skin under the list (list_layout), its background
         int sb_hover = 0, sb_pressed = 0; // SbPart
         int sb_grab = 0;                  // cursor offset inside the dragged thumb
         int sb_last_pos = -1, sb_last_range = -1;
@@ -990,6 +993,39 @@ private:
                     e.list = std::make_unique<PlaylistList>();
                     e.list->set_colors(list_colors());
                     e.list->on_menu = [this, l](POINT pt) { show_menu(pt, l); };
+                    if (h->tag == "playlisteditor") {
+                        // a Wasabi ListWnd: its background bitmap over the skin under it; its scrollbar only when needed
+                        LayoutWindow* wp = &w;
+                        const HWND host = e.wnd;
+                        e.list->paint_backdrop = [this, wp, host](HDC dc, int pw, int ph) {
+                            for (const auto& x : wp->embedded) {
+                                if (x.wnd != host) continue;
+                                const RECT& r = x.list_layout;
+                                Surface sf;
+                                copy_layout(wp, r, std::max<int>(1, r.right - r.left), std::max<int>(1, r.bottom - r.top), sf);
+                                // ScrlBkgWnd::drawBackground: the list background bitmap tiled (Shark_by_HH's
+                                // studio.list.background); without one nothing, the skin under it shows
+                                if (m_engine) {
+                                    BitmapRef lb = m_engine->skin().bitmap("wasabi.list.background");
+                                    if (!lb) lb = m_engine->skin().bitmap("studio.list.background");
+                                    if (lb) sf.tile(lb, RECT{0, 0, sf.width(), sf.height()});
+                                }
+                                const int sw = g_ui ? g_ui->px(wp->layout, r.right) - g_ui->px(wp->layout, r.left) : sf.width();
+                                const int sh = g_ui ? g_ui->px(wp->layout, r.bottom) - g_ui->px(wp->layout, r.top) : sf.height();
+                                if (sw != sf.width() || sh != sf.height()) {
+                                    Surface big;
+                                    big.scaled_from(sf, std::max(1, sw), std::max(1, sh));
+                                    blit(dc, big);
+                                } else {
+                                    blit(dc, sf);
+                                }
+                                return;
+                            }
+                            (void)pw;
+                            (void)ph;
+                        };
+                        e.list->on_changed = [this, l] { invalidate(l); };
+                    }
                     if (!e.list->create(e.wnd)) e.list.reset();
                 }
                 e.bar = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP, 0, 0, 1, 1, w.wnd, nullptr,
@@ -1057,8 +1093,10 @@ private:
             RECT sb = list;
             sb.right = list.right - art.margin;
             sb.left = std::max(list.left, sb.right - art.width);
-            list.right = std::max(list.left, sb.left - art.gap);
+            const bool want_sb = !e.no_bar || (e.list && e.list->overflows());
+            if (want_sb) list.right = std::max(list.left, sb.left - art.gap);
             e.sb_layout = sb;
+            e.list_layout = list;
             if (place(e.wnd, list, e.placed, e.shown, show)) {
                 // wider than the popup: the list's own scrollbar is clipped off
                 const RECT r{0, 0, px(w.layout, list.right) - px(w.layout, list.left) + GetSystemMetrics(SM_CXVSCROLL), px(w.layout, list.bottom) - px(w.layout, list.top)};
@@ -1067,7 +1105,7 @@ private:
                 RedrawWindow(e.wnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
             }
             if (place(e.bar, bar, e.bar_placed, e.bar_shown, show && has_bar)) InvalidateRect(e.bar, nullptr, FALSE);
-            if (place(e.sb, sb, e.sb_placed, e.sb_shown, show)) InvalidateRect(e.sb, nullptr, FALSE);
+            if (place(e.sb, sb, e.sb_placed, e.sb_shown, show && want_sb)) InvalidateRect(e.sb, nullptr, FALSE);
             if (e.shown) clip_popup(w, e.wnd, list, e.clip);
             if (e.bar_shown) clip_popup(w, e.bar, bar, e.bar_clip);
             if (e.sb_shown) clip_popup(w, e.sb, sb, e.sb_clip);
@@ -1154,6 +1192,7 @@ private:
             for (auto& e : w.embedded) {
                 if (e.bar && e.bar_shown && art_changed(w.surface, e.bar_layout, e.bar_art)) InvalidateRect(e.bar, nullptr, FALSE);
                 if (e.sb && e.sb_shown && art_changed(w.surface, e.sb_layout, e.sb_art)) InvalidateRect(e.sb, nullptr, FALSE);
+                if (e.list && e.list->paint_backdrop && e.shown && art_changed(w.surface, e.list_layout, e.list_art)) InvalidateRect(e.list->hwnd(), nullptr, FALSE);
             }
             UpdateLayeredWindow(w.wnd, screen, &dst, &size, mem, &src, 0, &bf, ULW_ALPHA);
             SelectObject(mem, old);
@@ -1175,7 +1214,8 @@ private:
         const uint32_t fill = premul(255, GetRValue(bg), GetGValue(bg), GetBValue(bg));
         for (const auto& e : w.embedded) {
             GuiObject* h = e.holder.get();
-            if (!e.playlist || !h || !h->alive() || !h->is_visible()) continue;
+            // not a PlaylistEditor: a Wasabi ListWnd, its own background (paint_backdrop)
+            if (!e.playlist || e.no_bar || !h || !h->alive() || !h->is_visible()) continue;
             const RECT r = h->rect();
             GuiObject* st = e.status.get();
             const bool in_status = st && st->alive() && st->is_visible() && st->width() > 0 && st->height() > 0;
