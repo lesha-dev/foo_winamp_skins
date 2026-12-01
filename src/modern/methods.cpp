@@ -664,6 +664,7 @@ void register_widgets() {
         l.frame = l.start_frame;
         if (!l.playing) l.next_tick = -1;
         l.playing = true;
+        l.paused = false;
         l.fire("onplay");
         return none();
     });
@@ -671,18 +672,34 @@ void register_widgets() {
         UNUSED;
         auto& l = static_cast<AnimatedLayer&>(self);
         l.playing = false;
+        l.paused = false;
         l.fire("onstop");
         return none();
     });
+    // AnimatedLayer::pause toggles: a paused one resumes (its timer started again, onResume), a playing one
+    // pauses (onPause), a stopped one stays (Catwoman's intro pauses on a frame and resumes from a timer)
     register_method(cls::AnimatedLayer, "pause", FN {
         UNUSED;
-        static_cast<AnimatedLayer&>(self).playing = false;
-        static_cast<AnimatedLayer&>(self).fire("onpause");
+        auto& l = static_cast<AnimatedLayer&>(self);
+        if (l.paused) {
+            l.paused = false;
+            l.playing = true;
+            l.next_tick = -1;
+            l.fire("onresume");
+        } else if (l.playing) {
+            l.playing = false;
+            l.paused = true;
+            l.fire("onpause");
+        }
         return none();
     });
     register_method(cls::AnimatedLayer, "isplaying", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).playing ? 1 : 0); });
-    register_noop(cls::AnimatedLayer, "ispaused", FN { UNUSED; e.note_noop(self, "ispaused"); return num(0); });
-    register_method(cls::AnimatedLayer, "isstopped", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).playing ? 0 : 1); });
+    register_method(cls::AnimatedLayer, "ispaused", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).paused ? 1 : 0); });
+    register_method(cls::AnimatedLayer, "isstopped", FN {
+        UNUSED;
+        auto& l = static_cast<AnimatedLayer&>(self);
+        return num(l.playing || l.paused ? 0 : 1);
+    });
     register_method(cls::AnimatedLayer, "gotoframe", FN {
         UNUSED;
         auto& l = static_cast<AnimatedLayer&>(self);
