@@ -237,14 +237,12 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
         // default_w/default_h, else BaseWnd's 320x200; its background's size only counts for a static one
         if (!l->w_set) l->w = (c->dynamic ? l->default_w_given : true) && l->default_w > 0 ? l->default_w : 320;
         if (!l->h_set) l->h = (c->dynamic ? l->default_h_given : true) && l->default_h > 0 ? l->default_h : 200;
-        // minimum/maximum bound the initial size too; not a dynamic container's (opened from scratch, Layout::onInit):
-        // Wasabi takes its suggested size as it is and the minimum only when it has none (layout.cpp)
-        if (!c->dynamic) {
-            if (l->min_w > 0 && l->w < l->min_w) l->w = l->min_w;
-            if (l->min_h > 0 && l->h < l->min_h) l->h = l->min_h;
-            if (l->max_w > 0 && l->w > l->max_w) l->w = l->max_w;
-            if (l->max_h > 0 && l->h > l->max_h) l->h = l->max_h;
-        }
+        // the layout's own minimum/maximum bound the initial size, a dynamic container's too: Group::getPreferences
+        // clamps SUGGESTED_W/H to them (Catwoman's, CocaCola's playlist holders: 320x200 -> 375x270, 320x300)
+        if (l->min_w > 0 && l->w < l->min_w) l->w = l->min_w;
+        if (l->min_h > 0 && l->h < l->min_h) l->h = l->min_h;
+        if (l->max_w > 0 && l->w > l->max_w) l->w = l->max_w;
+        if (l->max_h > 0 && l->h > l->max_h) l->h = l->max_h;
         l->w_set = l->w > 0;
         l->h_set = l->h > 0;
         c->layouts.push_back(l);
