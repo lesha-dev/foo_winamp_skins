@@ -931,8 +931,24 @@ void Engine::show(Layout* l) {
     l->layout_now();
     Ref<Layout> hold(l);
     // The window's first show sizes it (WM_SIZE): its scripts, loaded after it was made, get onResize
-    if (!std::exchange(l->shown_once, true) && m_started)
+    // (and so do its groups, inner ones first: Catwoman's win.frame centres its title oval in onResize).
+    if (!std::exchange(l->shown_once, true) && m_started) {
+        std::function<void(Group*)> nested = [&](Group* g) {
+            for (size_t i = 0; i < g->children.size(); ++i) {
+                Ref<GuiObject> c = g->children[i];
+                Group* cg = dynamic_cast<Group*>(c.get());
+                if (!cg || !cg->alive()) continue;
+                nested(cg);
+                if (!cg->alive()) continue;
+                const RECT r = cg->rect(), p = g->rect();
+                cg->fire("onresize", {Value::of_int(r.left - p.left), Value::of_int(r.top - p.top),
+                                       Value::of_int(r.right - r.left), Value::of_int(r.bottom - r.top)});
+            }
+        };
+        nested(l);
+        if (!l->alive()) return;
         l->fire("onresize", {Value::of_int(0), Value::of_int(0), Value::of_int(l->width()), Value::of_int(l->height())});
+    }
     if (!l->alive()) return;
     m_host.show_layout(l);
     Value a = Value::of_object(l);
