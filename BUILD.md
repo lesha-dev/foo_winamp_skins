@@ -41,6 +41,9 @@
 
 ## Skin tests
 
+The working procedure for comparing skins with Winamp (adding skins, triage, harness switches, the status
+documents): `SKIN_TESTING.md`.
+
 `tests/skintest.py` (Python 3, no packages) checks the skins listed in `..\skintest\skins.txt`. Run it from WSL
 (`python3 tests/skintest.py ...`) or Windows (`scripts\skintest.bat ...`); the tools it runs come from
 `unix/build-x64` (build them in WSL: `cmake --build unix/build-x64`). Skin art stays outside the repo:
