@@ -140,9 +140,9 @@ DWORD WINAPI hook_tick() {
     return g_base_tick + g_virtual;
 }
 // The time of day on the virtual clock too: gen_ff's _time64 (Maki's getTimeOfDay / getDate, through localtime)
-// and GetSystemTimeAsFileTime read the system time at the start plus the virtual time, so a skin's clock stands
+// and GetSystemTimeAsFileTime read today's 00:00:01 plus the virtual time (start_clock), so a skin's clock stands
 // still with its timers and shows a time the capture tool knows exactly (clock command 4).
-ULONGLONG g_base_ft = 0; // system time (FILETIME, UTC) when the clock started
+ULONGLONG g_base_ft = 0; // today's 00:00:01 local (FILETIME, UTC): the time of day at virtual time 0
 ULONGLONG virtual_ft() { return g_base_ft + ULONGLONG(g_virtual) * 10000; }
 void WINAPI hook_system_time_ft(LPFILETIME f) {
     ULARGE_INTEGER u;
@@ -277,8 +277,17 @@ void start_clock() {
     g_qpf = q.QuadPart;
     QueryPerformanceCounter(&q);
     g_base_qpc = q.QuadPart;
+    // the time of day starts just after today's local midnight (00:00:01.000 at virtual time 0), so a skin's clock
+    // shows the same time in every capture and its goldens don't change with a recapture. Not 00:00:00: Maki's
+    // getTimeOfDay (SystemObject::vcpu_getTimeOfDay) takes a first reading equal to its initial last one (0) as the
+    // same second and adds the tick count since boot (Queensryche showed the uptime)
+    SYSTEMTIME loc, utc;
+    GetLocalTime(&loc);
+    loc.wHour = loc.wMinute = loc.wMilliseconds = 0;
+    loc.wSecond = 1;
     FILETIME ft;
-    GetSystemTimeAsFileTime(&ft);
+    if (!TzSpecificLocalTimeToSystemTime(nullptr, &loc, &utc) || !SystemTimeToFileTime(&utc, &ft))
+        GetSystemTimeAsFileTime(&ft);
     g_base_ft = (ULONGLONG(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
     patch_wasabi();
     HMODULE exe = GetModuleHandleW(nullptr);

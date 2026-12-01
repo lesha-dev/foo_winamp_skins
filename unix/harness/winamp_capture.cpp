@@ -554,9 +554,18 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
     if (it == g_plan.end()) return;
     std::ofstream log(out / L"modes.txt", std::ios::binary | std::ios::trunc);
     int n = 0;
+    // --clock (modern skins): each entry from a start held at its settle time, as the start state's; every click
+    // then sent while the time stands still and followed by its settle wait (and the margin) on the virtual clock,
+    // so the capture comes at the same virtual time, and time of day, in every run (a skin's clock in its goldens)
+    const bool clock = g_clock && !g_plugin.empty() && _wcsicmp(skin_src.extension().c_str(), L".wal") == 0;
     for (const auto& m : it->second) {
         PROCESS_INFORMATION pi;
-        if (!launch(winamp, skin_src, wait_ms, pi)) return;
+        if (!launch(winamp, skin_src, wait_ms, pi, false, clock)) return;
+        int t = clock ? g_clock_held : -1; // the virtual time the entry's clicks have reached (ms; -1: real time)
+        auto settle = [&](int ms) { // after a click: its settle wait, on the virtual clock where it runs
+            if (t >= 0 && advance_clock(skin_src, t + ms + kRealTimeMargin)) t += ms + kRealTimeMargin;
+            else { t = -1; Sleep(static_cast<DWORD>(ms + kRealTimeMargin)); }
+        };
         bool ok = true;
         for (const PlanStep& st : m.steps) {
             if (st.kind == L"open" && find_window(pi.dwProcessId, st.target, st.target_name)) continue; // open already
@@ -576,6 +585,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
             RECT rb{};
             if (before) GetWindowRect(before, &rb);
             post_click(w, st);
+            if (t >= 0) settle(st.settle_ms); // the time for the click's effects first: it stands still otherwise
             // the window the click leads to changed first (Winamp rebuilds a window to switch its layout), then
             // the step's settle time
             for (int i = 0; i < 60; ++i) { // 3 s at most
@@ -595,7 +605,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
                 if (b) GetWindowRect(b, &rb2);
                 steady = a == b && EqualRect(&ra, &rb2) ? steady + 1 : 0;
             }
-            Sleep(static_cast<DWORD>(st.settle_ms + kRealTimeMargin));
+            if (t < 0) settle(st.settle_ms);
         }
         // the layout the clicks lead to, where Winamp ignores them (Official_Midnight_Club_2_skin's top panel
         // buttons): switched by gen_skintest as the skin's script would, then waited for as after a click
@@ -613,7 +623,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
                     if (now && (now != w || !EqualRect(&rn, &rb))) break;
                     Sleep(50);
                 }
-                Sleep(static_cast<DWORD>((m.steps.empty() ? 100 : m.steps.back().settle_ms) + kRealTimeMargin));
+                settle(m.steps.empty() ? 100 : m.steps.back().settle_ms);
             }
         }
         if (ok) dismiss_prompts(pi.dwProcessId);
@@ -625,7 +635,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
             wchar_t name[200];
             swprintf(name, 200, L"M%d_%ls_%ls_%ldx%ld.png", n, sanitize(title).c_str(), sanitize(m.layout).c_str(), r.right - r.left, r.bottom - r.top);
             bool opaque = false;
-            const std::string at = local_time_ms();
+            const std::string at = clock_time_of_day(); // gen_skintest's clock (from midnight) where it runs
             if (capture_transparent(now, r, (out / name).wstring(), opaque))
                 log << utf8(m.id) << '\t' << utf8(m.layout) << '\t' << utf8(name) << "\tt=" << at << "\r\n";
             ++n;
@@ -824,7 +834,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         const bool fresh = !skip && GetForegroundWindow() != f.hwnd; // activated just now: its alpha may still fade
         if (!skip) bring_to_front(f.hwnd); // each window captured active (its title bar), as in fb2k_capture
         if (!skip && m4 && f.hwnd != m4) wait_time_shown(m4, 4000, nullptr, false);
-        const std::string at = local_time_ms();
+        const std::string at = clock_time_of_day(); // gen_skintest's clock (from midnight) where it runs
         std::vector<BYTE> px;
         const bool ok = !skip && (classic ? capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque, &px) // the paused time display is shown for a second only
                                      : fresh ? capture_settled(f.hwnd, f.rect, (out / name).wstring(), opaque, &px)
@@ -850,7 +860,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         swprintf(name, 200, L"TM0_%ls_shade_%ldx%ld.png", sanitize(window_text(pes[0].hwnd)).c_str(), r.right - r.left, r.bottom - r.top);
         bool opaque = false;
         bring_to_front(pes[0].hwnd);
-        const std::string at = local_time_ms();
+        const std::string at = clock_time_of_day(); // gen_skintest's clock (from midnight) where it runs
         if (capture_transparent(pes[0].hwnd, r, (out / name).wstring(), opaque)) {
             std::ofstream ml(out / L"modes.txt", std::ios::binary | std::ios::app);
             ml << "tracks:pledit\tshade\t" << utf8(name) << "\tt=" << at << "\r\n";
@@ -1034,7 +1044,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         const bool skip = untested_window(title);
         const bool fresh = !skip && GetForegroundWindow() != f.hwnd; // activated just now: its alpha may still fade
         if (!skip) bring_to_front(f.hwnd); // each window captured active (its title bar), as in fb2k_capture
-        const std::string at = local_time_ms();
+        const std::string at = clock_time_of_day(); // gen_skintest's clock (from midnight) where it runs
         std::vector<BYTE> px;
         const bool ok = !skip && (fresh ? capture_settled(f.hwnd, f.rect, (out / name).wstring(), opaque, &px)
                                          : capture_transparent(f.hwnd, f.rect, (out / name).wstring(), opaque, &px));
