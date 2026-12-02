@@ -463,6 +463,11 @@ void Engine::start_group_scripts(Group& g) {
     const std::vector<Ref<GuiObject>> kids = g.children;
     for (const auto& c : kids)
         if (auto* sub = dynamic_cast<Group*>(c.get())) start_group_scripts(*sub);
+    // SEQBand / SEQPreamp::onInit: an EQ slider takes the band's value (no event) before the group's scripts
+    // load, so their onScriptLoaded reads it (Prakrit's bands size their cover from getPosition)
+    for (const auto& c : kids)
+        if (auto* sl = dynamic_cast<Slider*>(c.get()); sl && (sl->action == "eq_band" || sl->action == "eq_preamp"))
+            sl->sync_from_player();
     std::vector<Script*> own;
     for (const auto& s : g.scripts) own.push_back(s.get());
     for (Script* s : own)
