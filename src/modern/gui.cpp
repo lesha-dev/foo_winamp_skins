@@ -875,6 +875,10 @@ void Layer::reload_images() {
 void Layer::on_init() {}
 
 void Layer::paint(Surface& s, int a) {
+    if (fx.on && !tile && (fx.bgfx || image)) { // Layer::onPaint with fx_dmove (not tiled)
+        fx_paint(s, a);
+        return;
+    }
     if (tile) {
         if (image) s.tile(image, m_rect, a);
         return;
@@ -886,6 +890,274 @@ void Layer::paint(Surface& s, int a) {
     if (img.img && img.height() == 0 && img.src.top > 0 && img.width() > 0) img.src.bottom = img.src.top--;
     if (img.img && img.width() == 0 && img.src.left > 0 && img.height() > 0) img.src.right = img.src.left--;
     if (img) s.draw(img, m_rect, a);
+}
+
+// --- Layer effects (Wasabi's Layer::fx_*, FxDynamicMove) ----------------------------------------------------------
+
+namespace {
+// tataki's MMX blenders (Winamp is a 32-bit build with MMX): 8-bit weights, 16-bit products, logical shifts.
+inline uint32_t fx_bilinear(const uint32_t* p, int pitch, int xp, int yp) { // BLEND4_MMX: p the upper-left pixel
+    const uint32_t fx = (uint32_t(xp) & 0xffff) >> 8, fy = (uint32_t(yp) & 0xffff) >> 8;
+    const uint32_t a = p[0], b = p[1], c = p[pitch], d = p[pitch + 1];
+    uint32_t out = 0;
+    for (int sh = 0; sh < 32; sh += 8) {
+        const uint32_t top = (((a >> sh) & 0xff) * (256 - fx) + ((b >> sh) & 0xff) * fx) >> 8;
+        const uint32_t bot = (((c >> sh) & 0xff) * (256 - fx) + ((d >> sh) & 0xff) * fx) >> 8;
+        out |= std::min<uint32_t>((top * (256 - fy) + bot * fy) >> 8 & 0xffff, 255) << sh;
+    }
+    return out;
+}
+inline uint32_t fx_mul(uint32_t a, int v) { // BLEND_MUL_MMX: a * v / 256 (v 0..255)
+    uint32_t out = 0;
+    for (int sh = 0; sh < 32; sh += 8) out |= ((((a >> sh) & 0xff) * uint32_t(v)) >> 8) << sh;
+    return out;
+}
+inline uint32_t fx_adj(uint32_t a, uint32_t b, int v) { // BLEND_ADJ1_MMX: (a * (v + 1) + b * (255 - v)) / 256
+    uint32_t out = 0;
+    for (int sh = 0; sh < 32; sh += 8)
+        out |= std::min<uint32_t>((((a >> sh) & 0xff) * uint32_t(v + 1) + ((b >> sh) & 0xff) * uint32_t(255 - v)) >> 8, 255) << sh;
+    return out;
+}
+constexpr double kPi = 3.14159265358979323846;
+} // namespace
+
+void Layer::fx_set_enabled(bool on) {
+    if (fx.on == on) return;
+    fx.on = on;
+    if (on) {
+        // Layer::fx_setEnabled: fx_onInit for the first layer turned on (a function-static flag)
+        if (m_engine && !std::exchange(m_engine->fx_inited, true)) fire("fx_oninit");
+        fx.canvas.clear();
+        fx.cache_w = fx.cache_h = 4;
+        fx.table.clear();
+        fx.last_table.clear();
+        fx.need_alpha = true;
+        fx.alpha.assign(size_t(fx.grid_x + 1) * (fx.grid_y + 1), 0.0);
+        fx.next_tick = -1;
+    }
+    invalidate();
+}
+
+void Layer::fx_set_grid(int x, int y) {
+    fx.grid_x = x;
+    fx.grid_y = y;
+    if (!fx.on) return;
+    fx.alpha.assign(size_t(std::max(x + 1, 0)) * std::max(y + 1, 0), 0.0); // FxDynamicMove::setGridSize
+    fx.need_alpha = true;
+}
+
+void Layer::fx_restart() {
+    fire("fx_oninit");
+    std::fill(fx.canvas.begin(), fx.canvas.end(), 0u);
+}
+
+bool Layer::fx_tick(double now) {
+    if (!fx.on || !fx.realtime || !is_visible()) return false;
+    // setTimer(FX_TIMER, delay) on the multiplexer: as AnimatedLayer's, without counting skipped runs
+    const int d = std::max(fx.delay, 1);
+    const int k = (d / Engine::timer_resolution_ms) % Engine::timer_slices;
+    const long long tick = m_engine->timer_tick_at(now);
+    if (fx.next_tick < 0) fx.next_tick = m_engine->first_run_tick(now, k);
+    if (tick < fx.next_tick) return false;
+    fx.next_tick = tick + (k == 0 ? 1 : k);
+    fire("fx_onframe");
+    return true;
+}
+
+void Layer::fx_render(int w, int h, const uint32_t* input, int tw, int th, int pitch) {
+    // the canvas: rows of w pixels, as FxDynamicMove writes them (*out++), sized up only (prepareCanvas)
+    fx.cache_w = std::max(fx.cache_w, w);
+    fx.cache_h = std::max(fx.cache_h, h);
+    if (fx.canvas.size() < size_t(fx.cache_w) * fx.cache_h) fx.canvas.resize(size_t(fx.cache_w) * fx.cache_h, 0u);
+    int xres = fx.grid_x + 1, yres = fx.grid_y + 1;
+    if (xres > w) xres = w;
+    if (yres > h) yres = h;
+    xres = std::clamp(xres, 2, 256);
+    yres = std::clamp(yres, 2, 256);
+    bool first = false;
+    const size_t tab_size = size_t(xres) * yres * 3 + size_t(xres) * 6 + 6;
+    if (fx.flush || fx.last_th != th || fx.last_pitch != pitch || fx.last_tw != tw || fx.table.size() != tab_size ||
+        fx.last_xres != xres || fx.last_yres != yres) {
+        fx.last_xres = xres;
+        fx.last_yres = yres;
+        fx.last_tw = tw;
+        fx.last_th = th;
+        fx.last_pitch = pitch;
+        fx.table.assign(tab_size, 0);
+        fx.last_table.assign(tab_size, 0);
+        first = true;
+    }
+    fx.flush = false;
+    const int blend = fx.alphamode ? (1 | (fx.bgfx ? 2 : 0)) : 0;
+    const bool sub = fx.bilinear;
+    int w_adj = (tw - (sub ? 2 : 1)) << 16, h_adj = (th - (sub ? 2 : 1)) << 16;
+    if (w_adj < 0) w_adj = 0;
+    if (h_adj < 0) h_adj = 0;
+    // the grid: each point's source position (16.16) and alpha
+    {
+        auto call = [&](const char* ev, double r, double d, double x, double y, double def) {
+            const Value v = fire(ev, {Value::of_double(r), Value::of_double(d), Value::of_double(x), Value::of_double(y)});
+            return m_engine && m_engine->last_fire_handled ? v.to_double() : def;
+        };
+        int* tab = fx.table.data();
+        const double xsc = 2.0 / tw, ysc = 2.0 / th;
+        const double dw2 = double(tw) * 32768.0, dh2 = double(th) * 32768.0;
+        double max_d = std::sqrt(double(tw * tw + th * th)) * 0.5;
+        const double div_max_d = 1.0 / max_d;
+        max_d *= 65536.0;
+        const int xc_dpos = (tw << 16) / (xres - 1), yc_dpos = (th << 16) / (yres - 1);
+        int yc_pos = 0;
+        for (int y = 0; y < yres; ++y) {
+            int xc_pos = 0;
+            for (int x = 0; x < xres; ++x) {
+                const double xd = (double(xc_pos) - dw2) * (1.0 / 65536.0), yd = (double(yc_pos) - dh2) * (1.0 / 65536.0);
+                xc_pos += xc_dpos;
+                const double vx = xd * xsc, vy = yd * ysc;
+                const double vd = std::sqrt(xd * xd + yd * yd) * div_max_d;
+                const double vr = std::atan2(yd, xd) + kPi * 0.5;
+                double a = 0.5;
+                const size_t ai = size_t(y) * yres + x; // as FxDynamicMove (y * YRES + x)
+                if (blend && fx.need_alpha) {
+                    a = call("fx_ongetpixela", vr, vd, vx, vy, 0.5);
+                    if (ai < fx.alpha.size()) fx.alpha[ai] = a;
+                } else if (blend) {
+                    a = ai < fx.alpha.size() ? fx.alpha[ai] : 0.0;
+                }
+                int t1, t2;
+                if (!fx.rect) {
+                    const double r = call("fx_ongetpixelr", vr, vd, vx, vy, vr);
+                    const double d = call("fx_ongetpixeld", vr, vd, vx, vy, vd) * max_d;
+                    t1 = int(dw2 + std::cos(r - kPi * 0.5) * d);
+                    t2 = int(dh2 + std::sin(r - kPi * 0.5) * d);
+                } else {
+                    const double px = call("fx_ongetpixelx", vr, vd, vx, vy, vx);
+                    const double py = call("fx_ongetpixely", vr, vd, vx, vy, vy);
+                    t1 = int((px + 1.0) * dw2);
+                    t2 = int((py + 1.0) * dh2);
+                }
+                if (!fx.wrap) {
+                    t1 = std::clamp(t1, 0, w_adj);
+                    t2 = std::clamp(t2, 0, h_adj);
+                }
+                *tab++ = t1;
+                *tab++ = t2;
+                *tab++ = std::clamp(int(a * 65536.0 * 256.0), 0, 0xff0000);
+            }
+            yc_pos += yc_dpos;
+        }
+        if (fx.alphaonce) fx.need_alpha = false;
+    }
+    // an unchanged table: nothing drawn (can_cache: not for bgfx)
+    if (!fx.bgfx && !first && fx.table == fx.last_table) return;
+    fx.last_table = fx.table;
+
+    // the fixed-point interpolation over the layer
+    int* interp = fx.table.data() + size_t(xres) * yres * 3;
+    const int* rd = fx.table.data();
+    const uint32_t* in = input;
+    const uint32_t* blendin = input;
+    uint32_t* out = fx.canvas.data();
+    const int xc_dpos = (tw << 16) / (xres - 1), yc_dpos = (th << 16) / (yres - 1);
+    int yc_pos = 0, lypos = 0, yl = h;
+    auto src = [&](int xp, int yp) { return in + (xp >> 16) + size_t(yp >> 16) * pitch; };
+    while (yl > 0) {
+        yc_pos += yc_dpos;
+        int yseek = (yc_pos >> 16) - lypos;
+        if (!yseek) return;
+        lypos = yc_pos >> 16;
+        int* st = interp;
+        const int xr3 = xres * 3;
+        for (int l = xres; l--; rd += 3, st += 6) {
+            st[0] = rd[0];
+            st[1] = rd[1];
+            st[2] = (rd[xr3] - rd[0]) / yseek;
+            st[3] = (rd[xr3 + 1] - rd[1]) / yseek;
+            st[4] = rd[2];
+            st[5] = (rd[xr3 + 2] - rd[2]) / yseek;
+        }
+        if (yseek > yl) yseek = yl;
+        yl -= yseek;
+        while (yseek-- > 0) {
+            int* sk = interp;
+            int l = w, lpos = 0, xc_pos = 0;
+            while (l > 0) {
+                xc_pos += xc_dpos;
+                int seek = (xc_pos >> 16) - lpos;
+                if (!seek) return;
+                lpos = xc_pos >> 16;
+                int xp = sk[0], yp = sk[1], ap = sk[4];
+                const int d_a = (sk[10] - ap) / seek;
+                int d_x = (sk[6] - xp) / seek, d_y = (sk[7] - yp) / seek;
+                sk[0] += sk[2];
+                sk[1] += sk[3];
+                sk[4] += sk[5];
+                sk += 6;
+                if (seek > l) seek = l;
+                l -= seek;
+                if (fx.wrap) {
+                    xp %= w_adj + 1;
+                    yp %= h_adj + 1;
+                    if (xp < 0) xp += w_adj;
+                    if (yp < 0) yp += h_adj;
+                    if (d_x < -w_adj || d_x > w_adj) d_x = 0;
+                    if (d_y < -h_adj || d_y > h_adj) d_y = 0;
+                }
+                while (seek-- > 0) {
+                    if (fx.wrap) { // WRAPPING_LOOPS: by the steps' signs
+                        if (d_x <= 0) { if (xp < 0) xp += w_adj; } else if (xp >= w_adj) xp -= w_adj;
+                        if (d_y <= 0) { if (yp < 0) yp += h_adj; } else if (yp >= h_adj) yp -= h_adj;
+                    }
+                    uint32_t px = sub ? fx_bilinear(src(xp, yp), pitch, xp, yp) : *src(xp, yp);
+                    if (blend & 2) px = fx_adj(px, *blendin++, ap >> 16);
+                    else if (blend) px = fx_mul(px, ap >> 16);
+                    if (blend) ap += d_a;
+                    *out++ = px;
+                    xp += d_x;
+                    yp += d_y;
+                }
+            }
+            blendin += pitch - w;
+            sk[0] += sk[2]; // the rightmost point
+            sk[1] += sk[3];
+            sk[4] += sk[5];
+        }
+    }
+}
+
+void Layer::fx_paint(Surface& s, int a) {
+    const int w = width(), h = height();
+    if (w <= 0 || h <= 0) return;
+    if (fx.bgfx) {
+        // what is under the layer is the input, the result copied over it (BltCanvas::blit)
+        std::vector<uint32_t> under(size_t(w) * h, 0u);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const int sx = m_rect.left + x, sy = m_rect.top + y;
+                if (sx >= 0 && sy >= 0 && sx < s.width() && sy < s.height()) under[size_t(y) * w + x] = s.at(sx, sy);
+            }
+        fx_render(w, h, under.data(), w, h, w);
+        const RECT& c = s.clip();
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const int sx = m_rect.left + x, sy = m_rect.top + y;
+                if (sx >= c.left && sy >= c.top && sx < c.right && sy < c.bottom && sx < s.width() && sy < s.height())
+                    s.data()[size_t(sy) * s.width() + sx] = fx.canvas[size_t(y) * w + x];
+            }
+        return;
+    }
+    if (!image || !image.img) return;
+    if (fx.clear) std::fill(fx.canvas.begin(), fx.canvas.end(), 0u);
+    const Bitmap& b = *image.img;
+    const int tw = image.width(), th = image.height();
+    fx_render(w, h, b.px.data() + size_t(image.src.top) * b.w + image.src.left, tw, th, b.w);
+    auto bmp = std::make_shared<Bitmap>();
+    bmp->w = w;
+    bmp->h = h;
+    bmp->px.assign(fx.canvas.begin(), fx.canvas.begin() + size_t(w) * h);
+    BitmapRef ref;
+    ref.img = std::move(bmp);
+    ref.src = {0, 0, w, h};
+    s.draw(ref, m_rect, a);
 }
 
 bool Layer::hit(POINT p) const {

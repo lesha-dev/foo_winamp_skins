@@ -124,7 +124,8 @@ bool engine_fires(const std::string& lname) {
         "onresume", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
         "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onsnapadjustchanged", "onstop",
         "onswitchtolayout", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
-        "onvolumechanged"};
+        "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
+        "fx_ongetpixely", "fx_ongetpixela"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
 }
 } // namespace
@@ -160,7 +161,7 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
         // No-ops its code calls, run or not (note_noop reports those that run, by the object's class).
         for (const auto& [c, name] : s->called_methods())
             if (method_noop(c, name)) {
-                const std::string key = std::string(class_info(c).name) + "." + (name.compare(0, 3, "fx_") == 0 && name != "fx_getenabled" ? "fx_*" : name);
+                const std::string key = std::string(class_info(c).name) + "." + name;
                 if (!declined_script(key) && m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 600)
                     log("no-op: " + key);
             }
@@ -269,11 +270,16 @@ const XmlNode& Engine::generic_container(bool status) {
                         : has_plain                                     ? "wasabi:standardframe:nostatus"
                                                                         : nullptr;
     if (frame) {
-        // the skin's frame, the element as its content
-        const std::string content_id = std::string("fb2k.component.content") + (status ? ".status" : "");
-        auto content = node("groupdef", {{"id", content_id.c_str()}});
-        content->children.push_back(std::move(holder));
-        m_skin->add_groupdef(std::move(content));
+        // the skin's frame, the element as its content: content="component.content.group" - the skin's own when it
+        // defines one (the last definition: Urban_Terror_2_6's, a <component> inset at 4,13), else Winamp's (a
+        // WindowHolder over the whole client area)
+        std::string content_id = "component.content.group";
+        if (!m_skin->groupdef(content_id)) {
+            content_id = std::string("fb2k.component.content") + (status ? ".status" : "");
+            auto content = node("groupdef", {{"id", content_id.c_str()}});
+            content->children.push_back(std::move(holder));
+            m_skin->add_groupdef(std::move(content));
+        }
         layout->children.push_back(node(frame, {{"x", "0"}, {"y", "0"}, {"w", "0"}, {"h", "0"}, {"relatw", "1"}, {"relath", "1"},
                                                 {"content", content_id.c_str()}}));
     } else {
@@ -1366,6 +1372,7 @@ void Engine::tick_object(GuiObject& o, double t) {
         invalidate(&o);
         if (!more) o.fire("ontargetreached");
     }
+    if (auto* ly = dynamic_cast<Layer*>(&o); ly && ly->fx_tick(t)) invalidate(ly); // fx_setRealtime's FX_TIMER
     if (auto* a = dynamic_cast<AnimatedLayer*>(&o)) {
         if (a->tick(t)) invalidate(a);
     } else if (auto* tx = dynamic_cast<Text*>(&o)) {

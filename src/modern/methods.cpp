@@ -649,11 +649,56 @@ void register_widgets() {
         return none();
     });
     register_method(cls::Layer, "isinvalid", FN { UNUSED; return num(static_cast<Layer&>(self).image ? 0 : 1); });
-    for (const char* fx : {"fx_setenabled", "fx_setrealtime", "fx_setgridsize", "fx_setbilinear", "fx_setlocalized",
-                           "fx_setrect", "fx_setclear", "fx_setwrap", "fx_setbgfx", "fx_update", "fx_restart",
-                           "fx_setalphamode", "fx_setspeed"})
-        register_noop(cls::Layer, fx, FN { UNUSED; e.note_noop(self, "fx_*"); return none(); });
-    register_noop(cls::Layer, "fx_getenabled", FN { UNUSED; e.note_noop(self, "fx_getenabled"); return num(0); });
+    // Layer effects (Layer::fx_*): the settings FxDynamicMove renders with (Layer::fx_paint)
+    register_method(cls::Layer, "fx_setenabled", FN { UNUSED; static_cast<Layer&>(self).fx_set_enabled(A(0).to_bool()); return none(); });
+    register_method(cls::Layer, "fx_getenabled", FN { UNUSED; return num(static_cast<Layer&>(self).fx.on ? 1 : 0); });
+#define FX_FLAG(SET, GET, M, REPAINT)                                                                           \
+    register_method(cls::Layer, SET, FN {                                                                         \
+        UNUSED;                                                                                                   \
+        auto& l = static_cast<Layer&>(self);                                                                      \
+        l.fx.M = A(0).to_bool();                                                                                  \
+        if (REPAINT) l.invalidate();                                                                              \
+        return none();                                                                                            \
+    });                                                                                                           \
+    register_method(cls::Layer, GET, FN { UNUSED; return num(static_cast<Layer&>(self).fx.M ? 1 : 0); })
+    FX_FLAG("fx_setwrap", "fx_getwrap", wrap, true);
+    FX_FLAG("fx_setrect", "fx_getrect", rect, true);
+    FX_FLAG("fx_setbgfx", "fx_getbgfx", bgfx, true);
+    FX_FLAG("fx_setclear", "fx_getclear", clear, false);
+    FX_FLAG("fx_setrealtime", "fx_getrealtime", realtime, false);
+    FX_FLAG("fx_setlocalized", "fx_getlocalized", local, false);
+    FX_FLAG("fx_setbilinear", "fx_getbilinear", bilinear, true);
+#undef FX_FLAG
+    // fx_setAlphaMode: 2 is "once" (A asked at the first render only)
+    register_method(cls::Layer, "fx_setalphamode", FN {
+        UNUSED;
+        auto& l = static_cast<Layer&>(self);
+        const int v = A(0).to_int();
+        l.fx.alphaonce = v == 2;
+        l.fx.alphamode = v != 0;
+        l.invalidate();
+        return none();
+    });
+    register_method(cls::Layer, "fx_getalphamode", FN {
+        UNUSED;
+        auto& l = static_cast<Layer&>(self);
+        return num(!l.fx.alphamode ? 0 : l.fx.alphaonce ? 2 : 1);
+    });
+    register_method(cls::Layer, "fx_setspeed", FN {
+        UNUSED;
+        auto& l = static_cast<Layer&>(self);
+        l.fx.delay = A(0).to_int();
+        l.fx.next_tick = -1; // the timer set again
+        return none();
+    });
+    register_method(cls::Layer, "fx_getspeed", FN { UNUSED; return num(static_cast<Layer&>(self).fx.delay); });
+    register_method(cls::Layer, "fx_setgridsize", FN {
+        UNUSED;
+        static_cast<Layer&>(self).fx_set_grid(A(0).to_int(), A(1).to_int());
+        return none();
+    });
+    register_method(cls::Layer, "fx_update", FN { UNUSED; static_cast<Layer&>(self).invalidate(); return none(); });
+    register_method(cls::Layer, "fx_restart", FN { UNUSED; static_cast<Layer&>(self).fx_restart(); return none(); });
 
     // AnimatedLayer
     register_method(cls::AnimatedLayer, "play", FN {

@@ -139,6 +139,7 @@ public:
     Value fire(ScriptObject* obj, std::string_view lname, const Value* args, int nargs);
     // Whether the last fire() ran at least one handler.
     bool last_fire_handled = false;
+    bool fx_inited = false; // Layer::fx_setEnabled's static: fx_onInit fired once
     // System events (onPlay, onStop, ...) to every script's System object.
     void fire_system(std::string_view lname, std::initializer_list<Value> args = {});
     // Applies a color theme (gamma set) to every window and remembers it for the skin.

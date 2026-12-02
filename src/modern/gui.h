@@ -339,8 +339,33 @@ public:
     void set_image(const std::string& id);
     void reload_images() override;
 
+    // Wasabi's layer effects (Layer::fx_*, FxDynamicMove: AVS's dynamic movement): a grid of source points from
+    // the script's fx_onGetPixelR/D (polar) or X/Y (rect) per point, interpolated in 16.16 fixed point over the
+    // layer, its image (or, bgfx, what is under it) sampled there; fx_onGetPixelA blends (alphamode).
+    struct Fx {
+        bool on = false, wrap = false, rect = false, bgfx = false, clear = true, local = true, realtime = false;
+        bool bilinear = true, alphamode = false, alphaonce = false;
+        int grid_x = 16, grid_y = 16, delay = 35;
+        // FxDynamicMove's state: its canvas (kept between paints), the last table (an unchanged one isn't
+        // drawn again: with clear, the canvas stays cleared) and the A values (alphaonce: asked once)
+        std::vector<uint32_t> canvas;
+        int cache_w = 4, cache_h = 4;
+        std::vector<int> table, last_table;
+        int last_tw = 0, last_th = 0, last_pitch = 0, last_xres = 0, last_yres = 0;
+        bool flush = false, need_alpha = true;
+        std::vector<double> alpha;
+        long long next_tick = -1; // realtime: fx_onFrame every delay ms (FX_TIMER)
+    } fx;
+    void fx_set_enabled(bool on);
+    void fx_set_grid(int x, int y);
+    void fx_restart();
+    bool fx_tick(double now); // realtime: true when a frame ran (repaint)
+
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;
+    // FxDynamicMove::render: out (the canvas, w x h, pitch cache_w) from input (tw x th, pitch); false: cached
+    void fx_render(int w, int h, const uint32_t* input, int tw, int th, int pitch);
+    void fx_paint(Surface& s, int alpha);
 };
 
 class AnimatedLayer : public Layer {
