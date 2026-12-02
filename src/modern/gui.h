@@ -7,6 +7,7 @@
 #include "modern/surface.h"
 
 #include <array>
+#include <climits>
 #include <map>
 #include <memory>
 #include <string>
@@ -190,10 +191,16 @@ public:
     // (Wasabi's Group::onUnknownXuiParam; later ones go straight to the running scripts).
     std::vector<std::pair<std::string, std::string>> unknown_params;
 
-    // Without w/h: default_w/h, else the background's size, else BaseWnd's suggested 320x200 (Group::getPreferences
-    // ends at EmbeddedXuiObject's BaseWnd::getPreferences)
-    int auto_width() const override { return default_w > 0 || default_w_given ? default_w : 320; }
-    int auto_height() const override { return default_h > 0 || default_h_given ? default_h : 200; }
+    // Without w/h: the size based on autowidthsource/autoheightsource's child, else default_w/h, else the
+    // background's size, else BaseWnd's suggested 320x200 (Group::getPreferences ends at EmbeddedXuiObject's
+    // BaseWnd::getPreferences)
+    int auto_width() const override;
+    int auto_height() const override;
+    // autowidthsource / autoheightsource: the child whose size gives the group's (Wasabi's Group::getWidthBasedOn /
+    // getHeightBasedOn; the first result is kept, as Wasabi's lastget*basedon)
+    std::string auto_w_source, auto_h_source;
+    mutable int based_w = INT_MIN, based_h = INT_MIN;
+    int size_based_on(bool horz) const;
     bool default_w_given = false, default_h_given = false;
     // No w/h anywhere (XML, groupdef, background): Wasabi leaves the size unset and still draws and hits
     // the children, so the empty rect doesn't clip them.

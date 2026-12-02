@@ -415,6 +415,8 @@ bool Group::apply_param(const std::string& n, const std::string& v) {
     if (n == "maximum_w") { max_w = parse_int(v); return true; }
     if (n == "maximum_h") { max_h = parse_int(v); return true; }
     if (n == "lockminmax") { lock_minmax = parse_bool(v); return true; }
+    if (n == "autowidthsource") { auto_w_source = v; based_w = INT_MIN; return true; }
+    if (n == "autoheightsource") { auto_h_source = v; based_h = INT_MIN; return true; }
     // Wasabi applies a group's limits to its window only with propagatesize=1; ours always (by request).
     if (n == "propagatesize") return true;
     // read by the engine when it builds the group
@@ -422,6 +424,34 @@ bool Group::apply_param(const std::string& n, const std::string& v) {
         return true;
     // notify="content,<groupdef>" on Winamp3 frames: also read by Engine::build_object
     return GuiObject::apply_param(n, v);
+}
+
+// Wasabi's Group::getWidthBasedOn / getHeightBasedOn: from the source child's position and its own suggested size p:
+// anchored at 0 with a relative size (w="-n" relatw="1"), p - size; anchored at 0 with a fixed size, pos + size;
+// else (or no such child) none (INT_MIN).
+int Group::size_based_on(bool horz) const {
+    int& cached = horz ? based_w : based_h;
+    if (cached != INT_MIN) return cached;
+    const std::string& id = horz ? auto_w_source : auto_h_source;
+    const GuiObject* o = id.empty() ? nullptr : find_object(id);
+    if (!o) return INT_MIN;
+    const bool set = horz ? o->w_set : o->h_set;
+    const int p = horz ? o->auto_width() : o->auto_height();
+    const int pos = horz ? o->x : o->y, rpos = horz ? o->rx : o->ry;
+    const int size = set ? (horz ? o->w : o->h) : p, rsize = set ? (horz ? o->rw : o->rh) : 0;
+    if (rpos == 0 && rsize == 1) cached = p - size;
+    else if (rpos == 0 && rsize == 0) cached = horz ? p + pos : size + pos; // as Wasabi: width p + x, height h + y
+    return cached;
+}
+
+int Group::auto_width() const {
+    if (const int b = size_based_on(true); b != INT_MIN) return b;
+    return default_w > 0 || default_w_given ? default_w : 320;
+}
+
+int Group::auto_height() const {
+    if (const int b = size_based_on(false); b != INT_MIN) return b;
+    return default_h > 0 || default_h_given ? default_h : 200;
 }
 
 void Group::on_init() {
