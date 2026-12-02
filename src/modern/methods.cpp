@@ -193,9 +193,15 @@ void register_system() {
     });
     register_method(cls::System, "chr", FN { UNUSED; return str(std::wstring(1, wchar_t(A(0).to_int()))); });
     register_method(cls::System, "getbuild", FN { UNUSED; return num(3660); });
+    // with the groupdefs the calling script's layout was built with (GuiTree knows those read so far when a static
+    // layout's scripts run): iRobot's frame script makes colorwnd's main.cont, not picwnd's later one
     register_method(cls::System, "newgroup", FN {
         UNUSED;
-        const XmlNode* def = e.skin().groupdef(sa(A(0)));
+        const Script* s = e.current_script();
+        const size_t limit = s && s->group ? s->group->bmp_limit : SIZE_MAX;
+        const size_t saved = e.set_build_limit(limit);
+        struct Restore { Engine& e; size_t l; ~Restore() { e.set_build_limit(l); } } restore{e, saved};
+        const XmlNode* def = e.groupdef(sa(A(0)));
         if (!def) return Value::null_object();
         Ref<Group> g(new Group(&e, cls::Group, nullptr));
         g->groupdef_id = to_lower(sa(A(0)));
