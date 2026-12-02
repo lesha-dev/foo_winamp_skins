@@ -809,9 +809,15 @@ def panel_keys(key):
 
 class KeyMasks(dict):
     """{window key: [rects]} looked up ignoring case: the harness keys windows by container id as declared ("Main"),
-    the capture tools' main window is "main". A panel state's key takes its window's masks (panel_keys)."""
+    the capture tools' main window is "main". inherit: a panel state's key takes its window's masks (panel_keys) when it
+    has none of its own; the plan's masks don't (modern_harness --modes writes a panel state's own: what it shows),
+    but for "#opaque" (the layout's)."""
+    def __init__(self, inherit=True):
+        super().__init__()
+        self.inherit = inherit
+
     def get(self, key, default=None):
-        for k in panel_keys(key):
+        for k in panel_keys(key) if self.inherit else [key]:
             if k.lower() in self:
                 return super().get(k.lower())
         return default
@@ -827,7 +833,7 @@ def animated_masks(skin, kind='#animated'):
     id ("main" for the main window; "tracks:<id>" too) and "<id>:<layout>" for mode captures."""
     pf = CAPTURES / skin / 'plan.txt'
     if not pf.exists():
-        return KeyMasks()
+        return KeyMasks(kind == '#opaque')
     anim, switched, starts = [], set(), {}
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
         f = ln.split('\t')
@@ -842,12 +848,13 @@ def animated_masks(skin, kind='#animated'):
             anim.append((f[2], f[3], tuple(int(v) for v in f[4].split(',')) + (tuple(int(v) for v in f[5].split(',')) if len(f) > 5 else ())))
     # a start captured on the virtual clock (winamp_capture --clock: "#virtual_time" in its windows.txt; foobar2000's
     # likewise): every animation at the frame of that moment in both programs, so the start windows aren't masked;
-    # the tracks state likewise when its capture was ("#virtual_time" in tracks.txt); modes run on real time
+    # the tracks state likewise when its capture was ("#virtual_time" in tracks.txt); the modes (and panel states) too
+    # when the start was: each from a fresh start held at its settle time, its clicks on the clock
     def on_clock(log):
         p = CAPTURES / skin / log
         return kind == '#animated' and p.exists() and '#virtual_time\t' in p.read_text(encoding='utf-8', errors='replace')
     held, held_tracks = on_clock('windows.txt'), on_clock('tracks.txt')
-    out = KeyMasks()
+    out = KeyMasks(kind == '#opaque')
     for cid, layout, rect in anim:
         # a layout the clicks switch to is only in its mode capture: its rects don't belong on the window as it starts
         # (Battlefield_Vietnam's shade ticker, when tickers were masked, fell in the transparent top of its normal layout)
@@ -856,7 +863,8 @@ def animated_masks(skin, kind='#animated'):
                 out.add(cid, rect)
             if not held_tracks:
                 out.add('tracks:' + cid, rect)
-        out.add(f'{cid}:{layout}', rect)
+        if not held:  # the modes too: winamp_capture and fb2k_capture capture each from a start held on the clock
+            out.add(f'{cid}:{layout}', rect)
     return out
 
 
@@ -1346,8 +1354,7 @@ def cmd_remask(args):
     """New masks without capturing anything: the stored plans' "#" lines (the default masks: animations, web pages,
     Thingers, stand-ins, tabs) made again by the current modern_harness (recapture --plan-only), then the last run's
     harness renders and foobar2000 captures compared again (check --reuse) with them and skins.txt's masks.
-    foobar2000: the archs given, else x64; only skins captured there since their Winamp capture (an older capture can
-    lack windows added since: they'd be reported missing)."""
+    foobar2000: the archs given, else x64; only skins captured there with their Winamp capture's states (current)."""
     started = time.time()
     m = Manifest()
     skins = select(m, args.skins, args.kind)
@@ -1357,12 +1364,19 @@ def cmd_remask(args):
     archs = archs_of(args.fb2k) if args.fb2k else [a for a in ('x64',)
                                                      if any((RUNS / f'fb2k-{a}' / Path(m.get(s, 'file')).stem).exists() for s in skins)]
     for arch in archs:
-        def current(s):  # captured since the skin's Winamp capture: older ones can lack windows (states) added since
-            d, w = RUNS / f'fb2k-{arch}' / Path(m.get(s, 'file')).stem, CAPTURES / s / 'windows.txt'
-            return d.exists() and (not w.exists() or d.stat().st_mtime >= w.stat().st_mtime)
+        def current(s):
+            """Captured with the skin's current Winamp states: every mode of its Winamp capture is in foobar2000's (an
+            older capture can lack states added since: they'd be reported missing). Not by file times: the sandbox's
+            clock writes them."""
+            d = RUNS / f'fb2k-{arch}' / Path(m.get(s, 'file')).stem
+
+            def modes(f):
+                return {tuple(ln.split('\t')[:2]) for ln in f.read_text(encoding='utf-8', errors='replace').splitlines()
+                        if ln.strip() and not ln.startswith('#')} if f.exists() else set()
+            return d.exists() and modes(CAPTURES / s / 'modes.txt') <= modes(d / 'modes.txt')
         have = [s for s in skins if current(s)]
         if len(have) < len(skins):
-            print(f'fb2k {arch}: left out, no captures since the Winamp capture: ' + ' '.join(s for s in skins if s not in have), file=sys.stderr)
+            print(f'fb2k {arch}: left out, captured before states were added in Winamp: ' + ' '.join(s for s in skins if s not in have), file=sys.stderr)
         fb2k_checks(res, m, have, arch, reuse=True)
     res.save()
     return res.report(args.verbose, started)

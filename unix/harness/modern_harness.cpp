@@ -1283,9 +1283,10 @@ void each_object(Group& g, const std::function<void(GuiObject*)>& f) {
 
 // The "#animated" lines (see --modes) of a layout's looping animations (autoplay + autoreplay AnimatedLayers that show),
 // where their frames differ, as layout lay_name (a panel state's "<layout>@<name>" too: Manutd's EQ panel, hidden at
-// the start, loops ani.intro).
+// the start, loops ani.intro). With an engine (panel states): where the window's pixels change with its frames, as that
+// engine renders the layout, so an animation a panel covers (JetBlue_Card's dance under its EQ panel) masks nothing.
 template <class C, class L>
-static void write_looping(std::ostream& out, const std::string& skin, C& c, L& l, const std::string& lay_name) {
+static void write_looping(std::ostream& out, const std::string& skin, C& c, L& l, const std::string& lay_name, Engine* render_with = nullptr) {
     each_object(l, [&](GuiObject* o) {
         auto* a = dynamic_cast<AnimatedLayer*>(o);
         if (!a || !a->autoplay || !a->autoreplay || a->frame_count() < 2) return;
@@ -1302,9 +1303,13 @@ static void write_looping(std::ostream& out, const std::string& skin, C& c, L& l
         const int saved = a->frame, fc = a->frame_count();
         for (int f = 0; f < fc; ++f) {
             a->frame = f;
+            Surface surf;
+            if (render_with) render_with->render(l, surf);
             for (int y = 0; y < H; ++y)
                 for (int x = 0; x < W; ++x) {
-                    const uint32_t px = a->pixel_at(POINT{r.left + x, r.top + y});
+                    const int sx = r.left + x, sy = r.top + y;
+                    const uint32_t px = !render_with ? a->pixel_at(POINT{sx, sy})
+                                        : sx >= 0 && sy >= 0 && sx < surf.width() && sy < surf.height() ? surf.data()[size_t(sy) * surf.width() + sx] : 0;
                     if (f == 0) first[size_t(y) * W + x] = px;
                     else if (px != first[size_t(y) * W + x]) blk[size_t(y / B) * bw + x / B] = 1;
                 }
@@ -1785,25 +1790,62 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                     for (const auto& [id, h] : settled.looks()) seen.insert(id + ":" + start_state.at(id) + "@" + std::to_string(h));
                 }
             }
-            // A panel state's masks: what it shows that's masked there and the start doesn't show already (a panel state
-            // takes its window's masks)
+            // The "#standin" lines of a window state (layout l of container c, shown in engine eng) as lay_name: stand-ins,
+            // masked in comparisons with Winamp only: where our system skin's art shows instead of Winamp's own (its standard
+            // frame, panel border, buttons... the skin lacks), a TabSheet's tabs and frame, and buttons toggling Winamp's
+            // embedded windows (library, visualizations: Winamp lights them only on a show event after start, a bug we don't copy)
+            auto write_standins = [&](std::ostream& o, Engine& eng, Container& c0, Layout& l0, const std::string& lay_name) {
+                Container* c = &c0;
+                Layout* l = &l0;
+                auto line = [&](const RECT& r) {
+                    if (r.right <= r.left || r.bottom <= r.top) return;
+                    o << "#standin\t" << narrow(name) << '\t' << c->id << '\t' << lay_name << '\t' << r.left << ',' << r.top << ','
+                      << (r.right - r.left) << ',' << (r.bottom - r.top) << '\t' << l->width() << ',' << l->height() << "\r\n";
+                };
+                for (const RECT& r : eng.fallback_texture_area(*l, {}, true)) line(r);
+
+                // a TabSheet's tabs and frame (not the stack bar of type 2: the skin's own group): Winamp draws them from its
+                // system skin, laid out otherwise (won't be matched); the pages inside are compared. Winamp's frame
+                // (wasabi.tabsheet.content): the tab bar and the page's 2 px top edge, 2 px sides and bottom.
+                std::function<void(Group&)> sheets = [&](Group& g) {
+                    for (const auto& o : g.children) {
+                        if (auto* t = dynamic_cast<WasabiContainer*>(o.get()); t && t->kind == "tabsheet" && t->type != 2) {
+                            const RECT r = t->rect();
+                            const LONG top = std::min(r.bottom, r.top + WasabiContainer::tab_h + 2), bottom = std::max(top, r.bottom - 2);
+                            line(RECT{r.left, r.top, r.right, top});
+                            line(RECT{r.left, top, std::min(r.right, r.left + 2), bottom});
+                            line(RECT{std::max(r.left, r.right - 2), top, r.right, bottom});
+                            line(RECT{r.left, bottom, r.right, r.bottom});
+                        }
+                        if (auto* sub = dynamic_cast<Group*>(o.get())) sheets(*sub);
+                    }
+                };
+                sheets(*l);
+                each_object(*l, [&](GuiObject* ob) {
+                    auto* b = dynamic_cast<Button*>(ob);
+                    if (!b || !b->visible || b->param.empty()) return; // its own flag: other layouts aren't shown now
+                    // only while that window is open at start: Winamp's bug shows then
+                    const std::string a = window_alias(b->param);
+                    if (a != "library" && a != "vis") return;
+                    bool open = false;
+                    for (const auto& t : start.e->containers())
+                        if (t->visible && !t->dynamic && window_alias(t->id) == a) open = true;
+                    if (Container* t = toggle_target(*start.e, b->param); t && t->visible) open = true;
+                    for (const XmlNode* cn : start.e->skin().containers()) // by its component= (Vodafone_Zoozoo's MLibrary)
+                        if (window_alias(cn->get("component")) == a)
+                            if (Container* t = start.e->find_container(cn->get("id")); t && t->visible) open = true;
+                    if (open) line(ob->rect());
+                });
+            };
+            // A panel state's masks (it doesn't take its window's: the panel can cover them, JetBlue_Card's EQ over its dance):
+            // what it shows that's masked there, as engine pe shows it (animations where its pixels change)
             auto state_masks = [&](Engine& pe, const std::string& id, const std::string& lay, const std::string& name_l) {
                 for (const auto& c : pe.containers())
                     if (c->id == id)
                         if (auto* l = c->get_layout(lay)) {
-                            std::ostringstream was, now;
-                            for (const auto& c0 : start.e->containers())
-                                if (c0->id == id)
-                                    if (auto* l0 = c0->get_layout(lay)) {
-                                        write_shown_parts(was, narrow(name), *start.e, *c0, *l0, name_l, true);
-                                        write_looping(was, narrow(name), *c0, *l0, name_l);
-                                    }
-                            write_shown_parts(now, narrow(name), pe, *c, *l, name_l, true);
-                            write_looping(now, narrow(name), *c, *l, name_l);
-                            const std::string w = was.str();
-                            std::istringstream lines(now.str());
-                            for (std::string ln; std::getline(lines, ln);)
-                                if (w.find(ln + "\n") == std::string::npos) out << ln << "\n";
+                            write_shown_parts(out, narrow(name), pe, *c, *l, name_l, true);
+                            write_looping(out, narrow(name), *c, *l, name_l, &pe);
+                            write_standins(out, pe, *c, *l, name_l);
                         }
             };
             // the window states (open at start, or a layout the clicks switch to) and their steps: their tabs below
@@ -2032,37 +2074,13 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                     // again inside its main container, adds a second "normal" there)
                     if (c->get_layout(l->id) == l.get()) write_shown_parts(out, narrow(name), *start.e, *c, *l, l->id, true);
             }
-            // stand-ins, masked in comparisons with Winamp only: where our system skin's art shows instead of Winamp's own
-            // (its standard frame, panel border, buttons... the skin lacks), and buttons toggling Winamp's embedded windows
-            // (library, visualizations: Winamp lights them only on a show event after start, a bug we don't copy)
+            // stand-ins (write_standins) of every layout as it starts, and the layouts Winamp draws opaque
             for (const auto& c : start.e->containers()) {
                 if (c->dynamic) continue;
                 for (const auto& lref : c->layouts) {
                     Layout* l = lref.get();
                     if (c->get_layout(l->id) != l) continue; // shadowed by an earlier layout of its id: never shown
-                    auto line = [&](const RECT& r) {
-                        if (r.right <= r.left || r.bottom <= r.top) return;
-                        out << "#standin\t" << narrow(name) << '\t' << c->id << '\t' << l->id << '\t' << r.left << ',' << r.top << ','
-                            << (r.right - r.left) << ',' << (r.bottom - r.top) << '\t' << l->width() << ',' << l->height() << "\r\n";
-                    };
-                    for (const RECT& r : start.e->fallback_texture_area(*l, {}, true)) line(r);
-                    // a TabSheet's tabs and frame (not the stack bar of type 2: the skin's own group): Winamp draws them from its
-                    // system skin, laid out otherwise (won't be matched); the pages inside are compared. Winamp's frame
-                    // (wasabi.tabsheet.content): the tab bar and the page's 2 px top edge, 2 px sides and bottom.
-                    std::function<void(Group&)> sheets = [&](Group& g) {
-                        for (const auto& o : g.children) {
-                            if (auto* t = dynamic_cast<WasabiContainer*>(o.get()); t && t->kind == "tabsheet" && t->type != 2) {
-                                const RECT r = t->rect();
-                                const LONG top = std::min(r.bottom, r.top + WasabiContainer::tab_h + 2), bottom = std::max(top, r.bottom - 2);
-                                line(RECT{r.left, r.top, r.right, top});
-                                line(RECT{r.left, top, std::min(r.right, r.left + 2), bottom});
-                                line(RECT{std::max(r.left, r.right - 2), top, r.right, bottom});
-                                line(RECT{r.left, bottom, r.right, r.bottom});
-                            }
-                            if (auto* sub = dynamic_cast<Group*>(o.get())) sheets(*sub);
-                        }
-                    };
-                    sheets(*l);
+                    write_standins(out, *start.e, *c, *l, l->id);
                     // a layout asking for desktop alpha with a web page in it: Winamp draws it opaque (a real child window
                     // turns desktop alpha off: Group::isDesktopAlphaSafe); we keep the alpha, compared over black
                     bool real_child = false;
@@ -2070,21 +2088,6 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                     each_object(*l, [&](GuiObject* o) { real_child |= o->class_id() == cls::Browser; });
                     if (l->desktop_alpha && real_child)
                         out << "#opaque\t" << narrow(name) << '\t' << c->id << '\t' << l->id << "\t0,0," << l->width() << ',' << l->height() << "\r\n";
-                    each_object(*l, [&](GuiObject* o) {
-                        auto* b = dynamic_cast<Button*>(o);
-                        if (!b || !b->visible || b->param.empty()) return; // its own flag: other layouts aren't shown now
-                        // only while that window is open at start: Winamp's bug shows then
-                        const std::string a = window_alias(b->param);
-                        if (a != "library" && a != "vis") return;
-                        bool open = false;
-                        for (const auto& t : start.e->containers())
-                            if (t->visible && !t->dynamic && window_alias(t->id) == a) open = true;
-                        if (Container* t = toggle_target(*start.e, b->param); t && t->visible) open = true;
-                        for (const XmlNode* cn : start.e->skin().containers()) // by its component= (Vodafone_Zoozoo's MLibrary)
-                            if (window_alias(cn->get("component")) == a)
-                                if (Container* t = start.e->find_container(cn->get("id")); t && t->visible) open = true;
-                        if (open) line(o->rect());
-                    });
                 }
             }
             // how long after the start the windows settle (the capture tools wait that long)
