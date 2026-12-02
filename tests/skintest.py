@@ -9,6 +9,7 @@ workflow. Exit codes: 0 everything passed, 1 a check failed, 2 a setup problem.
   skintest.py fb2k [x64|x86|both] [skin ...]       foobar2000 checks only
   skintest.py add <skin> ... [--wait secs]          capture in Winamp, add as pending, check
   skintest.py recapture [skin ...] [--wait secs]    capture again in Winamp, check
+  skintest.py remask [skin ...] [--fb2k x64|x86|both]  new default masks applied to the last captures (no capture)
   skintest.py accept <skin ...|--all> [--gate golden,winamp,batch,fb2k] [--note text]
   skintest.py show <skin> [window] [--gate g]       zoomed crops of the differences of the last run
   skintest.py list
@@ -1341,6 +1342,32 @@ def cmd_check(args, fb2k_only=False):
     return res.report(args.verbose, started)
 
 
+def cmd_remask(args):
+    """New masks without capturing anything: the stored plans' "#" lines (the default masks: animations, web pages,
+    Thingers, stand-ins, tabs) made again by the current modern_harness (recapture --plan-only), then the last run's
+    harness renders and foobar2000 captures compared again (check --reuse) with them and skins.txt's masks.
+    foobar2000: the archs given, else x64; only skins captured there since their Winamp capture (an older capture can
+    lack windows added since: they'd be reported missing)."""
+    started = time.time()
+    m = Manifest()
+    skins = select(m, args.skins, args.kind)
+    refresh_plans(m, skins)
+    res = Results(m)
+    harness_checks(res, m, [s for s in skins if m.kind(s) == 'modern'], batch=False, reuse=True)
+    archs = archs_of(args.fb2k) if args.fb2k else [a for a in ('x64',)
+                                                     if any((RUNS / f'fb2k-{a}' / Path(m.get(s, 'file')).stem).exists() for s in skins)]
+    for arch in archs:
+        def current(s):  # captured since the skin's Winamp capture: older ones can lack windows (states) added since
+            d, w = RUNS / f'fb2k-{arch}' / Path(m.get(s, 'file')).stem, CAPTURES / s / 'windows.txt'
+            return d.exists() and (not w.exists() or d.stat().st_mtime >= w.stat().st_mtime)
+        have = [s for s in skins if current(s)]
+        if len(have) < len(skins):
+            print(f'fb2k {arch}: left out, no captures since the Winamp capture: ' + ' '.join(s for s in skins if s not in have), file=sys.stderr)
+        fb2k_checks(res, m, have, arch, reuse=True)
+    res.save()
+    return res.report(args.verbose, started)
+
+
 def find_skin_file(name):
     p = Path(name)
     if p.exists():
@@ -1850,6 +1877,11 @@ def main():
     p.add_argument('--stored-plans', action='store_true', help='replay the stored plans even when older than src/modern (a capture tool change)')
     p.add_argument('--new-plans', action='store_true', help='make the modern skins\' click plans again (modern_harness --modes) instead of replaying the stored ones')
     p.add_argument('--wait', type=float, default=1, help="seconds after the start where the plan has no measure (#settle)")
+    p = sub.add_parser('remask', help='apply new default masks to the last captures: the plans\' mask lines made again, then compared again (no capture)')
+    p.add_argument('skins', nargs='*')
+    p.add_argument('--fb2k', choices=['x64', 'x86', 'both'], help="foobar2000 archs (default: x64, where its last run has the skins' captures)")
+    p.add_argument('--kind', choices=['classic', 'modern'], help='only classic or only modern skins')
+    p.add_argument('-v', '--verbose', action='store_true')
     p = sub.add_parser('sandbox', help='write the Windows Sandbox config that runs the capture tools off this desktop')
     p.add_argument('--memory', type=int, default=4096, help='MB')
     p.add_argument('--stop', action='store_true', help='kill the job running in the sandbox (and the programs it started)')
@@ -1881,7 +1913,7 @@ def main():
             return cmd_check(args)
         if args.cmd == 'fb2k':
             return cmd_check(args, fb2k_only=True)
-        return {'add': cmd_add, 'recapture': cmd_recapture, 'accept': cmd_accept, 'show': cmd_show, 'list': cmd_list,
+        return {'add': cmd_add, 'recapture': cmd_recapture, 'remask': cmd_remask, 'accept': cmd_accept, 'show': cmd_show, 'list': cmd_list,
                 'stabilize': cmd_stabilize, 'fb2k-setup': cmd_fb2k_setup, 'sandbox': cmd_sandbox}[args.cmd](args)
     except SetupError as e:
         print(f'skintest: {e}', file=sys.stderr)

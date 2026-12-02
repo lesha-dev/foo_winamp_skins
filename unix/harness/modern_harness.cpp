@@ -1785,6 +1785,36 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                     for (const auto& [id, h] : settled.looks()) seen.insert(id + ":" + start_state.at(id) + "@" + std::to_string(h));
                 }
             }
+            // A panel state's masks: what it shows that's masked there and the start doesn't show already (a panel state
+            // takes its window's masks)
+            auto state_masks = [&](Engine& pe, const std::string& id, const std::string& lay, const std::string& name_l) {
+                for (const auto& c : pe.containers())
+                    if (c->id == id)
+                        if (auto* l = c->get_layout(lay)) {
+                            std::ostringstream was, now;
+                            for (const auto& c0 : start.e->containers())
+                                if (c0->id == id)
+                                    if (auto* l0 = c0->get_layout(lay)) {
+                                        write_shown_parts(was, narrow(name), *start.e, *c0, *l0, name_l, true);
+                                        write_looping(was, narrow(name), *c0, *l0, name_l);
+                                    }
+                            write_shown_parts(now, narrow(name), pe, *c, *l, name_l, true);
+                            write_looping(now, narrow(name), *c, *l, name_l);
+                            const std::string w = was.str();
+                            std::istringstream lines(now.str());
+                            for (std::string ln; std::getline(lines, ln);)
+                                if (w.find(ln + "\n") == std::string::npos) out << ln << "\n";
+                        }
+            };
+            // the window states (open at start, or a layout the clicks switch to) and their steps: their tabs below
+            struct WindowState {
+                std::string id, layout;
+                std::vector<PlanStep> steps;
+            };
+            std::vector<WindowState> window_states;
+            for (const auto& c : start.e->containers())
+                if (!c->dynamic && c->visible && c->current && !playlists.count(c->id) && !untested.count(c->id))
+                    window_states.push_back({c->id, c->current->id, {}});
             std::vector<std::vector<PlanStep>> frontier{{}};
             for (int depth = 0; depth < 2 && !frontier.empty(); ++depth) {
                 std::vector<std::vector<PlanStep>> next;
@@ -1871,24 +1901,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             out << narrow(name) << '\t' << id << '\t' << narrow(names_of[id]) << '\t' << name_l << '\t' << txt << "\r\n";
                             // what the click shows that's masked there: a Thinger (D-K9's mainthingertoggle), a web page (Nokia_5800's), Winamp's own windows
                             // (Nitrous_Audio_CTI's), a looping animation (Manutd's EQ panel)
-                            for (const auto& c : p.e->containers())
-                                if (c->id == id)
-                                    if (auto* l = c->get_layout(lay)) {
-                                        // only what the start doesn't show already (a panel state takes its window's masks)
-                                        std::ostringstream was, now;
-                                        for (const auto& c0 : start.e->containers())
-                                            if (c0->id == id)
-                                                if (auto* l0 = c0->get_layout(lay)) {
-                                                    write_shown_parts(was, narrow(name), *start.e, *c0, *l0, name_l, true);
-                                                    write_looping(was, narrow(name), *c0, *l0, name_l);
-                                                }
-                                        write_shown_parts(now, narrow(name), *p.e, *c, *l, name_l, true);
-                                        write_looping(now, narrow(name), *c, *l, name_l);
-                                        const std::string w = was.str();
-                                        std::istringstream lines(now.str());
-                                        for (std::string ln; std::getline(lines, ln);)
-                                            if (w.find(ln + "\n") == std::string::npos) out << ln << "\n";
-                                    }
+                            state_masks(*p.e, id, lay, name_l);
                             ++n;
                             next.push_back(s2);
                         }
@@ -1909,11 +1922,73 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             ++n;
                             found = true;
                             next.push_back(s2);
+                            window_states.push_back({id, lay, s2});
                         }
                         (void)found;
                     }
                 }
                 frontier = std::move(next);
+            }
+            // Tabs: every page of a TabSheet (Wasabi:TabSheet with tabs; not the stack bar's menu, type 2) past its first
+            // in each window state, as a panel state "<layout>@tab<page>" (page from 1; "@tab<sheet>-<page>" for a later
+            // sheet of the layout, sheets in XML order): a "tab" step, a click on that tab (winamp_capture: gen_skintest's
+            // TabSheet.setCurPage, Winamp's tabs being laid out otherwise; target "<sheet>:<page index>").
+            for (const WindowState& ws : window_states) {
+                Probe here;
+                if (!here.run(path, ws.steps, 3.0)) continue;
+                Container* c = here.e->find_container(ws.id);
+                if (!c || !c->visible || !c->current || c->current->id != ws.layout) continue;
+                std::vector<WasabiContainer*> sheets;
+                std::function<void(Group&)> walk = [&](Group& g) {
+                    for (const auto& o : g.children) {
+                        if (auto* t = dynamic_cast<WasabiContainer*>(o.get()); t && t->kind == "tabsheet") sheets.push_back(t);
+                        if (auto* sub = dynamic_cast<Group*>(o.get())) walk(*sub);
+                    }
+                };
+                walk(*c->current);
+                for (int si = 0; si < int(sheets.size()); ++si) {
+                    WasabiContainer* t = sheets[si];
+                    if (t->type == 2 || t->pages.size() < 2 || !t->is_visible()) continue;
+                    // the tabs as WasabiContainer lays them out: Arial 13 text + 16 px, neighbours sharing an edge (tx)
+                    Text style(here.e.get(), cls::Text, nullptr);
+                    style.font = "Arial";
+                    style.font_size = 13;
+                    const RECT r = t->rect();
+                    for (int k = 1, tx = r.left, tw = 0; k <= int(t->tab_names.size()) && k <= int(t->pages.size()); ++k, tx += tw - 1) {
+                        tw = here.e->measure_text(t->tab_names[k - 1], style) + 16;
+                        if (k >= 2) {
+                            PlanStep st{c->id, narrow(c->name), "tab", std::to_string(si) + ":" + std::to_string(k - 1), "",
+                                        POINT{tx + tw / 2, r.top + WasabiContainer::tab_h / 2 + 2}};
+                            Probe p;
+                            if (!p.run(path, ws.steps, 3.0) || !p.step(st)) continue;
+                            Container* pc = p.e->find_container(ws.id);
+                            std::vector<WasabiContainer*> ps;
+                            std::function<void(Group&)> walk2 = [&](Group& g) {
+                                for (const auto& o : g.children) {
+                                    if (auto* x = dynamic_cast<WasabiContainer*>(o.get()); x && x->kind == "tabsheet") ps.push_back(x);
+                                    if (auto* sub = dynamic_cast<Group*>(o.get())) walk2(*sub);
+                                }
+                            };
+                            if (pc && pc->current) walk2(*pc->current);
+                            if (si >= int(ps.size()) || ps[si]->current_tab != k - 1) {
+                                fprintf(stderr, "%s: %s tab %d of sheet %d not reached by a click at %ld,%ld\n", narrow(name).c_str(),
+                                        ws.id.c_str(), k, si, st.p.x, st.p.y);
+                                continue;
+                            }
+                            std::vector<PlanStep> s2 = ws.steps;
+                            s2.push_back(st);
+                            const std::vector<int> waits = Probe().settle(path, s2);
+                            for (size_t q = 0; q < s2.size(); ++q) s2[q].settle_ms = q + 1 < waits.size() ? waits[q + 1] : 100;
+                            const std::string name_l = ws.layout + "@tab" + (si ? std::to_string(si) + "-" : std::string()) + std::to_string(k);
+                            std::string txt;
+                            for (const auto& x : s2) txt += (txt.empty() ? "" : ";") + x.text();
+                            out << narrow(name) << '\t' << ws.id << '\t' << narrow(names_of[ws.id]) << '\t' << name_l << '\t' << txt << "\r\n";
+                            run_for(*p.e, 3.0, true);
+                            state_masks(*p.e, ws.id, ws.layout, name_l);
+                            ++n;
+                        }
+                    }
+                }
             }
             // every declared window: the capture tools open them all at start (Winamp: its saved "activated"
             // windows; foobar2000: our saved open windows)
@@ -1971,6 +2046,23 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             << (r.right - r.left) << ',' << (r.bottom - r.top) << '\t' << l->width() << ',' << l->height() << "\r\n";
                     };
                     for (const RECT& r : start.e->fallback_texture_area(*l, {}, true)) line(r);
+                    // a TabSheet's tabs and frame (not the stack bar of type 2: the skin's own group): Winamp draws them from its
+                    // system skin, laid out otherwise (won't be matched); the pages inside are compared. Winamp's frame
+                    // (wasabi.tabsheet.content): the tab bar and the page's 2 px top edge, 2 px sides and bottom.
+                    std::function<void(Group&)> sheets = [&](Group& g) {
+                        for (const auto& o : g.children) {
+                            if (auto* t = dynamic_cast<WasabiContainer*>(o.get()); t && t->kind == "tabsheet" && t->type != 2) {
+                                const RECT r = t->rect();
+                                const LONG top = std::min(r.bottom, r.top + WasabiContainer::tab_h + 2), bottom = std::max(top, r.bottom - 2);
+                                line(RECT{r.left, r.top, r.right, top});
+                                line(RECT{r.left, top, std::min(r.right, r.left + 2), bottom});
+                                line(RECT{std::max(r.left, r.right - 2), top, r.right, bottom});
+                                line(RECT{r.left, bottom, r.right, r.bottom});
+                            }
+                            if (auto* sub = dynamic_cast<Group*>(o.get())) sheets(*sub);
+                        }
+                    };
+                    sheets(*l);
                     // a layout asking for desktop alpha with a web page in it: Winamp draws it opaque (a real child window
                     // turns desktop alpha off: Group::isDesktopAlphaSafe); we keep the alpha, compared over black
                     bool real_child = false;

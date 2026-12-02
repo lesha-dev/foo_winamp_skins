@@ -21,6 +21,12 @@
 //     (Official_Midnight_Club_2_skin's vistoggle). Returns 2 when clicked, 10-13 when a lookup fails (10 not a
 //     Wasabi window, 11 no script object, 12 no findObject, 13 no such object), 14 when it has no leftClick.
 //
+//   WM_COPYDATA, dwData 4, data SwitchLayout {window, "<sheet>:<page>"}
+//     shows that page (from 0) of the layout window's sheet-th TabSheet (Wasabi:TabSheet, the windows walked depth
+//     first, a parent before its children), as a script's TabSheet.setCurPage does: a tab state of the plan, whose
+//     click point is where our tabs are, not Winamp's. Returns 2 when set, 10 not a Wasabi window, 13 no such
+//     sheet.
+//
 //   SendMessage(that window, WM_APP + 3, 0, 0): every Text of the skin's windows stops scrolling (ticker="0" through
 //     its setXmlParam, as a script's would: Text::setTickering, which also puts the text back at its start), so
 //     tickers aren't caught at some point of their scrolling. Returns how many Text were set.
@@ -44,7 +50,9 @@
 
 #include <windows.h>
 
+#include <cwchar>
 #include <set>
+#include <vector>
 
 namespace {
 
@@ -530,6 +538,33 @@ int left_click(HWND layout_wnd, const wchar_t* id) {
     return 2;
 }
 
+// The layout window's TabSheets (script objects with setCurPage: Wasabi:TabSheet), depth first, a parent first
+void find_tabsheets(void* w, std::set<void*>& seen, std::vector<void*>& out) {
+    if (!w || !seen.insert(w).second) return;
+    if (void* gui = call(w, kWndGetGuiObject, static_cast<void*>(nullptr)))
+        if (void* obj = call(gui, kGuiGetScriptObject, static_cast<void*>(nullptr)))
+            if (script_function(obj, L"setCurPage")) out.push_back(obj);
+    const int n = call(w, kWndGetNumRootWndChildren, 0);
+    for (int i = 0; i < n; ++i) find_tabsheets(call(w, kWndEnumRootWndChildren, static_cast<void*>(nullptr), i), seen, out);
+}
+
+int set_tab(HWND layout_wnd, const wchar_t* spec) {
+    wchar_t cls[64];
+    if (!IsWindow(layout_wnd) || !GetClassNameW(layout_wnd, cls, 64) || lstrcmpW(cls, kWasabiClass) != 0) return 10;
+    int sheet = 0, page = 0;
+    if (swscanf_s(spec, L"%d:%d", &sheet, &page) != 2) return 13;
+    std::set<void*> seen;
+    std::vector<void*> sheets;
+    find_tabsheets(reinterpret_cast<void*>(GetWindowLongPtrW(layout_wnd, GWLP_USERDATA)), seen, sheets);
+    if (sheet < 0 || sheet >= int(sheets.size())) return 13;
+    auto set_page = reinterpret_cast<Fn1>(script_function(sheets[sheet], L"setCurPage"));
+    ScriptVar v{};
+    v.type = 2;
+    v.v.i = page;
+    set_page(nullptr, -1, sheets[sheet], v);
+    return 2;
+}
+
 LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_APP + 1) return set_vis_mode(int(wp));
     if (msg == WM_APP + 2) return clock_command(wp, lp);
@@ -549,6 +584,11 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             SwitchLayout s = *static_cast<const SwitchLayout*>(cd->lpData);
             s.layout[63] = 0;
             return left_click(reinterpret_cast<HWND>(static_cast<UINT_PTR>(s.window)), s.layout);
+        }
+        if (cd->dwData == 4 && cd->cbData == sizeof(SwitchLayout)) {
+            SwitchLayout s = *static_cast<const SwitchLayout*>(cd->lpData);
+            s.layout[63] = 0;
+            return set_tab(reinterpret_cast<HWND>(static_cast<UINT_PTR>(s.window)), s.layout);
         }
         return 0;
     }
