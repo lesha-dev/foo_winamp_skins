@@ -1661,6 +1661,13 @@ bool Engine::open_about(int w, int h) {
     l->layout_now();
     m_about = l;
     start_scripts(*l);
+    // gen_ff's prefs_about: the group made start-hidden, init, then setVisible(1): onSetVisible(true) for its shown
+    // children and the group (Laboratory_Clinical_Art's about.maki starts its glow timer there)
+    if (l->alive()) {
+        l->on_shown(true);
+        l->notify_children_visible(true);
+        if (l->alive()) l->fire("onsetvisible", {Value::of_bool(true)});
+    }
     return m_about && m_about->alive();
 }
 
