@@ -31,6 +31,7 @@
 
 #include <wincodec.h>
 #include <wrl/client.h>
+#include "trim.h"
 
 #include <algorithm>
 #include <cmath>
@@ -54,6 +55,16 @@ public:
     RECT viewport() override { return work_area; }
     int play_status() override { return idle ? 0 : status; }
     bool quiet = false; // probes for the click plan: no prints
+    // layout_hash's cache: each shown layout's pixel hash, until the engine invalidates it (a skin's 4000x3000
+    // window, Scattershot's button canvas, rendered 100 times per settle_wait made its plan take hours)
+    struct LayoutHash {
+        int w = 0, h = 0;
+        std::vector<RECT> looping;
+        uint64_t pixels = 0;
+    };
+    std::map<Layout*, LayoutHash> layout_hashes;
+    std::set<Layout*> dirty;
+    void invalidate(Layout* l) override { dirty.insert(l); }
     void navigate_url(const std::wstring& url) override { if (!quiet) printf("navigate: %s\n", narrow(url).c_str()); }
     int pos_ms = 83000, len_ms = 241000;
     int position_ms() override { return idle ? 0 : pos_ms; }
@@ -143,11 +154,16 @@ bool write_png(const Surface& s, const std::wstring& path, bool keep_alpha = fal
     ComPtr<IWICBitmapFrameEncode> fr;
     enc->CreateNewFrame(&fr, nullptr);
     fr->Initialize(nullptr);
-    fr->SetSize(s.width(), s.height());
+    // without its transparent right and bottom (trimmed_size), as the capture tools write a window
+    int w = s.width(), h = s.height();
+    trimmed_size(s.data(), s.width(), s.width(), s.height(), w, h);
+    if (w <= 0 || h <= 0) return false;
+    fr->SetSize(w, h);
     WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
     fr->SetPixelFormat(&fmt);
     // Surfaces are premultiplied; the PNG has straight alpha. Else composited over mid gray (transparency as gray).
-    std::vector<uint32_t> px(s.data(), s.data() + size_t(s.width()) * s.height());
+    std::vector<uint32_t> px(size_t(w) * h);
+    for (int y = 0; y < h; ++y) std::copy_n(s.data() + size_t(y) * s.width(), w, px.data() + size_t(y) * w);
     for (auto& p : px) {
         if (!keep_alpha) {
             p = over(0xFF808080u, p);
@@ -172,7 +188,7 @@ bool write_png(const Surface& s, const std::wstring& path, bool keep_alpha = fal
         for (int sh = 0; sh < 24; sh += 8) q |= uint32_t(std::min(255, (int((p >> sh) & 255) * 255 + a / 2) / a)) << sh;
         p = q;
     }
-    fr->WritePixels(s.height(), s.width() * 4, UINT(px.size() * 4), reinterpret_cast<BYTE*>(px.data()));
+    fr->WritePixels(h, w * 4, UINT(px.size() * 4), reinterpret_cast<BYTE*>(px.data()));
     fr->Commit();
     enc->Commit();
     return true;
@@ -570,11 +586,23 @@ std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_ar
 // For viewing: a transparent pixel over a gray checkerboard (8 px squares).
 uint32_t on_checker(uint32_t px, int x, int y) { return over(((x >> 3) + (y >> 3)) & 1 ? 0xFF9C9C9Cu : 0xFF646464u, px); }
 
+// The pixels compare_images counts: the union of both sizes, each trimmed (trimmed_size).
+double compared_pixels(const Surface& wa, const Surface& ours) {
+    int aw, ah, bw, bh;
+    trimmed_size(wa.data(), wa.width(), wa.width(), wa.height(), aw, ah);
+    trimmed_size(ours.data(), ours.width(), ours.width(), ours.height(), bw, bh);
+    return double(std::max(aw, bw)) * std::max(ah, bh);
+}
+
 // Writes Winamp | ours | diff (differing pixels red over a faded Winamp) side by side; returns the share of
-// differing pixels over the union of both sizes. Pixels are compared premultiplied, alpha included (as
-// tests/pngimg.py diff): a channel differing by more than 24 counts, so do shapes and edges.
+// differing pixels over the union of both sizes (each without its transparent right and bottom: trimmed_size).
+// Pixels are compared premultiplied, alpha included (as tests/pngimg.py diff): a channel differing by more than 24
+// counts, so do shapes and edges.
 double compare_images(const Surface& wa, const Surface& ours, const std::wstring& out) {
-    const int w = std::max(wa.width(), ours.width()), h = std::max(wa.height(), ours.height()), gap = 4;
+    int aw, ah, bw, bh;
+    trimmed_size(wa.data(), wa.width(), wa.width(), wa.height(), aw, ah);
+    trimmed_size(ours.data(), ours.width(), ours.width(), ours.height(), bw, bh);
+    const int w = std::max(aw, bw), h = std::max(ah, bh), gap = 4;
     Surface s;
     s.resize(w * 3 + gap * 2, h);
     s.clear(0xFFFF00FFu);
@@ -635,9 +663,14 @@ Container* match_container(Engine& e, const CapturedWindow& c, const std::vector
         for (auto& [x, l] : sized) {
             Surface ours;
             e.render(*l, ours);
-            if (ours.width() != wa.width() || ours.height() != wa.height()) continue;
+            // (both trimmed: trimmed_size)
+            int aw, ah, bw, bh;
+            trimmed_size(wa.data(), wa.width(), wa.width(), wa.height(), aw, ah);
+            trimmed_size(ours.data(), ours.width(), ours.width(), ours.height(), bw, bh);
+            if (aw != bw || ah != bh) continue;
             long long d = 0;
-            for (size_t i = 0, n = size_t(wa.width()) * wa.height(); i < n; ++i) d += wa.data()[i] != ours.data()[i];
+            for (int y = 0; y < ah; ++y)
+                for (int x = 0; x < aw; ++x) d += wa.data()[size_t(y) * wa.width() + x] != ours.data()[size_t(y) * ours.width() + x];
             if (best_diff < 0 || d < best_diff) best_diff = d, best = x;
         }
         return best;
@@ -997,7 +1030,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 rendered.insert(m->id + ":" + m->current->id);
                 if (!frame_only) {
                     worst = std::max(worst, share);
-                    const double px = double(std::max(wa.width(), ours.width())) * std::max(wa.height(), ours.height());
+                    const double px = compared_pixels(wa, ours);
                     total_diff += share * px;
                     total_px += px;
                 }
@@ -1054,7 +1087,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     record(f[0] + ":" + f[1], cap_dir + L"\\" + widen(f[2]), ours, false, share);
                     rendered.insert(f[0] + ":" + f[1]);
                     worst = std::max(worst, share);
-                    const double px = double(std::max(wa.width(), ours.width())) * std::max(wa.height(), ours.height());
+                    const double px = compared_pixels(wa, ours);
                     total_diff += share * px;
                     total_px += px;
                     snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", ("[" + f[1] + "]").c_str(), f[0].c_str(),
@@ -1092,7 +1125,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 record(m->id + ":" + f[1], cap_dir + L"\\" + widen(f[2]), ours, false, share);
                 rendered.insert(m->id + ":" + f[1]);
                 worst = std::max(worst, share);
-                const double px = double(std::max(wa.width(), ours.width())) * std::max(wa.height(), ours.height());
+                const double px = compared_pixels(wa, ours);
                 total_diff += share * px;
                 total_px += px;
                 snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", ("[" + f[1] + "]").c_str(), m->id.c_str(),
@@ -1241,7 +1274,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(key) + L".png");
                     record(key, c->png, ours, false, share);
                     worst = std::max(worst, share);
-                    const double px = double(std::max(wa.width(), ours.width())) * std::max(wa.height(), ours.height());
+                    const double px = compared_pixels(wa, ours);
                     total_diff += share * px;
                     total_px += px;
                     snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", "[tracks]", m->id.c_str(), wa.width(), wa.height(),
@@ -1475,23 +1508,94 @@ std::vector<RECT> looping_rects(Layout& l) {
 // animations left out), looked at every 100 ms over horizon_ms; -1 when they still change in its last second
 // (an endless animation: a clock, a script's timer).
 // A hash of the shown windows (which windows, their layouts and pixels; looping animations left out).
-uint64_t windows_hash(Engine& e) {
-        uint64_t h = 1469598103934665603ull;
-        auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
-        for (const auto& c : e.containers()) {
-            if (c->dynamic || !c->visible || !c->current) continue;
-            Layout& l = *c->current;
-            for (char ch : c->id + ":" + l.id) mix(uint8_t(ch));
-            Surface s;
-            e.render(l, s);
-            for (const RECT& r : looping_rects(l))
-                for (int y = std::max(0, int(r.top)); y < std::min(s.height(), int(r.bottom)); ++y)
-                    for (int x = std::max(0, int(r.left)); x < std::min(s.width(), int(r.right)); ++x) s.data()[size_t(y) * s.width() + x] = 0;
-            mix(uint64_t(s.width()) << 32 | uint32_t(s.height()));
-            const uint32_t* px = s.data();
-            for (size_t i = 0, n = size_t(s.width()) * s.height(); i < n; ++i) mix(px[i]);
+// A layout's look: a hash of its render with its looping animations left out. Kept (FakeHost::layout_hashes) until
+// the engine invalidates the layout, its size changes or its looping animations move (a skin's 4000x3000 canvas,
+// Scattershot's, is rendered again only when something changed).
+// Where a layout can show anything: its visible objects' rects and the groups (the layout too) whose background
+// isn't fully transparent; the layout's size when the whole window is drawn opaque
+// (no desktop alpha, no window region: Engine::render). Past it a render is transparent, so it needn't be rendered
+// (Scattershot's 4000x3000 canvas of a transparent pixel, its buttons in the top left 371x221).
+SIZE content_extent(Layout& l) {
+    const SIZE full{std::max(1, l.width()), std::max(1, l.height())};
+    if (!l.desktop_alpha && !l.base_texture() && std::none_of(l.children.begin(), l.children.end(), [](const auto& c) { return c->region_op() != 0; }))
+        return full;
+    auto opaque_somewhere = [](const BitmapRef& b) {
+        for (int y = 0; y < b.height(); ++y)
+            for (int x = 0; x < b.width(); ++x)
+                if (b.pixel(x, y) >> 24) return true;
+        return false;
+    };
+    LONG r = 1, b = 1;
+    auto add = [&](const RECT& rc) {
+        if (rc.right > rc.left && rc.bottom > rc.top) r = std::max(r, rc.right), b = std::max(b, rc.bottom);
+    };
+    std::function<void(Group&)> walk = [&](Group& g) {
+        if (const BitmapRef& bg = g.base_texture(); bg && opaque_somewhere(bg)) add(g.rect());
+        for (const auto& c : g.children) {
+            if (!c->visible) continue;
+            if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+            else add(c->rect());
         }
-        return h;
+    };
+    walk(l);
+    return SIZE{std::min<LONG>(r, full.cx), std::min<LONG>(b, full.cy)};
+}
+
+uint64_t layout_hash(Engine& e, Layout& l) {
+    auto* host = dynamic_cast<FakeHost*>(&e.host());
+    const std::vector<RECT> looping = looping_rects(l);
+    auto same_rects = [](const std::vector<RECT>& a, const std::vector<RECT>& b) {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (!EqualRect(&a[i], &b[i])) return false;
+        return true;
+    };
+    if (host) {
+        const auto it = host->layout_hashes.find(&l);
+        if (it != host->layout_hashes.end() && !host->dirty.count(&l) && it->second.w == l.width() && it->second.h == l.height() &&
+            same_rects(it->second.looping, looping))
+            return it->second.pixels;
+    }
+    // only what can show anything (content_extent), hashed to the exact extent of what it shows: as a full render's would be
+    Surface s;
+    const SIZE ext = content_extent(l);
+    e.render(l, s, ext.cx, ext.cy);
+    for (const RECT& r : looping)
+        for (int y = std::max(0, int(r.top)); y < std::min(s.height(), int(r.bottom)); ++y)
+            for (int x = std::max(0, int(r.left)); x < std::min(s.width(), int(r.right)); ++x) s.data()[size_t(y) * s.width() + x] = 0;
+    int tw, th;
+    trimmed_size(s.data(), s.width(), s.width(), s.height(), tw, th, 0, 0);
+    uint64_t ph = 1469598103934665603ull;
+    auto pmix = [&](uint64_t v) { ph = (ph ^ v) * 1099511628211ull; };
+    pmix(uint64_t(l.width()) << 32 | uint32_t(l.height()));
+    pmix(uint64_t(tw) << 32 | uint32_t(th));
+    for (int y = 0; y < th; ++y)
+        for (int x = 0; x < tw; ++x) pmix(s.data()[size_t(y) * s.width() + x]);
+    if (host) {
+        host->layout_hashes[&l] = {l.width(), l.height(), looping, ph};
+        host->dirty.erase(&l);
+    }
+    return ph;
+}
+
+// The open windows' looks (layout_hash); a layout not shown in a snapshot is forgotten (the engine doesn't
+// invalidate hidden layouts).
+uint64_t windows_hash(Engine& e) {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    auto* host = dynamic_cast<FakeHost*>(&e.host());
+    std::set<Layout*> shown;
+    for (const auto& c : e.containers()) {
+        if (c->dynamic || !c->visible || !c->current) continue;
+        Layout& l = *c->current;
+        for (char ch : c->id + ":" + l.id) mix(uint8_t(ch));
+        mix(layout_hash(e, l));
+        shown.insert(&l);
+    }
+    if (host)
+        for (auto it = host->layout_hashes.begin(); it != host->layout_hashes.end();)
+            it = shown.count(it->first) ? std::next(it) : host->layout_hashes.erase(it);
+    return h;
 }
 
 int quiet_after(Engine& e, int horizon_ms = 10000, bool* low_res_last = nullptr) {
@@ -1714,16 +1818,8 @@ struct Probe {
     // top panel past the window's edge).
     std::map<std::string, size_t> looks() const {
         std::map<std::string, size_t> s;
-        for (const auto& c : e->containers()) {
-            if (c->dynamic || !c->visible || !c->current) continue;
-            Surface surf;
-            e->render(*c->current, surf);
-            for (const RECT& r : looping_rects(*c->current))
-                for (int y = std::max(0L, r.top); y < std::min(long(surf.height()), r.bottom); ++y)
-                    for (int x = std::max(0L, r.left); x < std::min(long(surf.width()), r.right); ++x) surf.data()[size_t(y) * surf.width() + x] = 0;
-            size_t h = std::hash<std::string_view>()(std::string_view(reinterpret_cast<const char*>(surf.data()), size_t(surf.width()) * surf.height() * 4));
-            s[c->id] = h ^ (size_t(surf.width()) << 20) ^ size_t(surf.height());
-        }
+        for (const auto& c : e->containers())
+            if (!c->dynamic && c->visible && c->current) s[c->id] = size_t(layout_hash(*e, *c->current));
         return s;
     }
     std::map<std::string, std::vector<Shown>> shown() const {
@@ -1952,14 +2048,15 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                         // a panel shown or hidden in a window that keeps its layout, steady a second later (not a
                         // blinking object): "<layout>@<clicked object id>"
                         run_for(*p.e, 3.0, true); // a sliding panel (drawer) in place, an opening animation over (-Flo-'s)
-                        const auto after_shown = p.shown();
-                        const auto after_looks = p.looks();
+                        // past the first click, only a panel the earlier clicks revealed the clicked object in (Motorcycle:
+                        // its bottom panel, then the EQ button on it), not every combination of independent toggles (what
+                        // the others show isn't read then)
+                        const bool revealed = depth == 0 || !start_points.count(st.id + "|" + std::to_string(st.p.x) + "|" + std::to_string(st.p.y));
+                        const auto after_shown = revealed ? p.shown() : decltype(p.shown()){};
+                        const auto after_looks = revealed ? p.looks() : decltype(p.looks()){};
                         const auto after_state = p.state();
                         run_for(*p.e, 1.0, true);
-                        const auto later_shown = p.shown();
-                        // past the first click, only a panel the earlier clicks revealed the clicked object in (Motorcycle:
-                        // its bottom panel, then the EQ button on it), not every combination of independent toggles
-                        const bool revealed = depth == 0 || !start_points.count(st.id + "|" + std::to_string(st.p.x) + "|" + std::to_string(st.p.y));
+                        const auto later_shown = revealed ? p.shown() : decltype(p.shown()){};
                         for (const auto& [id, v] : revealed ? after_shown : decltype(after_shown){}) {
                             const std::string lay = after_state.at(id);
                             if (lay.empty() || before.at(id) != lay || playlists.count(id) || untested.count(id)) continue;

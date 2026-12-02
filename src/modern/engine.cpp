@@ -1392,23 +1392,47 @@ void Engine::tick_object(GuiObject& o, double t) {
         invalidate(&o);
         if (!more) o.fire("ontargetreached");
     }
-    if (auto* ly = dynamic_cast<Layer*>(&o); ly && ly->fx_tick(t)) invalidate(ly); // fx_setRealtime's FX_TIMER
-    if (auto* a = dynamic_cast<AnimatedLayer*>(&o)) {
-        if (a->tick(t)) invalidate(a);
-    } else if (auto* tx = dynamic_cast<Text*>(&o)) {
-        if (tx->tick(t)) invalidate(tx);
-    } else if (auto* v = dynamic_cast<Vis*>(&o)) {
-        if (v->tick(t)) invalidate(v);
-    } else if (auto* ev = dynamic_cast<EqVis*>(&o)) {
-        if (ev->tick()) invalidate(ev);
-    } else if (auto* s = dynamic_cast<Slider*>(&o)) {
-        if (!s->dragging) s->sync_from_player();
-    } else if (auto* cb = dynamic_cast<ComponentBucket*>(&o)) {
-        if (cb->is_visible() && cb->tick(t)) invalidate(cb);
-    } else if (auto* pl = dynamic_cast<PlaylistsList*>(&o)) {
-        if (pl->tick()) invalidate(pl);
+    // the object's type, found once (dynamic_casts on every object every 10 ms were most of a tick)
+    enum { other, animated, text, vis, eqvis, slider, bucket, playlists };
+    if (o.tick_kind < 0) {
+        o.tick_layer = dynamic_cast<Layer*>(&o) != nullptr;
+        o.tick_group = dynamic_cast<Group*>(&o) != nullptr;
+        o.tick_kind = dynamic_cast<AnimatedLayer*>(&o) ? animated
+                      : dynamic_cast<Text*>(&o)        ? text
+                      : dynamic_cast<Vis*>(&o)         ? vis
+                      : dynamic_cast<EqVis*>(&o)       ? eqvis
+                      : dynamic_cast<Slider*>(&o)      ? slider
+                      : dynamic_cast<ComponentBucket*>(&o) ? bucket
+                      : dynamic_cast<PlaylistsList*>(&o)   ? playlists
+                                                           : other;
     }
-    if (auto* g = dynamic_cast<Group*>(&o)) {
+    if (o.tick_layer)
+        if (auto* ly = static_cast<Layer*>(&o); ly->fx_tick(t)) invalidate(ly); // fx_setRealtime's FX_TIMER
+    switch (o.tick_kind) {
+    case animated:
+        if (auto* a = static_cast<AnimatedLayer*>(&o); a->tick(t)) invalidate(a);
+        break;
+    case text:
+        if (auto* tx = static_cast<Text*>(&o); tx->tick(t)) invalidate(tx);
+        break;
+    case vis:
+        if (auto* v = static_cast<Vis*>(&o); v->tick(t)) invalidate(v);
+        break;
+    case eqvis:
+        if (auto* ev = static_cast<EqVis*>(&o); ev->tick()) invalidate(ev);
+        break;
+    case slider:
+        if (auto* s = static_cast<Slider*>(&o); !s->dragging) s->sync_from_player();
+        break;
+    case bucket:
+        if (auto* cb = static_cast<ComponentBucket*>(&o); cb->is_visible() && cb->tick(t)) invalidate(cb);
+        break;
+    case playlists:
+        if (auto* pl = static_cast<PlaylistsList*>(&o); pl->tick()) invalidate(pl);
+        break;
+    }
+    if (o.tick_group) {
+        auto* g = static_cast<Group*>(&o);
         // children may change while iterating
         std::vector<Ref<GuiObject>> kids = g->children;
         for (const auto& k : kids) tick_object(*k, t);
@@ -1558,8 +1582,10 @@ std::vector<RECT> Engine::fallback_texture_area(Layout& l, const std::function<v
     return out;
 }
 
-void Engine::render(Layout& l, Surface& s) {
-    const int w = std::max(1, l.width()), h = std::max(1, l.height());
+void Engine::render(Layout& l, Surface& s, int max_w, int max_h) {
+    int w = std::max(1, l.width()), h = std::max(1, l.height());
+    if (max_w > 0) w = std::min(w, max_w);
+    if (max_h > 0) h = std::min(h, max_h);
     if (s.width() != w || s.height() != h) s.resize(w, h);
     else s.clear();
     l.paint(s, 255);

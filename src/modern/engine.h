@@ -96,8 +96,8 @@ public:
     // Timers, animations, tickers; call often (~every 10-20 ms). Returns the earliest next deadline.
     void tick();
 
-    // Draws a layout (premultiplied ARGB, layout size).
-    void render(Layout& l, Surface& s);
+    // Draws a layout (premultiplied ARGB, layout size; at most max_w x max_h when given, its top left part).
+    void render(Layout& l, Surface& s, int max_w = 0, int max_h = 0);
     // For the skin tests: where our stand-ins for Winamp's own art show in the layout: the frame texture
     // (the system skin's wasabi.frame.basetexture, for a skin without one) and the system skin's fonts
     // (text drawn with them, as its box), as rectangles (rows of equal runs merged). Rendered with those

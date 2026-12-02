@@ -35,6 +35,9 @@ public:
 
     std::string id;
     std::string tag; // xml tag it was created from
+    // Engine::tick_object's: what kind of object it ticks as (its type, found once; -1: not yet)
+    signed char tick_kind = -1;
+    bool tick_layer = false, tick_group = false;
     Group* parent() const { return m_parent; }
     // onSetVisible(v) to the visible children (and theirs), as Wasabi's windows pass it on (GuiObject::set_visible)
     void notify_children_visible(bool v);

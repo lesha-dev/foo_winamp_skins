@@ -146,11 +146,31 @@ def diff(a, b, rects=(), threshold=24):
     return len(pts), counted, clusters(pts)
 
 
+TRIM_MIN_W, TRIM_MIN_H = 1024, 768  # as unix/harness/capture_util.h
+
+
+def trimmed_size(img):
+    """An image's size without the fully transparent columns on its right and rows at its bottom, down to at least
+    TRIM_MIN_W x TRIM_MIN_H (or its size, if smaller), as the harness and the capture tools trim a window."""
+    w, h, px = img
+    if w <= TRIM_MIN_W and h <= TRIM_MIN_H:
+        return w, h
+    r = b = 0
+    stride = w * 4
+    for y in range(h):
+        row = px[y * stride:(y + 1) * stride]
+        if row.count(0) != stride:  # a pixel counts unless it's all zero (as capture_util.h)
+            b = y + 1
+            r = max(r, (len(row.rstrip(b'\0')) + 3) // 4)
+    return max(r, min(w, TRIM_MIN_W)), max(b, min(h, TRIM_MIN_H))
+
+
 def diff_points(a, b, rects=(), threshold=24):
-    """diff() without the clustering: (list of differing (x, y), counted)."""
+    """diff() without the clustering: (list of differing (x, y), counted). Over both images trimmed (trimmed_size)."""
     aw, ah, ap = a
     bw, bh, bp = b
-    w, h = max(aw, bw), max(ah, bh)
+    (taw, tah), (tbw, tbh) = trimmed_size(a), trimmed_size(b)
+    w, h = max(taw, tbw), max(tah, tbh)
     m = masked(w, h, rects) if rects else None
     pts = []
     counted = 0

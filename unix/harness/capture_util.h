@@ -14,13 +14,19 @@
 #include <string>
 #include <vector>
 
+#include "trim.h"
+
 #ifndef PW_RENDERFULLCONTENT
 #define PW_RENDERFULLCONTENT 0x00000002
 #endif
 
 using Microsoft::WRL::ComPtr;
 
+// (trimmed: trimmed_size)
 inline bool write_png(const std::vector<BYTE>& bgra, int w, int h, const std::wstring& path) {
+    if (w <= 0 || h <= 0) return false;
+    const int stride = w;
+    if (bgra.size() >= size_t(w) * h * 4) trimmed_size(reinterpret_cast<const uint32_t*>(bgra.data()), stride, w, h, w, h);
     ComPtr<IWICImagingFactory> f;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return false;
     ComPtr<IWICStream> st;
@@ -32,7 +38,7 @@ inline bool write_png(const std::vector<BYTE>& bgra, int w, int h, const std::ws
     WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
     fr->SetSize(static_cast<UINT>(w), static_cast<UINT>(h));
     if (FAILED(fr->SetPixelFormat(&fmt)) || fmt != GUID_WICPixelFormat32bppBGRA) return false;
-    if (FAILED(fr->WritePixels(static_cast<UINT>(h), static_cast<UINT>(w * 4), static_cast<UINT>(bgra.size()), const_cast<BYTE*>(bgra.data())))) return false;
+    if (FAILED(fr->WritePixels(static_cast<UINT>(h), static_cast<UINT>(stride * 4), static_cast<UINT>(size_t(stride) * 4 * (h - 1) + size_t(w) * 4), const_cast<BYTE*>(bgra.data())))) return false;
     return SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
 }
 
@@ -143,6 +149,8 @@ inline bool grab_screen(HDC screen, const RECT& r, std::vector<BYTE>& px) {
     return ok;
 }
 
+inline void paste(std::vector<BYTE>& dst, int dw, int dh, const std::vector<BYTE>& src, int sw, int sh, int x, int y);
+
 // A window as the desktop shows it, with its transparency (BGRA, straight alpha): the screen under its rect taken
 // over a black and over a white backdrop window placed right below it. The window (and the popups it owns, which
 // stay above it) is made topmost meanwhile, so nothing else covers it. Per pixel: alpha = 255 - (white - black),
@@ -150,10 +158,21 @@ inline bool grab_screen(HDC screen, const RECT& r, std::vector<BYTE>& px) {
 // Other windows of the program over the rect (the skin's other windows can be owned by this one, so stay above it,
 // and opening all windows can stack them) are cleared meanwhile with an empty window region, not hidden (hiding
 // would run the skin's own reactions); keep(h) names the ones that are part of this window (foobar2000's hosted
-// elements). Empty when the rect isn't wholly on a monitor (the caller falls back to grab()).
+// elements). A window larger than its monitor (Scattershot's 4000x3000 canvas) is taken over the part on the monitor
+// of its top left corner, the rest fully transparent; that part stops 120 px above the work area's bottom, clear of
+// the system's overlays over all windows ("Activate Windows" over the taskbar's right end). Empty when that corner is off every monitor (the caller falls
+// back to grab()).
 inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::function<bool(HWND)>& keep = {}) {
     const int w = r.right - r.left, h = r.bottom - r.top;
-    if (w <= 0 || h <= 0 || !on_screen(r)) return {};
+    if (w <= 0 || h <= 0) return {};
+    RECT rv = r; // the part grabbed
+    if (!on_screen(r)) {
+        MONITORINFO mi{sizeof(mi)};
+        HMONITOR mon = MonitorFromPoint({r.left, r.top}, MONITOR_DEFAULTTONULL);
+        if (!mon || !GetMonitorInfoW(mon, &mi)) return {};
+        mi.rcWork.bottom -= 120;
+        if (!IntersectRect(&rv, &r, &mi.rcWork)) return {};
+    }
     static const ATOM cls = [] {
         WNDCLASSW wc{};
         wc.lpfnWndProc = backdrop_proc;
@@ -210,22 +229,26 @@ inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::f
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
         compositor_flush();
         for (int i = 0; checkable && i < 50 && (GetPixel(screen, corner.x, corner.y) & 0xFFFFFF) != c; ++i) compositor_flush();
-        return grab_screen(screen, r, px);
+        return grab_screen(screen, rv, px);
     };
     const bool ok = shot(RGB(0, 0, 0), black) && shot(RGB(255, 255, 255), white);
+    const int vw = rv.right - rv.left, vh = rv.bottom - rv.top;
     ReleaseDC(nullptr, screen);
     DestroyWindow(bd);
     if (!was_topmost) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     for (const Cleared& c : ctx.cleared) SetWindowRgn(c.h, c.old, TRUE); // the system owns the region from here
     if (!ok) return {};
-    std::vector<BYTE> out(black.size());
-    for (size_t i = 0; i < out.size(); i += 4) {
+    std::vector<BYTE> vis(black.size());
+    for (size_t i = 0; i < vis.size(); i += 4) {
         int d = 0;
         for (int c = 0; c < 3; ++c) d += (std::max)(0, int(white[i + c]) - int(black[i + c]));
         const int a = 255 - (d + 1) / 3;
-        for (int c = 0; c < 3; ++c) out[i + c] = a > 0 ? BYTE((std::min)(255, (black[i + c] * 255 + a / 2) / a)) : 0;
-        out[i + 3] = BYTE(a);
+        for (int c = 0; c < 3; ++c) vis[i + c] = a > 0 ? BYTE((std::min)(255, (black[i + c] * 255 + a / 2) / a)) : 0;
+        vis[i + 3] = BYTE(a);
     }
+    if (vw == w && vh == h) return vis;
+    std::vector<BYTE> out(size_t(w) * h * 4);
+    paste(out, w, h, vis, vw, vh, rv.left - r.left, rv.top - r.top);
     return out;
 }
 
