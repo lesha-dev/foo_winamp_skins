@@ -1182,7 +1182,9 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     } else if (tag == "browser") {
         o = new Placeholder(this, cls::Browser, parent);
     } else if (tag == "edit" || tag == "wasabi:edit" || tag == "wasabi:editbox") {
-        o = new EditBox(this, cls::Edit, parent);
+        auto* eb = new EditBox(this, cls::Edit, parent);
+        eb->framed = tag == "wasabi:editbox";
+        o = eb;
     } else if (tag == "windowholder" || tag == "component") {
         o = new Placeholder(this, cls::WindowHolder, parent);
     } else if (tag == "playlisteditor") {

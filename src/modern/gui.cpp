@@ -2957,8 +2957,16 @@ static void edit_font(std::string& face, int& size) {
 
 void EditBox::paint(Surface& s, int a) {
     if (!m_engine || IsRectEmpty(&m_rect)) return;
+    if (framed) {
+        static const char* const ids[9] = {"top.left", "top", "top.right", "left", "center", "right", "bottom.left", "bottom", "bottom.right"};
+        BitmapRef parts[9];
+        for (int i = 0; i < 9; ++i) parts[i] = load_bmp(this, std::string("wasabi.objectframe.") + ids[i]);
+        paint_grid(s, m_rect, parts, a);
+    }
+    const RECT box = box_rect();
+    if (IsRectEmpty(&box)) return;
     const COLORREF bg = background();
-    s.fill(m_rect, premul(uint8_t(a), GetRValue(bg), GetGValue(bg), GetBValue(bg)));
+    s.fill(box, premul(uint8_t(a), GetRValue(bg), GetGValue(bg), GetBValue(bg)));
     if (text.empty()) return;
     Text style(m_engine, cls::Text, nullptr);
     edit_font(style.font, style.font_size);
@@ -2971,7 +2979,7 @@ void EditBox::paint(Surface& s, int a) {
         const size_t nl = shown.find_first_of(L"\r\n");
         if (nl != std::wstring::npos) shown.resize(nl);
     }
-    m_engine->draw_text(s, RECT{m_rect.left + 1, m_rect.top, m_rect.right, m_rect.bottom}, shown, style, a, 0);
+    m_engine->draw_text(s, RECT{box.left + 1, box.top, box.right, box.bottom}, shown, style, a, 0);
 }
 
 } // namespace wsz::modern

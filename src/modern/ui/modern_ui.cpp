@@ -863,7 +863,7 @@ private:
                 e->brush_color = bg;
                 InvalidateRect(e->edit, nullptr, TRUE);
             }
-            const RECT r = b->rect();
+            const RECT r = b->box_rect();
             const bool show = l->shown && IsWindowVisible(w.wnd) && !IsIconic(w.wnd) && b->is_visible() && r.right > r.left &&
                               r.bottom > r.top;
             if (!show) {

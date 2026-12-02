@@ -663,6 +663,9 @@ public:
     bool multiline = false, vscroll = false, autohscroll = true, autoenter = false, password = false;
     bool autoselect = false, idle_enabled = true, autourl = false;
     bool select_all = false; // selectAll(): the UI selects the control's text
+    // Wasabi:EditBox is the group wasabi.edit: the skin's wasabi.objectframe.* grid around the edit, 1 px in.
+    bool framed = false;
+    RECT box_rect() const { return framed ? RECT{m_rect.left + 1, m_rect.top + 1, m_rect.right - 1, m_rect.bottom - 1} : m_rect; }
     void set_text(const std::wstring& t);
     // Colors as gen_ff's EditWnd (WASABI_EDITWND_LISTCOLORS): the list's colors when the skin has a
     // wasabi.list.background color, else Winamp's black box; the text there is the list text color
