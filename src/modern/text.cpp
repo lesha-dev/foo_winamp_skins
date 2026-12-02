@@ -700,6 +700,23 @@ int Text::auto_height() const {
 
 void Text::paint(Surface& s, int a) {
     if (!m_engine) return;
+    // Wasabi paints an object with alpha into its own buffer and blends that once: a shadow pass under the text
+    // (a left-aligned time always has one) doesn't darken it twice (Nokia_6600_AWK's alpha 50 colon)
+    const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
+    if (a < 255 && (shadow || shadow_x || shadow_y || (time && align == "left"))) {
+        Surface buf;
+        buf.resize(s.width(), s.height());
+        buf.clear();
+        buf.push_clip(s.clip());
+        paint_passes(buf, 255);
+        buf.pop_clip();
+        s.blend(buf, 0, 0, a);
+        return;
+    }
+    paint_passes(s, a);
+}
+
+void Text::paint_passes(Surface& s, int a) {
     // TextBase / Text: the colours go through the color theme (GammaFilter), an RGB one as gammagroup "Text" (its
     // shadow "Text backgrounds"), a skin color by its own gammagroup
     struct Themed {

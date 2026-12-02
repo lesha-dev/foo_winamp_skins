@@ -581,6 +581,7 @@ public:
     int auto_width() const override;
     int auto_height() const override;
     void paint(Surface& s, int alpha) override;
+    void paint_passes(Surface& s, int alpha);
     bool on_mouse_down(POINT p, MouseButton b) override;
     void on_mouse_move(POINT p) override;
     void on_mouse_up(POINT p, MouseButton b) override;
