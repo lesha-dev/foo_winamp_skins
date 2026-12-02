@@ -751,6 +751,29 @@ private:
     int m_thickness = 1;
 };
 
+// Wasabi's Gradient (GradientWnd): a linear gradient through color points (points="pos=r,g,b[,a];..."), along the
+// line from (gradient_x1, gradient_y1) to (gradient_x2, gradient_y2) in fractions of its size (0,0 to 1,1 by
+// default), each scanline drawn between the points projected onto it. Always opaque where it reaches ("filled" is
+// not one of its parameters); pixels no segment reaches stay Wasabi's start color (magenta).
+class GradientObject : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    void paint(Surface& s, int alpha) override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    struct Point {
+        float pos;
+        uint32_t argb; // straight (not premultiplied) 0xAARRGGBB
+    };
+    float m_x1 = 0, m_y1 = 0, m_x2 = 1, m_y2 = 1;
+    // Wasabi's default points until points= replaces them
+    std::vector<Point> m_points{{0.0f, 0xff00ff00u}, {0.5f, 0x00ff0000u}, {1.0f, 0xff0000ffu}};
+    std::string m_gammagroup;
+};
+
 // ComponentBucket (Winamp's Thinger): a scrollable row of buttons for the host's windows. Drawn with the
 // skin's winamp.thinger.* bitmaps when it has them (Winamp took them from its own files), else with our
 // own icons (the system skin's wsz.thinger.*). CB_PREV/CB_NEXT buttons scroll it while held, CB_PREVPAGE/CB_NEXTPAGE by

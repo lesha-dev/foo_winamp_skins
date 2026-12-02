@@ -1208,6 +1208,8 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new ComponentBucket(this, parent);
     } else if (tag == "rect") {
         o = new RectObject(this, cls::GuiObject, parent);
+    } else if (tag == "gradient") {
+        o = new GradientObject(this, cls::GuiObject, parent);
     } else if (tag == "groupxfade" || tag == "wasabi:frame" || tag == "frame") {
         o = new Placeholder(this, cls::GuiObject, parent);
     } else if (tag == "colorthemes:list") {

@@ -142,7 +142,7 @@ bool is_void_tag(const std::string& t) {
                                        "layer", "animatedlayer", "button", "togglebutton", "nstatesbutton", "slider",
                                        "vis", "status", "grid", "progressgrid", "script", "sendparams", "hideobject",
                                        "snappoint", "accelerator", "cursor", "gammagroup", "eqvis", "albumart",
-                                       "browser", "component", "windowholder", "layoutstatus", "rect", "br"};
+                                       "browser", "component", "windowholder", "layoutstatus", "rect", "gradient", "br"};
     for (const char* v : tags)
         if (t == v) return true;
     return false;
