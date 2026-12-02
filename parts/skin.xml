@@ -107,6 +107,18 @@
     <bitmap id="wasabi.scrollbar.vertical.right.pressed" file="scrollbar/right.pressed.png"/>
     <bitmap id="wasabi.scrollbar.vertical.button.pressed" file="scrollbar/button.pressed.png"/>
     <bitmap id="wasabi.scrollbar.vertical.background" file="scrollbar/background.png"/>
+    <!-- and the horizontal one (wasabi.scrollbar.horizontal.*: "left", "right", thumb "button", track), the same
+         parts turned across (13 px tall): a list wider than its window, as the color themes list's 250 px column -->
+    <bitmap id="wasabi.scrollbar.horizontal.left" file="scrollbar/h/left.png"/>
+    <bitmap id="wasabi.scrollbar.horizontal.left.hover" file="scrollbar/h/left.hover.png"/>
+    <bitmap id="wasabi.scrollbar.horizontal.left.pressed" file="scrollbar/h/left.pressed.png"/>
+    <bitmap id="wasabi.scrollbar.horizontal.right" file="scrollbar/h/right.png"/>
+    <bitmap id="wasabi.scrollbar.horizontal.right.hover" file="scrollbar/h/right.hover.png"/>
+    <bitmap id="wasabi.scrollbar.horizontal.right.pressed" file="scrollbar/h/right.pressed.png"/>
+    <bitmap id="wasabi.scrollbar.horizontal.button" file="scrollbar/h/button.png"/>
+    <bitmap id="wasabi.scrollbar.horizontal.button.hover" file="scrollbar/h/button.hover.png"/>
+    <bitmap id="wasabi.scrollbar.horizontal.button.pressed" file="scrollbar/h/button.pressed.png"/>
+    <bitmap id="wasabi.scrollbar.horizontal.background" file="scrollbar/h/background.png"/>
 
     <!-- Thinger (ComponentBucket) icons for foobar2000's windows, 44x34, when the skin has no winamp.thinger.* -->
     <bitmap id="wsz.thinger.pledit" file="thinger/pledit.png"/>

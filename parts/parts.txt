@@ -7,6 +7,7 @@ thinger/   Thinger (ComponentBucket) icons, 44x34: <id>.png, <id>.hilited.png, <
 titlebar/  {left,center,right}.{active,inactive}.png: title bar streaks (wasabi.titlebar.*), 7x9 caps and a 1x9 tile
 scrollbar/ vertical scrollbar (wasabi.scrollbar.vertical.*): left/right (up/down buttons, 13x17), button (thumb, 13x41): Winamp's sizes,
            each also .hover and .pressed; background (track, 13x1)
+scrollbar/h/ the same turned across (wasabi.scrollbar.horizontal.*): left/right 17x13, button 41x13, background 1x13
 panel/     wasabi.panel.* (our sunken 2 px border: corners 2x2, edges 16 long) for the wasabi.panel group
 buttons/   more, less (14x9), close (9x9), each also .pressed: Winamp's wasabi.button.* for frames
 frame/     background.png: the frame texture (16x512 gray gradient) for skins without wasabi.frame.basetexture
