@@ -1789,7 +1789,15 @@ std::string shown_signature(const std::vector<Probe::Shown>& v) {
 }
 
 int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<std::wstring>& names) {
-    std::vector<std::wstring> skins = names;
+    // "--state=<id>:<layout>@<name>=<object id>,..." after a skin: a panel state given for it (below)
+    std::vector<std::wstring> skins;
+    std::map<std::wstring, std::vector<std::string>> given;
+    for (const auto& a : names) {
+        if (a.rfind(L"--state=", 0) == 0) {
+            if (!skins.empty()) given[skins.back()].push_back(narrow(a.substr(8)));
+        } else skins.push_back(a);
+    }
+    int failed = 0;
     if (skins.empty()) {
         WIN32_FIND_DATAW fd;
         HANDLE h = FindFirstFileW((dir + L"\\*.wal").c_str(), &fd);
@@ -2009,6 +2017,65 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                 }
                 frontier = std::move(next);
             }
+            // Given panel states (skintest: skins.txt "click.<id>:<layout>@<name> = <object id> ..."): a panel our engine
+            // doesn't show on its clicks, which the search above can't find then (IPHONE_THEME_ALBUM_ART_SUPPORT's EQ
+            // drawer): its objects clicked in turn, each where it's on top after the clicks before it; Winamp shows the
+            // panel, foobar2000 is compared with it
+            for (const std::string& spec : given[name]) {
+                const size_t colon = spec.find(':'), at = spec.find('@'), eq = spec.find('=');
+                if (colon == std::string::npos || at == std::string::npos || eq == std::string::npos || !(colon < at && at < eq)) {
+                    fprintf(stderr, "%s: bad state %s\n", narrow(name).c_str(), spec.c_str());
+                    ++failed;
+                    continue;
+                }
+                const std::string id = spec.substr(0, colon), name_l = spec.substr(colon + 1, eq - colon - 1),
+                                  lay = spec.substr(colon + 1, at - colon - 1);
+                std::vector<std::string> objs;
+                for (size_t i = eq + 1; i <= spec.size();) {
+                    size_t j = spec.find(',', i);
+                    if (j == std::string::npos) j = spec.size();
+                    if (j > i) objs.push_back(spec.substr(i, j - i));
+                    i = j + 1;
+                }
+                std::vector<PlanStep> steps;
+                std::string why;
+                for (const std::string& obj : objs) {
+                    Probe p;
+                    if (!p.run(path, steps, 3.0)) { why = "the clicks before " + obj + " failed"; break; }
+                    run_for(*p.e, 3.0, true); // a sliding panel (drawer) in place
+                    bool found = false;
+                    for (const auto& c : p.e->containers()) {
+                        if (found || c->dynamic || !c->visible || !c->current) continue;
+                        each_object(*c->current, [&](GuiObject* o) {
+                            POINT pt{};
+                            if (found || _stricmp(o->id.c_str(), obj.c_str()) || !o->is_visible() || o->ghost || !click_point(*c->current, o, pt)) return;
+                            const bool no_image = dynamic_cast<Button*>(o) && o->get_param("image").empty();
+                            steps.push_back({c->id, narrow(c->name), no_image ? "leftclick" : "click", no_image ? o->id : "", "", pt});
+                            found = true;
+                        });
+                    }
+                    if (!found) { why = obj + " not shown or not clickable there"; break; }
+                }
+                if (objs.empty()) why = "no objects to click";
+                if (!why.empty()) {
+                    fprintf(stderr, "%s: state %s:%s: %s\n", narrow(name).c_str(), id.c_str(), name_l.c_str(), why.c_str());
+                    ++failed;
+                    continue;
+                }
+                const std::vector<int> waits = Probe().settle(path, steps);
+                for (size_t k = 0; k < steps.size(); ++k) steps[k].settle_ms = k + 1 < waits.size() ? waits[k + 1] : 100;
+                steps.back().settle_ms = std::max(steps.back().settle_ms, 3000);
+                std::string txt;
+                for (const auto& x : steps) txt += (txt.empty() ? "" : ";") + x.text();
+                out << narrow(name) << '\t' << id << '\t' << narrow(names_of[id]) << '\t' << name_l << '\t' << txt << "\r\n";
+                panel_names.insert(id + ":" + name_l);
+                Probe q;
+                if (q.run(path, steps, 3.0)) {
+                    run_for(*q.e, 3.0, true);
+                    state_masks(*q.e, id, lay, name_l);
+                }
+                ++n;
+            }
             // Tabs: every page of a TabSheet (Wasabi:TabSheet with tabs; not the stack bar's menu, type 2) past its first
             // in each window state, as a panel state "<layout>@tab<page>" (page from 1; "@tab<sheet>-<page>" for a later
             // sheet of the layout, sheets in XML order): a "tab" step, a click on that tab (winamp_capture: gen_skintest's
@@ -2155,7 +2222,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
         }
     }
     printf("%d plan entries\n", n);
-    return 0;
+    return failed ? 1 : 0;
 }
 
 LONG WINAPI crash_filter(EXCEPTION_POINTERS* ep) {

@@ -1499,6 +1499,11 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
     engine = max((f.stat().st_mtime for f in (REPO / 'src' / 'modern').rglob('*') if f.is_file()), default=0)
     stored = {s: CAPTURES / s / 'plan.txt' for s in modern
               if not new_plans and (CAPTURES / s / 'plan.txt').exists() and (stored_plans or (CAPTURES / s / 'plan.txt').stat().st_mtime >= engine)}
+    # a panel state given in skins.txt (click.*) the stored plan lacks: made again
+    for s in list(stored):
+        have = {tuple(ln.split('\t')[1:4:2]) for ln in stored[s].read_text(encoding='utf-8', errors='replace').splitlines()}
+        if any(tuple(k.split(':', 1)) not in have for k in m.keys(s, 'click.')):
+            del stored[s]
     for s, pf in stored.items():
         lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip()]
     fresh = [s for s in modern if s not in stored]
@@ -1599,11 +1604,16 @@ def make_plans(skins):
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     tool('modern_harness')  # built (if stale) once, before the workers
+    # panel states given in skins.txt ("click.<id>:<layout>@<name> = <object id> ..."): ones our engine doesn't show on
+    # their clicks yet, which the harness's search can't find (IPHONE_THEME_ALBUM_ART_SUPPORT's EQ drawer)
+    m = Manifest()
+    by_stem = {Path(m.get(k, 'file', k)).stem: k for k in m.skins}
 
     def one(job):
         i, s = job
         f = out / f'{i}.txt'
-        r = run_tool('modern_harness', ['--modes', winpath(SKIN_DIRS['modern']), winpath(f), s], timeout=300)
+        given = [f'--state={k}={",".join(v.split())}' for k, v in m.keys(by_stem.get(s, s), 'click.').items()]
+        r = run_tool('modern_harness', ['--modes', winpath(SKIN_DIRS['modern']), winpath(f), s] + given, timeout=300)
         if r is None or r.returncode != 0 or not f.exists():
             why = 'timeout (300 s)' if r is None else ' '.join((r.stdout + r.stderr).split()[-12:])
             raise SetupError(f'modern_harness --modes failed for {s}: {why}')
