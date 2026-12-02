@@ -120,6 +120,18 @@
     <bitmap id="wasabi.scrollbar.horizontal.button.pressed" file="scrollbar/h/button.pressed.png"/>
     <bitmap id="wasabi.scrollbar.horizontal.background" file="scrollbar/h/background.png"/>
 
+    <!-- wasabi.objectframe.*: the frame of a status bar (wasabi.statusbar) and an edit box (Wasabi:EditBox) for skins
+         without their own: our own, a black panel in a 1 px grey edge (corners 1x1, edges 17 long, centre 17x17) -->
+    <bitmap id="wasabi.objectframe.top.left" file="objectframe/top.left.png"/>
+    <bitmap id="wasabi.objectframe.top" file="objectframe/top.png"/>
+    <bitmap id="wasabi.objectframe.top.right" file="objectframe/top.right.png"/>
+    <bitmap id="wasabi.objectframe.left" file="objectframe/left.png"/>
+    <bitmap id="wasabi.objectframe.center" file="objectframe/center.png"/>
+    <bitmap id="wasabi.objectframe.right" file="objectframe/right.png"/>
+    <bitmap id="wasabi.objectframe.bottom.left" file="objectframe/bottom.left.png"/>
+    <bitmap id="wasabi.objectframe.bottom" file="objectframe/bottom.png"/>
+    <bitmap id="wasabi.objectframe.bottom.right" file="objectframe/bottom.right.png"/>
+
     <!-- Thinger (ComponentBucket) icons for foobar2000's windows, 44x34, when the skin has no winamp.thinger.* -->
     <bitmap id="wsz.thinger.pledit" file="thinger/pledit.png"/>
     <bitmap id="wsz.thinger.pledit.hilited" file="thinger/pledit.hilited.png"/>
