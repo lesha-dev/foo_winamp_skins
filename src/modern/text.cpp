@@ -185,14 +185,14 @@ std::wstring as_font_draws(const std::wstring& t, const FontDef* def) {
 }
 
 // size: Wasabi's (fontsize=), or -em in pixels. width: the characters' average width in pixels, 0: the font's own.
-HFONT get_font(Engine::FontCache& fc, const std::wstring& face, int size, bool bold, bool italic, bool aa, int width = 0) {
+HFONT get_font(Engine::FontCache& fc, const std::wstring& face, int size, bool bold, bool italic, bool aa, int width = 0, bool cleartype = false) {
     const std::wstring key = face + L"|" + std::to_wstring(size) + L"|" + std::to_wstring(width) + (bold ? L"b" : L"") + (italic ? L"i" : L"") +
-                             (aa ? L"a" : L"");
+                             (aa ? L"a" : L"") + (aa && cleartype ? L"c" : L"");
     auto it = fc.fonts.find(key);
     if (it != fc.fonts.end()) return it->second;
     const int height = size < 0 ? -size : std::max(1, MulDiv(size, 72, 96));
     HFONT f = CreateFontW(-height, width, 0, 0, bold ? FW_BOLD : FW_NORMAL, italic, FALSE, FALSE, DEFAULT_CHARSET,
-                          OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, aa ? ANTIALIASED_QUALITY : NONANTIALIASED_QUALITY,
+                          OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, aa ? (cleartype ? CLEARTYPE_QUALITY : ANTIALIASED_QUALITY) : NONANTIALIASED_QUALITY,
                           DEFAULT_PITCH | FF_DONTCARE, face.c_str());
     fc.fonts[key] = f;
     return f;
@@ -201,7 +201,7 @@ HFONT get_font(Engine::FontCache& fc, const std::wstring& face, int size, bool b
 // The GDI font a Text draws with: a fixed-size font (FontDef::px, ours) as defined; else as the Text asks.
 // Tiny bold: hinting gives Windows' bold the same 1 px stems as regular, so the regular font is drawn smeared
 // 1 px to the right instead (faux_bold; how Windows emboldens bitmap fonts).
-HFONT text_font(Engine::FontCache& fc, const std::wstring& face, const FontDef* def, const Text& st, bool& faux_bold) {
+HFONT text_font(Engine::FontCache& fc, const std::wstring& face, const FontDef* def, const Text& st, bool& faux_bold, bool cleartype = false) {
     if (def && def->px > 0) {
         faux_bold = def->faux_bold;
         SetTextCharacterExtra(fc.dc, def->spacing);
@@ -209,7 +209,19 @@ HFONT text_font(Engine::FontCache& fc, const std::wstring& face, const FontDef* 
     }
     SetTextCharacterExtra(fc.dc, 0);
     faux_bold = st.bold && MulDiv(st.font_size, 72, 96) <= 11;
-    return get_font(fc, face, st.font_size, st.bold && !faux_bold, st.italic, st.antialias);
+    return get_font(fc, face, st.font_size, st.bold && !faux_bold, st.italic, st.antialias, 0, cleartype);
+}
+
+// Winamp's Win32 font renderer (format 1.3+ skins: Font::requestSkinFont) makes antialiased fonts with CLEARTYPE_QUALITY
+// and keeps each channel's coverage while Windows' font smoothing type is ClearType (TrueTypeFont_Win32::MakeFont,
+// restoreCanvas); our own fixed-size fonts stay greyscale
+bool win32_cleartype(Engine& e, const FontDef* def, const Text& st) {
+    if (!st.antialias || e.skin().format_version() < 1.3 || (def && def->px > 0)) return false;
+    static const bool on = [] {
+        UINT type = 0;
+        return SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &type, 0) && type == FE_FONTSMOOTHINGCLEARTYPE;
+    }();
+    return on;
 }
 
 } // namespace
@@ -224,11 +236,20 @@ int Engine::measure_text(const std::wstring& text_in, const Text& st) {
     if (const int f = ft_font_for(*this, *m_fonts, st.font); f >= 0) return m_fonts->ft->width(f, ft_style(st), text);
     if (!m_fonts->dc) m_fonts->dc = CreateCompatibleDC(nullptr);
     bool faux_bold = false; // as draw_text
-    HGDIOBJ old = SelectObject(m_fonts->dc, text_font(*m_fonts, face, def, st, faux_bold));
+    HGDIOBJ old = SelectObject(m_fonts->dc, text_font(*m_fonts, face, def, st, faux_bold, win32_cleartype(*this, def, st)));
     SIZE sz{};
     GetTextExtentPoint32W(m_fonts->dc, text.c_str(), int(text.size()), &sz);
     SelectObject(m_fonts->dc, old);
     return sz.cx + (faux_bold ? 1 : 0);
+}
+
+int Engine::wasabi_width_pad(const Text& st) {
+    if (!m_fonts) m_fonts.reset(new FontCache());
+    bool bitmap = false;
+    const FontDef* def = nullptr;
+    face_for(*this, *m_fonts, st.font, bitmap, def);
+    if (bitmap || (def && def->px > 0) || ft_font_for(*this, *m_fonts, st.font) >= 0) return 0;
+    return 2;
 }
 
 int Engine::text_height(const Text& st) {
@@ -241,7 +262,7 @@ int Engine::text_height(const Text& st) {
     if (const int f = ft_font_for(*this, *m_fonts, st.font); f >= 0) return m_fonts->ft->height(f, ft_style(st));
     if (!m_fonts->dc) m_fonts->dc = CreateCompatibleDC(nullptr);
     bool faux_bold = false;
-    HGDIOBJ old = SelectObject(m_fonts->dc, text_font(*m_fonts, face, def, st, faux_bold));
+    HGDIOBJ old = SelectObject(m_fonts->dc, text_font(*m_fonts, face, def, st, faux_bold, win32_cleartype(*this, def, st)));
     TEXTMETRICW tm{};
     GetTextMetricsW(m_fonts->dc, &tm);
     SelectObject(m_fonts->dc, old);
@@ -397,7 +418,8 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
     FontCache& fc = *m_fonts;
     if (!fc.dc) fc.dc = CreateCompatibleDC(nullptr);
     bool faux_bold = false;
-    HFONT font = text_font(fc, face, def, st, faux_bold);
+    const bool cleartype = win32_cleartype(*this, def, st);
+    HFONT font = text_font(fc, face, def, st, faux_bold, cleartype);
     HGDIOBJ oldf = SelectObject(fc.dc, font);
     TEXTMETRICW tm{};
     GetTextMetricsW(fc.dc, &tm);
@@ -441,16 +463,23 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
     }
     GdiFlush();
     std::vector<uint8_t> cov(size_t(bw) * bh);
+    std::vector<uint32_t> cov_rgb(cleartype ? cov.size() : 0);
     const auto* px = static_cast<const uint32_t*>(bits);
     for (size_t i = 0; i < cov.size(); ++i) {
         const uint32_t p = px[i];
         cov[i] = uint8_t(std::max({(p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF}));
+        if (cleartype) cov_rgb[i] = p & 0xFFFFFF;
     }
     if (faux_bold)
         for (int y = 0; y < bh; ++y)
             for (int col = bw - 1; col > 0; --col) {
                 uint8_t& c = cov[size_t(y) * bw + col];
                 c = std::max(c, cov[size_t(y) * bw + col - 1]);
+                if (cleartype) {
+                    uint32_t& p = cov_rgb[size_t(y) * bw + col];
+                    const uint32_t q = cov_rgb[size_t(y) * bw + col - 1];
+                    p = std::max(p & 0xFF0000u, q & 0xFF0000u) | std::max(p & 0xFF00u, q & 0xFF00u) | std::max(p & 0xFFu, q & 0xFFu);
+                }
             }
     SelectObject(fc.dc, oldb);
     SelectObject(fc.dc, oldf);
@@ -474,6 +503,13 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         if (st.valign == "center" || st.valign.empty()) y += (rh - cell) / 2;
         else if (st.valign == "bottom") y = r.bottom - cell;
         y -= tm.tmAscent - def->cap;
+    }
+    if (cleartype) {
+        if (too_wide) s.push_clip(r);
+        if (st.shadow || st.shadow_x || st.shadow_y) s.blend_mask_rgb(cov_rgb, bw, bh, x + st.shadow_x, y + st.shadow_y, st.shadow_color, alpha);
+        s.blend_mask_rgb(cov_rgb, bw, bh, x, y, st.color, alpha);
+        if (too_wide) s.pop_clip();
+        return;
     }
     finish(cov, bw, bh, x, y, too_wide);
 }
@@ -682,10 +718,14 @@ void Text::paint(Surface& s, int a) {
         // without. Its shadow goes the other way: shadowx/shadowy up-left of the text.
         const std::wstring mins = t.substr(0, colon), secs = t.substr(colon + 1);
         // forcefixed: every character in a cell as wide as "0" (the colon's too, unless timecolonwidth says)
-        const int fixw = force_fixed ? m_engine->measure_text(L"0", *this) : 0;
-        const int wm = force_fixed ? fixw * int(mins.size()) : m_engine->measure_text(mins, *this);
-        const int ws = force_fixed ? fixw * int(secs.size()) : m_engine->measure_text(secs, *this);
-        const int wc = time_colon_w != -1 ? time_colon_w : force_fixed ? fixw : m_engine->measure_text(L":", *this);
+        // (Canvas::getTextWidth: with the Win32 renderer's 2 px of padding, Engine::wasabi_width_pad: Oddworld's
+        // colon and seconds 2 px further right)
+        const int pad = m_engine->wasabi_width_pad(*this);
+        auto width_of = [&](const std::wstring& p) { return p.empty() ? 0 : m_engine->measure_text(p, *this) + pad; };
+        const int fixw = force_fixed ? width_of(L"0") : 0;
+        const int wm = force_fixed ? fixw * int(mins.size()) : width_of(mins);
+        const int ws = force_fixed ? fixw * int(secs.size()) : width_of(secs);
+        const int wc = time_colon_w != -1 ? time_colon_w : force_fixed ? fixw : width_of(L":");
         int mx; // the minutes' left edge
         // leftpadding / rightpadding: further in from that edge (not centred)
         if (align == "right") mx = m_rect.right - 2 - rpadding - ws - wc - wm;

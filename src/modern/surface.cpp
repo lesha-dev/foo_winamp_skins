@@ -208,6 +208,20 @@ void Surface::blend_mask(const std::vector<uint8_t>& cov, int mw, int mh, int x0
         }
 }
 
+void Surface::blend_mask_rgb(const std::vector<uint32_t>& cov, int mw, int mh, int x0, int y0, COLORREF color, int alpha) {
+    const RECT c = intersect(m_clip, RECT{x0, y0, x0 + mw, y0 + mh});
+    const uint32_t r = GetRValue(color), g = GetGValue(color), b = GetBValue(color);
+    for (int y = c.top; y < c.bottom; ++y)
+        for (int x = c.left; x < c.right; ++x) {
+            const uint32_t p = cov[size_t(y - y0) * mw + (x - x0)];
+            if (!p) continue;
+            const uint32_t rc = (p >> 16) & 0xFF, gc = (p >> 8) & 0xFF, bc = p & 0xFF;
+            const uint32_t a = (rc + gc + bc) / 3;
+            const uint32_t src = (a << 24) | (((r * rc + 128) / 255) << 16) | (((g * gc + 128) / 255) << 8) | ((b * bc + 128) / 255);
+            m_px[size_t(y) * m_w + x] = over(m_px[size_t(y) * m_w + x], src, alpha);
+        }
+}
+
 void Surface::scaled_from(const Surface& src, int dw, int dh) {
     resize(dw, dh);
     const int sw = src.width(), sh = src.height();

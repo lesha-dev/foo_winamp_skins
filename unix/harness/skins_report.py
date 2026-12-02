@@ -163,7 +163,7 @@ f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (rege
 "Not per skin (every skin with TrueType text; the batch can't see it):",
 "  font renderer  Skins older than format 1.3 get FreeType as in Winamp; right-to-left runs",
 "                 (Winamp reverses them) are drawn left to right. Format 1.3+ skins get GDI as",
-"                 Winamp's Win32 TextOut renderer, but greyscale where Winamp uses ClearType.",
+"                 Winamp's Win32 TextOut renderer (ClearType when Windows uses it, as there).",
 "                 Winamp's font options (renderer, character mapping, font mapper) aren't offered.","",
 "Skins  Kind       Item",
 "-----  ---------  ----"]

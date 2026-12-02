@@ -70,6 +70,9 @@ public:
     void scaled_from(const Surface& src, int dw, int dh);
     // Multiplies color channels by a tint (gamma-like colorize), for text coverage masks.
     void blend_mask(const std::vector<uint8_t>& cov, int mw, int mh, int x, int y, COLORREF color, int alpha);
+    // ClearType coverage (0x00RRGGBB per pixel) as Winamp's Win32 font renderer turns it into a pixel
+    // (TrueTypeFont_Win32::restoreCanvas): each channel the colour times its own coverage, alpha their average.
+    void blend_mask_rgb(const std::vector<uint32_t>& cov, int mw, int mh, int x, int y, COLORREF color, int alpha);
 
 private:
     int m_w = 0, m_h = 0;

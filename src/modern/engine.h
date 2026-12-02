@@ -204,6 +204,9 @@ public:
     // skin_text: a skin's <text> object, placed as Winamp's Text places TrueType text (see draw_text).
     void draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& style, int alpha, int offset_x, bool skin_text = false);
     int measure_text(const std::wstring& text, const Text& style);
+    // What Wasabi adds to a text width it measures itself (getTextWidth): the Win32 renderer's VERTICAL_RPADDING, 2 px,
+    // for a skin's TrueType text through GDI (format 1.3+); 0 for bitmap fonts, FreeType and our fixed-size fonts.
+    int wasabi_width_pad(const Text& style);
     // Wasabi's Canvas::getTextHeight for one line: FreeType's "Mg" height + 2, or the GDI cell + 2.
     int text_height(const Text& style);
 
