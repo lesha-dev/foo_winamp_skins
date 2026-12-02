@@ -527,6 +527,9 @@ struct CapturedWindow {
     std::string title;
     int w = 0, h = 0;
     std::wstring png;
+    // winamp_capture's "skipped (duplicate)": open in Winamp, pixel for pixel another window's, not saved; opened here
+    // too (Kaskus_v_1's spider windows light their toggle buttons), not compared
+    bool duplicate = false;
 };
 
 // windows.txt: "#workarea<TAB>l,t,r,b", then "NN<TAB>class<TAB>title<TAB>x,y WxH<TAB>..."; skin windows only
@@ -554,6 +557,8 @@ std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_ar
         if (h != INVALID_HANDLE_VALUE) {
             c.png = dir + L"\\" + fd.cFileName;
             FindClose(h);
+        } else if (f.size() >= 6 && f[5].rfind("skipped (duplicate)", 0) == 0) {
+            c.duplicate = true;
         } else if (f.size() < 6 || f[5] != "skipped") {
             continue;
         }
@@ -606,8 +611,36 @@ double compare_images(const Surface& wa, const Surface& ours, const std::wstring
 // would give one window's container to another of the same size, Winamp's 320x200 playlist More_Blogz's colorwnd).
 Container* match_container(Engine& e, const CapturedWindow& c, const std::vector<Container*>& used, bool by_size) {
     auto free = [&](Container* x) { return std::find(used.begin(), used.end(), x) == used.end() && !x->dynamic; };
+    // Several free containers with that name (Kaskus_v_1's eq and spider1..4, all "Equalizer"): one with a layout of
+    // the window's size, the current one first; of several such, the one whose render is closest to the capture.
+    std::vector<std::pair<Container*, Layout*>> named;
     for (const auto& x : e.containers())
-        if (free(x.get()) && !x->name.empty() && narrow(x->name) == c.title) return x.get();
+        if (free(x.get()) && !x->name.empty() && narrow(x->name) == c.title) named.push_back({x.get(), nullptr});
+    if (named.size() == 1) return named[0].first;
+    if (!named.empty()) {
+        std::vector<std::pair<Container*, Layout*>> sized;
+        for (auto& [x, l] : named) {
+            Layout* fit = x->current && x->current->width() == c.w && x->current->height() == c.h ? x->current : nullptr;
+            for (const auto& cand : x->layouts)
+                if (!fit && cand->width() == c.w && cand->height() == c.h) fit = cand.get();
+            if (fit) sized.push_back({x, fit});
+        }
+        if (sized.size() == 1) return sized[0].first;
+        if (sized.empty()) return named[0].first;
+        Surface wa;
+        if (c.png.empty() || !read_png(c.png, wa)) return sized[0].first;
+        Container* best = sized[0].first;
+        long long best_diff = -1;
+        for (auto& [x, l] : sized) {
+            Surface ours;
+            e.render(*l, ours);
+            if (ours.width() != wa.width() || ours.height() != wa.height()) continue;
+            long long d = 0;
+            for (size_t i = 0, n = size_t(wa.width()) * wa.height(); i < n; ++i) d += wa.data()[i] != ours.data()[i];
+            if (best_diff < 0 || d < best_diff) best_diff = d, best = x;
+        }
+        return best;
+    }
     if (c.title.rfind("Winamp", 0) == 0)
         if (Container* m = e.find_container("main"); m && free(m)) return m;
     if (!by_size) return nullptr;
@@ -763,6 +796,10 @@ std::vector<std::pair<const CapturedWindow*, Container*>> open_captured(Engine& 
             m = match_container(e, c, used, true);
         if ((matched[i] = m)) used.push_back(m);
     }
+    // the duplicates: a free container of that name and size each, opened and not compared
+    for (const auto& c : caps)
+        if (c.duplicate)
+            if (Container* m = match_container(e, c, used, true)) used.push_back(m);
     for (size_t i = 0; i < caps.size(); ++i) {
         const auto& c = caps[i];
         if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title))) continue;

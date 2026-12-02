@@ -717,6 +717,34 @@ def container_ids(skin):
     return {t: v[0] for t, v in ids.items() if len(v) == 1}
 
 
+def shared_titles(skin):
+    """The window keys (by title) that several containers share (Kaskus_v_1's eq and spider1..4, all "Equalizer")."""
+    pf = CAPTURES / skin / 'plan.txt'
+    if not pf.exists():
+        return set()
+    n = {}
+    for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
+        f = ln.split('\t')
+        if f[0] == '#container' and len(f) >= 4:
+            k = window_key('', f[3], 0) or 'BaseWindow_RootWnd'
+            n[k] = n.get(k, 0) + 1
+    return {k for k, c in n.items() if c > 1}
+
+
+def harness_keys(skin):
+    """The harness's pairing of a skin's Winamp captures with its containers (results.tsv: key, Winamp PNG): {PNG file
+    name: key}. For windows whose title several containers share: modern_harness match_container picks by size and
+    picture."""
+    p = RUNS / 'harness' / skin / 'results.tsv'
+    out = {}
+    if p.exists():
+        for ln in p.read_text(encoding='utf-8', errors='replace').splitlines():
+            f = ln.split('\t')
+            if len(f) >= 3 and f[2] and not f[1].startswith('#'):
+                out[f[2].replace('\\', '/').rsplit('/', 1)[-1]] = f[1]
+    return out
+
+
 def read_windows(folder, skin, log='windows.txt', prefix=''):
     """windows.txt of a capture -> [(key, class, title, png path or None, state)]. tracks.txt (prefix "T"): the
     windows with tracks loaded, keys "tracks:<window>". Keys: main, eq, pledit, else the container id."""
@@ -724,6 +752,8 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
     if not p.exists():
         return []
     ids = container_ids(skin)
+    shared = shared_titles(skin)
+    paired = harness_keys(skin) if shared and Path(folder) == CAPTURES / skin else {}
     out = []
     pngs = {f.name[len(prefix):len(prefix) + 2]: f for f in folder.glob(prefix + '[0-9][0-9]_*.png')}
     for line in p.read_text(encoding='utf-8', errors='replace').splitlines():
@@ -739,6 +769,9 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
         key = window_key(cls, title, ex)
         if key not in ('main', 'eq', 'pledit'):
             key = ids.get(key, key)
+        if key in shared and pngs.get(idx) and pngs[idx].name in paired:  # Winamp's: as the harness paired it
+            key = paired[pngs[idx].name]
+            key = key[len('tracks:'):] if key.startswith('tracks:') else key
         out.append(('tracks:' * bool(prefix) + key, cls, title, pngs.get(idx), state.split()[0]))
     return out
 
@@ -1256,13 +1289,48 @@ def fb2k_checks(res, m, skins, arch, reuse=False):
     per_skin(res, fb2k_skin, [(s, arch, str(out)) for s in skins])
 
 
+def resolve_shared(skin, ours, wa_all):
+    """foobar2000's windows whose title several containers share, keyed as the Winamp window of that title and size
+    each one looks most like (as the harness pairs them: harness_keys). One that matches only windows already taken:
+    a copy of one, as Winamp's duplicates it skips (winamp_capture "skipped (duplicate)"), left out too."""
+    shared = shared_titles(skin)
+    if not shared:
+        return ours
+    out, taken = [], set()
+    for key, cls, title, png, state in ours:
+        base = key[len('tracks:'):] if key.startswith('tracks:') else key
+        if base not in shared or not png:
+            out.append((key, cls, title, png, state))
+            continue
+        pre = key[:len(key) - len(base)]
+        a = pngimg.load(png)
+        best = None
+        for k, c, t, p, s in wa_all:
+            if not p or t != title or not k.startswith(pre) or (pre == '' and k.startswith('tracks:')):
+                continue
+            b = pngimg.load(p)
+            if a[:2] != b[:2]:
+                continue
+            d = pngimg.diff_points(a, b, ())[0]
+            n = len(d) if hasattr(d, '__len__') else int(d)
+            if best is None or n < best[0]:
+                best = (n, k)
+        if best is None or best[1] in taken:
+            continue  # no window of its size, or a copy of one already compared
+        taken.add(best[1])
+        out.append((best[1], cls, title, png, state))
+    return out
+
+
 def fb2k_skin(skin, arch, out):
     """The foobar2000 gates of one skin, from its captures in out (a worker: per_skin)."""
     m, res, out = WORKER_M, SkinItems(), Path(out)
     gate = f'fb2k:{arch}'
     stem = Path(m.get(skin, 'file')).stem
     ours = all_windows(out / stem, skin)
-    wa = {k: png for k, cls, title, png, state in all_windows(CAPTURES / skin, skin)}
+    wa_all = all_windows(CAPTURES / skin, skin)
+    wa = {k: png for k, cls, title, png, state in wa_all}
+    ours = resolve_shared(skin, ours, wa_all)
     if not ours:
         res.add(skin, gate, '-', 'fail', 'no windows captured in foobar2000', arch=arch)
         return res.items
