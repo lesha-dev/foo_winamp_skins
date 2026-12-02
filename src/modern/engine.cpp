@@ -1285,6 +1285,14 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
                                                                             : "0,0,0,0";
             // not as a XUI parameter: the skin's frame script would also try to add it
             setup_standard_frame(*g, margins, trim(nt.substr(8, nt.find(';') == std::string::npos ? std::string::npos : nt.find(';') - 8)));
+        } else if (const std::string gid = to_lower(n.get("id")); gid.rfind("wasabi.standardframe.", 0) == 0 && n.has("content")) {
+            // <group id="wasabi.standardframe.*" content="..."/>: the group's unknown content= goes to its scripts as
+            // onSetXuiParam (Group::onUnknownXuiParam), and Winamp's frame script places it as for the frame tags
+            // (Official_FreeAmp_Skin's manual). A skin's own frame script that handles it places it itself.
+            const bool script_places = std::any_of(g->scripts.begin(), g->scripts.end(),
+                                                   [](const auto& s) { return s->listens("onsetxuiparam"); });
+            if (!script_places)
+                setup_standard_frame(*g, gid == "wasabi.standardframe.statusbar" ? "5,15,-10,-34" : "5,15,-10,-20", trim(n.get("content")));
         }
     }
     return o.get();
