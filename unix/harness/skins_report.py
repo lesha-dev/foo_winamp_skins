@@ -16,7 +16,9 @@ elem_attrs=set()
 f=os.path.join(wa_src,'Wasabi','api','skin','skinelem.cpp')
 if os.path.exists(f): elem_attrs={m.lower() for m in re.findall(r'L"([A-Za-z_]+)"',open(f,encoding='latin1').read())}
 # attributes only one class reads (its own XML param table), so on other tags Winamp ignores them
-one_class={'alphabackground':'layout'}  # Wasabi/api/wndmgr/layout.cpp
+one_class={'alphabackground':{'layout'},  # Wasabi/api/wndmgr/layout.cpp
+           # xuirect.cpp (its SkinColor's group), sa.cpp, xuigradientwnd.cpp; elements: skinelem.cpp's <bitmap> and <color>
+           'gammagroup':{'rect','vis','gradient','bitmap','color'}}
 # tags whose whole XML param table is known: their own plus GuiObject's (anything else is ignored there)
 def table(*files):
     s=set()
@@ -36,7 +38,9 @@ def typo(item):
     # Winamp's XML and scripts, which take more)
     tag,_,rest=item.partition('.')
     owner=one_class.get(rest.split('=')[0])
-    if owner and ':' not in tag: return tag!=owner
+    # ColorThemes:List (ListWnd's and its own NOHSCROLL) and Wasabi:Button (wasabi.button.group: GuiObject's, then the
+    # embedded <button>'s) read no gammagroup either
+    if owner and (':' not in tag or tag in ('colorthemes:list','wasabi:button')): return tag not in owner
     if tag in closed and closed[tag]: return rest.split('=')[0] not in closed[tag]
     known=elem_attrs if tag in elem_tags else wa_attrs
     return bool(wa_attrs) and ':' not in tag and rest.split('=')[0] not in known

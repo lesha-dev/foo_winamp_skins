@@ -1982,7 +1982,10 @@ void Placeholder::paint(Surface& s, int a) {
 // --- Rect --------------------------------------------------------------------------------------
 
 bool RectObject::apply_param(const std::string& n, const std::string& v) {
-    if (n == "color") m_engine->skin().color(v, m_color);
+    if (n == "color") {
+        m_color_id = v;
+        m_engine->skin().color(v, m_color);
+    } else if (n == "gammagroup") m_gammagroup = v;
     else if (n == "filled") m_filled = parse_int(v) != 0;
     else if (n == "thickness") m_thickness = std::max(1, parse_int(v, 1));
     else if (n == "edges") {
@@ -1994,18 +1997,27 @@ bool RectObject::apply_param(const std::string& n, const std::string& v) {
     return true;
 }
 
+COLORREF RectObject::color() const {
+    if (!m_engine) return m_color;
+    const SkinData& skin = m_engine->skin();
+    COLORREF c = m_color;
+    if (!m_color_id.empty() && skin.themed_color(m_color_id, c, m_gammagroup)) return c;
+    return skin.filter_color(m_color, m_gammagroup);
+}
+
 void RectObject::paint(Surface& s, int a) {
     // ScriptRect::onPaint: Canvas::fillRectAlpha, which replaces the alpha below (Surface::fill_rect_alpha)
     const RECT& r = m_rect;
+    const COLORREF col = color();
     if (m_filled) {
-        s.fill_rect_alpha(r, m_color, a);
+        s.fill_rect_alpha(r, col, a);
         return;
     }
     const int t = m_thickness;
-    if (m_edges & 4) s.fill_rect_alpha(RECT{r.left, r.top, r.right, r.top + t}, m_color, a);
-    if (m_edges & 8) s.fill_rect_alpha(RECT{r.left, r.bottom - t, r.right, r.bottom}, m_color, a);
-    if (m_edges & 2) s.fill_rect_alpha(RECT{r.right - t, r.top + 1, r.right, r.bottom - 1}, m_color, a);
-    if (m_edges & 1) s.fill_rect_alpha(RECT{r.left, r.top, r.left + t, r.bottom}, m_color, a);
+    if (m_edges & 4) s.fill_rect_alpha(RECT{r.left, r.top, r.right, r.top + t}, col, a);
+    if (m_edges & 8) s.fill_rect_alpha(RECT{r.left, r.bottom - t, r.right, r.bottom}, col, a);
+    if (m_edges & 2) s.fill_rect_alpha(RECT{r.right - t, r.top + 1, r.right, r.bottom - 1}, col, a);
+    if (m_edges & 1) s.fill_rect_alpha(RECT{r.left, r.top, r.left + t, r.bottom}, col, a);
 }
 
 // --- EqVis -------------------------------------------------------------------------------------

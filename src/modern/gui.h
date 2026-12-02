@@ -740,6 +740,10 @@ protected:
     bool apply_param(const std::string& name, const std::string& value) override;
 
 private:
+    // ScriptRect's SkinColor: the color element's (or literal "r,g,b") value through the color theme, in the
+    // element's own gammagroup, else the rect's gammagroup= ("" by default: the theme's general adjustment only)
+    COLORREF color() const;
+    std::string m_color_id, m_gammagroup;
     COLORREF m_color = 0;
     bool m_filled = false;
     int m_edges = 15; // left 1, right 2, top 4, bottom 8
