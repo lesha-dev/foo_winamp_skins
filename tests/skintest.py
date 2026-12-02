@@ -764,6 +764,19 @@ def read_extra(folder):
     return out
 
 
+def read_dialogs(folder):
+    """The mode entries whose clicks opened a dialog instead (winamp_capture / fb2k_capture dialogs.txt: "id<TAB>layout
+    <TAB>the dialog's title"), not captured: {"<id>:<layout>": title}."""
+    p = folder / 'dialogs.txt'
+    out = {}
+    if p.exists():
+        for line in p.read_text(encoding='utf-8', errors='replace').splitlines():
+            f = line.split('\t')
+            if len(f) >= 2:
+                out[f'{f[0]}:{f[1]}'] = f[2] if len(f) > 2 else ''
+    return out
+
+
 def fname(key):
     """A window key as a file name (':' isn't allowed on Windows)."""
     return re.sub(r'[\\/:*?"<>|]', '~', key)
@@ -1262,6 +1275,7 @@ def fb2k_skin(skin, arch, out):
     clear_sheets(skin, (gate + ':golden', gate + ':winamp'))
     idle = {k: p for k, cls, title, p, state in ours if not k.startswith('tracks:')}
     gdir = FB2K_GOLDENS / arch / skin
+    wa_dialogs, our_dialogs = read_dialogs(CAPTURES / skin), read_dialogs(out / stem)
 
     def as_idle(key, png, ref, ref_idle, rects):
         """A tracks-state window that looks just as it does idle, and so does its reference: the idle
@@ -1296,12 +1310,18 @@ def fb2k_skin(skin, arch, out):
             dup = n and as_idle(key, png, wa[key], wa.get(key[len('tracks:'):]), rects)
             sheet = {'sheet': diff_sheet(skin, gate + ':winamp', key, b, a, 'Winamp', rects, pts, counted)} if n and not dup else {}
             score(res, skin, gate + ':winamp', key, n, m.get(skin, 'fb2k.' + key), tol=tol, arch=arch, winamp=str(wa[key]), image=str(png), **sheet)
+        elif key in wa_dialogs:  # its clicks open a dialog in Winamp, which would cover the window: not captured there
+            res.add(skin, gate + ':winamp', key, 'info', f'not compared: Winamp opened a dialog on its clicks ({wa_dialogs[key].split(' | ')[0][:80]})', arch=arch, image=str(png))
         elif key != 'prefs-about':  # an about page without skin.about.group: Winamp shows none to capture
             res.add(skin, gate + ':winamp', key, 'info', 'no such window in the Winamp capture', arch=arch, image=str(png))
     if focus:  # inconclusive, not a regression
         for i in res.items[first:]:
             if i['state'] == 'fail' and i['gate'].endswith(':golden'):
                 i['state'], i['msg'] = 'info', 'inconclusive (no focus): ' + i['msg']
+    for key in our_dialogs:  # foobar2000 opened a dialog on the clicks: not captured
+        if key not in seen:
+            res.add(skin, gate, key, 'fail', f'foobar2000 opened a dialog on its clicks ({our_dialogs[key].split(' | ')[0][:80]}): not captured', arch=arch)
+            seen.add(key)
     for key in wa:  # Winamp shows it, foobar2000 doesn't: 100% different until fixed or accepted
         if key not in seen and key.split(':')[-1] not in WINAMP_OWN:
             score(res, skin, gate + ':winamp', key, png_area(wa[key]), m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',

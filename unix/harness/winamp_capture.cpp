@@ -589,9 +589,14 @@ static void click_step(HWND w, const PlanStep& st, const fs::path& skin_src) {
 }
 
 static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs::path& out, int wait_ms) {
+    std::error_code ec;
+    fs::remove(out / L"dialogs.txt", ec); // an earlier capture's
     const auto it = g_plan.find(skin_src.stem().wstring());
     if (it == g_plan.end()) return;
     std::ofstream log(out / L"modes.txt", std::ios::binary | std::ios::trunc);
+    // the entries whose clicks open a dialog of Winamp's (MERV_skin_v2's player.pictures: "Open file(s)"), not
+    // captured: it would show over the window. dialogs.txt "id<TAB>layout<TAB>the dialog's title and texts".
+    std::ofstream dialogs(out / L"dialogs.txt", std::ios::binary | std::ios::trunc);
     int n = 0;
     // --clock (modern skins): each entry from a start held at its settle time, as the start state's; every click
     // then sent while the time stands still and followed by its settle wait (and the margin) on the virtual clock,
@@ -671,6 +676,16 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
         }
         if (ok) tickers_off();
         if (ok) dismiss_prompts(pi.dwProcessId);
+        if (ok) {
+            std::wstring d = error_dialog(pi.dwProcessId);
+            if (!d.empty()) {
+                if (d.size() > 160) d.resize(160);
+                dialogs << utf8(m.id) << '\t' << utf8(m.layout) << '\t' << utf8(d) << "\r\n";
+                fwprintf(stderr, L"%ls: %ls %ls: Winamp opened a dialog (%ls): not captured\n", skin_src.filename().c_str(), m.id.c_str(),
+                         m.layout.c_str(), d.c_str());
+                ok = false;
+            }
+        }
         if (HWND now = ok ? find_window(pi.dwProcessId, m.id, m.name) : nullptr) {
             bring_to_front(now);
             RECT r;

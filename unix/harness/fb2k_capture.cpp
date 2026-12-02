@@ -482,7 +482,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     std::error_code ec;
     fs::create_directories(out, ec);
     for (const auto& f : fs::directory_iterator(out, ec))
-        if (f.path().extension() == L".png" || f.path().wstring().ends_with(L".playlist.txt") || f.path().filename() == L"modes.txt" || f.path().filename() == L"tracks.txt") fs::remove(f.path(), ec);
+        if (f.path().extension() == L".png" || f.path().wstring().ends_with(L".playlist.txt") || f.path().filename() == L"modes.txt" || f.path().filename() == L"dialogs.txt" || f.path().filename() == L"tracks.txt") fs::remove(f.path(), ec);
     int n = 0, saved = 0, modes = 0, launches = 1;
     const ULONGLONG t0 = GetTickCount64();
     ULONGLONG t_launch = 0, t_about = 0;
@@ -503,11 +503,16 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     std::set<std::wstring> dirty; // container ids changed in the running foobar2000
     if (const auto it = g_plan.find(skin.stem().wstring()); it != g_plan.end()) {
         std::ofstream mlog(out / L"modes.txt", std::ios::binary | std::ios::trunc);
+        // entries whose clicks open a dialog (a file dialog, a message box), not captured: it would show over the
+        // window (as winamp_capture's dialogs.txt). The next entry then starts fresh.
+        std::ofstream dlog(out / L"dialogs.txt", std::ios::binary | std::ios::trunc);
+        bool after_dialog = false;
         for (const PlanEntry& m : it->second) {
             // on the virtual clock: every entry from a fresh start (the first one's switched to real time)
             const auto vt = g_virtual_ms.find(skin.stem().wstring());
             int t = vt != g_virtual_ms.end() ? vt->second : -1; // the virtual time the entry's clicks have reached (ms)
-            bool fresh = t >= 0 || dirty.count(m.id) > 0;
+            bool fresh = t >= 0 || dirty.count(m.id) > 0 || after_dialog;
+            after_dialog = false;
             for (const PlanStep& st : m.steps) fresh |= dirty.count(st.id) || (!st.target.empty() && dirty.count(st.target));
             if (fresh) {
                 l = std::make_unique<Launched>();
@@ -569,6 +574,18 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             HWND now = ok ? find_window(pid, m.id, m.name) : nullptr;
             if (!now) {
                 if (ok) fprintf(stderr, "%s: %s didn't open\n", utf8(skin.filename().wstring()).c_str(), utf8(m.name).c_str());
+                continue;
+            }
+            HWND dialog = nullptr;
+            for (const auto& f : windows_of(pid))
+                if (class_of(f.hwnd) == L"#32770" && IsWindowVisible(f.hwnd)) dialog = f.hwnd;
+            if (dialog) {
+                const std::wstring title = window_text(dialog);
+                dlog << utf8(m.id) << '\t' << utf8(m.layout) << '\t' << utf8(title) << "\r\n";
+                fprintf(stderr, "%s: %s %s: foobar2000 opened a dialog (%s): not captured\n", utf8(skin.filename().wstring()).c_str(),
+                        utf8(m.id).c_str(), utf8(m.layout).c_str(), utf8(title).c_str());
+                PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+                after_dialog = true;
                 continue;
             }
             bring_to_front(now);
