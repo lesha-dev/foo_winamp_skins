@@ -418,12 +418,11 @@ void Engine::start_script(Script& s) {
     m_current = &s;
     s.fire(s.system(), "onscriptloaded", nullptr, 0);
     m_current = prev;
-    // XUI parameters passed to a custom object reach its scripts after load, then the attributes the
-    // group doesn't know (Wasabi's Group::startScripts sends both from its xuiparams).
+    // The attributes the group doesn't know itself reach its scripts after load (Wasabi's Group::startScripts
+    // sends its xuiparams, which Group::onUnknownXuiParam collects: x, y, w, h and the other GuiObject
+    // parameters stay with the group, e.g. Prakrit's GlowButton frames keep their own width)
     if (s.group) {
-        std::vector<std::pair<std::string, std::string>> params(s.group->xui_params.begin(), s.group->xui_params.end());
-        for (const auto& p : s.group->unknown_params)
-            if (!s.group->xui_params.count(p.first)) params.push_back(p);
+        const std::vector<std::pair<std::string, std::string>> params = s.group->unknown_params;
         for (const auto& [k, v] : params) {
             Value args[2] = {Value::of_string(widen(k)), Value::of_string(widen(v))};
             m_current = &s;
