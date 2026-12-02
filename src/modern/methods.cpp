@@ -445,9 +445,12 @@ void register_object() {
     register_method(cls::GuiObject, "settooltip", FN { UNUSED; gui(self).tooltip = A(0).s; return none(); });
     register_method(cls::GuiObject, "findobject", FN {
         UNUSED;
+        // BaseWnd::findWindowChain: the object itself, its children and their descendants, then the same from
+        // each parent up to the layout (iPhone theme's EQ drawer script finds the EQ button in a sibling group)
         GuiObject& g = gui(self);
-        GuiObject* r = find_in(g, sa(A(0)));
-        if (!r && g.parent()) r = g.parent()->find_object(sa(A(0)));
+        const std::string id = sa(A(0));
+        GuiObject* r = nullptr;
+        for (GuiObject* p = &g; !r && p; p = p->parent()) r = iequals(p->id, id) ? p : find_in(*p, id);
         return obj(r);
     });
     register_noop(cls::GuiObject, "findobjectxy", FN { UNUSED; e.note_noop(self, "findobjectxy"); return Value::null_object(); });
