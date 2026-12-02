@@ -859,7 +859,13 @@ bool Layer::apply_param(const std::string& n, const std::string& v) {
             unsupported_value(n, v);
         return true;
     }
-    if (n == "region") return ignored(n, "window shapes come from per-pixel alpha");
+    if (n == "region") {
+        const std::string id = trim(v);
+        paint_region_inverted = !id.empty() && id[0] == '!';
+        paint_region = id.empty() ? BitmapRef{} : load_bmp(this, paint_region_inverted ? id.substr(1) : id);
+        invalidate();
+        return true;
+    }
     return GuiObject::apply_param(n, v);
 }
 
@@ -878,6 +884,27 @@ void Layer::reload_images() {
 void Layer::on_init() {}
 
 void Layer::paint(Surface& s, int a) {
+    if (!paint_region) {
+        paint_layer(s, a);
+        return;
+    }
+    const RECT k = intersect(s.clip(), m_rect);
+    if (k.right <= k.left || k.bottom <= k.top) return;
+    std::vector<uint32_t> under;
+    under.reserve(size_t(k.right - k.left) * (k.bottom - k.top));
+    for (int py = k.top; py < k.bottom; ++py)
+        for (int px = k.left; px < k.right; ++px) under.push_back(s.at(px, py));
+    paint_layer(s, a);
+    size_t i = 0;
+    for (int py = k.top; py < k.bottom; ++py)
+        for (int px = k.left; px < k.right; ++px, ++i) {
+            const int rx = px - m_rect.left, ry = py - m_rect.top;
+            const bool in = rx < paint_region.width() && ry < paint_region.height() && (paint_region.pixel(rx, ry) >> 24);
+            if (in == paint_region_inverted) s.data()[size_t(py) * s.width() + px] = under[i];
+        }
+}
+
+void Layer::paint_layer(Surface& s, int a) {
     if (fx.on && !tile && (fx.bgfx || image)) { // Layer::onPaint with fx_dmove (not tiled)
         fx_paint(s, a);
         return;

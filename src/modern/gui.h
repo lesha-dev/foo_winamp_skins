@@ -329,11 +329,16 @@ public:
     std::string image_id;
     BitmapRef image;
     bool tile = false;
+    // region="<bitmap>" ("!" inverts): Layer::setRegionFromBitmap, the painting clipped to its pixels
+    // (Layer::onPaint's secrgn) at the layer's corner: IMAX_Nascar_3D's rotated needle.
+    BitmapRef paint_region;
+    bool paint_region_inverted = false;
     std::string inactive_image_id;
     BitmapRef inactive_image;
     int auto_width() const override { return image.width(); }
     int auto_height() const override { return image.height(); }
     void paint(Surface& s, int alpha) override;
+    void paint_layer(Surface& s, int alpha);
     void on_init() override;
     bool hit(POINT p) const override;
     // The image pixel under a layout point (premultiplied ARGB).
