@@ -745,6 +745,13 @@ const BitmapDef* SkinData::bitmap_def(const std::string& id, size_t limit) const
         key = a->second;
     }
     auto it = m_bitmaps.find(key);
+    // Winamp's system element aliases (system-element-aliases.xml) for an id the skin doesn't define: Echo's layout
+    // background "sutdio.list.background" is its studio.list.background (-> wasabi.list.background)
+    if (it == m_bitmaps.end())
+        if (const char* to = system_alias(key)) {
+            key = to;
+            it = m_bitmaps.find(key);
+        }
     if (it == m_bitmaps.end()) return nullptr;
     if (limit != SIZE_MAX)
         if (auto h = m_bitmap_history.find(key); h != m_bitmap_history.end() && h->second.size() > 1) {

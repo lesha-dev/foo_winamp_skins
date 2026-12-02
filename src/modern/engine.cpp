@@ -1150,7 +1150,19 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         for (const auto& [k, v] : n.attrs) g->xui_params[k] = v;
         o = g;
     } else if (tag == "wasabi:titlebar") {
-        o = own_titlebar(content);
+        // the XUI tag makes the group wasabi.titlebar (Winamp's xuitag): the skin's own groupdef of that id when it has
+        // one (Echo's: a left-aligned title in its ticker.font), else Winamp's (ours)
+        const XmlNode* own = groupdef("wasabi.titlebar");
+        const SkinData* sys = SkinData::system();
+        if (own && !(sys && own == sys->groupdef("wasabi.titlebar"))) {
+            content = own;
+            Ref<Group> g(new Group(this, cls::Group, parent));
+            g->groupdef_id = "wasabi.titlebar";
+            groupdef_attrs(*g, *content);
+            o = g;
+        } else {
+            o = own_titlebar(content);
+        }
     } else if (tag == "layer") {
         o = new Layer(this, cls::Layer, parent);
     } else if (tag == "animatedlayer") {

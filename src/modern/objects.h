@@ -24,7 +24,7 @@ public:
     explicit Timer(Engine* e);
     ~Timer() override;
     void kill() override;
-    int delay = 0; // ms
+    int delay = 1000; // ms; STimer::STimer: 1000 until setDelay (Echo's ticker timer, never set)
     bool running = false;
     // Wasabi's timer multiplexer (Src/timer/timermul.cpp): delays under 1 s run on a wheel of slices, one per
     // tick of the multiplexer's resolution; longer ones are checked every few ticks.
