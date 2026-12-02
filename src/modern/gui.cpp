@@ -527,7 +527,7 @@ bool Group::background_has_holes() {
 }
 
 // min_alpha: the background's pixels in the shape (Wasabi's RegionI minalpha; 255 for a layout without desktop alpha).
-void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha) {
+void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha, bool paint_clip) {
     const int aw = area.right - area.left;
     const RECT r = intersect(m_rect, area);
     std::vector<uint8_t> mask(out.size(), 0); // this group's composed shape
@@ -575,6 +575,9 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
                 // a layer with a region op is shaped by its image (Layer::setRegionOp); other objects are rects
                 if (!l || !l->image || (l->pixel_at(POINT{px, py}) >> 24)) m[size_t(py - area.top) * aw + (px - area.left)] = 1;
     };
+    if (paint_clip)
+        for (size_t i = 0; i < mask.size(); ++i)
+            if (mask[i]) out[i] = 1;
     std::vector<uint8_t> and_mask;
     for (auto& c : children) {
         if (!c->visible || c->alpha <= 0 || c->region_op() != 2) continue;
@@ -607,7 +610,7 @@ void Group::paint(Surface& s, int a) {
     if (k.right <= k.left || k.bottom <= k.top) return;
     const int kw = k.right - k.left;
     std::vector<uint8_t> mask(size_t(kw) * (k.bottom - k.top), 0);
-    add_shape(mask, k);
+    add_shape(mask, k, 1, true);
     std::vector<uint32_t> under;
     under.reserve(mask.size());
     for (int py = k.top; py < k.bottom; ++py)

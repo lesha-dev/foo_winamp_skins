@@ -208,7 +208,9 @@ public:
     // Wasabi (Group::setBaseTexture): a group with a background is shaped by the background's opaque pixels
     // (scaled to the group), widened by the shapes of children with sysregion="1"; it draws its children
     // only inside that shape. Adds the shape to mask (area-sized, area in layout coordinates).
-    void add_shape(std::vector<uint8_t>& mask, const RECT& area, int min_alpha = 1);
+    // paint_clip: BaseWnd::paintTree's clip for a virtual group, its own region united with the composed one
+    // ("and" children narrow only the composed one: Anexa's clock hands, sysregion="AND", rotate past their shapes).
+    void add_shape(std::vector<uint8_t>& mask, const RECT& area, int min_alpha = 1, bool paint_clip = false);
     bool background_has_holes();
 
 protected:
