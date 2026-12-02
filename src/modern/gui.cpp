@@ -1276,7 +1276,9 @@ void AnimatedLayer::paint(Surface& s, int a) {
 }
 
 bool AnimatedLayer::tick(double now) {
-    if (!playing || !is_visible()) return false;
+    // hidden too: Wasabi's timer runs from play() whatever the visibility (Manutd's EQ panel loop, autoplay at load,
+    // shows the frame of the time since then)
+    if (!playing) return false;
     // setTimer(TIMER_ANIM, speed) on the multiplexer (Engine::tick has the rules): the first run in the slice
     // speed / resolution after the next tick, then every speed / resolution ticks (at least one); a run late
     // by a whole period or more counts skips, and AnimatedLayer::timerCallback steps skipped + 1 frames.
