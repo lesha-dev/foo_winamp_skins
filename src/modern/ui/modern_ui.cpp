@@ -1797,8 +1797,10 @@ private:
         if (!m_engine) return nullptr;
         const std::string alias = window_alias(p);
         if (alias == "pledit") {
+            // not one without a layout (Mogyoro's "playlist", component="guid:pl", only bitmaps and a groupdef): no
+            // window can show it; Winamp's playlist then opens in the skin's generic frame (open_fallback_playlist)
             for (const char* id : {"pledit", "pl", "playlist", "playlisteditor"})
-                if (Container* c = m_engine->find_container(id)) return c;
+                if (Container* c = m_engine->find_container(id); c && !c->layouts.empty()) return c;
             // a container of another id for Winamp's playlist component, holding it (Barracuda_Winamp's "normal";
             // not Fiery_Gear's browser, component="guid:pl" around a web page: Winamp shows its own playlist too)
             for (const auto& c : m_engine->containers()) {

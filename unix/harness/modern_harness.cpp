@@ -610,7 +610,8 @@ double compare_images(const Surface& wa, const Surface& ours, const std::wstring
 // by_size: else a free container with a layout of the window's size (titles first, for every window: a size alone
 // would give one window's container to another of the same size, Winamp's 320x200 playlist More_Blogz's colorwnd).
 Container* match_container(Engine& e, const CapturedWindow& c, const std::vector<Container*>& used, bool by_size) {
-    auto free = [&](Container* x) { return std::find(used.begin(), used.end(), x) == used.end() && !x->dynamic; };
+    // (not one without a layout: no window shows it, Mogyoro's "Playlist Editor" container)
+    auto free = [&](Container* x) { return std::find(used.begin(), used.end(), x) == used.end() && !x->dynamic && !x->layouts.empty(); };
     // Several free containers with that name (Kaskus_v_1's eq and spider1..4, all "Equalizer"): one with a layout of
     // the window's size, the current one first; of several such, the one whose render is closest to the capture.
     std::vector<std::pair<Container*, Layout*>> named;
