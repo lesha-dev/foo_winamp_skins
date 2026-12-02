@@ -212,6 +212,12 @@ public:
     // ("and" children narrow only the composed one: Anexa's clock hands, sysregion="AND", rotate past their shapes).
     void add_shape(std::vector<uint8_t>& mask, const RECT& area, int min_alpha = 1, bool paint_clip = false);
     bool background_has_holes();
+    // Its background's region (RegionI: the pixels with alpha) is empty: Wasabi's Group::getBaseTextureWindow then
+    // passes to the parent's.
+    bool background_region_empty();
+    const Bitmap* m_empty_img = nullptr;
+    RECT m_empty_src{};
+    bool m_empty = false;
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;

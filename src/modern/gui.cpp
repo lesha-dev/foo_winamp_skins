@@ -599,8 +599,39 @@ int Group::region_op() const {
     return 0;
 }
 
+bool Group::background_region_empty() {
+    const BitmapRef& bg = base_texture();
+    if (!bg || !bg.img) return true;
+    if (m_empty_img == bg.img.get() && EqualRect(&m_empty_src, &bg.src)) return m_empty;
+    m_empty_img = bg.img.get();
+    m_empty_src = bg.src;
+    m_empty = true;
+    for (int y = 0; y < bg.height() && m_empty; ++y)
+        for (int x = 0; x < bg.width(); ++x)
+            if (bg.pixel(x, y) >> 24) { m_empty = false; break; }
+    return m_empty;
+}
+
 void Group::paint(Surface& s, int a) {
-    if (const BitmapRef& bg = base_texture(); bg && draw_background) s.draw(bg, m_rect, a);
+    // Group::onPaint: RenderBaseTexture, the base texture of getBaseTextureWindow, the group itself while its
+    // background's region isn't empty, else the nearest parent's (a layout's: its alphabackground under desktop
+    // alpha), stretched over that window and clipped to the group: MERV's drawer group, transparent, draws the
+    // layout's shadow again over its area
+    if (const BitmapRef& bg = base_texture(); bg && draw_background) {
+        if (class_id() == cls::Layout || !background_region_empty()) {
+            s.draw(bg, m_rect, a);
+        } else {
+            for (Group* p = parent(); p; p = p->parent()) {
+                if (p->class_id() != cls::Layout && p->background_region_empty()) continue;
+                if (const BitmapRef& pb = p->base_texture()) {
+                    s.push_clip(m_rect);
+                    s.draw(pb, p->rect(), a);
+                    s.pop_clip();
+                }
+                break;
+            }
+        }
+    }
     // The layout is a top-level window: Wasabi clips only virtual child groups to their shape (BaseWnd::paintTree).
     if (class_id() == cls::Layout || !background_has_holes()) {
         paint_children(s, a);
