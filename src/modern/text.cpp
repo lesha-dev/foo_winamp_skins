@@ -252,6 +252,11 @@ int Engine::wasabi_width_pad(const Text& st) {
     return 2;
 }
 
+bool Engine::uses_freetype(const Text& st) {
+    if (!m_fonts) m_fonts.reset(new FontCache());
+    return ft_font_for(*this, *m_fonts, st.font) >= 0;
+}
+
 int Engine::text_height(const Text& st) {
     if (!m_fonts) m_fonts.reset(new FontCache());
     bool bitmap = false;
@@ -740,9 +745,17 @@ void Text::paint(Surface& s, int a) {
         if (saved_align == "left") shadow = true;
         align = "left";
         shadow_x = -sx, shadow_y = -sy;
+        // Each part is Canvas::textOut(x, y, txt): no box, so FreeType's bitmap is the text's height, at y centred on
+        // it (EI_V2's 35 px clock in an 18 px box keeps its bottom row); the box's height elsewhere
+        RECT pr{0, m_rect.top + sy, 0, m_rect.bottom + sy};
+        if ((valign == "center" || valign.empty()) && m_engine->uses_freetype(*this)) {
+            const int lh = m_engine->text_height(*this);
+            pr.top += (int(m_rect.bottom - m_rect.top) - lh) / 2;
+            pr.bottom = pr.top + lh;
+        }
         auto one = [&](const std::wstring& p, int px) {
             const int pw = m_engine->measure_text(p, *this);
-            m_engine->draw_text(s, RECT{px, m_rect.top + sy, px + pw, m_rect.bottom + sy}, p, *this, a, 0, true);
+            m_engine->draw_text(s, RECT{px, pr.top, px + pw, pr.bottom}, p, *this, a, 0, true);
         };
         auto part = [&](const std::wstring& p, int px) {
             if (!force_fixed) return one(p, px);

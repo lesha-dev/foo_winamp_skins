@@ -31,8 +31,9 @@ bool parse_rgb(const std::string& s, COLORREF& out) {
     }
     const auto parts = split(s, ',');
     if (parts.size() < 3) return false;
-    for (const auto& p : parts) {
-        const std::string t = trim(p);
+    // swscanf "%d,%d,%d": the first three numbers, whatever follows (EI_V2's "0,0,0," is black)
+    for (size_t i = 0; i < 3; ++i) {
+        const std::string t = trim(parts[i]);
         if (t.empty() || !(std::isdigit((unsigned char)t[0]) || t[0] == '-')) return false;
     }
     // RGB(r, g, b) casts each to a byte: 256 is 0 (Manutd's "256,256,256" list background is black), -1 is 255
