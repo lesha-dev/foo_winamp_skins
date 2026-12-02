@@ -2548,7 +2548,91 @@ private:
         return a;
     }
 
+    // The skin's old studio.scrollbar.vertical.* set, when it defines it itself (not through the wasabi.* ids it
+    // aliases), complete and all one width: whole art where the newer wasabi.* ids may be crops of it (15_June,
+    // Echo: 9x11 cuts of 13 px arrows, the thumb then only the studio one, squeezed). Ours, not Winamp's: its
+    // playlist uses neither (gen_ff's generated pledit.bmp).
+    static SbArt sb_art_studio(const SkinData& skin) {
+        SbArt a;
+        auto own = [&](const std::string& part) -> BitmapRef {
+            const BitmapDef* d = skin.bitmap_def("studio.scrollbar.vertical." + part);
+            if (!d || d == skin.bitmap_def(std::string("wasabi.scrollbar.vertical.") + system_alias_target(part))) return {};
+            return skin.bitmap("studio.scrollbar.vertical." + part);
+        };
+        const BitmapRef up = own("left"), down = own("right"), thumb = own("button");
+        if (!up || !down || !thumb) return a;
+        // Only where the newer parts are crops of the same cells (same file and origin); other art is the skin's own
+        // design (Space_Invaders: invaders and a barrier over template leftovers)
+        for (const char* part : {"left", "right", "button"}) {
+            const BitmapDef* s = skin.bitmap_def(std::string("studio.scrollbar.vertical.") + part);
+            const BitmapDef* w = skin.bitmap_def(std::string("wasabi.scrollbar.vertical.") + part);
+            if (w && (w->file != s->file || w->x != s->x || w->y != s->y)) return a;
+        }
+        if (thumb.width() < 6 || up.width() != thumb.width() || down.width() != thumb.width()) return a;
+        a.gap = a.margin = 0;
+        a.up[0] = up;
+        a.down[0] = down;
+        a.thumb[0] = thumb;
+        for (int i = 1; i < 3; ++i) {
+            const std::string st = i == 1 ? ".hilite" : ".pressed";
+            a.up[i] = own("left" + st);
+            a.down[i] = own("right" + st);
+            a.thumb[i] = own("button" + st);
+            if (!a.up[i]) a.up[i] = up;
+            if (!a.down[i]) a.down[i] = down;
+            if (!a.thumb[i]) a.thumb[i] = thumb;
+        }
+        // Cells with transparent padding around the art (David_Beckham: 9x11 arrows in 13x17 cells) trimmed to it, so
+        // the parts are as large as they look and click: each part's rows, and the columns all of them use
+        auto opaque = [](const BitmapRef& b, bool rows, int& lo, int& hi) {
+            lo = INT_MAX;
+            hi = -1;
+            for (int y = 0; y < b.height(); ++y)
+                for (int x = 0; x < b.width(); ++x)
+                    if (b.pixel(x, y) >> 24) {
+                        const int v = rows ? y : x;
+                        lo = std::min(lo, v);
+                        hi = std::max(hi, v);
+                    }
+        };
+        int x0 = INT_MAX, x1 = -1;
+        for (const BitmapRef* b : {&up, &down, &thumb}) {
+            int lo, hi;
+            opaque(*b, false, lo, hi);
+            x0 = std::min(x0, lo);
+            x1 = std::max(x1, hi);
+        }
+        if (x1 - x0 + 1 < 6) return SbArt{};
+        for (BitmapRef* set : {a.up, a.down, a.thumb}) {
+            int y0, y1;
+            opaque(set[0], true, y0, y1);
+            if (y1 < y0) return SbArt{};
+            for (int i = 0; i < 3; ++i) {
+                RECT& r = set[i].src;
+                const LONG l = r.left, t = r.top;
+                r = RECT{l + x0, t + y0, std::min(r.right, LONG(l + x1 + 1)), std::min(r.bottom, LONG(t + y1 + 1))};
+            }
+        }
+        a.skinned = true;
+        a.width = x1 - x0 + 1;
+        a.bg_mid = own("background");
+        if (!a.bg_mid) a.bg_mid = skin.bitmap("wasabi.scrollbar.vertical.background");
+        if (a.bg_mid && a.bg_mid.width() > x0) { // the track's same columns
+            RECT& r = a.bg_mid.src;
+            r.left += x0;
+            r.right = std::min(r.right, LONG(r.left + a.width));
+        }
+        return a;
+    }
+
+    // studio part -> the wasabi.scrollbar.vertical part it aliases (system-element-aliases.xml: .hilite -> .hover)
+    static std::string system_alias_target(const std::string& part) {
+        const size_t p = part.find(".hilite");
+        return p == std::string::npos ? part : part.substr(0, p) + ".hover";
+    }
+
     static SbArt sb_art_from(const SkinData& skin) {
+        if (SbArt s = sb_art_studio(skin); s.skinned) return s;
         SbArt a;
         auto get = [&](const std::string& id) { return skin.bitmap("wasabi.scrollbar.vertical." + id); };
         a.thumb[0] = get("button");
@@ -2639,15 +2723,19 @@ private:
                 if (top_h) sf.draw(a.bg_top, RECT{0, 0, cw, top_h});
                 if (bot_h) sf.draw(a.bg_bot, RECT{0, ch - bot_h, cw, ch});
                 if (a.bg_mid) sf.draw(a.bg_mid, RECT{0, top_h, cw, ch - bot_h});
-                if (g.up_h) sf.draw(a.up[state(sb_up)], RECT{0, 0, cw, g.up_h});
-                if (g.down_h) sf.draw(a.down[state(sb_down)], RECT{0, ch - g.down_h, cw, ch});
+                // As Wasabi's ScrollBar::onPaint: the buttons at their own width against the right edge, the thumb
+                // squeezed to the up button's width there (Echo: a 13 px thumb, 9 px buttons)
+                auto x0 = [&](const BitmapRef& bm) { return bm ? std::max(0, cw - bm.width()) : 0; };
+                const BitmapRef& up = a.up[state(sb_up)];
+                if (g.up_h) sf.draw(up, RECT{x0(up), 0, cw, g.up_h});
+                if (g.down_h) sf.draw(a.down[state(sb_down)], RECT{x0(a.down[state(sb_down)]), ch - g.down_h, cw, ch});
                 if (g.thumb_h) {
-                    const int k = state(sb_thumb);
+                    const int k = state(sb_thumb), tx = x0(up);
                     const int tt = a.thumb_top[k] ? std::min(a.thumb_top[k].height(), g.thumb_h / 2) : 0;
                     const int tb = a.thumb_bot[k] ? std::min(a.thumb_bot[k].height(), g.thumb_h / 2) : 0;
-                    if (tt) sf.draw(a.thumb_top[k], RECT{0, thumb.top, cw, thumb.top + tt});
-                    sf.draw(a.thumb[k], RECT{0, thumb.top + tt, cw, thumb.bottom - tb});
-                    if (tb) sf.draw(a.thumb_bot[k], RECT{0, thumb.bottom - tb, cw, thumb.bottom});
+                    if (tt) sf.draw(a.thumb_top[k], RECT{tx, thumb.top, cw, thumb.top + tt});
+                    sf.draw(a.thumb[k], RECT{tx, thumb.top + tt, cw, thumb.bottom - tb});
+                    if (tb) sf.draw(a.thumb_bot[k], RECT{tx, thumb.bottom - tb, cw, thumb.bottom});
                 }
             }
         }

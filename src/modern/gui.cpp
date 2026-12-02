@@ -2818,9 +2818,15 @@ void ListWnd::paint_bar(Surface& s, const Scrollbar& sb, int a) const {
     if (sb.bg_a) s.draw(sb.bg_a, seg(0, t0 = len(sb.bg_a)), a);
     if (sb.bg_b) s.draw(sb.bg_b, seg(t1 = l - len(sb.bg_b), l), a);
     if (sb.bg_mid && t1 > t0) s.draw(sb.bg_mid, seg(t0, t1), a);
-    s.draw(sb.thumb[st(sb_thumb)], seg(sb.thumb_pos, sb.thumb_pos + sb.thumb_len), a);
-    s.draw(sb.a[st(sb_up)], seg(0, sb.a_len), a);
-    s.draw(sb.b[st(sb_down)], seg(l - sb.b_len, l), a);
+    // ScrollBar::onPaint, vertical: the buttons at their own width against the right edge, the thumb squeezed to the
+    // up button's width there (Echo: a 13 px thumb, 9 px buttons); across, all as thick as the bar
+    auto right = [&](RECT c, const BitmapRef& bm) {
+        if (sb.vertical) c.left = std::max(c.left, LONG(c.right - bm.width()));
+        return c;
+    };
+    s.draw(sb.thumb[st(sb_thumb)], right(seg(sb.thumb_pos, sb.thumb_pos + sb.thumb_len), sb.a[st(sb_up)]), a);
+    s.draw(sb.a[st(sb_up)], right(seg(0, sb.a_len), sb.a[st(sb_up)]), a);
+    s.draw(sb.b[st(sb_down)], right(seg(l - sb.b_len, l), sb.b[st(sb_down)]), a);
 }
 
 bool ListWnd::on_mouse_down(POINT p, MouseButton b) {
