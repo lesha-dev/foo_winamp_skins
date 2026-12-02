@@ -1179,14 +1179,18 @@ void Layer::fx_paint(Surface& s, int a) {
     if (fx.clear) std::fill(fx.canvas.begin(), fx.canvas.end(), 0u);
     const Bitmap& b = *image.img;
     const int tw = image.width(), th = image.height();
-    fx_render(w, h, b.px.data() + size_t(image.src.top) * b.w + image.src.left, tw, th, b.w);
+    // Layer::onPaint: at the layer's own size the effect over w x h; else rendered at the image's size
+    // (getWidth/getHeight are the bitmap's) and stretched into the layer (Lexicon's 84 px knob in 65 px)
+    const int rw = w == tw && h == th ? w : tw, rh = w == tw && h == th ? h : th;
+    if (rw <= 0 || rh <= 0) return;
+    fx_render(rw, rh, b.px.data() + size_t(image.src.top) * b.w + image.src.left, tw, th, b.w);
     auto bmp = std::make_shared<Bitmap>();
-    bmp->w = w;
-    bmp->h = h;
-    bmp->px.assign(fx.canvas.begin(), fx.canvas.begin() + size_t(w) * h);
+    bmp->w = rw;
+    bmp->h = rh;
+    bmp->px.assign(fx.canvas.begin(), fx.canvas.begin() + size_t(rw) * rh);
     BitmapRef ref;
     ref.img = std::move(bmp);
-    ref.src = {0, 0, w, h};
+    ref.src = {0, 0, rw, rh};
     s.draw(ref, m_rect, a);
 }
 
