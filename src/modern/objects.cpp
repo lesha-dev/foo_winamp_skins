@@ -307,8 +307,9 @@ void WasabiContainer::build() {
         add_page(get_param("content"), 8, 16, -16, -23); // Winamp's titlebox.content placement
     } else {
         // type 2: the stack bar (its groupdef's default_h tall) over pages without a border
-        // (wasabi.tabsheet.content.noborder); else under the tab bar, inside the 2 px panel border.
-        RECT pr{2, tab_h + 2, -4, -tab_h - 4};
+        // (wasabi.tabsheet.content.noborder); else under the tab bar, inside the 2 px side borders and
+        // down to the bottom (wasabi.tabsheet.content: content x=2 y=2 w=-4 h=-2).
+        RECT pr{2, tab_h + 2, -4, -tab_h - 2};
         if (type == 2) {
             const XmlNode* def = m_engine->groupdef("wasabi.buttonbar.stack");
             stack_h = def ? std::max(0, parse_int(def->get("default_h", "18"))) : 0;
