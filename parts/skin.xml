@@ -84,6 +84,23 @@
 
     <!-- Winamp's frame texture (window/background.png, 498x394), behind standard frames: a gray gradient -->
     <bitmap id="wasabi.frame.basetexture" file="frame/background.png"/>
+    <!-- Winamp's frame border (wasabi.frame.*, drawn by its built-in standard frames): ours, a 5 px bevel; the top
+         pieces 15 px high, the title bar over them -->
+    <bitmap id="wasabi.frame.top.left" file="frame/top.left.png"/>
+    <bitmap id="wasabi.frame.top" file="frame/top.png"/>
+    <bitmap id="wasabi.frame.top.right" file="frame/top.right.png"/>
+    <bitmap id="wasabi.frame.left" file="frame/left.png"/>
+    <bitmap id="wasabi.frame.right" file="frame/right.png"/>
+    <bitmap id="wasabi.frame.bottom.left.top" file="frame/bottom.left.top.png"/>
+    <bitmap id="wasabi.frame.bottom.left" file="frame/bottom.left.png"/>
+    <bitmap id="wasabi.frame.bottom.left.bottom" file="frame/bottom.left.bottom.png"/>
+    <bitmap id="wasabi.frame.bottom.top" file="frame/bottom.top.png"/>
+    <bitmap id="wasabi.frame.bottom" file="frame/bottom.png"/>
+    <bitmap id="wasabi.frame.bottom.bottom" file="frame/bottom.bottom.png"/>
+    <bitmap id="wasabi.frame.bottom.right.top" file="frame/bottom.right.top.png"/>
+    <bitmap id="wasabi.frame.bottom.right" file="frame/bottom.right.png"/>
+    <bitmap id="wasabi.frame.bottom.right.bottom" file="frame/bottom.right.bottom.png"/>
+    <bitmap id="wasabi.frame.resizer" file="frame/resizer.png"/>
     <elementalias id="wasabi.basetexture" target="wasabi.frame.basetexture"/>
     <elementalias id="studio.basetexture" target="wasabi.frame.basetexture"/>
 
@@ -143,6 +160,17 @@
     <bitmap id="wsz.thinger.vis.hilited" file="thinger/vis.hilited.png"/>
     <bitmap id="wsz.thinger.vis.selected" file="thinger/vis.selected.png"/>
 
+    <!-- Winamp's embedded window (wasabi.window.*, the grid of its wasabi.window.embedded group): ours, 1 px edges
+         (top and left black, right and bottom white, 35% alpha) around a black centre -->
+    <bitmap id="wasabi.window.top.left" file="window/top.left.png"/>
+    <bitmap id="wasabi.window.top" file="window/top.png"/>
+    <bitmap id="wasabi.window.top.right" file="window/top.right.png"/>
+    <bitmap id="wasabi.window.left" file="window/left.png"/>
+    <bitmap id="wasabi.window.center" file="window/center.png"/>
+    <bitmap id="wasabi.window.right" file="window/right.png"/>
+    <bitmap id="wasabi.window.bottom.left" file="window/bottom.left.png"/>
+    <bitmap id="wasabi.window.bottom" file="window/bottom.png"/>
+    <bitmap id="wasabi.window.bottom.right" file="window/bottom.right.png"/>
     <!-- Winamp's panel border (wasabi.panel.*, the grid of its wasabi.panel group): ours, a sunken 2 px edge -->
     <bitmap id="wasabi.panel.top.left" file="panel/top.left.png"/>
     <bitmap id="wasabi.panel.top" file="panel/top.png"/>
@@ -202,6 +230,13 @@
     <layer id="buttonbar.arrow" x="-15" y="8" relatx="1" image="wasabi.button.label.arrow.down"/>
     <button id="mousetrap" x="0" y="0" w="0" h="0" relatw="1" relath="1" rectrgn="1"/>
   </groupdef>
+  <!-- Winamp's embedded window frame (groups/window-embedded.xml) -->
+  <groupdef id="wasabi.window.embedded">
+    <grid id="window.embedded.grid" x="0" y="0" w="0" h="0" relatw="1" relath="1" topleft="wasabi.window.top.left"
+      top="wasabi.window.top" topright="wasabi.window.top.right" left="wasabi.window.left" middle="wasabi.window.center"
+      right="wasabi.window.right" bottomleft="wasabi.window.bottom.left" bottom="wasabi.window.bottom"
+      bottomright="wasabi.window.bottom.right"/>
+  </groupdef>
   <!-- Winamp's panel (groups/panel.xml): its border around whatever inherits it (inherit_group="wasabi.panel") -->
   <groupdef id="wasabi.panel">
     <grid id="panel.grid" x="0" y="0" w="0" h="0" relatw="1" relath="1" topleft="wasabi.panel.top.left" top="wasabi.panel.top"
@@ -209,16 +244,45 @@
       bottom="wasabi.panel.bottom" bottomright="wasabi.panel.bottom.right"/>
   </groupdef>
   <!-- Winamp's built-in standard frames, for skins that use the tags without defining them (or define them only
-       after the window: Winamp builds a window as it reads it): the frame texture, the title bar and a close
-       button. The engine places the content= group in it as Winamp's frame script does (5,15,-10,-20; with a
+       after the window: Winamp builds a window as it reads it): the frame texture and border, the title bar and a
+       close button (the border's layers as Winamp's, without its resize=). The engine places the content= group in it as Winamp's frame script does (5,15,-10,-20; with a
        status bar -34), and a shade= layout on the title bar's double-click. -->
   <groupdef id="wasabi.standardframe.nostatusbar" background="wasabi.frame.basetexture" sysregion="1" xuitag="Wasabi:StandardFrame:NoStatus">
+    <layer id="window.top.left" x="0" y="0" image="wasabi.frame.top.left"/>
+    <layer id="window.top" x="15" y="0" w="-30" relatw="1" image="wasabi.frame.top"/>
+    <layer id="window.top.right" x="-15" y="0" relatx="1" image="wasabi.frame.top.right"/>
+    <layer id="window.left" x="0" y="15" h="-20" relath="1" image="wasabi.frame.left"/>
+    <layer id="window.right" x="-5" y="15" h="-20" relatx="1" relath="1" image="wasabi.frame.right"/>
+    <layer id="window.bottom.left.top" x="0" y="-5" relaty="1" image="wasabi.frame.bottom.left.top"/>
+    <layer id="window.bottom.left" x="0" y="-3" h="1" relaty="1" image="wasabi.frame.bottom.left"/>
+    <layer id="window.bottom.left.bottom" x="0" y="-2" relaty="1" image="wasabi.frame.bottom.left.bottom"/>
+    <layer id="window.bottom.top" x="15" y="-5" w="-30" relatw="1" relaty="1" image="wasabi.frame.bottom.top"/>
+    <layer id="window.bottom" x="15" y="-3" h="1" w="-30" relatw="1" relaty="1" image="wasabi.frame.bottom"/>
+    <layer id="window.bottom.bottom" x="15" y="-2" w="-30" relatw="1" relaty="1" image="wasabi.frame.bottom.bottom"/>
+    <layer id="window.bottom.right.top" x="-15" y="-5" relatx="1" relaty="1" image="wasabi.frame.bottom.right.top"/>
+    <layer id="window.bottom.right" x="-15" y="-3" h="1" relatx="1" relaty="1" image="wasabi.frame.bottom.right"/>
+    <layer id="window.bottom.right.bottom" x="-15" y="-2" relatx="1" relaty="1" image="wasabi.frame.bottom.right.bottom"/>
     <Wasabi:TitleBar id="wasabi.titlebar" x="5" y="2" w="-22" h="11" relatw="1"/>
     <button id="close" action="CLOSE" x="-14" y="3" relatx="1" image="wasabi.button.close" downImage="wasabi.button.close.pressed" rectrgn="1"/>
   </groupdef>
   <groupdef id="wasabi.standardframe.statusbar" background="wasabi.frame.basetexture" sysregion="1" xuitag="Wasabi:StandardFrame:Status">
+    <layer id="window.top.left" x="0" y="0" image="wasabi.frame.top.left"/>
+    <layer id="window.top" x="15" y="0" w="-30" relatw="1" image="wasabi.frame.top"/>
+    <layer id="window.top.right" x="-15" y="0" relatx="1" image="wasabi.frame.top.right"/>
+    <layer id="window.left" x="0" y="15" h="-34" relath="1" image="wasabi.frame.left"/>
+    <layer id="window.right" x="-5" y="15" h="-34" relatx="1" relath="1" image="wasabi.frame.right"/>
+    <layer id="window.bottom.left.top" x="0" y="-19" relaty="1" image="wasabi.frame.bottom.left.top"/>
+    <layer id="window.bottom.left" x="0" y="-17" h="15" relaty="1" image="wasabi.frame.bottom.left"/>
+    <layer id="window.bottom.left.bottom" x="0" y="-2" relaty="1" image="wasabi.frame.bottom.left.bottom"/>
+    <layer id="window.bottom.top" x="15" y="-19" w="-30" relatw="1" relaty="1" image="wasabi.frame.bottom.top"/>
+    <layer id="window.bottom" x="15" y="-17" h="15" w="-30" relatw="1" relaty="1" image="wasabi.frame.bottom"/>
+    <layer id="window.bottom.bottom" x="15" y="-2" w="-30" relatw="1" relaty="1" image="wasabi.frame.bottom.bottom"/>
+    <layer id="window.bottom.right.top" x="-15" y="-19" relatx="1" relaty="1" image="wasabi.frame.bottom.right.top"/>
+    <layer id="window.bottom.right" x="-15" y="-17" h="15" relatx="1" relaty="1" image="wasabi.frame.bottom.right"/>
+    <layer id="window.bottom.right.bottom" x="-15" y="-2" relatx="1" relaty="1" image="wasabi.frame.bottom.right.bottom"/>
     <Wasabi:TitleBar id="wasabi.titlebar" x="5" y="2" w="-22" h="11" relatw="1"/>
     <button id="close" action="CLOSE" x="-14" y="3" relatx="1" image="wasabi.button.close" downImage="wasabi.button.close.pressed" rectrgn="1"/>
+    <layer id="window.resizer" x="-16" y="-16" relatx="1" relaty="1" image="wasabi.frame.resizer" resize="bottomright"/>
     <LayoutStatus id="standardframe.layoutstatus" x="4" y="-17" w="-23" h="15" relaty="1" relatw="1" exclude="{system}"/>
   </groupdef>
   <groupdef id="wasabi.standardframe.modal" inherit_group="wasabi.standardframe.nostatusbar" sysregion="1" xuitag="Wasabi:StandardFrame:Modal"/>

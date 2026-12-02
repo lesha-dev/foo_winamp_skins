@@ -11,6 +11,7 @@
 - paddings in About window
 - [ ] When there are too many skins, there's no way to fit them into menu
 - fix pink selection and header separator
+- readme: add info about modern skins, add note about feedback, add links to ther winamp sites
 
 ## Backlog
 - [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel
