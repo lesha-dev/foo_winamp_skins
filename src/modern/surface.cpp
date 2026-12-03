@@ -43,7 +43,9 @@ Bitmap decode_bitmap(const void* data, size_t size) {
                                 WICBitmapPaletteTypeCustom)))
         return out;
     UINT w = 0, h = 0;
-    if (FAILED(conv->GetSize(&w, &h)) || w == 0 || h == 0 || w > 16384 || h > 16384) return out;
+    // Long animation strips are common (The_Official_Slither_Winamp5_Skin's slugs: 335 x 19000, Winamp loads them):
+    // limited by the pixel count (256 MB decoded), not a side.
+    if (FAILED(conv->GetSize(&w, &h)) || w == 0 || h == 0 || uint64_t(w) * h > (uint64_t(64) << 20)) return out;
     out.w = int(w);
     out.h = int(h);
     out.px.resize(size_t(w) * h);
