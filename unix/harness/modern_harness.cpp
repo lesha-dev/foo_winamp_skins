@@ -730,7 +730,8 @@ void sync_toggle_buttons(Engine& e, const std::set<std::string>& open_aliases) {
                                                          !own_state_action(b->action)) {
                 bool known = true;
                 const bool on = open(b->param, &known);
-                if (!known && b->action != "toggle") continue;
+                // as modern_ui's: a param naming no window (and not one of Winamp's own) leaves the button as it is
+                if (!known && (b->action != "toggle" || window_alias(b->param).empty())) continue;
                 if (b->activated != on) {
                     b->activated = on;
                     b->invalidate();

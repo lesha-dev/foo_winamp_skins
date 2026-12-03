@@ -1891,8 +1891,9 @@ private:
     }
 
     // Buttons whose param names a window light up while it's open: "action=TOGGLE param=pl", but any action
-    // (Wasabi's Button::onShowWindow/onHideWindow compare only the param). A param naming no window leaves
-    // other actions' buttons as they are.
+    // (Wasabi's Button::onShowWindow/onHideWindow compare only the param). A param naming no window leaves the
+    // button as it is (no show/hide ever reaches it: Chicken_Little's TOGGLE leftbt1, lit by its script), unless
+    // it's one of Winamp's own windows (ours: a fallback element, off while closed).
     void sync_toggle_buttons() {
         if (!m_engine) return;
         m_engine->sync_cfg_objects(); // cfgattrib= (as Wasabi's onReloadConfig)
@@ -1905,7 +1906,7 @@ private:
                 if (!b->cfgattrib.empty()) continue; // Engine::sync_cfg_objects
                 if (!own_state_action(b->action) && !b->param.empty()) {
                     Container* t = find_toggle_target(to_lower(b->param));
-                    if (!t && b->action != "toggle") continue;
+                    if (!t && (b->action != "toggle" || window_alias(b->param).empty())) continue;
                     const bool on = t && t->visible;
                     if (b->activated != on) {
                         b->activated = on;
