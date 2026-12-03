@@ -358,8 +358,21 @@ void register_object() {
         register_method(cls::ComponentBucket, "getnumchildren", FN { UNUSED; auto* b = dynamic_cast<ComponentBucket*>(&self); return num(b ? b->count() : 0); });
         register_method(cls::ComponentBucket, "enumchildren", FN { UNUSED; return obj(nullptr); }); // items aren't skin objects
     }
-    register_method(cls::GuiObject, "getwidth", FN { UNUSED; return num(e.unplaced(gui(self)) ? 0 : gui(self).width()); });
-    register_method(cls::GuiObject, "getheight", FN { UNUSED; return num(e.unplaced(gui(self)) ? 0 : gui(self).height()); });
+    // While its group's scripts start (unplaced): its own size, w=/h= as given (absolute) or its image's, not its
+    // place (Bingo!_Red_Chilli_Bijli's volume knob script sizes its path from the knob's width and height there and
+    // places it as Winamp shows it; relative sizes still 0).
+    register_method(cls::GuiObject, "getwidth", FN {
+        UNUSED;
+        const GuiObject& g = gui(self);
+        if (!e.unplaced(g)) return num(g.width());
+        return num(g.w_set ? (g.rw == 0 ? g.w : 0) : g.auto_width());
+    });
+    register_method(cls::GuiObject, "getheight", FN {
+        UNUSED;
+        const GuiObject& g = gui(self);
+        if (!e.unplaced(g)) return num(g.height());
+        return num(g.h_set ? (g.rh == 0 ? g.h : 0) : g.auto_height());
+    });
     register_method(cls::GuiObject, "getguix", FN { UNUSED; return num(gui(self).x); });
     register_method(cls::GuiObject, "getguiy", FN { UNUSED; return num(gui(self).y); });
     register_method(cls::GuiObject, "getguiw", FN { UNUSED; return num(gui(self).w); });
