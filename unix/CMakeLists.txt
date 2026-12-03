@@ -117,6 +117,10 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86")
   target_compile_options(gen_skintest PRIVATE -W4 -Wno-unused-parameter -Wno-unused-command-line-argument)
   target_link_libraries(gen_skintest PRIVATE user32)
   set_target_properties(gen_skintest PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+  # loads gen_skintest before Winamp loads gen_ff (harness/in_skintest.cpp)
+  add_library(in_skintest SHARED ${REPO}/unix/harness/in_skintest.cpp)
+  target_compile_options(in_skintest PRIVATE -W4 -Wno-unused-parameter -Wno-unused-command-line-argument)
+  set_target_properties(in_skintest PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
 endif()
 
 # --- restores a minimized Windows Sandbox window before skintest sends it a job (not shipped) ---

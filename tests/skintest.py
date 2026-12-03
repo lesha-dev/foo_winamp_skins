@@ -1524,8 +1524,12 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
     args = [winpath(WINAMP), winpath(CAPTURES), '--close-running', '--wait', str(wait), '--modes', winpath(plan), '--tracks', winpath(TRACKS)]
     if modern:  # gen_skintest (unix/harness/gen_skintest.cpp, x86 like the test Winamp): every Vis off in the tracks state
         helper = REPO / 'unix' / 'build-x86' / 'gen_skintest.dll'
-        if not helper.exists() or helper.stat().st_mtime < (REPO / 'unix' / 'harness' / 'gen_skintest.cpp').stat().st_mtime:
-            build('gen_skintest', REPO / 'unix' / 'build-x86')
+        # and in_skintest.dll beside it (unix/harness/in_skintest.cpp), which winamp_capture installs too: it loads
+        # gen_skintest before Winamp loads gen_ff, so the virtual clock covers the skin's load
+        for target in ('gen_skintest', 'in_skintest'):
+            dll = REPO / 'unix' / 'build-x86' / f'{target}.dll'
+            if not dll.exists() or dll.stat().st_mtime < (REPO / 'unix' / 'harness' / f'{target}.cpp').stat().st_mtime:
+                build(target, REPO / 'unix' / 'build-x86')
         args += ['--plugin', winpath(helper)]
         if VIRTUAL_CLOCK:  # and its virtual clock: the start state at the settle time
             args.append('--clock')

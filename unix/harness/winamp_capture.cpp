@@ -478,7 +478,13 @@ static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_s
     mark("input idle");
     int dialog_for = 0;
     for (int i = 0; !find_window(pi.dwProcessId, L"main", L"") && !(clock && main_window_up(pi.dwProcessId)); ++i) {
-        if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) return L"Winamp exited at start";
+        if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) {
+            DWORD code = 0;
+            GetExitCodeProcess(pi.hProcess, &code);
+            wchar_t why[64];
+            swprintf_s(why, L"Winamp exited at start (%08lx)", code);
+            return why;
+        }
         if (i >= 300) return L"no skin window in 15 s";
         dismiss_prompts(pi.dwProcessId);
         const std::wstring err = error_dialog(pi.dwProcessId);
@@ -574,6 +580,10 @@ static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms
     if (!why.empty()) {
         fwprintf(stderr, L"%ls: broken in Winamp: %ls\n", skin_src.filename().c_str(), why.c_str());
         kill(pi);
+        // the crash reporter's log, before the next start resets Settings
+        for (int i = 0; i < 20 && !fs::exists(winamp / L"Settings" / L"Plugins" / L"_crash.log"); ++i) Sleep(250);
+        Sleep(500);
+        keep_crash(winamp);
         return false;
     }
     return true;
@@ -877,6 +887,11 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     const int pos_ms = tp != g_tracks_pos.end() ? tp->second : 5000;
     SendMessageW(main, WM_USER, pos_ms, 106);   // IPC_JUMPTOTIME
     for (int i = 0; i < 100 && std::abs(int(SendMessageW(main, WM_USER, 0, 105)) - pos_ms) > 300; ++i) Sleep(20); // IPC_GETOUTPUTTIME: there
+    if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) { // crashed (gen_crasher may not catch it: keep_crash)
+        DWORD code = 0;
+        GetExitCodeProcess(pi.hProcess, &code);
+        fwprintf(stderr, L"  tracks: Winamp ended (%08lx)\n", code);
+    }
     printf("  tracks: playing entry %d, state %d (3: paused), at %d ms\n", int(SendMessageW(main, WM_USER, 0, 125)), int(SendMessageW(main, WM_USER, 0, 104)),
            int(SendMessageW(main, WM_USER, 0, 105)));
     // Winamp's playlist editor: the first track selected (click), the second focused but not (ctrl+click twice).
@@ -1218,6 +1233,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     run_modes(winamp, skin_src, out, wait_ms);
     mark("modes done");
     run_tracks(winamp, skin_src, out, wait_ms);
+    keep_crash(winamp); // a crash in the tracks state: its log, before the next start resets Settings
     mark("tracks done");
     keep_crash(winamp);
     return true;
@@ -1321,15 +1337,22 @@ int wmain(int argc, wchar_t** argv) {
     }
     fs::create_directories(out, ec);
     const fs::path plugin_dst = winamp / L"Plugins" / L"gen_skintest.dll";
+    // and in_skintest.dll from beside it (unix/harness/in_skintest.cpp): it loads gen_skintest before Winamp loads
+    // gen_ff and the skin, so the virtual clock covers the skin's load
+    const fs::path loader_dst = winamp / L"Plugins" / L"in_skintest.dll";
     if (!g_plugin.empty()) {
         fs::copy_file(g_plugin, plugin_dst, fs::copy_options::overwrite_existing, ec);
         if (ec) { fwprintf(stderr, L"can't install %ls\n", g_plugin.c_str()); return 1; }
+        const fs::path loader = g_plugin.parent_path() / L"in_skintest.dll";
+        fs::copy_file(loader, loader_dst, fs::copy_options::overwrite_existing, ec);
+        if (ec) { fwprintf(stderr, L"can't install %ls\n", loader.c_str()); return 1; }
     }
     for (const auto& s : skins)
         if (!run_skin(winamp, fs::absolute(s), out, wait_ms)) break;
     // the helper out again once Winamp has ended (its file stays locked a moment)
     if (!g_plugin.empty())
-        for (int i = 0; i < 50 && (fs::remove(plugin_dst, ec), fs::exists(plugin_dst)); ++i) Sleep(200);
+        for (int i = 0; i < 50 && (fs::remove(plugin_dst, ec), fs::remove(loader_dst, ec), fs::exists(plugin_dst) || fs::exists(loader_dst)); ++i)
+            Sleep(200);
     // Leave the last skin's state out of the user's next normal run: the Settings found at the start. Retried for
     // up to 10 s and checked file by file: a just-ended Winamp's files can stay locked a moment (in Windows Sandbox
     // the mapped folder keeps deleted files pending), and a half restore must not pass for a whole one.

@@ -901,14 +901,17 @@ std::vector<PlanStep> plan_mode_steps(const std::wstring& plan, const std::wstri
 
 // A step's click on the engine (an "open" step whose target is open already: nothing); false if its window or
 // object isn't there.
-bool click_step(Engine& e, const PlanStep& st) {
+// miss_ok: a click where no object is (on the window's empty or transparent part) does nothing, as in the capture tools'
+// real clicks (a replay: The_Chronicles_of_Narnia's normal@phin clicks where its drawer isn't yet), not a failure
+// (making plans: the object must be there)
+bool click_step(Engine& e, const PlanStep& st, bool miss_ok = false) {
     Container* c = e.find_container(st.id);
     if (!c || !c->visible || !c->current) return false;
     if (st.kind == "open")
         if (Container* t = e.find_container(st.target); t && t->visible) return true;
     Layout* l = c->current;
     GuiObject* o = l->hit_child(st.p);
-    if (!o) return false;
+    if (!o) return miss_ok;
     if (st.kind == "dblclick") {
         o->on_dblclick(st.p);
     } else {
@@ -1088,7 +1091,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     run_for(pe, start_ms / 1000.0, true);
                     bool ok = !steps.empty();
                     for (const PlanStep& st : steps) {
-                        if (!(ok = click_step(pe, st))) break;
+                        if (!(ok = click_step(pe, st, true))) break;
                         run_for(pe, (st.settle_ms + 700) / 1000.0, true);
                     }
                     Container* pm = ok ? pe.find_container(f[0]) : nullptr;

@@ -37,9 +37,10 @@
 //     timer (SetTimer(NULL, ..., its server proc)) turns a wheel of timers, and GetTickCount says how many ticks a
 //     late timer lost (animated layers and tickers catch up by them). Here timer.w5s's and gen_ff.dll's
 //     GetTickCount and QueryPerformanceCounter read the virtual time, and timer.w5s's OS timer is taken over: its
-//     proc is called from here once per period of virtual time (its first OS timer, set before this plug-in
-//     loads, is dropped: the multiplexer's first event runs at virtual time 0 when the clock starts, after the
-//     skin's load, whatever the load pumped). The virtual time stands at 0 from the start
+//     proc is called from here once per period of virtual time (in_skintest.dll loads this plug-in before Winamp
+//     loads gen_ff, so timer.w5s's SetTimer is hooked as it loads; an OS timer set before is dropped: the
+//     multiplexer's first event runs at virtual time 0 when the clock starts, after the skin's load, whatever the
+//     load pumped). The virtual time stands at 0 from the start
 //     (the skin loads and its scripts start at 0); commands: 0 none, 1 advance to ms at the real pace (then stand
 //     still there), 2 run on with real time, 4 (returns) the time of day on it (ms since midnight: gen_ff's
 //     _time64 and GetSystemTimeAsFileTime follow the virtual time). Returns the virtual time (ms).
@@ -221,7 +222,9 @@ HHOOK g_msg_hook = nullptr;
 
 UINT_PTR WINAPI hook_set_timer(HWND w, UINT_PTR id, UINT ms, TIMERPROC proc) {
     if (w || !proc) return real_set_timer(w, id, ms, proc);
-    g_first_event = true; // only the multiplexer's events reset it
+    // its resolution set again in an event: the first one has come (the first SetTimer, timer.w5s's at its load
+    // now that this plug-in loads first, doesn't count: the first event is still to come at virtual time 0)
+    if (g_server) g_first_event = true;
     g_server = proc; // the multiplexer's server timer (it sets it again when its resolution changes)
     g_server_ms = ms ? ms : 10;
     g_server_id = kServerId;
@@ -255,8 +258,13 @@ void patch_import(HMODULE m, const char* fn, void* hook) {
     }
 }
 
+void patch_distribute();
 std::set<HMODULE> g_patched;
+SRWLOCK g_patch_lock = SRWLOCK_INIT; // patching: loads come from several threads (playback's)
 void patch_wasabi() {
+    AcquireSRWLockExclusive(&g_patch_lock);
+    struct Unlock { ~Unlock() { ReleaseSRWLockExclusive(&g_patch_lock); } } unlock;
+    patch_distribute(); // timer.w5s's negative-delay guard, as soon as it's loaded (after this plug-in now)
     for (const wchar_t* name : {L"timer.w5s", L"gen_ff.dll"}) {
         HMODULE m = GetModuleHandleW(name);
         if (!m || !g_patched.insert(m).second) continue;
@@ -275,16 +283,40 @@ void patch_wasabi() {
     }
 }
 
-// Winamp's own LoadLibrary: a Wasabi module loaded after this plug-in is patched as it comes
+// Winamp's own LoadLibrary, and that of every module loaded through it (gen_ff loads timer.w5s): a Wasabi module
+// loaded after this plug-in is patched as it comes
+void patch_loads(HMODULE m);
 HMODULE WINAPI hook_load_w(LPCWSTR f) {
     HMODULE m = LoadLibraryW(f);
+    if (m) patch_loads(m);
     patch_wasabi();
     return m;
 }
 HMODULE WINAPI hook_load_ex_w(LPCWSTR f, HANDLE h, DWORD fl) {
     HMODULE m = LoadLibraryExW(f, h, fl);
+    if (m && !(fl & (LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE))) patch_loads(m);
     patch_wasabi();
     return m;
+}
+std::set<HMODULE> g_load_patched;
+// Only Winamp's own modules (its folder: gen_ff, timer.w5s, the other plug-ins), not system ones
+bool in_winamp_dir(HMODULE m) {
+    wchar_t exe[MAX_PATH], mod[MAX_PATH];
+    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (!n || n >= MAX_PATH || !GetModuleFileNameW(m, mod, MAX_PATH)) return false;
+    wchar_t* slash = wcsrchr(exe, L'\\');
+    if (!slash) return false;
+    const size_t dir = size_t(slash - exe) + 1;
+    return _wcsnicmp(exe, mod, dir) == 0;
+}
+void patch_loads(HMODULE m) {
+    if (m != GetModuleHandleW(L"gen_ff.dll") || !in_winamp_dir(m)) return; // gen_ff: it loads timer.w5s
+    AcquireSRWLockExclusive(&g_patch_lock);
+    const bool fresh = g_load_patched.insert(m).second;
+    ReleaseSRWLockExclusive(&g_patch_lock);
+    if (!fresh) return;
+    patch_import(m, "LoadLibraryW", reinterpret_cast<void*>(hook_load_w));
+    patch_import(m, "LoadLibraryExW", reinterpret_cast<void*>(hook_load_ex_w));
 }
 
 bool in_timer_module(const void* p) {
@@ -681,7 +713,8 @@ void __cdecl quit() {
 
 extern "C" __declspec(dllexport) Plugin* __cdecl winampGetGeneralPurposePlugin() { return &g_plugin; }
 
-// SKINTEST_CLOCK: the hooks in as soon as this DLL is loaded, before Winamp calls the plug-ins' init
+// SKINTEST_CLOCK: the hooks in as soon as this DLL is loaded: by in_skintest.dll, as Winamp loads its input plug-ins,
+// before it loads gen_ff (and the skin)
 extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         patch_distribute(); // before the timer wheel's first tick, if it hasn't come yet
