@@ -33,7 +33,7 @@ workspace root, the folder that holds this repo (`foo_winamp_skins/`) next to `s
 
 `python3 foo_winamp_skins/tests/skintest.py <command>` runs and judges everything below without looking at
 images; reference: `foo_winamp_skins/BUILD.md`, "Skin tests". Commands: `check [skin ...] [--fb2k x64|x86|both]`,
-`fb2k`, `show <skin> [window]`, `accept`, `add`, `recapture`, `stabilize`, `list`, `fb2k-setup`.
+`fb2k`, `show <skin> [window]`, `accept`, `add`, `recapture`, `stabilize`, `list`, `remove`, `gaps`, `fb2k-setup`.
 
 - Output is one line per failure and a summary; passes print nothing. Exit 0 / 1 (failed or unaccepted) / 2 (setup).
 - Captures keep window transparency (screen over a black and a white backdrop); comparisons count alpha, so shapes,

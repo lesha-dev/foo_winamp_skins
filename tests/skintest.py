@@ -1559,11 +1559,17 @@ def cmd_add(args):
     names, new = [], set()
     for n in args.skins:
         stem, file = find_skin_file(n)
+        if stem in m.skins or stem + '_patched' in m.skins:
+            have = stem if stem in m.skins else stem + '_patched'
+            print(f'{stem}: already tested as {have} (skintest recapture {have} to capture it again)', file=sys.stderr)
+            continue
         if stem not in m.skins:
             new.add(stem)
             m.set(stem, 'file', file)
             m.set(stem, 'status', 'pending')
         names.append(stem)
+    if not names:
+        return 1
     m.save()
     if not args.no_capture:
         broken = winamp_capture(m, names, args.wait)
@@ -1755,6 +1761,107 @@ def cmd_show(args):
             n += 1
     if not n:
         print('nothing to show')
+    return 0
+
+
+def cmd_remove(args):
+    """Takes skins out of the suite: their skins.txt section, Winamp captures, goldens, accepted batch reports and
+    everything the runs left of them (renders, captures, plans, crops, difference sheets, last.json items). The skin
+    files themselves stay."""
+    m = Manifest()
+    gone = []
+    for s in args.skins:
+        if s not in m.skins:
+            print(f'{s}: not in the suite', file=sys.stderr)
+            continue
+        stem = Path(m.get(s, 'file', s)).stem
+        names = {s, stem}
+        paths = [d / n for n in names for d in (CAPTURES, GOLDENS, RUNS / 'harness', RUNS / 'plans')]
+        paths += [d / n for n in names for d in [FB2K_GOLDENS / a for a in ARCHS] + [RUNS / f'fb2k-{a}' for a in ARCHS]]
+        paths += [d / f'{n}{e}' for n in names for d in (BATCH_DIR, RUNS / 'batch') for e in ('.txt', '.block.txt')]
+        own = re.compile('|'.join(rf'\[{re.escape(n)}\]_|{re.escape(n)}_(golden|winamp|fb2k|batch)' for n in names))
+        for d in (DIFFS, RUNS / 'show'):
+            if d.exists():
+                paths += [f for f in d.iterdir() if own.match(f.name)]
+        n = 0
+        for f in paths:
+            if f.is_dir():
+                shutil.rmtree(f)
+            elif f.exists():
+                f.unlink()
+            else:
+                continue
+            n += 1
+        m.skins.pop(s)
+        gone.append(s)
+        print(f'{s}: removed ({n} files and folders)')
+    if gone:
+        m.save()
+        if LAST.exists():
+            d = json.loads(LAST.read_text(encoding='utf-8'))
+            d['items'] = [i for i in d['items'] if i['skin'] not in gone]
+            LAST.write_text(json.dumps(d, indent=1), encoding='utf-8')
+    return 0 if len(gone) == len(args.skins) else 1
+
+
+SKINS_REPORT = WS / 'SKINS.txt'  # skins_report.py: per modern skin, the API it uses that we lack
+
+
+def skin_gaps():
+    """SKINS.txt's rows: skin -> its API gaps (empty: "ok")."""
+    if not SKINS_REPORT.exists():
+        raise SetupError(f'no {SKINS_REPORT} (foo_winamp_skins/unix/harness/skins_report.py writes it)')
+    rows, body = {}, False
+    for line in SKINS_REPORT.read_text(encoding='utf-8').splitlines():
+        if line.startswith('------'):
+            body = True
+        elif body and line.strip():
+            api = line[54:].strip()
+            rows[line[:38].rstrip()] = [] if api == 'ok' else [g for g in api.split(', ') if g]
+    return rows
+
+
+def cmd_gaps(args):
+    if args.skin:
+        rows, rc = skin_gaps(), 0
+        for s in args.skin:
+            name = s if s in rows or not s.endswith('_patched') else s[:-len('_patched')]
+            if name not in rows:
+                print(f'{s}: not in {SKINS_REPORT.name} (a modern skin from skins_modern/?)', file=sys.stderr)
+                rc = 1
+                continue
+            g = rows[name]
+            print(f"{s}: {len(g)} gap{'' if len(g) == 1 else 's'}" + (f' (from {name})' if name != s else ''))
+            for x in g:
+                print(f'- {x}')
+        return rc
+    if args.n is None:
+        print('skintest gaps: give N or --skin', file=sys.stderr)
+        return 2
+    m = Manifest()
+    tested = {Path(m.get(s, 'file', s)).stem for s in m.skins}
+    tested |= {t[:-len('_patched')] for t in tested if t.endswith('_patched')}  # Winamp needs the patched copy
+    rows = {s: g for s, g in skin_gaps().items() if not (args.untested and s in tested) and not (args.tested and s not in tested)}
+    mark = (lambda s: s + '*' if s in tested and not args.tested else s)
+    if args.n == 0:
+        ok = sorted((s for s, g in rows.items() if not g), key=str.lower)
+        print(f'{len(ok)} skins without gaps' + (' (* tested)' if not args.untested and not args.tested else '') + ':')
+        for s in ok:
+            print(f'- {mark(s)}')
+        return 0
+    if not args.untested and not args.tested:
+        print('* tested')
+    for k in range(1, args.n + 1):
+        skins = [s for s, g in rows.items() if len(g) == k]
+        if not skins:
+            continue
+        print(f"{k} gap{'s' if k > 1 else ''}: {len(skins)} skins")
+        by = {}
+        for s in skins:
+            for g in rows[s]:
+                by.setdefault(g, []).append(s)
+        for g, ss in sorted(by.items(), key=lambda x: (-len(x[1]), x[0].lower())):
+            print(f"- {g}: {len(ss)} skin{'s' if len(ss) > 1 else ''} ({', '.join(mark(s) for s in sorted(ss, key=str.lower))})")
     return 0
 
 
@@ -2009,6 +2116,14 @@ def main():
     p.add_argument('--gate')
     p.add_argument('--boxes', type=int, default=3)
     sub.add_parser('list', help='the tested skins')
+    p = sub.add_parser('remove', help='take skins out of the suite: skins.txt section, captures, goldens, run files')
+    p.add_argument('skins', nargs='+')
+    p = sub.add_parser('gaps', help="modern skins with at most N API gaps (SKINS.txt), grouped by gap; 0: the skins without gaps; --skin: a skin's gaps")
+    p.add_argument('n', type=int, nargs='?')
+    p.add_argument('--skin', nargs='+', help="these skins' gaps instead, one per line")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument('--untested', action='store_true', help='only skins not in the suite')
+    g.add_argument('--tested', action='store_true', help='only skins in the suite')
     p = sub.add_parser('stabilize', help='mask what changes between foobar2000 runs by itself (clocks, animations)')
     p.add_argument('skins', nargs='*')
     p.add_argument('--arch', choices=['x64', 'x86'], default='x64')
@@ -2025,7 +2140,7 @@ def main():
             return cmd_check(args)
         if args.cmd == 'fb2k':
             return cmd_check(args, fb2k_only=True)
-        return {'add': cmd_add, 'recapture': cmd_recapture, 'remask': cmd_remask, 'accept': cmd_accept, 'show': cmd_show, 'list': cmd_list,
+        return {'add': cmd_add, 'recapture': cmd_recapture, 'remask': cmd_remask, 'accept': cmd_accept, 'show': cmd_show, 'list': cmd_list, 'remove': cmd_remove, 'gaps': cmd_gaps,
                 'stabilize': cmd_stabilize, 'fb2k-setup': cmd_fb2k_setup, 'sandbox': cmd_sandbox}[args.cmd](args)
     except SetupError as e:
         print(f'skintest: {e}', file=sys.stderr)
