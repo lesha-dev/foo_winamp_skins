@@ -1512,6 +1512,7 @@ void Engine::tick_at(double t) {
                 const int k = (d / timer_resolution_ms) % timer_slices;
                 tm->next_tick = n + (k == 0 ? 1 : k);
             }
+            DispatchTick in_tick(*this, n);
             fire(tm, "ontimer", nullptr, 0);
         }
     }

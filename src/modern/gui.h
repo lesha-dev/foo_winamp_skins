@@ -407,6 +407,7 @@ public:
     long long next_tick = -1;
     double last_run = -1;
     float lost = 0; // a float, as MultiplexedTimer::lost (0.1f ten times is past 1: the skip comes a tick earlier than in double)
+    void restart_timer(); // play / resume / setSpeed: its timer set again
     int frame_count() const;
     uint32_t pixel_at(POINT p) const override;
     int auto_width() const override;

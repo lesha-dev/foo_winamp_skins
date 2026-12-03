@@ -751,7 +751,7 @@ void register_widgets() {
         // AnimatedLayer::play: gotoFrame(startframe), its timer started unless it runs already (startTimer:
         // timerset), onPlay
         l.frame = l.start_frame;
-        if (!l.playing) l.next_tick = -1;
+        if (!l.playing) l.restart_timer();
         l.playing = true;
         l.paused = false;
         l.fire("onplay");
@@ -773,7 +773,7 @@ void register_widgets() {
         if (l.paused) {
             l.paused = false;
             l.playing = true;
-            l.next_tick = -1;
+            l.restart_timer();
             l.fire("onresume");
         } else if (l.playing) {
             l.playing = false;
@@ -812,7 +812,7 @@ void register_widgets() {
         // AnimatedLayer::setSpeed: a playing one's timer is set again
         auto& l = static_cast<AnimatedLayer&>(self);
         l.speed = std::max(1, A(0).to_int());
-        if (l.playing) l.next_tick = -1;
+        if (l.playing) l.restart_timer();
         return none();
     });
     register_method(cls::AnimatedLayer, "setautoreplay", FN { UNUSED; static_cast<AnimatedLayer&>(self).autoreplay = A(0).to_bool(); return none(); });

@@ -292,11 +292,25 @@ public:
     // Tests: ticks every resolution exactly (use_virtual_time sets it; the harness for a Winamp start captured on
     // the virtual clock).
     void use_exact_timer_ticks() { m_exact_ticks = true; }
+    // The multiplexer tick whose timer callbacks run now (-1: none), for first_run_tick; set with DispatchTick.
+    long long dispatch_tick() const { return m_dispatch_tick; }
+    struct DispatchTick {
+        Engine& e;
+        long long saved;
+        DispatchTick(Engine& en, long long n) : e(en), saved(en.m_dispatch_tick) { e.m_dispatch_tick = n; }
+        ~DispatchTick() { e.m_dispatch_tick = saved; }
+    };
+    long long m_dispatch_tick = -1;
     // The tick a multiplexed timer set at t first runs at, k slices on (TimerMultiplexer::distribute: slice k after
     // the next one to run). On exact ticks, in tick 0 (the virtual time stands at 0 while the skin loads; the
     // multiplexer's first event comes then, after the load: it sets the wheel up and runs slice 0 at once), slice
     // k is tick k: a timer set while the skin loads runs a tick earlier.
     long long first_run_tick(double t, int k) const {
+        // set from a multiplexed timer's callback (onTimer, an AnimatedLayer's onStop...): the wheel still stands at
+        // the running slice (curslice moves on after runCurSlice), so slice k from it, the next tick for k = 1
+        // (The_Official_Slither_Winamp5_Skin restarts its slugs in their onStop: a tick later, a frame behind).
+        // k = 0 would run again in the same tick (runCurSlice's loop): the next one here.
+        if (m_dispatch_tick >= 0) return m_dispatch_tick + std::max(k, 1);
         const long long n = timer_tick_at(t);
         return (m_exact_ticks && n <= 0 ? 0 : n + 1) + k;
     }

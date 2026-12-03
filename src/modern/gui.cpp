@@ -1364,6 +1364,17 @@ void AnimatedLayer::paint(Surface& s, int a) {
     s.draw(image, src, m_rect, a);
 }
 
+// setTimer(TIMER_ANIM, speed) again (play, resume, setSpeed): from a timer callback scheduled at once (Engine::
+// first_run_tick), else at the next tick() as from the time it runs.
+void AnimatedLayer::restart_timer() {
+    next_tick = -1;
+    if (!m_engine || m_engine->dispatch_tick() < 0) return;
+    const int d = std::max(speed, 1);
+    next_tick = m_engine->first_run_tick(m_engine->now(), (d / Engine::timer_resolution_ms) % Engine::timer_slices);
+    last_run = -1;
+    lost = 0;
+}
+
 bool AnimatedLayer::tick(double now) {
     // hidden too: Wasabi's timer runs from play() whatever the visibility (Manutd's EQ panel loop, autoplay at load,
     // shows the frame of the time since then)
@@ -1392,6 +1403,7 @@ bool AnimatedLayer::tick(double now) {
     const int last = end_frame < 0 ? n - 1 : std::clamp(end_frame, 0, std::max(0, n - 1));
     const int dir = first < last ? 1 : -1; // getDirection
     const int old = frame;
+    Engine::DispatchTick in_tick(*m_engine, tick); // AnimatedLayer::timerCallback: its events run in the tick
     for (int i = 0; i < skipped + 1; ++i) {
         if (frame == last) {
             if (!autoreplay) {
