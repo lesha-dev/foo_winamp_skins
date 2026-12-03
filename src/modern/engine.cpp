@@ -1396,6 +1396,11 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
         } else if (c.tag == "elements" || c.tag == "groupdef" || c.tag == "accelerator" || c.tag == "cursor" ||
                    c.tag == "layout" || c.tag == "syscmds") {
             // definitions, not objects (SysCmds: an id-only Winamp 3 leftover, ignored by Winamp 5 too)
+        } else if (c.tag == "titlebar") {
+            // Wasabi's TitleBar (title.cpp: a paint set title between streaks): by decision not made. The skins that
+            // have it (Intensity_3, donaumarkt_MP3_Festival) put it only in containers neither Winamp nor we show:
+            // "Component" (generic windows use resizable_status / resizable_nostatus) and "mb" (nothing opens it).
+            m_param_gaps.insert("param ignored: <titlebar> (only in containers that are never shown)");
         } else if (c.tag == "menu") {
             // Wasabi's Menu object (xuimenu.cpp): a menubar entry opening one of gen_ff's menus (menu="wa5:file"...)
             const std::string m = to_lower(c.get("menu"));

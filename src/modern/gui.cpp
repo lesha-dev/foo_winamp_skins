@@ -58,11 +58,13 @@ const char* GuiObject::winamp_ignores(const std::string& tag, const std::string&
     if (tag == "grid" && n == "gammagroup") return "not a Grid parameter in Winamp";
     if (tag == "layer" && n == "alphabackground") return "a Layout parameter in Winamp";
     if (tag == "layer" && n == "gammagroup") return "not a Layer parameter in Winamp";
+    if (tag == "layer" && n == "action") return "not a Layer parameter in Winamp (only dblclickaction)";
     if (tag == "group" && (n == "desktopalpha" || n == "alphabackground"))
         return "a Layout parameter in Winamp: only the group's scripts see it";
     if (tag == "group" && (n == "image" || n == "content" || n == "align" || n == "gammagroup" || n == "tile")) return "not a Group parameter in Winamp: only its scripts see it";
     if (tag == "layout" && n == "default_visible") return "a Container parameter in Winamp: only the layout's scripts see it";
     if (tag == "layout" && n == "gammagroup") return "not a Layout parameter in Winamp: only its scripts see it";
+    if (tag == "layout" && n == "title") return "not a Layout parameter in Winamp: only its scripts see it";
     return nullptr;
 }
 
