@@ -1618,7 +1618,9 @@ bool Slider::apply_param(const std::string& n, const std::string& v) {
             unsupported_value(n, v);
         // SPanBar keeps PSliderWnd's 0..255 limits and holds pan + 127 (hot position 127).
         if (action == "pan") { low = 0; high = 255; }
-        if (action == "eq_band" || action == "eq_preamp") { low = -127; high = 127; vertical = true; }
+        // SEQBand / SEQPreamp keep SliderWnd's orientation (horizontal unless orientation="v"): Radiohead's
+        // orientation="h" bands come before action= and stay horizontal (their 11 px knobs stretched to 12).
+        if (action == "eq_band" || action == "eq_preamp") { low = -127; high = 127; }
     } else if (n == "param") param = v;
     else if (n == "hotpos") { has_hot = true; hot_pos = parse_int(v); }
     else if (n == "hotrange") hot_range = parse_int(v, -1);
