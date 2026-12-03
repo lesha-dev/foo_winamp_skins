@@ -3206,7 +3206,16 @@ private:
                     show_menu(s, l);
                 }
             }
-            set_hover(w, hit(w, p));
+            // As Wasabi's ClickWnd::onButtonUp: hovered by where the pointer is now (the push may have run a message
+            // loop, or the press came from elsewhere): off this window, nothing is (buffy_the_vampire_slayer's button
+            // swaps its image back in its onLeaveArea).
+            POINT now{};
+            GetCursorPos(&now);
+            if (WindowFromPoint(now) != w.wnd) set_hover(w, nullptr);
+            else {
+                ScreenToClient(w.wnd, &now);
+                set_hover(w, hit(w, to_layout(now, w.layout)));
+            }
             return 0;
         }
         case WM_LBUTTONDBLCLK: {
