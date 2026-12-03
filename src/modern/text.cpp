@@ -994,6 +994,166 @@ int Text::pad_layout(int& x) const {
     return tw + (want ? lpadding + rpadding : 0);
 }
 
+// --- SongTicker --------------------------------------------------------------------------------
+
+SongTicker::SongTicker(Engine* e, Group* parent) : Text(e, cls::GuiObject, parent) {
+    song_ticker = true;
+    valign = "top"; // TrueTypeFont::textOut2 / BitmapFont: from the box's top
+    if (g_test_tickers_off) mode = Mode::off; // as gen_skintest sets it in the test Winamp
+}
+
+bool SongTicker::apply_param(const std::string& n, const std::string& v) {
+    if (n == "ticker") {
+        const std::string m = to_lower(trim(v));
+        if (m == "bounce") mode = Mode::bounce;
+        else if (m == "scroll") {
+            mode = Mode::scroll;
+            m_direction = 1;
+        } else if (m == "off") {
+            mode = Mode::off;
+            m_position = 0;
+        } else unsupported_value(n, v);
+        if (g_test_tickers_off) mode = Mode::off, m_position = 0;
+        invalidate();
+        return true;
+    }
+    // Text's own parameters, not TextBase's: SongTicker doesn't have them
+    for (const char* t : {"text", "default", "display", "showlen", "forcefixed", "valign", "shadowcolor", "shadowx", "shadowy",
+                          "tickerstep", "wrap", "offsetx", "offsety", "timecolonwidth", "timeroffstyle", "nograb", "forceupcase",
+                          "forceuppercase", "forcelocase", "forcelowercase"})
+        if (n == t) return ignored(n, "not a SongTicker parameter");
+    return Text::apply_param(n, v);
+}
+
+// SongTicker::BuildTitle: "title (m:ss)" (the length in whole seconds, minutes past 59), the title alone without a
+// length; with no current entry the application's version string.
+std::wstring SongTicker::shown() const {
+    if (!m_engine) return {};
+    Host& h = m_engine->host();
+    std::wstring t = h.title();
+    if (t.empty()) return h.version_string();
+    if (const int len = h.length_ms(); len >= 0) {
+        wchar_t buf[32];
+        swprintf(buf, 32, L" (%d:%02d)", len / 1000 / 60, len / 1000 % 60);
+        t += buf;
+    }
+    return t;
+}
+
+int SongTicker::width_of(const std::wstring& t) const {
+    return m_engine->measure_text(t, *this) + m_engine->wasabi_width_pad(*this);
+}
+
+// getBufferPaintSource: padded, the title's width with the paddings (what has to fit); cycle, how far a rotation goes
+// (the width of "title *** ").
+bool SongTicker::place(const std::wstring& disp, int& padded, int& cycle) {
+    padded = width_of(disp) + lpadding - rpadding;
+    cycle = width_of(disp + L" *** " + disp) - width_of(disp);
+    const int area = width();
+    if (padded <= area) {
+        m_position = 0;
+        return false;
+    }
+    const int extra = padded - area;
+    switch (mode) {
+    case Mode::off: m_position = std::clamp(m_position, 0, extra); return false;
+    case Mode::scroll:
+        if (cycle > 0) m_position = ((m_position % cycle) + cycle) % cycle;
+        return true;
+    case Mode::bounce:
+        if (m_position >= extra) {
+            m_position = extra - 1;
+            m_direction = -1;
+            m_skip = 2000 / 39;
+        }
+        if (m_position < 0) {
+            m_position = 0;
+            m_direction = 1;
+            m_skip = 2000 / 39;
+        }
+        return false;
+    }
+    return false;
+}
+
+void SongTicker::paint(Surface& s, int a) {
+    if (!m_engine) return;
+    const std::wstring disp = shown();
+    choose_font(disp);
+    int padded = 0, cycle = 0;
+    const bool rotate = place(disp, padded, cycle);
+    const std::wstring which = rotate ? disp + L" *** " + disp : disp;
+    // the buffer: the box, or the text and paddings when wider; the text drawn leftpadding in, aligned in the rest
+    const int text_w = width_of(which) + lpadding - rpadding;
+    const int buf_w = std::max(width(), text_w);
+    const LONG left = m_rect.left + lpadding - m_position;
+    const RECT r{left, m_rect.top, left + std::max(0, buf_w - lpadding + rpadding), m_rect.bottom};
+    const COLORREF saved = color;
+    if (color_param.empty() || !m_engine->skin().themed_color(color_param, color, "")) color = m_engine->skin().filter_color(saved, "Text");
+    s.push_clip(m_rect);
+    m_engine->draw_text(s, r, which, *this, a, 0);
+    s.pop_clip();
+    color = saved;
+}
+
+bool SongTicker::tick(double now) {
+    if (!is_visible()) return false;
+    bool dirty = false;
+    if (const std::wstring t = shown(); t != last_shown) {
+        last_shown = t;
+        dirty = true;
+    }
+    const bool moving = mode != Mode::off && !m_grabbing && m_engine && m_engine->host().autoscroll_title();
+    if (!moving) {
+        m_last = now;
+        return dirty;
+    }
+    int padded = 0, cycle = 0;
+    place(last_shown, padded, cycle);
+    if (padded <= width()) {
+        m_last = now;
+        return dirty;
+    }
+    constexpr double px_time = 0.039; // SONGTICKER_SCROLL_ONE_PIXEL_MS: 13 / Text Ticker Speed (1/3)
+    if (m_last < 0) m_last = now;
+    if (m_skip > 0) { // bounce: a pause at either end, in timer periods
+        if (now - m_last >= px_time) {
+            m_skip -= int((now - m_last) / px_time);
+            m_last = now;
+        }
+        return dirty;
+    }
+    const int steps = int((now - m_last) / px_time);
+    if (steps > 0) {
+        m_last += steps * px_time; // the remainder carries over, as Winamp's error shaping
+        m_position += m_direction * steps;
+        dirty = true;
+    }
+    return dirty;
+}
+
+bool SongTicker::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    if (b != MouseButton::left) return false;
+    m_grabbing = true;
+    m_grab_at = int(p.x) + m_position;
+    return true;
+}
+
+void SongTicker::on_mouse_move(POINT p) {
+    GuiObject::on_mouse_move(p);
+    if (!m_grabbing) return;
+    m_position = m_grab_at - int(p.x);
+    int padded = 0, cycle = 0;
+    place(last_shown.empty() ? shown() : last_shown, padded, cycle);
+    invalidate();
+}
+
+void SongTicker::on_mouse_up(POINT p, MouseButton b) {
+    GuiObject::on_mouse_up(p, b);
+    m_grabbing = false;
+}
+
 // --- Vis ---------------------------------------------------------------------------------------
 // As Wasabi's SAWnd (widgets/sa.cpp) over QuickPaintWnd.
 

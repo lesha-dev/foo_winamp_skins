@@ -26,6 +26,8 @@ public:
     virtual int position_ms() { return 0; }
     virtual int length_ms() { return -1; }
     virtual std::wstring title() { return {}; }
+    // The application's name and version (gen_ff's main_getVersionString: a SongTicker with no current entry).
+    virtual std::wstring version_string() { return L"Winamp 5.9.2 Build 10042"; }
     virtual std::wstring song_info() { return {}; } // "128kbps stereo 44.1kHz"
     virtual int bitrate() { return 0; }    // kbps
     virtual int samplerate() { return 0; } // Hz

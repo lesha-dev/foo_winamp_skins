@@ -611,7 +611,8 @@ public:
     void on_mouse_up(POINT p, MouseButton b) override;
     bool tick(double now);
     bool nograb = false;
-    bool is_song_title() const { return display == "songname" || display == "songtitle"; }
+    bool is_song_title() const { return display == "songname" || display == "songtitle" || song_ticker; }
+    bool song_ticker = false; // a SongTicker
     std::string rclick_action; // rightclickaction=, lowercase
     int lpadding = 0, rpadding = 0; // leftpadding= / rightpadding=
     void on_dblclick(POINT p) override;
@@ -625,6 +626,36 @@ public:
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+// gen_ff's SongTicker (<songticker>, wa2songticker.cpp): a TextBase (Text's font, colour, padding, align and click
+// parameters, not its others) showing the current entry's title and " (m:ss)", or the player's version while there's
+// none, at the top of its box. Too wide for it, it scrolls (ticker=scroll, the default: the title, " *** ", the
+// title again, round and round), bounces (ticker=bounce: back and forth, 2 s at each end) or stays (ticker=off); a
+// drag moves it. A pixel every 39 ms (Winamp's default Text Ticker Speed 1/3, increment 1). No script class of its own.
+class SongTicker : public Text {
+public:
+    SongTicker(Engine* e, Group* parent);
+    enum class Mode { off, scroll, bounce };
+    Mode mode = Mode::scroll;
+    std::wstring shown() const; // the title (m:ss), or the version
+    void paint(Surface& s, int alpha) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+    void on_mouse_move(POINT p) override;
+    void on_mouse_up(POINT p, MouseButton b) override;
+    bool tick(double now);
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    int width_of(const std::wstring& t) const; // Canvas::getTextWidth
+    // where it is (SongTicker::getBufferPaintSource): position kept in range for the text; whether it rotates
+    bool place(const std::wstring& disp, int& padded, int& cycle);
+    int m_position = 0, m_direction = 1, m_skip = 0;
+    double m_last = -1;
+    bool m_grabbing = false;
+    int m_grab_at = 0;
 };
 
 // Wasabi's SAWnd: Winamp's 75 x 16 cell analyser picture (72 x 16 of it shown), stretched onto the object.

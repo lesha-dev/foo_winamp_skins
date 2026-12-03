@@ -1195,6 +1195,8 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new Slider(this, cls::Slider, parent);
     } else if (tag == "text") {
         o = new Text(this, cls::Text, parent);
+    } else if (tag == "songticker") {
+        o = new SongTicker(this, parent);
     } else if (tag == "vis") {
         o = new Vis(this, cls::Vis, parent);
     } else if (tag == "status") {
@@ -1413,11 +1415,12 @@ void Engine::tick_object(GuiObject& o, double t) {
         if (!more) o.fire("ontargetreached");
     }
     // the object's type, found once (dynamic_casts on every object every 10 ms were most of a tick)
-    enum { other, animated, text, vis, eqvis, slider, bucket, playlists };
+    enum { other, animated, text, vis, eqvis, slider, bucket, playlists, songticker };
     if (o.tick_kind < 0) {
         o.tick_layer = dynamic_cast<Layer*>(&o) != nullptr;
         o.tick_group = dynamic_cast<Group*>(&o) != nullptr;
         o.tick_kind = dynamic_cast<AnimatedLayer*>(&o) ? animated
+                      : dynamic_cast<SongTicker*>(&o)  ? songticker
                       : dynamic_cast<Text*>(&o)        ? text
                       : dynamic_cast<Vis*>(&o)         ? vis
                       : dynamic_cast<EqVis*>(&o)       ? eqvis
@@ -1434,6 +1437,9 @@ void Engine::tick_object(GuiObject& o, double t) {
         break;
     case text:
         if (auto* tx = static_cast<Text*>(&o); tx->tick(t)) invalidate(tx);
+        break;
+    case songticker:
+        if (auto* st = static_cast<SongTicker*>(&o); st->tick(t)) invalidate(st);
         break;
     case vis:
         if (auto* v = static_cast<Vis*>(&o); v->tick(t)) invalidate(v);

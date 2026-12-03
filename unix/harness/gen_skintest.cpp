@@ -28,6 +28,7 @@
 //     sheet.
 //
 //   SendMessage(that window, WM_APP + 3, 0, 0): every Text of the skin's windows stops scrolling (ticker="0" through
+//     setXmlParam; SongTickers too, ticker="off": see each_window)
 //     its setXmlParam, as a script's would: Text::setTickering, which also puts the text back at its start), so
 //     tickers aren't caught at some point of their scrolling. Returns how many Text were set.
 //
@@ -78,6 +79,8 @@ constexpr int kCtlGetNumFunctions = 400;        // ScriptObjectController
 constexpr int kCtlGetExportedFunctions = 500;
 constexpr GUID kVisGuid = {0xce4f97be, 0x77b0, 0x4e19, {0x99, 0x56, 0xd4, 0x98, 0x33, 0xc9, 0x6c, 0x27}};
 constexpr GUID kTextGuid = {0xefaa8672, 0x310e, 0x41fa, {0xb7, 0xdc, 0x85, 0xa9, 0x52, 0x5b, 0xcb, 0x4b}}; // scriptguid.h textGuid
+constexpr GUID kGroupGuid = {0x45be95e5, 0x2072, 0x4191, {0x93, 0x5c, 0xbb, 0x5f, 0xf9, 0xf1, 0x17, 0xfd}}; // groupGuid
+constexpr GUID kLayoutGuid = {0x60906d4e, 0x537e, 0x482e, {0xb0, 0x04, 0xcc, 0x94, 0x61, 0x88, 0x56, 0x72}}; // layoutGuid
 constexpr int kCtlGetAncestorController = 1500;
 constexpr wchar_t kWasabiClass[] = L"BaseWindow_RootWnd"; // its GWLP_USERDATA: the window's ifc_window
 
@@ -434,10 +437,16 @@ void each_window(void* w, std::set<void*>& seen, int mode, bool tickers, int& co
     if (void* gui = call(w, kWndGetGuiObject, static_cast<void*>(nullptr)))
         if (void* obj = call(gui, kGuiGetScriptObject, static_cast<void*>(nullptr))) {
             if (tickers) {
-                if (call(obj, kObjGetInterface, static_cast<void*>(nullptr), kTextGuid, static_cast<int*>(nullptr)))
+                // a Text: ticker="0"; any other object but a group (no skin script hears it, as a group's onSetXuiParam
+                // would) gets ticker="off": gen_ff's SongTicker (no script class of its own) stops, back at its start;
+                // the rest have no such parameter
+                const bool text = call(obj, kObjGetInterface, static_cast<void*>(nullptr), kTextGuid, static_cast<int*>(nullptr)) != nullptr;
+                const bool group = call(obj, kObjGetInterface, static_cast<void*>(nullptr), kGroupGuid, static_cast<int*>(nullptr)) ||
+                                   call(obj, kObjGetInterface, static_cast<void*>(nullptr), kLayoutGuid, static_cast<int*>(nullptr));
+                if (text || !group)
                     if (auto set_param = reinterpret_cast<Fn2>(script_function(obj, L"setXmlParam"))) {
-                        set_param(nullptr, -1, obj, string_var(L"ticker"), string_var(L"0"));
-                        ++count;
+                        set_param(nullptr, -1, obj, string_var(L"ticker"), string_var(text ? L"0" : L"off"));
+                        if (text) ++count;
                     }
             } else if (call(obj, kObjGetInterface, static_cast<void*>(nullptr), kVisGuid, static_cast<int*>(nullptr))) {
                 if (auto set_mode = reinterpret_cast<SetModeFn>(script_function(obj, L"setMode"))) {

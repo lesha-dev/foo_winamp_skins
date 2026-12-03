@@ -1492,6 +1492,9 @@ private:
         }
         return wide(out);
     }
+    std::wstring version_string() override {
+        return wide(core_version_info::g_get_version_string()); // "foobar2000 v2.26.2"
+    }
     std::wstring song_info() override {
         if (!playback_control::get()->is_playing()) return {};
         // gen_ff's Core::getSongInfoText: "<br>kbps", " mono" / " stereo" / " <n> Channels", " <sr/1000, 1 decimal>kHz";
