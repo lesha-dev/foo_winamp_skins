@@ -563,6 +563,20 @@ public:
     std::string align = "left", valign = "center";
     bool bold = false, italic = false, antialias = true;
     int bold_strength = 0; // Wasabi's bold is a number: FreeType's faux bold blends its last pass differently at 2
+    // Wasabi's TextBase alternate font (altfont=, altfontsize=, altbold=, altitalic=, altantialias=, altcolor=): drawn
+    // instead of the font above while Host::alt_fonts() is on, except for 7-bit text when Host::alt_fonts_keep_7bit().
+    // font=, fontsize=, bold=, ... set both. While it's in use (alt_on) the fields above hold it and alt_set the font.
+    struct FontSet {
+        std::string font = "Arial", color_param;
+        int font_size = 14, bold_strength = 0;
+        bool bold = false, italic = false, antialias = true;
+        COLORREF color = RGB(255, 255, 255);
+    };
+    FontSet alt_set;
+    bool alt_on = false;
+    void swap_alt_font();
+    // Picks the font for the text as Winamp's Text does for its printed text (paint, sizes).
+    void choose_font(const std::wstring& t) const;
     bool ticker = false;
     bool wrap = false;
     int ticker_offset = 0;

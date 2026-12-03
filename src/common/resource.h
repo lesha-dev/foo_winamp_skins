@@ -82,3 +82,5 @@
 #define IDC_SCALE_VALUE     1140
 #define IDC_SCALE_MIN       1141
 #define IDC_SCALE_MAX       1142
+#define IDC_ALT_FONTS       1143
+#define IDC_ALT_FONTS_7BIT  1144

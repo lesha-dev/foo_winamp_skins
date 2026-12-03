@@ -130,6 +130,10 @@ BEGIN
     CONTROL         "", IDC_SCALE_SLIDER, "msctls_trackbar32", TBS_BOTTOM | WS_TABSTOP, 27, 115, 240, 16
     LTEXT           "300%", IDC_SCALE_MAX, 269, 119, 22, 8
     RTEXT           "100%", IDC_SCALE_VALUE, 295, 119, 30, 8
+    // As Winamp's Fonts tab (gen_ff IDD_PREFS_FONTS), Alternate Fonts
+    GROUPBOX        "Alternate fonts", IDC_STATIC, 0, 142, 332, 40
+    CONTROL         "Use the alternate fonts if the skin defines them", IDC_ALT_FONTS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 7, 155, 300, 10
+    CONTROL         "Keep primary font in strings that contain only 7-bit characters", IDC_ALT_FONTS_7BIT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 168, 300, 10
 END
 
 IDD_PREFS_VIS DIALOGEX 0, 0, 332, 193

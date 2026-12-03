@@ -47,6 +47,8 @@ void set_color_theme(const std::wstring& id);
 // Prefs Modern > Scale: whether every window shares one scale (config::modern_scale_link) and that scale (1 = 100%,
 // config::modern_scale), applied to the running skin at once.
 void set_scale_link(bool on);
+// Prefs Modern > Fonts: Winamp's alternate font options (config::modern_alt_fonts*), applied to the running skin at once.
+void set_alt_fonts(bool on, bool keep_7bit);
 void set_linked_scale(double s);
 // The running skin declares its own options (Winamp's skin options menu).
 bool skin_has_options();

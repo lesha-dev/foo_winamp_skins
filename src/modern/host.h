@@ -117,6 +117,10 @@ public:
     // A scale changed (Engine::set_scale): redraw and resize the windows of `c`, or every window (null).
     virtual void scale_changed(Container* /*c*/) {}
     virtual void navigate_url(const std::wstring&) {}
+    // Winamp's font options: "Use the alternate fonts if the skin defines them" (texts' altfont=, ...) and "Keep primary
+    // font in strings that contain only 7-bit characters".
+    virtual bool alt_fonts() { return false; }
+    virtual bool alt_fonts_keep_7bit() { return true; }
     // System.playFile: clears the playlist, adds the location (a URL or a file path) and plays it.
     virtual void play_file(const std::wstring& /*location*/) {}
     // System.playFile of a file inside the skin (path relative to the skin root): written out, then as play_file.

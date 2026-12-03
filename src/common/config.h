@@ -21,6 +21,8 @@ extern cfg_string modern_window_vis;
 // Modern skins' window scale (prefs Modern > Scale): one for every window (Winamp's "Link all windows in all
 // skins"), in thousandths, else each window's own (Engine::scale).
 extern cfg_bool modern_scale_link;
+extern cfg_bool modern_alt_fonts;            // Winamp's "Use the alternate fonts if the skin defines them" (altfont=)
+extern cfg_bool modern_alt_fonts_keep_7bit;  // ..."Keep primary font in strings that contain only 7-bit characters"
 extern cfg_int modern_scale;
 extern cfg_bool time_remaining;
 extern cfg_bool autoscroll;           // main window song title scrolls by itself

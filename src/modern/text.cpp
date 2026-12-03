@@ -522,6 +522,7 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
 // --- Text --------------------------------------------------------------------------------------
 
 bool Text::apply_param(const std::string& n, const std::string& v) {
+    if (alt_on) swap_alt_font(); // the fields hold the font again; choose_font picks the alternate one later
     if (n == "text" || n == "default") text = widen(v); // one value in Wasabi (deftext), as setText()
     else if (n == "display") {
         display = to_lower(v);
@@ -535,12 +536,24 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
         if (!rclick_action.empty() && rclick_action != "trackmenu") unsupported_value(n, v);
     } else if (n == "leftpadding") lpadding = parse_int(v);
     else if (n == "rightpadding") rpadding = parse_int(v);
-    else if (n == "font") font = v;
-    else if (n == "fontsize") font_size = std::max(1, parse_int(v, 14));
+    else if (n == "font") font = alt_set.font = v;
+    else if (n == "fontsize") font_size = alt_set.font_size = std::max(1, parse_int(v, 14));
     else if (n == "color") {
         m_engine->skin().color(v, color);
         color_param = v;
-    } else if (n == "shadowcolor") {
+        alt_set.color = color;
+        alt_set.color_param = v;
+    } else if (n == "altfont") alt_set.font = v;
+    else if (n == "altfontsize") alt_set.font_size = std::max(1, parse_int(v, 14));
+    else if (n == "altcolor") {
+        m_engine->skin().color(v, alt_set.color);
+        alt_set.color_param = v;
+    } else if (n == "altbold") {
+        alt_set.bold = parse_bool(v);
+        alt_set.bold_strength = parse_int(v, alt_set.bold ? 1 : 0);
+    } else if (n == "altitalic") alt_set.italic = parse_bool(v);
+    else if (n == "altantialias") alt_set.antialias = parse_bool(v, true);
+    else if (n == "shadowcolor") {
         m_engine->skin().color(v, shadow_color);
         shadow_color_param = v;
     }
@@ -558,11 +571,11 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
         if (valign == "bottom") valign = "center";
     }
     else if (n == "bold") {
-        bold = parse_bool(v);
-        bold_strength = parse_int(v, bold ? 1 : 0);
+        bold = alt_set.bold = parse_bool(v);
+        bold_strength = alt_set.bold_strength = parse_int(v, bold ? 1 : 0);
     }
-    else if (n == "italic") italic = parse_bool(v);
-    else if (n == "antialias") antialias = parse_bool(v, true);
+    else if (n == "italic") italic = alt_set.italic = parse_bool(v);
+    else if (n == "antialias") antialias = alt_set.antialias = parse_bool(v, true);
     else if (n == "ticker") ticker = parse_bool(v) && !g_test_tickers_off;
     else if (n == "tickerstep") ticker_step = parse_int(v, 1);
     else if (n == "wrap") wrap = parse_bool(v);
@@ -648,9 +661,39 @@ std::wstring Text::shown_text() const {
     return {};
 }
 
-int Text::text_width() const { return m_engine ? m_engine->measure_text(shown_text(), *this) : 0; }
+void Text::swap_alt_font() {
+    std::swap(font, alt_set.font);
+    std::swap(color_param, alt_set.color_param);
+    std::swap(font_size, alt_set.font_size);
+    std::swap(bold_strength, alt_set.bold_strength);
+    std::swap(bold, alt_set.bold);
+    std::swap(italic, alt_set.italic);
+    std::swap(antialias, alt_set.antialias);
+    std::swap(color, alt_set.color);
+    alt_on = !alt_on;
+}
 
-int Text::drawn_width() const { return m_engine ? m_engine->measure_text(drawn_text(), *this) : 0; }
+// As Wasabi's Text (onPaint, getPreferences, getTextWidth): the alternate font while the option "Alternate Fonts" is on,
+// unless "No 7-bit TTF AltFonts" keeps the font for a text of only 7-bit characters.
+void Text::choose_font(const std::wstring& t) const {
+    bool want = m_engine && m_engine->host().alt_fonts();
+    if (want && m_engine->host().alt_fonts_keep_7bit())
+        want = std::any_of(t.begin(), t.end(), [](wchar_t c) { return c > 127; });
+    if (want != alt_on) const_cast<Text*>(this)->swap_alt_font();
+}
+
+int Text::text_width() const {
+    if (!m_engine) return 0;
+    const std::wstring t = shown_text();
+    choose_font(t);
+    return m_engine->measure_text(t, *this);
+}
+
+int Text::drawn_width() const {
+    if (!m_engine) return 0;
+    choose_font(shown_text());
+    return m_engine->measure_text(drawn_text(), *this);
+}
 
 // Wasabi's Text: CharUpperW / CharLowerW on the text it draws and sizes (onPaint, getPreferences).
 std::wstring Text::drawn_text() const {
@@ -671,6 +714,7 @@ static std::vector<std::wstring> split_w(const std::wstring& s, wchar_t sep) {
 // the widest line, each tab-separated part + 4 (a time: minutes, colon and seconds), and fontsize per line.
 int Text::auto_width() const {
     if (!m_engine) return 0;
+    choose_font(shown_text());
     const std::wstring t = drawn_text();
     if (t.empty()) return 32;
     const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
@@ -694,12 +738,14 @@ int Text::auto_width() const {
 
 int Text::auto_height() const {
     const std::wstring t = shown_text();
+    choose_font(t);
     if (t.empty()) return 32;
     return font_size * int(std::count(t.begin(), t.end(), L'\n') + 1);
 }
 
 void Text::paint(Surface& s, int a) {
     if (!m_engine) return;
+    choose_font(shown_text());
     // Wasabi paints an object with alpha into its own buffer and blends that once: a shadow pass under the text
     // (a left-aligned time always has one) doesn't darken it twice (Nokia_6600_AWK's alpha 50 colon)
     const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";

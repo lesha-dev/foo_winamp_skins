@@ -66,6 +66,9 @@ public:
     std::set<Layout*> dirty;
     void invalidate(Layout* l) override { dirty.insert(l); }
     void navigate_url(const std::wstring& url) override { if (!quiet) printf("navigate: %s\n", narrow(url).c_str()); }
+    // ALTFONTS=1: Winamp's "Alternate Fonts" option on (7-bit texts keep their font); ALTFONTS=2: for every text.
+    bool alt_fonts() override { return getenv("ALTFONTS") != nullptr; }
+    bool alt_fonts_keep_7bit() override { const char* v = getenv("ALTFONTS"); return !v || atoi(v) != 2; }
     void play_file(const std::wstring& f) override { if (!quiet) printf("playfile: %s\n", narrow(f).c_str()); }
     void play_skin_file(const std::string& rel, const std::vector<uint8_t>& d) override { if (!quiet) printf("playfile: skin file %s (%zu bytes)\n", rel.c_str(), d.size()); }
     int pos_ms = 83000, len_ms = 241000;
@@ -256,7 +259,7 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
     if (getenv("IDLE")) host.idle = true; // IDLE=1: nothing loaded, as in the Winamp captures
     if (const char* st = getenv("STATUS")) host.status = atoi(st); // STATUS=0/1/3: stopped, playing, paused
     if (const char* sa = getenv("SA")) host.sa_mode = atoi(sa);     // SA=0/1/2: the visualizer off, spectrum, oscilloscope
-    if (const char* t = getenv("TITLE")) host.title_text = widen(t);
+    if (const wchar_t* t = _wgetenv(L"TITLE")) host.title_text = t; // wide: getenv gives it in the ANSI code page
     if (const char* ps = getenv("POS")) host.pos_ms = atoi(ps); // POS=<ms>, LEN=<ms>: playback position and length
     if (const char* ls = getenv("LEN")) host.len_ms = atoi(ls);
     if (const char* wa = getenv("WORKAREA")) {

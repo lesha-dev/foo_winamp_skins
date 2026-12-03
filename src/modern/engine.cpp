@@ -915,6 +915,11 @@ void Engine::set_scale(Layout* l, double s) {
     }
 }
 
+void Engine::fonts_changed() {
+    for (const auto& c : std::vector<Ref<Container>>(m_containers))
+        for (const auto& l : std::vector<Ref<Layout>>(c->layouts)) l->layout_now();
+}
+
 void Engine::scale_link_changed() {
     if (m_host.scale_linked()) {
         m_scales.clear(); // read again when unlinked

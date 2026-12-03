@@ -1290,6 +1290,8 @@ private:
     // passes the test clock): their captures are compared with Winamp's at 100%.
     double dpi_scale() override { return g_test_clock >= 0 ? 1.0 : dpi::window_dpi(nullptr) / 96.0; }
     bool scale_linked() override { return config::modern_scale_link.get(); }
+    bool alt_fonts() override { return config::modern_alt_fonts.get(); }
+    bool alt_fonts_keep_7bit() override { return config::modern_alt_fonts_keep_7bit.get(); }
     double linked_scale() override { return config::modern_scale.get() / 1000.0; }
     void set_linked_scale(double s) override { config::modern_scale = int(std::lround(s * 1000)); }
     // A window's pixels per layout pixel: its scale (Engine::scale; null: the linked one) times Windows' display scaling.
@@ -3467,6 +3469,13 @@ std::vector<std::wstring> color_themes(std::wstring& current) {
 void set_color_theme(const std::wstring& id) {
     if (Engine* e = g_ui ? g_ui->engine() : nullptr)
         e->set_color_theme(pfc::stringcvt::string_utf8_from_wide(id.c_str()).get_ptr());
+}
+
+void set_alt_fonts(bool on, bool keep_7bit) {
+    if (on == config::modern_alt_fonts.get() && keep_7bit == config::modern_alt_fonts_keep_7bit.get()) return;
+    config::modern_alt_fonts = on;
+    config::modern_alt_fonts_keep_7bit = keep_7bit;
+    if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->fonts_changed();
 }
 
 void set_scale_link(bool on) {

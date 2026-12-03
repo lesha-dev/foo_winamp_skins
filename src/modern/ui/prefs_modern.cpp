@@ -316,6 +316,8 @@ public:
     void reset() override {
         for (const auto& slot : slots()) select(slot, slot.def);
         m_scale.reset();
+        modern_ui::set_alt_fonts(false, true);
+        show_alt_fonts();
         m_cb->on_state_changed();
     }
 
@@ -348,6 +350,10 @@ private:
         auto* self = reinterpret_cast<OptionsInstance*>(GetWindowLongPtrW(wnd, DWLP_USER));
         if (!self) return FALSE;
         if (self->m_scale.handle(msg, wp, lp)) return TRUE;
+        if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED && (LOWORD(wp) == IDC_ALT_FONTS || LOWORD(wp) == IDC_ALT_FONTS_7BIT)) {
+            self->apply_alt_fonts();
+            return TRUE;
+        }
         if (msg == WM_COMMAND && HIWORD(wp) == CBN_SELCHANGE) {
             self->m_cb->on_state_changed();
             return TRUE;
@@ -376,7 +382,19 @@ private:
             select(slot, slot.cfg->get().c_str());
         }
         m_scale.init(m_wnd);
+        show_alt_fonts();
         m_dark.AddDialogWithControls(m_wnd);
+    }
+
+    // Alternate fonts: applied at once, as Winamp's Fonts tab.
+    void show_alt_fonts() {
+        CheckDlgButton(m_wnd, IDC_ALT_FONTS, config::modern_alt_fonts.get() ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(m_wnd, IDC_ALT_FONTS_7BIT, config::modern_alt_fonts_keep_7bit.get() ? BST_CHECKED : BST_UNCHECKED);
+        EnableWindow(GetDlgItem(m_wnd, IDC_ALT_FONTS_7BIT), config::modern_alt_fonts.get());
+    }
+    void apply_alt_fonts() {
+        modern_ui::set_alt_fonts(IsDlgButtonChecked(m_wnd, IDC_ALT_FONTS) == BST_CHECKED, IsDlgButtonChecked(m_wnd, IDC_ALT_FONTS_7BIT) == BST_CHECKED);
+        show_alt_fonts();
     }
 
     static std::wstring wide(const char* s) { return pfc::stringcvt::string_wide_from_utf8(s).get_ptr(); }

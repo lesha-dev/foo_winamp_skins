@@ -41,6 +41,8 @@ public:
     // Host::scale_linked changed: unlinking keeps every window at the linked scale (as Winamp's layouts keep
     // their ratio).
     void scale_link_changed();
+    // Host::alt_fonts* changed: texts sized and drawn again.
+    void fonts_changed();
     // Screen coordinates between the screen's pixels and the scripts' (divided by Windows' display scaling).
     int to_script(int screen) const { return int(std::lround(screen / m_host.dpi_scale())); }
     int from_script(int v) const { return int(std::lround(v * m_host.dpi_scale())); }
