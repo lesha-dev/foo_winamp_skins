@@ -360,6 +360,44 @@ static std::wstring error_dialog(DWORD pid) {
     return L"";
 }
 
+// Winamp crashed: its Error Reporter (gen_crasher's dialog in Winamp, then reporter.exe, which tries to mail the
+// report: "no email program" in the sandbox) instead of the skin's windows (--Vortex--). Why, or ''.
+static std::wstring crashed(HANDLE process) {
+    if (WaitForSingleObject(process, 0) == WAIT_OBJECT_0) return L"Winamp exited";
+    bool found = false;
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        if (window_text(h).rfind(L"Winamp Error Reporter", 0) == 0) *reinterpret_cast<bool*>(lp) = true;
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&found));
+    if (!found) {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap != INVALID_HANDLE_VALUE) {
+            PROCESSENTRY32W pe{};
+            pe.dwSize = sizeof(pe);
+            for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe))
+                found = _wcsicmp(pe.szExeFile, L"reporter.exe") == 0;
+            CloseHandle(snap);
+        }
+    }
+    return found ? L"Winamp crashed (Error Reporter)" : L"";
+}
+
+// Ends Winamp's Error Reporter (reporter.exe) left by a crash, so its windows don't stay for the next skin.
+static void kill_reporter() {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe))
+        if (_wcsicmp(pe.szExeFile, L"reporter.exe") == 0)
+            if (HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe.th32ProcessID)) {
+                TerminateProcess(h, 0);
+                WaitForSingleObject(h, 5000);
+                CloseHandle(h);
+            }
+    CloseHandle(snap);
+}
+
 // --clock (with --plugin): the start state captured at a fixed virtual time (gen_skintest's virtual clock, by
 // SKINTEST_CLOCK=1 in Winamp's environment): Wasabi's time stands at 0 while the skin loads, then advances at
 // the real pace to the skin's settle time and stands still there for the captures, so every looping animation
@@ -433,6 +471,7 @@ static bool advance_clock(const fs::path& skin_src, int ms) {
 // After Winamp's start: its skin window shown (the skin's scripts start then), then the skin's settle time.
 // '' when it started; else why the skin is broken in Winamp: Winamp exited, an error dialog with no skin window
 // (for 1 s), or no skin window in 15 s.
+static fs::path g_crash_out; // the skin's capture folder (keep_crash)
 static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_src, int wait_ms, bool clock = false) {
     mark("started");
     WaitForInputIdle(pi.hProcess, 10000);
@@ -462,12 +501,41 @@ static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_s
     tickers_off();
     dismiss_prompts(pi.dwProcessId);
     mark("settled");
-    return L"";
+    return crashed(pi.hProcess); // a crash once the skin showed (in its scripts' start, its settle time)
+}
+
+// A crash's report (gen_crasher's _crash.log and _crash.dmp in Settings\Plugins, which the next start's fresh
+// Settings would delete): kept as crash.log / crash.dmp with the skin's capture (the last crash of its run).
+static void keep_crash(const fs::path& winamp) {
+    const fs::path dir = winamp / L"Settings" / L"Plugins";
+    std::error_code ec;
+    if (g_crash_out.empty() || !fs::exists(dir / L"_crash.log", ec)) return;
+    for (const wchar_t* f : {L"log", L"dmp"}) {
+        fs::copy_file(dir / (std::wstring(L"_crash.") + f), g_crash_out / (std::wstring(L"crash.") + f), fs::copy_options::overwrite_existing, ec);
+        fs::remove(dir / (std::wstring(L"_crash.") + f), ec);
+    }
+}
+
+static bool reporter_running() {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    bool found = false;
+    for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe))
+        found = _wcsicmp(pe.szExeFile, L"reporter.exe") == 0;
+    CloseHandle(snap);
+    return found;
 }
 
 static void kill(PROCESS_INFORMATION& pi) {
+    // a crash: gen_crasher writes its dump, then starts reporter.exe; ended once that runs (15 s at most), so the
+    // dump is whole (keep_crash)
+    if (WaitForSingleObject(pi.hProcess, 0) != WAIT_OBJECT_0 && !crashed(pi.hProcess).empty())
+        for (int i = 0; i < 300 && !reporter_running(); ++i) Sleep(50);
     TerminateProcess(pi.hProcess, 0);
     WaitForSingleObject(pi.hProcess, 10000);
+    kill_reporter();
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
 }
@@ -477,6 +545,7 @@ static void kill(PROCESS_INFORMATION& pi) {
 static bool launch(const fs::path& winamp, const fs::path& skin_src, int wait_ms, PROCESS_INFORMATION& pi, bool tracks = false,
                    bool clock = false) {
     if (!wait_for_no_winamp()) return false;
+    keep_crash(winamp);
     const fs::path settings = winamp / L"Settings", clean = winamp / L"Settings.clean";
     std::error_code ec;
     fs::remove_all(settings, ec);
@@ -514,6 +583,7 @@ static void quit(PROCESS_INFORMATION& pi) {
     mark("quit");
     TerminateProcess(pi.hProcess, 0);
     WaitForSingleObject(pi.hProcess, 10000);
+    kill_reporter();
     mark("quit done");
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
@@ -677,7 +747,8 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
         if (ok) tickers_off();
         if (ok) dismiss_prompts(pi.dwProcessId);
         if (ok) {
-            std::wstring d = error_dialog(pi.dwProcessId);
+            std::wstring d = crashed(pi.hProcess); // the clicks crashed Winamp: logged as its dialog
+            if (d.empty()) d = error_dialog(pi.dwProcessId);
             if (!d.empty()) {
                 if (d.size() > 160) d.resize(160);
                 dialogs << utf8(m.id) << '\t' << utf8(m.layout) << '\t' << utf8(d) << "\r\n";
@@ -1041,6 +1112,9 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
 
     const fs::path out = out_root / skin_src.stem();
     fs::create_directories(out, ec);
+    fs::remove(out / L"crash.log", ec);
+    fs::remove(out / L"crash.dmp", ec);
+    g_crash_out = out;
 
     std::wstring cmd = L"\"" + (winamp / L"winamp.exe").wstring() + L"\"";
     park_cursor();
@@ -1061,6 +1135,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         printf("%s: broken in Winamp: %s\n", utf8(skin_src.filename().wstring()).c_str(), utf8(why).c_str());
         std::ofstream(out / L"broken.txt", std::ios::binary | std::ios::trunc) << utf8(why) << "\r\n";
         kill(pi);
+        keep_crash(winamp);
         return true;
     }
     fs::remove(out / L"broken.txt", ec);
@@ -1093,6 +1168,8 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     // how often gen_ff's rand was called by then (Maki's random, Wasabi's window placement, after gen_skintest loaded):
     // a skin that calls it may pick something at random
     if (const long long rc = clock_command(6); rc > 0) log << "#rand\t" << rc << "\r\n";
+    // timers a script set with a negative delay, started at 0 ms by gen_skintest (Winamp's timer.w5s crashes on them)
+    if (const long long g = clock_command(7); g > 0 && (g >> 4) > 0) log << "#negative_timers\t" << (g >> 4) << "\r\n";
     int n = 0;
     std::vector<std::pair<std::wstring, std::vector<BYTE>>> seen; // unseen_window
     for (const auto& f : wins) {
@@ -1134,6 +1211,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
 
     TerminateProcess(pi.hProcess, 0);
     WaitForSingleObject(pi.hProcess, 10000);
+    kill_reporter();
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     mark("closed");
@@ -1141,6 +1219,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     mark("modes done");
     run_tracks(winamp, skin_src, out, wait_ms);
     mark("tracks done");
+    keep_crash(winamp);
     return true;
 }
 

@@ -43,6 +43,8 @@
 //     (the skin loads and its scripts start at 0); commands: 0 none, 1 advance to ms at the real pace (then stand
 //     still there), 2 run on with real time, 4 (returns) the time of day on it (ms since midnight: gen_ff's
 //     _time64 and GetSystemTimeAsFileTime follow the virtual time). Returns the virtual time (ms).
+//     Command 7 (with or without the clock): the negative-delay guard (distribute_hook): 1 when patched, plus 16 for
+//     every timer a script set with a negative delay, started at 0 ms instead of crashing timer.w5s.
 //
 // Built for x86 only (the test Winamp is 32-bit). Talks to Wasabi through its dispatch interfaces (Dispatchable:
 // one virtual method, each argument passed by pointer); the GUIDs and message numbers are Winamp's
@@ -401,8 +403,13 @@ LRESULT vu_levels() {
     return LRESULT(l & 0xff) | LRESULT(r & 0xff) << 8 | LRESULT(from_sa ? 1 : 0) << 16;
 }
 
+extern int g_timer_guard;
+extern long g_negative_delays;
+
 LRESULT clock_command(WPARAM cmd, LPARAM ms) {
     if (cmd == 5) return vu_levels();
+    if (cmd == 7) return LRESULT(g_timer_guard | g_negative_delays << 4); // distribute_hook: patched (1), timers given 0 ms
+
     if (!g_clock) return -1;
     if (cmd == 4) return virtual_time_of_day();
     if (cmd == 6) return LRESULT(g_rand_calls);
@@ -604,6 +611,50 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, msg, wp, lp);
 }
 
+// Negative timer delays: timer.w5s's TimerMultiplexer::distribute puts a timer into slice ms / resolution + curslice
+// of its wheel, which is past the wheel's start for ms below -resolution * (curslice + 1): a null slice, and Winamp
+// crashes (--Vortex--'s scripts set one; timers set while the skin loads wait for the wheel, built at the first tick,
+// whose distributeAll then crashes every time). Our engine starts such a timer at 0 ms (Timer::start), and so does
+// Winamp here: distribute's two calls (addTimer, distributeAll) go through distribute_hook, which gives the timer
+// (MultiplexedTimer: ms at +4) max(ms, 0) first. Only for the test Winamp's timer.w5s (5.9.2): its code checked
+// byte for byte, else nothing is patched.
+using Distribute = void(__fastcall*)(void* self, void* edx, int* timer); // __thiscall
+Distribute g_distribute = nullptr;
+int g_timer_guard = 0;      // 1: distribute patched
+long g_negative_delays = 0; // the timers given 0 ms
+
+void __fastcall distribute_hook(void* self, void* edx, int* timer) {
+    if (timer && timer[1] < 0) {
+        timer[1] = 0;
+        ++g_negative_delays;
+    }
+    g_distribute(self, edx, timer);
+}
+
+void patch_distribute() {
+    auto* base = reinterpret_cast<unsigned char*>(GetModuleHandleW(L"timer.w5s"));
+    if (!base || g_timer_guard) return;
+    static const unsigned char code[] = {0x55, 0x8b, 0xec, 0x56, 0x8b, 0x75, 0x08, 0x8b, 0x46, 0x04, 0x99, 0xf7, 0x79, 0x08};
+    unsigned char* fn = base + 0x47b2;
+    unsigned char* calls[] = {base + 0x4698, base + 0x47fd};
+    __try {
+        if (memcmp(fn, code, sizeof code) != 0) return;
+        for (unsigned char* c : calls)
+            if (c[0] != 0xe8 || c + 5 + *reinterpret_cast<int*>(c + 1) != fn) return;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+    g_distribute = reinterpret_cast<Distribute>(fn);
+    for (unsigned char* c : calls) {
+        DWORD old = 0;
+        if (!VirtualProtect(c + 1, 4, PAGE_EXECUTE_READWRITE, &old)) return;
+        *reinterpret_cast<int*>(c + 1) = static_cast<int>(reinterpret_cast<unsigned char*>(&distribute_hook) - (c + 5));
+        VirtualProtect(c + 1, 4, old, &old);
+    }
+    FlushInstructionCache(GetCurrentProcess(), base, 0x10000);
+    g_timer_guard = 1;
+}
+
 int __cdecl init() {
     WNDCLASSW wc{};
     wc.lpfnWndProc = wnd_proc;
@@ -632,6 +683,9 @@ extern "C" __declspec(dllexport) Plugin* __cdecl winampGetGeneralPurposePlugin()
 
 // SKINTEST_CLOCK: the hooks in as soon as this DLL is loaded, before Winamp calls the plug-ins' init
 extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, void*) {
-    if (reason == DLL_PROCESS_ATTACH) start_clock();
+    if (reason == DLL_PROCESS_ATTACH) {
+        patch_distribute(); // before the timer wheel's first tick, if it hasn't come yet
+        start_clock();
+    }
     return TRUE;
 }
