@@ -276,7 +276,7 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
     // SHOW=<container id>: shows that container. THEME=<gamma set>: applies a color theme.
     if (const char* sc = getenv("SHOW")) // SHOW=id[,id...]: also open these containers
         for (const std::string& id : split(sc, ','))
-            for (const auto& c : e->containers())
+            for (const auto& c : std::vector<Ref<Container>>(e->containers())) // a copy: show() can add containers
                 if (_stricmp(c->id.c_str(), id.c_str()) == 0) c->show();
     if (const char* th = getenv("THEME")) e->set_color_theme(th);
     if (const char* mt = getenv("MEASURE")) { // MEASURE=font,size,text: the text's width and height through the engine
@@ -1645,7 +1645,9 @@ struct Probe {
         host.engine = e.get();
         e->use_simulated_clock();
         e->start();
-        for (const auto& c : e->containers())
+        // a copy: showing a window can make containers (Ebonite_2_1's), which would move the engine's list
+        const std::vector<Ref<Container>> all = e->containers();
+        for (const auto& c : all)
             if (!c->dynamic && !c->layouts.empty() && !c->visible && !is_untested_container(*c)) c->show();
     }
     // a fresh engine with the steps done; false if a step's window or object isn't there

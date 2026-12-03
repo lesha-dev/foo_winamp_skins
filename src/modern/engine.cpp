@@ -122,7 +122,7 @@ bool engine_fires(const std::string& lname) {
         "oneqpreampchanged", "onframe", "onhidelayout", "onleavearea", "onleftbuttondblclk", "onleftbuttondown",
         "onleftbuttonup", "onleftclick", "onmousemove", "onnotify", "onpause", "onplay", "onpostedposition", "onresize",
         "onresume", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
-        "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onsnapadjustchanged", "onstop",
+        "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onsnapadjustchanged", "onstartup", "onstop",
         "onswitchtolayout", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
         "fx_ongetpixely", "fx_ongetpixela"};
@@ -458,7 +458,7 @@ void Engine::collect_scripts(Group& g, std::vector<Script*>& out) {
 }
 
 // Wasabi's order (Group::reloadDefaults): inner groups first, then the group's scripts, then each child's
-// onStartup with its notify values (guiobject_onStartup); a layout's own after its init (SkinParser).
+// onStartup and its notify values (guiobject_onStartup); a layout's own after its init (SkinParser).
 void Engine::start_group_scripts(Group& g) {
     const std::vector<Ref<GuiObject>> kids = g.children;
     for (const auto& c : kids)
@@ -477,6 +477,9 @@ void Engine::start_group_scripts(Group& g) {
 }
 
 void Engine::send_notifies(GuiObject& o) {
+    // GuiObjectI::guiobject_onStartup: the object's onStartup, then its notify values
+    fire(&o, "onstartup", nullptr, 0);
+    if (!o.alive()) return;
     const std::vector<std::string> list = std::move(o.notify_list);
     o.notify_list.clear();
     for (const auto& n : list) {
