@@ -771,6 +771,9 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
     if (n == "resizable") resizable = parse_bool(v, true);
     else if (n == "noparent") no_parent = parse_bool(v);
     else if (n == "ontop") on_top = parse_bool(v);
+    // Wasabi's docked toolbars (AppBarWnd: the window docked to a screen edge as a Windows app bar): declined,
+    // superseded by Windows 7's Aero Snap
+    else if (n == "appbar") return ignored(n, "docked toolbars: declined, superseded by Aero Snap");
     else if (n == "scalable") scalable = parse_bool(v);
     else if (n == "desktopalpha") {
         desktop_alpha = parse_int(v) != 0; // as Wasabi: WTOI

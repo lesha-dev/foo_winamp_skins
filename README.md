@@ -22,6 +22,7 @@ Now you can finally kick a llama's ass in foobar2000!
 - **Crossfading.** foobar2000 has no crossfade between tracks: crossfade buttons stay off and crossfade time sliders don't move.
 - **Embedded web pages.** A skin's browser panel shows the page's address as a link that opens in your default browser.
 - **Video.** foobar2000 plays no video: a skin's Video window is never shown, and its video buttons and options do nothing.
+- **Docked toolbars.** Winamp could dock some skin windows to a screen edge as a desktop toolbar; Windows' own window snapping replaced that, so these windows stay ordinary windows.
 - **Winamp's Media Library and AVS.** Their windows show the foobar2000 UI element you choose in *Preferences → Display → Winamp Skins → Modern → Default windows*.
 
 ## Building

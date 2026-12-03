@@ -713,7 +713,9 @@ bool declined_script(const std::string& key) {
         // The embedded web browser: shown as its address only, by decision.
         "System.navigateurlbrowser", "System.popmainbrowser", "System.getmainbrowser",
         // Video: foobar2000 plays none (System.isvideo is 0).
-        "System.hasvideosupport", "System.getidealvideowidth", "System.getidealvideoheight"};
+        "System.hasvideosupport", "System.getidealvideowidth", "System.getidealvideoheight",
+        // Docked toolbars (layout appbar=): declined, superseded by Windows 7's Aero Snap.
+        "Layout.ondock", "Layout.onundock"};
     if (_strnicmp(key.c_str(), "Browser.", 8) == 0) return true;
     return std::any_of(std::begin(declined), std::end(declined), [&](const char* d) { return _stricmp(key.c_str(), d) == 0; });
 }
