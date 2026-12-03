@@ -586,7 +586,11 @@ void Engine::note_toggle_gaps() {
             // Options), preferences and about foobar2000's; the EQ only the skin's
             // an empty one: no component and no container (SkinParser::toggleContainer), nothing toggles in Winamp
             if (trim(b->param).empty()) continue;
-            if ((alias == "eq" && !find_container("eq")) || (alias.empty() && !find_container(trim(b->param))))
+            // a name neither a GUID (nsGUID::fromCharW: "{...}", "guid:...") nor a container's id toggles nothing in
+            // Winamp either (SkinParser::toggleContainer): Smokin_Aces' "openeq", whose script opens the panel itself
+            const std::string lp = to_lower(trim(b->param));
+            const bool guid = lp.rfind("{", 0) == 0 || lp.rfind("guid:", 0) == 0;
+            if ((alias == "eq" && !find_container("eq")) || (alias.empty() && guid && !find_container(trim(b->param))))
                 note_param_gap("value", *b, "param", "toggle:" + to_lower(b->param));
         }
     };
