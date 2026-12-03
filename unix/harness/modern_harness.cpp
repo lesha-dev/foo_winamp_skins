@@ -1304,19 +1304,36 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
     return 0;
 }
 
-// A visible point of o inside layout l where o is the topmost object hit (window coordinates).
+// A button Winamp's mouse doesn't reach: no image (its region is the image's) and no rectrgn="1" (BaseWnd::ptInRegion:
+// its rectangle then); clicked through gen_skintest's Button.leftClick instead ("leftclick" plan steps).
+bool unreachable_button(GuiObject* o) {
+    return dynamic_cast<Button*>(o) && o->get_param("image").empty() && !o->id.empty() && atoi(o->get_param("rectrgn").c_str()) == 0;
+}
+
+// A visible point of o inside layout l where o is the topmost object hit (window coordinates): the one nearest its
+// middle (rings of a 2 px grid around it), where a user clicks; a corner can be outside what Winamp takes (the
+// region of a group drawn from its image: REM_-_Morning_Team_-'s shade "move" handle takes no click at its top left).
 bool click_point(Layout& l, GuiObject* o, POINT& pt) {
     const RECT r = o->rect();
-    for (int yy = r.top + 1; yy < r.bottom - 1; yy += 2)
-        for (int xx = r.left + 1; xx < r.right - 1; xx += 2) {
-            if (xx < 0 || yy < 0 || xx >= l.width() || yy >= l.height()) continue;
-            const POINT p{xx, yy};
-            for (GuiObject* hit = l.hit_child(p); hit; hit = hit->parent())
-                if (hit == o) {
-                    pt = p;
-                    return true;
-                }
-        }
+    const int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    const int kmax = std::max(r.right - r.left, r.bottom - r.top) / 4 + 1;
+    auto hits = [&](int xx, int yy) {
+        if (xx <= r.left || yy <= r.top || xx >= r.right - 1 || yy >= r.bottom - 1) return false;
+        if (xx < 0 || yy < 0 || xx >= l.width() || yy >= l.height()) return false;
+        const POINT p{xx, yy};
+        for (GuiObject* hit = l.hit_child(p); hit; hit = hit->parent())
+            if (hit == o) {
+                pt = p;
+                return true;
+            }
+        return false;
+    };
+    for (int k = 0; k <= kmax; ++k)
+        for (int j = -k; j <= k; ++j)
+            for (int i = -k; i <= k; i += (j == -k || j == k) ? 1 : 2 * k) {
+                if (hits(cx + 2 * i, cy + 2 * j)) return true;
+                if (k == 0) break;
+            }
     return false;
 }
 
@@ -2044,10 +2061,12 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             POINT pt{};
                             if (!click_point(*c->current, o, pt) || !pts.insert({pt.x, pt.y}).second) return;
                             if (getenv("SKINTEST_PANEL_DEBUG")) fprintf(stderr, "cand %s %s at %ld,%ld\n", c->id.c_str(), o->id.c_str(), pt.x, pt.y);
-                            // a button without an image: Winamp's mouse doesn't reach it (its region is the image's),
-                            // so winamp_capture clicks it through gen_skintest ("leftclick": Button.leftClick), the
-                            // others with the mouse (Official_Midnight_Club_2_skin's vistoggle)
-                            const bool no_image = dynamic_cast<Button*>(o) && o->get_param("image").empty() && !o->id.empty();
+                            // a button without an image: Winamp's mouse doesn't reach it (its region is the image's;
+                            // BaseWnd::ptInRegion), so winamp_capture clicks it through gen_skintest ("leftclick":
+                            // Button.leftClick), the others with the mouse (Official_Midnight_Club_2_skin's vistoggle);
+                            // not with rectrgn="1", whose rectangle takes the mouse (REM_-_Morning_Team_-'s shade
+                            // "move" handle: its script waits for onLeftButtonUp, which Button.leftClick doesn't send)
+                            const bool no_image = unreachable_button(o);
                             cands.push_back({c->id, narrow(c->name), no_image ? "leftclick" : "click", no_image ? o->id : "", "", pt});
                             cand_ids.push_back(o->id);
                             if (!o->dblclick_action.empty()) {
@@ -2185,7 +2204,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                         each_object(*c->current, [&](GuiObject* o) {
                             POINT pt{};
                             if (found || _stricmp(o->id.c_str(), obj.c_str()) || !o->is_visible() || o->ghost || !click_point(*c->current, o, pt)) return;
-                            const bool no_image = dynamic_cast<Button*>(o) && o->get_param("image").empty();
+                            const bool no_image = unreachable_button(o);
                             steps.push_back({c->id, narrow(c->name), no_image ? "leftclick" : "click", no_image ? o->id : "", "", pt});
                             found = true;
                         });
