@@ -240,11 +240,20 @@ void paint_playlist_standin(Group& root, Engine& e, Surface& s) {
 
 void run_for(Engine& e, double seconds, bool simulated = false) {
     const double end = e.now() + seconds;
+    if (simulated) { // batch: no waiting; steps of 10 ms that end on the end itself (summed, they'd overshoot it)
+        for (;;) {
+            e.tick();
+            const double left = end - e.now();
+            if (left <= 1e-9) break;
+            e.advance_clock(std::min(0.01, left));
+        }
+        return; // ticked at the end too: a program held there has run its timers up to it (fb2k_capture)
+    }
     while (e.now() < end) {
         e.tick();
-        if (simulated) e.advance_clock(0.01); // batch: no waiting
-        else Sleep(10);
+        Sleep(10);
     }
+    e.tick();
 }
 
 std::wstring sanitize(std::string s) {
@@ -1051,7 +1060,9 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 const std::vector<std::string> f = split(line, '\t');
                 if (f.size() < 3) continue;
                 char buf[512];
-                if (f[1].find('@') != std::string::npos) { // a panel: its clicks replayed in a fresh start
+                // a panel: its clicks replayed in a fresh start; every mode so when Winamp's start was held on the virtual
+                // clock (winamp_capture run_modes: each from such a start, its clicks on the clock)
+                if (f[1].find('@') != std::string::npos || held_ms >= 0) {
                     Surface wa, ours;
                     const std::vector<PlanStep> steps = plan_mode_steps(cap_dir + L"\\plan.txt", name, f[0], f[1]);
                     FakeHost ph;

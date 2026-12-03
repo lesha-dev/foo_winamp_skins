@@ -251,6 +251,7 @@ private:
     const XmlNode& generic_container(bool status);
     std::unique_ptr<XmlNode> m_generic[2]; // open_component's own containers: without, with a status bar
     void tick_object(GuiObject& o, double now);
+    void tick_hidden_animations(Group& g, double now);
 
     Host& m_host;
     double m_sim_now = -1;

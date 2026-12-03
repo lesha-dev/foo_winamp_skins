@@ -1407,6 +1407,15 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
     }
 }
 
+void Engine::tick_hidden_animations(Group& g, double t) {
+    std::vector<Ref<GuiObject>> kids = g.children;
+    for (const auto& k : kids) {
+        if (!k->alive()) continue;
+        if (auto* a = dynamic_cast<AnimatedLayer*>(k.get())) a->tick(t);
+        else if (auto* sg = dynamic_cast<Group*>(k.get())) tick_hidden_animations(*sg, t);
+    }
+}
+
 void Engine::tick_object(GuiObject& o, double t) {
     if (!o.alive()) return;
     if (o.target.active) {
@@ -1517,11 +1526,14 @@ void Engine::tick_at(double t) {
         }
     }
     // Objects
-    std::vector<Ref<Layout>> layouts;
+    std::vector<Ref<Layout>> layouts, hidden;
     for (const auto& c : m_containers)
-        for (const auto& l : c->layouts)
-            if (l->shown) layouts.push_back(l);
+        for (const auto& l : c->layouts) (l->shown ? layouts : hidden).push_back(l);
     for (const auto& l : layouts) tick_object(*l, t);
+    // Wasabi inits every layout as the skin loads (SkinParser), and an AnimatedLayer's timer runs from play()
+    // whatever the visibility: a layout not shown yet shows the frame of the time since (Nintendo's mario-mad)
+    for (const auto& l : hidden)
+        if (l->alive()) tick_hidden_animations(*l, t);
     if (Ref<Layout> about = m_about; about && about->alive()) tick_object(*about, t); // open_about
 }
 
