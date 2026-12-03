@@ -316,10 +316,12 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         else if (over_pen == 1) x += (pad + 2) / 2 - over_pen;
         else x += pad;
         if (st.wrap && adv > 0) {
-            // Word wrap from the top, as Winamp's bitmap fonts do: whole words per line, a word longer
-            // than a line is cut.
+            // Word wrap down from where Text::onPaint puts it: centred (valign other than top) on getTextHeight, a
+            // bitmap font's charheight, one line whatever their number (Nintendo's frame title: y=-4 h=18 in its
+            // 11 px titlebar). Whole words per line, a word longer than a line is cut.
             const size_t per_line = size_t(std::max(1, rw / adv));
             int y = r.top + st.offset_y;
+            if (st.valign != "top" && st.valign != "bottom") y += (rh - ch) / 2;
             size_t i = 0;
             while (i < text.size() && y < r.bottom) {
                 while (i < text.size() && text[i] == L' ') ++i;
