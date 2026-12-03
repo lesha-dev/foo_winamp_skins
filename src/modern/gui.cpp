@@ -39,6 +39,26 @@ int GuiObject::painting_alpha() const {
     return l && !m_engine->host().layout_active(*l) ? inactive_alpha : alpha;
 }
 
+// Parameters skins give objects that Winamp's don't have (checked in Wasabi's XUI parameter tables): nothing reads them.
+// A group or layout passes them to its scripts (Group::onUnknownXuiParam, System.onSetXuiParam), as we do; they're
+// only reported as ignored. Null: not one of these.
+const char* GuiObject::winamp_ignores(const std::string& tag, const std::string& n) {
+    if (tag == "text" && (n == "activeimage" || n == "orientation" || n == "border" || n == "gammagroup" || n == "region"))
+        return "not a Text parameter in Winamp";
+    if (tag == "button" && n == "gammagroup") return "not a Button parameter in Winamp";
+    if (tag == "eqvis" && n == "gammagroup") return "not an EqVis parameter in Winamp (its own is gamma=)";
+    if (tag == "animatedlayer" && n == "gammagroup") return "not an AnimatedLayer parameter in Winamp";
+    if (tag == "grid" && n == "gammagroup") return "not a Grid parameter in Winamp";
+    if (tag == "layer" && n == "alphabackground") return "a Layout parameter in Winamp";
+    if (tag == "layer" && n == "gammagroup") return "not a Layer parameter in Winamp";
+    if (tag == "group" && (n == "desktopalpha" || n == "alphabackground"))
+        return "a Layout parameter in Winamp: only the group's scripts see it";
+    if (tag == "group" && (n == "image" || n == "content" || n == "align" || n == "gammagroup" || n == "tile")) return "not a Group parameter in Winamp: only its scripts see it";
+    if (tag == "layout" && n == "default_visible") return "a Container parameter in Winamp: only the layout's scripts see it";
+    if (tag == "layout" && n == "gammagroup") return "not a Layout parameter in Winamp: only its scripts see it";
+    return nullptr;
+}
+
 Layout* GuiObject::layout() const {
     const GuiObject* o = this;
     for (int guard = 0; o && guard < 64; ++guard) {
@@ -60,7 +80,11 @@ bool GuiObject::set_param(const std::string& name_in, const std::string& value) 
     }
     if (!found) m_params.emplace_back(name, value);
     const bool known = apply_param(name, value);
-    if (!known && m_engine && reports_params()) m_engine->note_param_gap("unknown", *this, name);
+    if (!known && m_engine && reports_params()) {
+        // named as the report names it: its tag, else its class
+        if (const char* why = winamp_ignores(to_lower(tag.empty() ? std::string(class_name()) : tag), name)) m_engine->note_param_gap("ignored", *this, name, {}, why);
+        else m_engine->note_param_gap("unknown", *this, name);
+    }
     if (!known && m_engine)
         if (auto* g = dynamic_cast<Group*>(this)) m_engine->group_unknown_param(*g, name, value);
     return known;

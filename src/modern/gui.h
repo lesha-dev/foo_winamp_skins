@@ -152,6 +152,8 @@ protected:
     virtual bool reports_params() const { return true; }
     // A parameter skipped by decision: recorded with the reason, and accepted.
     bool ignored(const std::string& name, const char* reason);
+    // Why Winamp ignores an unknown parameter of a tag (reported as ignored, not unknown), or null.
+    static const char* winamp_ignores(const std::string& tag, const std::string& name);
     // A known parameter with a value the engine doesn't handle.
     void unsupported_value(const std::string& name, const std::string& value);
 

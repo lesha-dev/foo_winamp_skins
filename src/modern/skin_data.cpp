@@ -578,7 +578,7 @@ void SkinData::read_elements(const XmlNode& elements) {
             if (id.empty()) continue;
             // Font::installBitmapFont reads no gammagroup (a typo): the image gets its bitmap element's (file=
             // naming one) or none (a file: the theme's general group), as here.
-            if (c.has("gammagroup")) m_gaps.insert("param unknown: bitmapfont.gammagroup");
+            if (c.has("gammagroup")) m_gaps.insert("param ignored: bitmapfont.gammagroup (Winamp's bitmap fonts don't read it)");
             FontDef d;
             d.bitmap = true;
             d.file = resolve(c.get("file"), c.dir);
@@ -590,7 +590,8 @@ void SkinData::read_elements(const XmlNode& elements) {
             m_fonts[id] = std::move(d);
         } else if (c.tag == "truetypefont") {
             if (id.empty()) continue;
-            if (c.has("gammagroup")) m_gaps.insert("param unknown: truetypefont.gammagroup");
+            // Font::installTrueTypeFont reads file, id and allowmapping only
+            if (c.has("gammagroup")) m_gaps.insert("param ignored: truetypefont.gammagroup (Winamp's TrueType fonts don't read it)");
             if (c.has("allowmapping")) m_gaps.insert("param unknown: truetypefont.allowmapping");
             FontDef d;
             d.file = resolve(c.get("file"), c.dir);
