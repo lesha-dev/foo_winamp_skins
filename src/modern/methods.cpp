@@ -230,6 +230,28 @@ void register_system() {
     register_method(cls::System, "getmouseposx", FN { UNUSED; return num(e.to_script(e.host().cursor_pos().x)); });
     register_method(cls::System, "getmouseposy", FN { UNUSED; return num(e.to_script(e.host().cursor_pos().y)); });
     register_method(cls::System, "navigateurl", FN { UNUSED; e.host().navigate_url(A(0).s); return none(); });
+    // As Winamp (SystemObject::vcpu_playFile): a URL plays as given; a relative path is a file of the skin (a
+    // leading "skins/<skin name>/" dropped), played only when it's there. Winamp ignores absolute paths; we play
+    // them (T800's memory buttons store the playing file's path). We also drop "skins/<other name>/" when the rest
+    // is in the skin (1_Giant_Leap.wal asks for "skins/1 Giant Leap/My_Culture.mp3", its folder name as released).
+    register_method(cls::System, "playfile", FN {
+        UNUSED;
+        const std::wstring f = A(0).type == VType::String ? A(0).s : A(0).to_string();
+        if (f.empty()) return none();
+        if (f.find(L"://") != std::wstring::npos || (f.size() > 1 && f[1] == L':') || f[0] == L'\\' || f[0] == L'/') {
+            e.host().play_file(f);
+            return none();
+        }
+        std::string rel = normalize_path(narrow(f));
+        const std::string prefix = normalize_path("skins/" + narrow(e.skin().file_name())) + "/";
+        if (rel.rfind(prefix, 0) == 0) rel.erase(0, prefix.size());
+        const auto* d = e.skin().file(rel);
+        if (!d && rel.rfind("skins/", 0) == 0)
+            if (const size_t slash = rel.find('/', 6); slash != std::string::npos)
+                if ((d = e.skin().file(rel.substr(slash + 1)))) rel.erase(0, slash + 1);
+        if (d) e.host().play_skin_file(rel, *d);
+        return none();
+    });
     register_method(cls::System, "isminimized", FN { UNUSED; return num(e.host().is_minimized() ? 1 : 0); });
     register_method(cls::System, "isvideo", FN { UNUSED; return num(0); });
     register_method(cls::System, "isvideofullscreen", FN { UNUSED; return num(0); });

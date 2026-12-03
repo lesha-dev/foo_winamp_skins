@@ -66,6 +66,8 @@ public:
     std::set<Layout*> dirty;
     void invalidate(Layout* l) override { dirty.insert(l); }
     void navigate_url(const std::wstring& url) override { if (!quiet) printf("navigate: %s\n", narrow(url).c_str()); }
+    void play_file(const std::wstring& f) override { if (!quiet) printf("playfile: %s\n", narrow(f).c_str()); }
+    void play_skin_file(const std::string& rel, const std::vector<uint8_t>& d) override { if (!quiet) printf("playfile: skin file %s (%zu bytes)\n", rel.c_str(), d.size()); }
     int pos_ms = 83000, len_ms = 241000;
     int position_ms() override { return idle ? 0 : pos_ms; }
     int length_ms() override { return idle ? -1 : len_ms; }

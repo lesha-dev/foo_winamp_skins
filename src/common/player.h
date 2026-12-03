@@ -35,6 +35,9 @@ void prev_button();
 void next_button();
 void stop_button();
 void open_files();
+// Winamp's IPC_PLAYFILE as gen_ff's playFile sends it: the active playlist cleared, the location (URL or path)
+// added and played. Nothing changes when the location gives no tracks.
+void play_location(const char* location_utf8, HWND parent);
 void show_file_info();
 // foobar2000's context menu for the playing track, or the focused playlist entry while stopped; false
 // when there's neither.

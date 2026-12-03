@@ -25,6 +25,7 @@
 #include <shellapi.h>
 
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <memory>
 
@@ -1359,6 +1360,27 @@ private:
     void navigate_url(const std::wstring& url) override {
         if (url.rfind(L"http://", 0) == 0 || url.rfind(L"https://", 0) == 0)
             ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+    void play_file(const std::wstring& location) override {
+        player::play_location(pfc::stringcvt::string_utf8_from_wide(location.c_str()).get_ptr(), m_app);
+    }
+    // Written to %TEMP%\foo_winamp_skins\<skin>\ (Winamp plays it from the skin's unpacked folder).
+    void play_skin_file(const std::string& rel, const std::vector<uint8_t>& data) override {
+        if (!m_engine) return;
+        wchar_t tmp[MAX_PATH];
+        if (!GetTempPathW(MAX_PATH, tmp)) return;
+        std::filesystem::path p = std::filesystem::path(tmp) / L"foo_winamp_skins" / m_engine->skin().file_name() / wide(rel.c_str());
+        p = p.lexically_normal();
+        std::error_code ec;
+        std::filesystem::create_directories(p.parent_path(), ec);
+        if (std::filesystem::file_size(p, ec) != data.size()) {
+            FILE* fp = _wfopen(p.c_str(), L"wb");
+            if (!fp) return;
+            const bool ok = fwrite(data.data(), 1, data.size(), fp) == data.size();
+            fclose(fp);
+            if (!ok) return;
+        }
+        play_file(p.wstring());
     }
     // --- Thinger (ComponentBucket) ----------------------------------------------------------------
     // Winamp's Playlist Editor, Library and Visualizations buttons: the skin's playlist window, and the

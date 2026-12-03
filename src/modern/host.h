@@ -2,6 +2,7 @@
 // What the modern skin engine needs from the application: player state and actions, settings storage,
 // windows. The foobar2000 UI and the test harness implement it.
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -116,6 +117,10 @@ public:
     // A scale changed (Engine::set_scale): redraw and resize the windows of `c`, or every window (null).
     virtual void scale_changed(Container* /*c*/) {}
     virtual void navigate_url(const std::wstring&) {}
+    // System.playFile: clears the playlist, adds the location (a URL or a file path) and plays it.
+    virtual void play_file(const std::wstring& /*location*/) {}
+    // System.playFile of a file inside the skin (path relative to the skin root): written out, then as play_file.
+    virtual void play_skin_file(const std::string& /*rel_path*/, const std::vector<uint8_t>& /*data*/) {}
     virtual void message_box(const std::wstring& /*text*/, const std::wstring& /*title*/) {}
     virtual bool is_minimized() { return false; }
 

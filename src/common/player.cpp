@@ -117,6 +117,24 @@ void first_track(bool last) {
 }
 void open_files() { standard_commands::main_open(); }
 
+void play_location(const char* location, HWND parent) {
+    const pfc::list_single_ref_t<const char*> urls(location);
+    playlist_incoming_item_filter_v2::get()->process_locations_async(urls,
+        playlist_incoming_item_filter_v2::op_flag_no_filter | playlist_incoming_item_filter_v2::op_flag_delay_ui,
+        nullptr, nullptr, parent, process_locations_notify::create([](metadb_handle_list_cref items) {
+            if (!items.get_count()) return;
+            auto pm = playlist_manager::get();
+            size_t pl = pm->get_active_playlist();
+            if (pl == SIZE_MAX) {
+                pl = pm->create_playlist_autoname();
+                pm->set_active_playlist(pl);
+            }
+            pm->playlist_clear(pl);
+            pm->playlist_add_items(pl, items, pfc::bit_array_false());
+            pm->playlist_execute_default_action(pl, 0);
+        }));
+}
+
 void show_file_info() {
     metadb_handle_ptr track;
     if (!playback_control::get()->get_now_playing(track) && !playlist_manager::get()->activeplaylist_get_focus_item_handle(track)) return;
