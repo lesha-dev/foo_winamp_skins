@@ -245,6 +245,8 @@ private:
 public:
     size_t build_limit() const { return m_groupdef_limit; }
     size_t set_build_limit(size_t l) { return std::exchange(m_groupdef_limit, l); }
+    // counts objects made and killed: Layout::desktop_alpha_on caches its walk until this changes
+    unsigned long long object_changes = 0;
 private:
     const XmlNode& generic_container(bool status);
     std::unique_ptr<XmlNode> m_generic[2]; // open_component's own containers: without, with a status bar

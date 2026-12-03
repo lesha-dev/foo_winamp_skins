@@ -102,6 +102,9 @@ public:
     // Wasabi creates some objects as real child windows (setVirtual(0), e.g. every LabelWnd): Windows draws
     // them above all of the layout's virtual objects, whatever their XML order (Engine::render).
     virtual bool own_window() const { return false; }
+    // A real child window in Wasabi (BaseWnd::handleDesktopAlpha: isVirtual): in a layout, even hidden, it keeps
+    // desktop alpha off (Group::isDesktopAlphaSafe). Edit (EditWnd), List/Tree (ListWnd, TreeWnd) are LabelWnds.
+    bool breaks_desktop_alpha() const;
     int effective_alpha() const;
 
     // Hit testing in layout coordinates.
@@ -263,12 +266,19 @@ public:
     // Wasabi's desktop alpha (off unless desktopalpha= or alphabackground= turns it on): on, the window has
     // per-pixel alpha; off, it is cut to the background's fully opaque pixels and drawn opaque (Engine::render).
     bool desktop_alpha = false;
+    // What Wasabi uses (Layout::isDesktopAlphaSafe): desktop_alpha, unless an object of the layout is a real window
+    // (GuiObject::breaks_desktop_alpha). Then the layout is drawn as without desktop alpha.
+    bool desktop_alpha_on() const;
     // alphabackground=: Wasabi's Layout::getBaseTexture draws it instead of background while desktop alpha is on.
     std::string alpha_background;
     BitmapRef alpha_background_bmp;
     const BitmapRef& base_texture() const override {
-        return alpha_background_bmp && desktop_alpha ? alpha_background_bmp : background_bmp;
+        return alpha_background_bmp && desktop_alpha_on() ? alpha_background_bmp : background_bmp;
     }
+private:
+    mutable unsigned long long m_alpha_checked = ~0ull;
+    mutable bool m_alpha_safe = true;
+public:
     bool lock_to_main = false;
     // noparent=1: not owned by the main window; only such windows take ontop=1 (as Wasabi's
     // Layout::updateOnTop) instead of following Always on top.

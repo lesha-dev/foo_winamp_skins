@@ -1540,7 +1540,7 @@ std::vector<RECT> looping_rects(Layout& l) {
 // (Scattershot's 4000x3000 canvas of a transparent pixel, its buttons in the top left 371x221).
 SIZE content_extent(Layout& l) {
     const SIZE full{std::max(1, l.width()), std::max(1, l.height())};
-    if (!l.desktop_alpha && !l.base_texture() && std::none_of(l.children.begin(), l.children.end(), [](const auto& c) { return c->region_op() != 0; }))
+    if (!l.desktop_alpha_on() && !l.base_texture() && std::none_of(l.children.begin(), l.children.end(), [](const auto& c) { return c->region_op() != 0; }))
         return full;
     auto opaque_somewhere = [](const BitmapRef& b) {
         for (int y = 0; y < b.height(); ++y)

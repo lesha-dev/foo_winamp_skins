@@ -20,13 +20,20 @@ int clamp255(int v) { return std::clamp(v, 0, 255); }
 // --- GuiObject ---------------------------------------------------------------------------------
 
 GuiObject::GuiObject(Engine* e, ClassId c, Group* parent)
-    : ScriptObject(e, c), bmp_limit(e ? e->build_limit() : SIZE_MAX), m_parent(parent) {}
+    : ScriptObject(e, c), bmp_limit(e ? e->build_limit() : SIZE_MAX), m_parent(parent) {
+    if (e) ++e->object_changes;
+}
+
+bool GuiObject::breaks_desktop_alpha() const {
+    return own_window() || is_a(cls::Edit) || is_a(cls::GuiList);
+}
 
 GuiObject::~GuiObject() = default;
 
 void GuiObject::kill() {
     if (!alive()) return;
     if (m_engine) {
+        ++m_engine->object_changes;
         if (m_engine->captured == this) m_engine->captured = nullptr;
         if (m_engine->hovered == this) m_engine->hovered = nullptr;
     }
@@ -739,6 +746,24 @@ GuiObject* Group::find_object(const std::string& oid) const {
 // --- Layout / Container ------------------------------------------------------------------------
 
 Layout::Layout(Engine* e, Container* c) : Group(e, cls::Layout, nullptr), container(c) {}
+
+bool Layout::desktop_alpha_on() const {
+    if (!desktop_alpha) return false;
+    const unsigned long long gen = m_engine ? m_engine->object_changes : 0;
+    if (m_alpha_checked != gen) {
+        m_alpha_checked = gen;
+        std::function<bool(const Group&)> safe = [&](const Group& g) {
+            for (const auto& c : g.children) {
+                if (!c->alive()) continue;
+                if (c->breaks_desktop_alpha()) return false;
+                if (auto* sg = dynamic_cast<const Group*>(c.get()); sg && !safe(*sg)) return false;
+            }
+            return true;
+        };
+        m_alpha_safe = safe(*this);
+    }
+    return m_alpha_safe;
+}
 
 bool Layout::apply_param(const std::string& n, const std::string& v) {
     if (n == "resizable") resizable = parse_bool(v, true);

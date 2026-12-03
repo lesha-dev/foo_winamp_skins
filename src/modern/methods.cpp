@@ -590,7 +590,7 @@ void register_object() {
         l.invalidate();
         return none();
     });
-    register_method(cls::Layout, "getdesktopalpha", FN { UNUSED; return num(static_cast<Layout&>(self).desktop_alpha ? 1 : 0); });
+    register_method(cls::Layout, "getdesktopalpha", FN { UNUSED; return num(static_cast<Layout&>(self).desktop_alpha_on() ? 1 : 0); });
     register_method(cls::Layout, "getcontainer", FN { UNUSED; return obj(static_cast<Layout&>(self).container); });
     register_method(cls::Layout, "getleft", FN { UNUSED; return num(e.to_script(static_cast<Layout&>(self).screen_x)); });
     register_method(cls::Layout, "gettop", FN { UNUSED; return num(e.to_script(static_cast<Layout&>(self).screen_y)); });

@@ -1233,7 +1233,7 @@ private:
     void update_shape(LayoutWindow& w) {
         const Surface& s = w.surface;
         w.shape.assign(size_t(s.width()) * s.height(), 1);
-        if (w.layout->desktop_alpha) return;
+        if (w.layout->desktop_alpha_on()) return;
         for (size_t i = 0; i < w.shape.size(); ++i) w.shape[i] = (s.data()[i] >> 24) ? 1 : 0;
     }
     static void fill_shown(const LayoutWindow& w, Surface& s, const RECT& r, uint32_t fill) {
