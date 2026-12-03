@@ -1841,8 +1841,11 @@ struct Probe {
                     each_object(*g, [&](GuiObject* x) {
                         if (!dynamic_cast<Group*>(x) && !dynamic_cast<AnimatedLayer*>(x) && !dynamic_cast<Button*>(x)) panel_group = true;
                     });
-                // a group of animations and buttons only (Motorcycle's exhaust cloud, "wolke"): an effect too
-                const bool effect_group = dynamic_cast<Group*>(o) && !panel_group;
+                // a group of animations and buttons only (Motorcycle's exhaust cloud, "wolke"): an effect too, unless it has
+                // a background of its own (The_Official_Slither_Winamp5_Skin's drawer: its art, with two buttons on it)
+                auto* og = dynamic_cast<Group*>(o);
+                const bool effect_group = og && !panel_group && !og->base_texture();
+                if (og && og->base_texture()) panel_group = true;
                 v.push_back({on, panel_group, effect || effect_group, r, a && !a->autoreplay && a->end_frame >= 0 ? a->frame : -1, o->id});
             });
         }
@@ -1855,7 +1858,7 @@ struct Probe {
 // another frame (-Flo-'s equalizer reveal), or other objects of 1000 square px together shown or hidden; animations
 // and buttons alone are an effect switched on or off, not a panel (Motorcycle's smoke and exhaust); the
 // signature of what the layout shows then (to tell panel states apart).
-bool panel_change(const std::vector<Probe::Shown>& a, const std::vector<Probe::Shown>& b) {
+bool panel_change(const std::vector<Probe::Shown>& a, const std::vector<Probe::Shown>& b, const std::vector<bool>& blink = {}) {
     if (a.size() != b.size()) return true; // groups instantiated or removed
     if (getenv("SKINTEST_PANEL_DEBUG")) // what changed (modern_harness --modes, for a skin's panel states)
         for (size_t i = 0; i < a.size(); ++i)
@@ -1864,6 +1867,7 @@ bool panel_change(const std::vector<Probe::Shown>& a, const std::vector<Probe::S
                         a[i].effect, a[i].frame, b[i].frame, b[i].r.left, b[i].r.top, b[i].r.right, b[i].r.bottom);
     long long area = 0;
     for (size_t i = 0; i < a.size(); ++i) {
+        if (i < blink.size() && blink[i]) continue; // changes on its own
         if (a[i].group && a[i].on && b[i].on && !EqualRect(&a[i].r, &b[i].r)) return true;
         // a one-shot animation played to another frame and left there (-Flo-'s "EQ and Systems" button)
         if (a[i].on && b[i].on && a[i].frame != b[i].frame &&
@@ -1876,9 +1880,16 @@ bool panel_change(const std::vector<Probe::Shown>& a, const std::vector<Probe::S
     }
     return area >= 1000;
 }
-std::string shown_signature(const std::vector<Probe::Shown>& v) {
+// What must hold still for a panel state; blink: the objects that change on their own, left out
+// (The_Official_Slither_Winamp5_Skin's slugs1/slugs2, swapped all the time by its script)
+std::string shown_signature(const std::vector<Probe::Shown>& v, const std::vector<bool>& blink = {}) {
     std::string s;
-    for (const auto& x : v) {
+    for (size_t i = 0; i < v.size(); ++i) {
+        const auto& x = v[i];
+        if (i < blink.size() && blink[i]) {
+            s += '-';
+            continue;
+        }
         s += x.on ? '1' : '0';
  if (x.frame >= 0 && x.on) s += "[" + std::to_string(x.frame) + "]";
         if (x.group && x.on) s += "(" + std::to_string(x.r.left) + "," + std::to_string(x.r.top) + "," + std::to_string(x.r.right) + "," + std::to_string(x.r.bottom) + ")";
@@ -2027,6 +2038,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             if (!o->is_visible() || o->ghost) return;
                             POINT pt{};
                             if (!click_point(*c->current, o, pt) || !pts.insert({pt.x, pt.y}).second) return;
+                            if (getenv("SKINTEST_PANEL_DEBUG")) fprintf(stderr, "cand %s %s at %ld,%ld\n", c->id.c_str(), o->id.c_str(), pt.x, pt.y);
                             // a button without an image: Winamp's mouse doesn't reach it (its region is the image's),
                             // so winamp_capture clicks it through gen_skintest ("leftclick": Button.leftClick), the
                             // others with the mouse (Official_Midnight_Club_2_skin's vistoggle)
@@ -2038,6 +2050,22 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                                 cand_ids.push_back(o->id + "-dbl");
                             }
                         });
+                    }
+                    // what changes on its own (blinking, swapped by a script): watched for 2 s without a click, left
+                    // out of the tests below (a click's state is read at another moment)
+                    std::map<std::string, std::vector<bool>> blink;
+                    for (int k = 0; k < 4; ++k) {
+                        run_for(*here.e, 0.5, true);
+                        for (const auto& [id, v] : here.shown()) {
+                            const auto b0 = before_shown.find(id);
+                            if (b0 == before_shown.end() || b0->second.size() != v.size()) continue;
+                            auto& m = blink[id];
+                            m.resize(v.size());
+                            for (size_t i = 0; i < v.size(); ++i) {
+                                const auto& x = b0->second[i];
+                                if (x.on != v[i].on || (x.on && x.frame != v[i].frame) || (x.group && x.on && !EqualRect(&x.r, &v[i].r))) m[i] = true;
+                            }
+                        }
                     }
                     for (size_t ci = 0; ci < cands.size(); ++ci) {
                         const PlanStep& st = cands[ci];
@@ -2064,8 +2092,12 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             if (lay.empty() || before.at(id) != lay || playlists.count(id) || untested.count(id)) continue;
                             const auto b = before_shown.find(id);
                             const auto l = later_shown.find(id);
-                            if (b == before_shown.end() || l == later_shown.end() || shown_signature(l->second) != shown_signature(v)) continue;
-                            if (!panel_change(b->second, v)) continue;
+                            if (b == before_shown.end() || l == later_shown.end() || shown_signature(l->second, blink[id]) != shown_signature(v, blink[id])) {
+                                if (getenv("SKINTEST_PANEL_DEBUG") && l != later_shown.end())
+                                    fprintf(stderr, "  %s: not steady\n    %s\n    %s\n", cand_ids[ci].c_str(), shown_signature(v, blink[id]).c_str(), shown_signature(l->second, blink[id]).c_str());
+                                continue;
+                            }
+                            if (!panel_change(b->second, v, blink[id])) continue;
                             // and it shows: the window looks different (not the same as before, nor as a state found)
                             if (before_looks.count(id) && after_looks.count(id) && before_looks.at(id) == after_looks.at(id)) continue;
                             const std::string key = id + ":" + lay + "@" + std::to_string(after_looks.count(id) ? after_looks.at(id) : 0);
