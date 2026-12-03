@@ -1544,9 +1544,12 @@ void Button::on_mouse_up(POINT p, MouseButton b) {
     invalidate();
     if (was && (action == "cb_prev" || action == "cb_next"))
         for (ComponentBucket* cb : ComponentBucket::targets(*this)) cb->scroll_hold(0);
-    GuiObject::on_mouse_up(p, b);
+    // Wasabi: GuiObjectWnd::onLeftButtonUp runs ClickWnd's first (onButtonUp: onLeftPush, the toggle, onToggle, the
+    // action), then the script's onLeftButtonUp (TMNT's eqbt sets itself activated there: after the toggle)
+    Ref<ScriptObject> keep(this);
     if (b == MouseButton::left && was && hit(p)) click();
     if (b == MouseButton::right && hit(p)) fire("onrightclick");
+    if (alive()) GuiObject::on_mouse_up(p, b);
 }
 
 void Button::on_mouse_enter() {

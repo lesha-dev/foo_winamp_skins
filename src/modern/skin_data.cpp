@@ -906,6 +906,10 @@ BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir
     }
     if (x < 0) x = 0;
     if (y < 0) y = 0;
+    // SkinBitmap: an offset past the image is its last column / row, the size then what's left (Vista's
+    // seeker.bg.vertical.right, y=37 h=3 in a 30 px image: its last row, 1 px high)
+    if (x > img->w) x = img->w - 1;
+    if (y > img->h) y = img->h - 1;
     if (w < 0) w = img->w - x;
     if (h < 0) h = img->h - y;
     ref.src = {x, y, std::min(x + w, img->w), std::min(y + h, img->h)};
