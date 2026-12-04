@@ -480,6 +480,10 @@ public:
     bool nstates_tag = false; // <NStatesButton> (NStatesTgButton): only it takes nstates, cfgvals, autoelements
     bool autotoggle = true; // ToggleButton's autotoggle=0: a click keeps the state (onToggle still fires)
     bool center_image = false; // center_image="1": the image at its own size, centred (ButtonWnd's center_bitmap)
+    // ButtonWnd's borders: the button paint set (BUTTONUP / BUTTONDOWN) under the image, the whole rectangle taking
+    // the mouse (setRectRgn). A skin Button has none unless borders="1" (Button's constructor: setBorders(FALSE));
+    // Wasabi:Button keeps ButtonWnd's default, on.
+    bool borders = false;
     int cfgval = 1;      // ToggleButton: the cfgattrib value when on
     // NStatesButton (nstates > 1): clicks cycle the states; state N shows <image>N, <downimage>N and
     // <hoverimage>N unless autoelements="0"; cfgvals="a;b;..." are the states' cfgattrib values (else N).
@@ -509,7 +513,7 @@ protected:
 // borders="1", clicked over its whole rect (wasabi.button.group): the button art, then the image, then the text.
 class WasabiButton : public Button {
 public:
-    WasabiButton(Engine* e, ClassId c, Group* parent) : Button(e, c, parent) { rectrgn = true; }
+    WasabiButton(Engine* e, ClassId c, Group* parent) : Button(e, c, parent) { rectrgn = borders = true; }
     int auto_width() const override { return GuiObject::auto_width(); }
     int auto_height() const override { return 16; }
     void paint(Surface& s, int alpha) override;

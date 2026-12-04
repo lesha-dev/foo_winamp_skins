@@ -1459,6 +1459,7 @@ bool Button::apply_param(const std::string& n, const std::string& v) {
     else if (n == "downimage") down = load_bmp(this, down_id = v);
     else if (n == "activeimage") active = load_bmp(this, v);
     else if (n == "center_image") center_image = parse_int(v) != 0; // WTOI
+    else if (n == "borders") rectrgn = borders = parse_int(v) != 0; // ButtonWnd::setBorders: setRectRgn(borders)
     else if (n == "autotoggle" && toggle) autotoggle = parse_int(v) != 0; // WTOI
     else if (n == "action") action = to_lower(v); // checked in on_init, once action_target is known
     else if (n == "param") param = v;
@@ -1478,6 +1479,13 @@ bool Button::apply_param(const std::string& n, const std::string& v) {
 }
 
 void Button::paint(Surface& s, int a) {
+    // ButtonWnd::onPaint with borders: the paint set first, its pushed art only while held (an activated toggle keeps
+    // the normal art)
+    if (borders && m_rect.right - m_rect.left >= 4 && m_rect.bottom - m_rect.top >= 4) {
+        const bool down_now = pressed && hovered;
+        if (m_engine) draw_button_art(m_engine->skin(), s, m_rect, down_now, a, m_engine->own_art_fill());
+        else default_button_art(nullptr, s, m_rect, down_now, a);
+    }
     const BitmapRef* b = &image;
     if (pressed && hovered && down) b = &down;
     else if (activated && active) b = &active;
@@ -1506,9 +1514,7 @@ void WasabiButton::paint(Surface& s, int a) {
     const RECT r = m_rect;
     if (r.right - r.left < 4 || r.bottom - r.top < 4) return;
     const bool down_now = pressed && hovered;
-    if (m_engine) draw_button_art(m_engine->skin(), s, r, down_now, a, m_engine->own_art_fill());
-    else default_button_art(nullptr, s, r, down_now, a);
-    Button::paint(s, a);
+    Button::paint(s, a); // the paint set (borders), then the image
     if (text.empty() || !m_engine) return;
     Text style(m_engine, cls::Text, nullptr);
     style.font = "Arial"; // ButtonWnd: FontInfo's default face, DEFAULT_BUTTON_TEXT_SIZE
