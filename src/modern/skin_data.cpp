@@ -607,6 +607,8 @@ void SkinData::read_elements(const XmlNode& elements) {
             d.spacing = c.get_int("spacing");
             d.cap = c.get_int("capheight");
             d.uppercase = c.get_int("uppercase") != 0;
+            if (c.has("glyphcolor")) d.glyph_color_set = parse_rgb(c.get("glyphcolor"), d.glyph_color);
+            d.glyph_gamma = c.get("glyphgamma");
             m_fonts[id] = std::move(d);
         } else if (c.tag == "color") {
             if (id.empty()) continue;
@@ -872,8 +874,21 @@ BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir
             // ours instead, the same size (a layout sized by its background comes out as in Winamp)
             const std::string key = to_lower(id_or_file);
             if (key == "component.basetexture") return bitmap("wasabi.frame.basetexture");
-            // else the system skin's (Winamp's own art: ours)
-            return m_system ? m_system->bitmap(id_or_file) : ref;
+            // else the system skin's (Winamp's own art: ours), through this skin's color theme by the gammagroup
+            // Winamp gives that element (its system-elements: wasabi.frame.* "Backgrounds"; Psonidelic_v2's gold)
+            if (!m_system) return ref;
+            BitmapRef s = m_system->bitmap(id_or_file);
+            const BitmapDef* sd = s ? m_system->bitmap_def(id_or_file) : nullptr;
+            if (!sd || sd->gammagroup.empty() || !s.img) return s;
+            const GammaGroup g = gamma_for(sd->gammagroup);
+            if (!g.r && !g.g && !g.b && !g.gray && !g.boost) return s;
+            auto& themed = m_images["$system#" + sd->file + "|" + to_lower(sd->gammagroup)];
+            if (!themed) {
+                themed = std::make_shared<Bitmap>(*s.img);
+                apply_gamma(*themed, g);
+            }
+            s.img = themed;
+            return s;
         }
     }
     const Bitmap* img = image(path, gamma);

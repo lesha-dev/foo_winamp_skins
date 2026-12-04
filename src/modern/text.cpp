@@ -797,6 +797,10 @@ void Text::paint_passes(Surface& s, int a) {
     if (!color_raw) color = themed(color_param, color, "Text");
     color_fetched = true;
     shadow_color = themed(shadow_color_param, shadow_color, "Text backgrounds");
+    if (const FontDef* fd = m_engine->skin().font(font); fd && fd->system && fd->glyph_color_set) {
+        // our stand-in for a Winamp bitmap font: the glyphs' own color, the shadow pass drawing them again
+        color = shadow_color = m_engine->skin().filter_color(fd->glyph_color, fd->glyph_gamma);
+    }
     std::wstring t = drawn_text();
     const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
     if (const size_t colon = t.find(L':'); time && colon != std::wstring::npos) {

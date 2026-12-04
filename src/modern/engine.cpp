@@ -1579,8 +1579,11 @@ std::vector<RECT> Engine::fallback_texture_area(Layout& l, const std::function<v
             Surface warm; // loads what the layout draws of ours
             render(l, warm);
             for (Bitmap* b : sys->loaded_images()) imgs.push_back(&b->px);
+            for (Bitmap* b : m_skin->themed_system_images()) imgs.push_back(&b->px); // ours through the skin's theme
         } else if (const BitmapRef fb = sys->bitmap("wasabi.frame.basetexture"); fb.img) {
             imgs.push_back(&const_cast<Bitmap&>(*fb.img).px);
+            if (const BitmapDef* d = sys->bitmap_def("wasabi.frame.basetexture"))
+                for (Bitmap* b : m_skin->themed_system_images(d->file)) imgs.push_back(&b->px);
         }
     }
     // the stand-ins for Winamp's own groups, whole (their art isn't drawn at all)

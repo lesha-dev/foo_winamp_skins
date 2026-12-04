@@ -36,6 +36,11 @@ struct FontDef {
     int spacing = 0;      // spacing=: extra pixels between characters
     int cap = 0;          // capheight=: its capitals' height: placed as a bitmap font's cell of cap + 1 rows
     bool uppercase = false; // uppercase=1: lowercase drawn as capitals (as Winamp's capitals-only bitmap fonts)
+    // glyphcolor= / glyphgamma=: a stand-in for one of Winamp's bitmap fonts, whose glyphs keep their own color
+    // (BitmapFont ignores the Text's color) through the bitmapfont's gammagroup only
+    bool glyph_color_set = false;
+    COLORREF glyph_color = RGB(255, 255, 255);
+    std::string glyph_gamma;
 };
 
 struct CursorDef {
@@ -96,6 +101,15 @@ public:
         std::vector<Bitmap*> v;
         for (const auto& [k, img] : m_images)
             if (img) v.push_back(img.get());
+        return v;
+    }
+    // This skin's themed copies of the system skin's bitmaps (bitmap(): our art through the skin's color theme);
+    // file: only those of that system file
+    std::vector<Bitmap*> themed_system_images(const std::string& file = {}) const {
+        std::vector<Bitmap*> v;
+        const std::string pre = "$system#" + file;
+        for (const auto& [k, img] : m_images)
+            if (img && k.rfind(pre, 0) == 0 && (!file.empty() ? k.compare(pre.size(), 1, "|") == 0 : true)) v.push_back(img.get());
         return v;
     }
     const FontDef* font(const std::string& id) const;
