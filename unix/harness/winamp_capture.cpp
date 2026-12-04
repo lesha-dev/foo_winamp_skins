@@ -905,6 +905,10 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     if (HWND pe = reinterpret_cast<HWND>(SendMessageW(main, WM_USER, 1, 260)); pe && IsWindow(pe)) pes.push_back({pe});
     else fwprintf(stderr, L"  tracks: no playlist editor window\n");
     for (const auto& f : pes) {
+        // scrolled to the top first: playing the third track scrolls a list too short for it (TAL_96's two rows),
+        // and the clicks and the row height go by position (Pledit.cpp WM_MOUSEWHEEL: up a line per WHEEL_DELTA)
+        SendMessageW(f.hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA * 20), 0);
+        Sleep(20);
         const int h = pe_row_height(f.hwnd, pi.dwProcessId);
         if (h <= 0) { fwprintf(stderr, L"  tracks: no playlist row height\n"); break; }
         auto click = [&](int row, WPARAM keys) {
