@@ -123,7 +123,7 @@ A Winamp general-purpose plug-in for changing Winamp's state from inside its pro
 
 What it can't see (clicking, playback, docking) is still checked by the user:
 
-- The user builds in VS 2026 and runs `scripts\redeploy.bat [x64|x86]` (closes the portable foobar2000, copies the newest DLL - VS or WSL build - and restarts it). The WSL DLL builds are compile checks; tell the user when a rebuild + redeploy is needed.
+- The user builds in VS 2026 and runs `redeploy.bat [x64|x86]` in the workspace root (closes the portable foobar2000, copies the newest DLL - VS or WSL build - and restarts it). The WSL DLL builds are compile checks; tell the user when a rebuild + redeploy is needed.
 - Bugs come back as screenshot pairs in the workspace root (`2026-11-18_22-07-43.png` Winamp, `..._22-07-47.png` foobar). Compare pixels with `tools/pngread.py`, reproduce in the harness where possible (`SHOW=`, `IDLE=1`, `DUMP=`).
 
 ### Command line

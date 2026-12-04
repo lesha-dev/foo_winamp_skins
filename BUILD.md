@@ -163,7 +163,7 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
 VS 2026, workload *Desktop development with C++* + *C++ ATL for v145*.
 Open `foo_winamp_skins.sln`, or run `scripts\release.bat` to rebuild Release x86 + x64 and pack `out\foo_winamp_skins-<ver>.fb2k-component`.
 
-`scripts\redeploy.bat [x64|x86]` closes the portable foobar2000, copies the newest build (WSL or VS) into it and restarts it.
+`redeploy.bat [x64|x86]` in the workspace root (outside the repo) closes the portable foobar2000, copies the newest builds (WSL or VS) of this component and foo_winamp_visualizations into it and restarts it.
 Post-build zips `parts/` next to the DLL and copies both into `..\foobar2000_x64` / `..\foobar2000_x32` portable installs if present;
 F5 launches that foobar2000.
 
