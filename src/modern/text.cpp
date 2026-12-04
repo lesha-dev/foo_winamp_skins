@@ -310,6 +310,10 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         // BitmapFont::do_textOut: each line starts hspacing / 2 in; right-aligned it ends there past the box
         // (x2 - n * adv + hs / 2), centred it's halfway to that (x + (hs / 2 + w - n * adv) / 2)
         const int pad = def->hspacing / 2;
+        // Wasabi's shadow pass (see finish below) with a bitmap font: the glyphs once more, at the shadow offset (a
+        // bitmap font has no colour), before the text; left-aligned times always have it (Noinc's numfont: its
+        // translucent outline blended twice)
+        const bool shadow_pass = st.shadow || st.shadow_x || st.shadow_y;
         if (centred) x = r.left + (pad + rw - tw) / 2 + st.offset_x;
         // centred and wider than the box: in its buffer, the text's width + 2 (over_pen 1), the half spacing is
         // halved with the rest: x + (hs / 2 + 2) / 2 (Echerry's hspacing -5: +0, not 1 - 2)
@@ -320,8 +324,11 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
             // bitmap font's charheight, one line whatever their number (Nintendo's frame title: y=-4 h=18 in its
             // 11 px titlebar). Whole words per line, a word longer than a line is cut.
             const size_t per_line = size_t(std::max(1, rw / adv));
-            int y = r.top + st.offset_y;
-            if (st.valign != "top" && st.valign != "bottom") y += (rh - ch) / 2;
+            int y0 = r.top + st.offset_y;
+            if (st.valign != "top" && st.valign != "bottom") y0 += (rh - ch) / 2;
+            for (int pass = shadow_pass ? 0 : 1; pass < 2; ++pass) {
+            const int dx = pass ? 0 : st.shadow_x;
+            int y = y0 + (pass ? 0 : st.shadow_y);
             size_t i = 0;
             while (i < text.size() && y < r.bottom) {
                 while (i < text.size() && text[i] == L' ') ++i;
@@ -333,9 +340,9 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
                 std::wstring line = text.substr(i, end - i);
                 while (!line.empty() && line.back() == L' ') line.pop_back();
                 const int lw = int(line.size()) * adv;
-                int lx = r.left + st.offset_x + pad;
-                if (st.align == "center") lx = r.left + st.offset_x + (pad + rw - lw) / 2;
-                else if (st.align == "right") lx = r.right - lw + st.offset_x + pad;
+                int lx = r.left + st.offset_x + pad + dx;
+                if (st.align == "center") lx = r.left + st.offset_x + (pad + rw - lw) / 2 + dx;
+                else if (st.align == "right") lx = r.right - lw + st.offset_x + pad + dx;
                 for (wchar_t c : line) {
                     int col, row;
                     bitmap_glyph(c, col, row);
@@ -345,12 +352,13 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
                 y += ch + def->vspacing;
                 i = end;
             }
+            }
             return;
         }
         int y = r.top + st.offset_y;
         if (st.valign == "center") y += (rh - ch) / 2;
         else if (st.valign == "bottom") y = r.bottom - ch;
-        auto draw_run = [&](int x0) {
+        auto draw_run = [&](int x0, int y) {
             int cx = x0;
             for (wchar_t c : text) {
                 int col, row;
@@ -360,7 +368,8 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
                 cx += cw + def->hspacing;
             }
         };
-        draw_run(x);
+        if (shadow_pass) draw_run(x + st.shadow_x, y + st.shadow_y);
+        draw_run(x, y);
         return;
     }
 
