@@ -207,7 +207,7 @@
   <!-- Winamp's built-in Wasabi:TitleBar, for skins that use it without defining it: the window's name in the title
        font between two streaks, active and inactive. The engine places them (TitleBar in src/modern/gui.h): the title
        centred on the window, the streaks up to it and on from it. Object ids as Winamp's, which skin scripts look up. -->
-  <groupdef id="wasabi.titlebar" xuitag="Wasabi:TitleBar" h="11">
+  <groupdef id="wasabi.titlebar" xuitag="Wasabi:TitleBar" embed_xui="window.titlebar.title" h="11">
     <group id="wasabi.titlebar.streak.left" x="0" y="0" w="95" h="11"/>
     <text id="window.titlebar.title" x="100" y="0" w="50" h="11" default=":componentname" font="studio.component.title" inactiveAlpha="128"/>
     <group id="wasabi.titlebar.streak.right" x="155" y="0" w="-155" relatw="1" h="11"/>

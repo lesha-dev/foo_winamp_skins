@@ -1574,6 +1574,9 @@ void Button::on_mouse_leave() {
 
 void Button::on_init() {
     if (nstates > 1) set_state(0);
+    // A cfgattrib= toggle reads its config item when made (Wasabi's onReloadConfig at init): Bio-Nid's "Enable
+    // desktop alpha" button, in a frame content built after the start, is on from the start
+    if (int v = 0; toggle && !cfgattrib.empty() && m_engine && m_engine->cfg_get(cfgattrib, v)) set_cfg_value(v);
     // With an action_target, Wasabi's Button sends any action to that object (its script's onAction), as ours.
     if (!action.empty() && !is_supported_button_action(action) && get_param("action_target").empty() && !declined_action(action))
         unsupported_value("action", action);

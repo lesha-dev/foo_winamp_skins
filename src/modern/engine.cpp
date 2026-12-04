@@ -1306,12 +1306,13 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     for (const auto& [k, v] : n.attrs) o->set_param(k, v);
     if (auto* g = dynamic_cast<Group*>(o.get())) {
         if (content) fill_group(*g, *content);
-        // embed_xui="<id>": the object's other parameters go to that inner object, as in Winamp.
+        // embed_xui="<id>": the object's other parameters go to that inner object, as in Winamp (also for a <group>
+        // instance: Simplistic_Vision_2's wasabi.titlebar font= and color=).
         if (const std::string embed = content ? content->get("embed_xui") : std::string(); !embed.empty())
             if (GuiObject* inner = g->find_object(embed)) {
                 static const char* const own[] = {"id", "x", "y", "w", "h", "relatx", "relaty", "relatw", "relath",
                                                   "visible", "alpha", "ghost", "move", "sysregion", "xuitag"};
-                for (const auto& [k, v] : g->xui_params)
+                for (const auto& [k, v] : n.attrs)
                     if (std::none_of(std::begin(own), std::end(own), [&](const char* n) { return iequals(k, n); }))
                         inner->set_param(k, v);
             }
