@@ -351,6 +351,22 @@ std::vector<Found> windows_of(DWORD pid) {
     return wins;
 }
 
+// foobar2000's "Processing Files" progress (System.playFile of a URL, read before it's added: The Official Ford
+// Sync's promo video, on a host long gone): cancelled, so the URL isn't added later in the run. Winamp adds the
+// URL at once instead ("[Locating]"); the skin masks that.
+void cancel_progress(DWORD pid) {
+    for (int i = 0; i < 50; ++i) {
+        bool any = false;
+        for (const auto& f : windows_of(pid))
+            if (class_of(f.hwnd) == L"#32770" && IsWindowVisible(f.hwnd) && window_text(f.hwnd) == L"Processing Files") {
+                PostMessageW(f.hwnd, WM_COMMAND, IDCANCEL, 0);
+                any = true;
+            }
+        if (!any) return;
+        Sleep(100);
+    }
+}
+
 bool is_main(HWND h) {
     const std::wstring cls = class_of(h);
     return cls == L"foo_winamp_skins_main" || (cls == L"foo_winamp_skins_modern_layout" && (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_APPWINDOW));
@@ -441,6 +457,7 @@ void capture_windows(PROCESS_INFORMATION& pi, const fs::path& out, const std::ws
     char wa_line[96];
     snprintf(wa_line, sizeof wa_line, "#workarea\t%ld,%ld,%ld,%ld\r\n", wa.left, wa.top, wa.right, wa.bottom);
     log << wa_line;
+    cancel_progress(pi.dwProcessId);
     front(pi.dwProcessId, log, pi);
     std::vector<Found> wins = windows_of(pi.dwProcessId);
     if (first) std::stable_partition(wins.begin(), wins.end(), [first](const Found& f) { return f.hwnd == first; });
@@ -576,6 +593,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                 if (ok) fprintf(stderr, "%s: %s didn't open\n", utf8(skin.filename().wstring()).c_str(), utf8(m.name).c_str());
                 continue;
             }
+            cancel_progress(pid);
             HWND dialog = nullptr;
             for (const auto& f : windows_of(pid))
                 if (class_of(f.hwnd) == L"#32770" && IsWindowVisible(f.hwnd)) dialog = f.hwnd;
