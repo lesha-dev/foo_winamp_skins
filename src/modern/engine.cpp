@@ -1738,8 +1738,10 @@ void Engine::render(Layout& l, Surface& s, int max_w, int max_h) {
     };
     // Without desktop alpha Wasabi gives the window the region of the base texture's fully opaque pixels
     // (Layout::setBaseTexture: RegionI(..., minalpha 255)) and draws it without per-pixel alpha.
-    // Children with a region op (sysregion) add their shapes (BaseWnd::computeComposedRegion).
-    if (!l.desktop_alpha_on()) {
+    // Children with a region op (sysregion) add their shapes (BaseWnd::computeComposedRegion). A detached group
+    // (skin.about.group in Preferences: no container) is a Group, not a Layout: its region is its whole rect
+    // (BaseWnd's rectrgn, on by default) plus its children's, so nothing is cut (Media_Whore's about page).
+    if (!l.desktop_alpha_on() && l.container) {
         const RECT area{0, 0, s.width(), s.height()};
         std::vector<uint8_t> mask(size_t(s.width()) * s.height(), 0);
         l.add_shape(mask, area, 255);
