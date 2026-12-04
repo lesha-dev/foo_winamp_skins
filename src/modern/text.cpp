@@ -534,7 +534,12 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
 
 bool Text::apply_param(const std::string& n, const std::string& v) {
     if (alt_on) swap_alt_font(); // the fields hold the font again; choose_font picks the alternate one later
-    if (n == "text" || n == "default") text = widen(v); // one value in Wasabi (deftext), as setText()
+    if (n == "text" || n == "default") { // one value in Wasabi (deftext), as setText()
+        std::wstring t = widen(v);
+        // Text::onTextChanged: a new text's width (getTextWidth -> GetFontInfo) fetches the color
+        if (t != text && !t.empty()) color_fetched = true;
+        text = std::move(t);
+    }
     else if (n == "display") {
         display = to_lower(v);
         if (display == "timeremaining") time_remaining = true;
@@ -552,6 +557,8 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
     else if (n == "color") {
         m_engine->skin().color(v, color);
         color_param = v;
+        COLORREF skin_color;
+        color_raw = color_fetched && !m_engine->skin().themed_color(v, skin_color, ""); // a skin color: its own filtering
         alt_set.color = color;
         alt_set.color_param = v;
     } else if (n == "altfont") alt_set.font = v;
@@ -787,7 +794,8 @@ void Text::paint_passes(Surface& s, int a) {
         return t;
     };
     const Themed keep_color{color, color}, keep_shadow{shadow_color, shadow_color};
-    color = themed(color_param, color, "Text");
+    if (!color_raw) color = themed(color_param, color, "Text");
+    color_fetched = true;
     shadow_color = themed(shadow_color_param, shadow_color, "Text backgrounds");
     std::wstring t = drawn_text();
     const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";

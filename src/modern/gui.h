@@ -578,6 +578,12 @@ public:
     COLORREF color = RGB(255, 255, 255);
     COLORREF shadow_color = 0;
     std::string color_param, shadow_color_param; // as given (an RGB value or a skin color's id): Text::paint themes them
+    // TextBase's color is a FilteredColor: filtered (the theme's "Text" group) when first fetched (GetFontInfo: a paint,
+    // or getTextWidth when the text changes), kept until the skin part iterator moves; an RGB color set after that
+    // (setColor) stays as given. The skin's load moves it once its windows are built (Engine::start), so this
+    // shows in what's made or changed later: Psonidelic_v2's playlist frame (a dynamic container, its text before
+    // its color) keeps #ffffff white.
+    bool color_fetched = false, color_raw = false;
     int shadow_x = 0, shadow_y = 0;
     bool shadow = false;
     std::string align = "left", valign = "center";

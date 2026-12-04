@@ -388,6 +388,16 @@ void Engine::start() {
     }
     for (const auto& c : initial)
         if (!c->visible && m_host.initial_visible(c->id, c->default_visible)) c->show();
+    // The skin part iterator moves once the skin's windows are built: every text color then filtered again (an RGB
+    // one set after a fetch included); what's made or set later keeps the Text::color_raw rule
+    std::function<void(Group&)> refilter = [&](Group& g) {
+        for (const auto& o : g.children) {
+            if (auto* t = dynamic_cast<Text*>(o.get())) t->color_raw = false;
+            if (auto* sub = dynamic_cast<Group*>(o.get())) refilter(*sub);
+        }
+    };
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts) refilter(*l);
 }
 
 void Engine::stop() {
