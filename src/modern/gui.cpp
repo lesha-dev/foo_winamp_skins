@@ -57,6 +57,7 @@ const char* GuiObject::winamp_ignores(const std::string& tag, const std::string&
     if (tag == "animatedlayer" && n == "gammagroup") return "not an AnimatedLayer parameter in Winamp";
     if (tag == "grid" && n == "gammagroup") return "not a Grid parameter in Winamp";
     if (tag == "layer" && n == "alphabackground") return "a Layout parameter in Winamp";
+    if ((tag == "layer" || tag == "button") && n == "desktopalpha") return "a Layout parameter in Winamp";
     if (tag == "layer" && n == "gammagroup") return "not a Layer parameter in Winamp";
     if (tag == "layer" && n == "action") return "not a Layer parameter in Winamp (only dblclickaction)";
     if (tag == "group" && (n == "desktopalpha" || n == "alphabackground"))
