@@ -329,6 +329,25 @@ Value Script::fire(ScriptObject* obj, std::string_view lname, const Value* args,
     return ret;
 }
 
+bool Script::handles(ScriptObject* obj, std::string_view lname) const {
+    if (disabled || !obj) return false;
+    for (const auto& ev : m_events) {
+        if (m_dlfs[ev.dlf].name != lname) continue;
+        const Var& target = m_vars[ev.var];
+        if (!target.is_class) {
+            if (holds(target, obj)) return true;
+            continue;
+        }
+        for (size_t i = 0; i < m_vars.size(); ++i) { // as fire: a variable of the script-defined class (or one derived)
+            const Var& v = m_vars[i];
+            if (v.is_class || v.v.o.get() != obj) continue;
+            for (int cv = v.class_var, guard = 0; cv >= 0 && guard < 32; cv = m_vars[cv].class_var, ++guard)
+                if (cv == ev.var) return true;
+        }
+    }
+    return false;
+}
+
 void Script::assign(int var, const Value& v) {
     if (var < 0 || var >= (int)m_vars.size()) return;
     Var& t = m_vars[var];

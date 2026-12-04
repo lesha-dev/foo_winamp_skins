@@ -514,6 +514,12 @@ void Engine::stop_scripts(Group& g) {
     }
 }
 
+bool Engine::handles(ScriptObject* obj, std::string_view lname) const {
+    for (Script* s : m_live_scripts)
+        if (s->handles(obj, lname)) return true;
+    return false;
+}
+
 Value Engine::fire(ScriptObject* obj, std::string_view lname, const Value* args, int nargs) {
     Value ret = Value::of_int(0);
     last_fire_handled = false;

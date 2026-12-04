@@ -779,6 +779,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
             if (capture_transparent(now, r, (out / name).wstring(), opaque))
                 log << utf8(m.id) << '\t' << utf8(m.layout) << '\t' << utf8(name) << "\tt=" << at << "\r\n";
             ++n;
+            park_cursor(); // after a "hover" step's
         } else if (ok) {
             fwprintf(stderr, L"%ls: %ls didn't open\n", skin_src.filename().c_str(), m.name.c_str());
         }

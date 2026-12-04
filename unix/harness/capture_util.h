@@ -430,8 +430,18 @@ inline std::map<std::wstring, std::vector<PlanEntry>> read_plan(const std::wstri
 // A click (or double-click) posted to a window at window coordinates. The second press of a double-click is
 // what Windows makes of it: WM_LBUTTONDBLCLK for a class with CS_DBLCLKS, else another WM_LBUTTONDOWN (Wasabi's
 // windows have none and tell double-clicks from two presses themselves: BaseWnd::checkDoubleClick).
+// "hover" (modern_harness --modes: an object whose script acts on the mouse entering it): the real mouse put there
+// and left for the capture (a script may read where it is: Hellemium's drawer closes once it's away); the capture
+// tools park it again after each mode.
 inline void post_click(HWND w, const PlanStep& s) {
     const LPARAM at = MAKELPARAM(s.x, s.y);
+    if (s.kind == L"hover") {
+        RECT r{};
+        GetWindowRect(w, &r);
+        SetCursorPos(r.left + s.x, r.top + s.y);
+        PostMessageW(w, WM_MOUSEMOVE, 0, at);
+        return;
+    }
     PostMessageW(w, WM_MOUSEMOVE, 0, at);
     PostMessageW(w, WM_LBUTTONDOWN, MK_LBUTTON, at);
     PostMessageW(w, WM_LBUTTONUP, 0, at);

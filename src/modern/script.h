@@ -31,6 +31,8 @@ public:
     // Fires a named event (lowercase) at an object: runs every handler bound to a variable that holds it.
     // `handled` is set when at least one handler ran. Returns the last handler's return value.
     Value fire(ScriptObject* obj, std::string_view lname, const Value* args, int nargs, bool* handled = nullptr);
+    // Whether fire() would run a handler for the event at the object (nothing run).
+    bool handles(ScriptObject* obj, std::string_view lname) const;
 
     // Whether any handler for the event exists at all (cheap check before building arguments).
     bool listens(std::string_view lname) const;

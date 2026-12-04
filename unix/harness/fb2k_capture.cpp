@@ -616,6 +616,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             if (capture_with_hosts(now, r, windows_of(pid), (out / name).wstring(), opaque))
                 mlog << utf8(m.id) << '\t' << utf8(m.layout) << '\t' << utf8(name) << "\r\n";
             ++modes;
+            park_cursor(); // after a "hover" step's
         }
     }
     // With tracks (--tracks): foo_skintest's state, every window again as T<NN>_*.png and tracks.txt.

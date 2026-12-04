@@ -139,6 +139,8 @@ public:
     void destroy_instance(ScriptObject* o);
     // Fires an event at an object in every script; returns the last handler result.
     Value fire(ScriptObject* obj, std::string_view lname, const Value* args, int nargs);
+    // Whether a live script handles the event at the object (nothing run).
+    bool handles(ScriptObject* obj, std::string_view lname) const;
     // Whether the last fire() ran at least one handler.
     bool last_fire_handled = false;
     bool fx_inited = false; // Layer::fx_setEnabled's static: fx_onInit fired once

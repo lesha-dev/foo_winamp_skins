@@ -55,6 +55,9 @@ public:
     RECT viewport() override { return work_area; }
     int play_status() override { return idle ? 0 : status; }
     bool quiet = false; // probes for the click plan: no prints
+    // System.getMousePosX/Y: the screen point a "hover" plan step put the mouse on (else 0,0, as before)
+    POINT cursor{0, 0};
+    POINT cursor_pos() override { return cursor; }
     // layout_hash's cache: each shown layout's pixel hash, until the engine invalidates it (a skin's 4000x3000
     // window, Scattershot's button canvas, rendered 100 times per settle_wait made its plan take hours)
     struct LayoutHash {
@@ -912,7 +915,13 @@ bool click_step(Engine& e, const PlanStep& st, bool miss_ok = false) {
     Layout* l = c->current;
     GuiObject* o = l->hit_child(st.p);
     if (!o) return miss_ok;
-    if (st.kind == "dblclick") {
+    if (st.kind == "hover") {
+        // the mouse put on the object and left there (the capture tools' SetCursorPos): it enters it, and a
+        // script reading the mouse's position finds it there (Hellemium's drawer, closed once it's away)
+        if (auto* h = dynamic_cast<FakeHost*>(&e.host())) h->cursor = POINT{l->screen_x + st.p.x, l->screen_y + st.p.y};
+        o->on_mouse_enter();
+        if (o->alive()) o->on_mouse_move(st.p);
+    } else if (st.kind == "dblclick") {
         o->on_dblclick(st.p);
     } else {
         o->on_mouse_down(st.p, MouseButton::left);
@@ -2087,6 +2096,12 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             if (!o->dblclick_action.empty()) {
                                 cands.push_back({c->id, narrow(c->name), "dblclick", "", "", pt});
                                 cand_ids.push_back(o->id + "-dbl");
+                            }
+                            // the mouse resting on an object whose script acts on it entering (Hellemium's drawer
+                            // handle): a "hover" step, the mouse left there for the capture
+                            if (here.e->handles(o, "onenterarea")) {
+                                cands.push_back({c->id, narrow(c->name), "hover", "", "", pt});
+                                cand_ids.push_back(o->id + "-hover");
                             }
                         });
                     }
