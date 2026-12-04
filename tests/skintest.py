@@ -1558,16 +1558,21 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
     return broken
 
 
+def unfinished_add(m, skin):
+    """A skins.txt section an interrupted add left: only file and status, and no Winamp capture."""
+    return set(m.skins[skin]['values']) <= {'file', 'status'} and not any((CAPTURES / Path(m.get(skin, 'file', skin)).stem).glob('*.png'))
+
+
 def cmd_add(args):
     m = Manifest()
     names, new = [], set()
     for n in args.skins:
         stem, file = find_skin_file(n)
-        if stem in m.skins or stem + '_patched' in m.skins:
-            have = stem if stem in m.skins else stem + '_patched'
+        have = next((h for h in (stem, stem + '_patched') if h in m.skins and not unfinished_add(m, h)), None)
+        if have:
             print(f'{stem}: already tested as {have} (skintest recapture {have} to capture it again)', file=sys.stderr)
             continue
-        if stem not in m.skins:
+        if stem not in m.skins or unfinished_add(m, stem):
             new.add(stem)
             m.set(stem, 'file', file)
             m.set(stem, 'status', 'pending')
@@ -1576,7 +1581,13 @@ def cmd_add(args):
         return 1
     m.save()
     if not args.no_capture:
-        broken = winamp_capture(m, names, args.wait)
+        try:
+            broken = winamp_capture(m, names, args.wait)
+        except BaseException:  # interrupted or a setup error: the new skins aren't added
+            for s in new:
+                m.skins.pop(s, None)
+            m.save()
+            raise
         if broken:  # nothing to compare with: not added
             for s in broken:
                 if s in new:
@@ -1812,7 +1823,7 @@ SKINS_REPORT = WS / 'SKINS.txt'  # skins_report.py: per modern skin, the API it 
 
 
 def skin_gaps():
-    """SKINS.txt's rows: skin -> its API gaps (empty: "ok")."""
+    """SKINS.txt's rows: skin -> its API gaps (empty: "ok"), for the skins still in skins_modern/."""
     if not SKINS_REPORT.exists():
         raise SetupError(f'no {SKINS_REPORT} (foo_winamp_skins/unix/harness/skins_report.py writes it)')
     rows, body = {}, False
@@ -1822,7 +1833,9 @@ def skin_gaps():
         elif body and line.strip():
             api = line[54:].strip()
             rows[line[:38].rstrip()] = [] if api == 'ok' else [g for g in api.split(', ') if g]
-    return rows
+    # skins taken out of skins_modern/ (e.g. moved to skins_excluded/) are gone until SKINS.txt is made again
+    have = {f.stem for f in SKIN_DIRS['modern'].iterdir()}
+    return {s: g for s, g in rows.items() if s in have}
 
 
 def cmd_gaps(args):
