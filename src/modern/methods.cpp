@@ -390,6 +390,11 @@ void register_object() {
             l.screen_y = e.from_script(A(1).to_int());
             l.set_size(A(2).to_int(), A(3).to_int());
             e.layout_changed(&l);
+        } else if (e.unplaced(g)) {
+            // not inited yet (its group's scripts starting): Wasabi's resize moves only the window
+            // (GuiObject_ScriptMethods::resize keeps gui_x/y/w/h), and the placement after init goes by the XML
+            // geometry (X-Slant's artifact-center.maki: the frame resized to its own 0x0 size there)
+            g.fire("onresize", {A(0), A(1), A(2), A(3)});
         } else {
             g.resize(A(0).to_int(), A(1).to_int(), A(2).to_int(), A(3).to_int());
         }
