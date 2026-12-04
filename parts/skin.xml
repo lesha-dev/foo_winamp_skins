@@ -196,6 +196,12 @@
     <bitmap id="wasabi.button.winshade.pressed" file="buttons/winshade.pressed.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.minimize" file="buttons/minimize.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.minimize.pressed" file="buttons/minimize.pressed.png" gammagroup="Buttons"/>
+    <!-- Winamp's button arrows (wasabi.button.label.arrow.*: Thinger scroll buttons, dropdowns), ours at its sizes: solid
+         triangles in the close glyph's color -->
+    <bitmap id="wasabi.button.label.arrow.left" file="buttons/arrow.left.png" gammagroup="Button Fonts"/>
+    <bitmap id="wasabi.button.label.arrow.right" file="buttons/arrow.right.png" gammagroup="Button Fonts"/>
+    <bitmap id="wasabi.button.label.arrow.up" file="buttons/arrow.up.png" gammagroup="Button Fonts"/>
+    <bitmap id="wasabi.button.label.arrow.down" file="buttons/arrow.down.png" gammagroup="Button Fonts"/>
   </elements>
 
   <!-- Winamp's built-in Wasabi:TitleBar, for skins that use it without defining it: the window's name in the title
