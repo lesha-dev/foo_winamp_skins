@@ -588,7 +588,10 @@ Value Script::run(int offset, const Value* args, int nargs) {
             case op_jnz: {
                 const int shift = rd32();
                 Slot v = pop();
-                const bool zero = !v.v.to_bool();
+                // VCPU's OPCODE_JIZ/JNZ test the value's data word: a string's is its pointer, set whatever the text
+                // (Prakrit's glowbutton.maki: `if (name = "param")`, an assignment, passes on every attribute's value as
+                // the button's param, the last its own "presets"); empty taken as null, as by op_not
+                const bool zero = v.v.type == VType::String ? v.v.s.empty() : !v.v.to_bool();
                 if ((op == op_jiz) == zero) ip += shift;
                 break;
             }
