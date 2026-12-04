@@ -1465,9 +1465,9 @@ bool Button::apply_param(const std::string& n, const std::string& v) {
     else if (n == "action_target" || n == "cbtarget") return true; // read when clicked
     else if (n == "text") text = widen(v);
     else if (n == "cfgval") cfgval = parse_int(v, 1);
-    else if (toggle && n == "nstates") nstates = parse_int(v);
-    else if (toggle && n == "cfgvals") cfgvals = v;
-    else if (toggle && n == "autoelements") one_visual_state = !parse_bool(v, true);
+    else if (nstates_tag && n == "nstates") nstates = parse_int(v);
+    else if (nstates_tag && n == "cfgvals") cfgvals = v;
+    else if (nstates_tag && n == "autoelements") one_visual_state = !parse_bool(v, true);
     else if (n == "activated") activated = parse_bool(v);
     else return GuiObject::apply_param(n, v);
     if (n != "action" && n != "param") {
@@ -3009,9 +3009,11 @@ void ListWnd::paint_base_texture(Surface& s, const RECT& r, int a) const {
         if (shape) break;
     }
     if (!base) return;
+    // over black: a real window's buffer starts black (BaseWnd::prepareFrameBuffer), so where the texture is clear
+    // it stays black, not what the layout has under the list (NewAmp's drawer art beneath its track)
     s.push_clip(r);
+    s.fill(r, premul(uint8_t(a), 0, 0, 0));
     if (const BitmapRef& bg = base->base_texture()) s.draw(bg, base->rect(), a);
-    else s.fill(r, premul(uint8_t(a), 0, 0, 0));
     s.pop_clip();
 }
 

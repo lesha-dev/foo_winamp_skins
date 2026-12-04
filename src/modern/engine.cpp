@@ -1192,6 +1192,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     } else if (tag == "togglebutton" || tag == "nstatesbutton") {
         auto* b = new Button(this, cls::ToggleButton, parent);
         b->toggle = true;
+        b->nstates_tag = tag == "nstatesbutton";
         o = b;
     } else if (tag == "slider") {
         o = new Slider(this, cls::Slider, parent);

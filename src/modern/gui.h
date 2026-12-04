@@ -90,7 +90,9 @@ public:
     int regionop = 0; // sysregion value as given (Wasabi's region op); 1: its shape adds to its parent group's
     bool regionop_given = false; // sysregion / regionop set in the XML
     // The region op Wasabi uses: the given one; a Group without one takes OR from its children (region_op below).
-    virtual int region_op() const { return regionop; }
+    // A real child window has none: BaseWnd::computeComposedRegion only takes virtual children's (NewAmp's
+    // ColorThemes:List, sysregion="1" past the base texture: shown only where its drawer's region is).
+    virtual int region_op() const { return breaks_desktop_alpha() ? 0 : regionop; }
     std::string dblclick_action, dblclick_param;
     std::vector<uint8_t> region_mask; // per-pixel drawing clip (setRegion / setRegionFromMap), empty = none
 
@@ -475,6 +477,7 @@ public:
     std::wstring text;
     bool activated = false;
     bool toggle = false; // ToggleButton
+    bool nstates_tag = false; // <NStatesButton> (NStatesTgButton): only it takes nstates, cfgvals, autoelements
     bool autotoggle = true; // ToggleButton's autotoggle=0: a click keeps the state (onToggle still fires)
     bool center_image = false; // center_image="1": the image at its own size, centred (ButtonWnd's center_bitmap)
     int cfgval = 1;      // ToggleButton: the cfgattrib value when on
