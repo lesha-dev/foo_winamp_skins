@@ -246,6 +246,21 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
         if (l->max_h > 0 && l->h > l->max_h) l->h = l->max_h;
         l->w_set = l->w > 0;
         l->h_set = l->h > 0;
+        // Wasabi inits the layouts in order, each one's onResize resizing the layout its linkwidth/linkheight names when
+        // that one exists already (Xbox_Amp's playlist: normal, 320 wide by default, takes its later shade's 275); not
+        // in a dynamic container, made when opened (Bach's playlist keeps its normal's 275, its shade's 320 aside)
+        auto link = [&](const std::string& id, bool width) {
+            if (id.empty() || l->unlinked || c->dynamic) return;
+            for (const auto& o : c->layouts)
+                if (iequals(o->id, id) && !o->unlinked) {
+                    int nw = width ? l->w : o->w, nh = width ? o->h : l->h;
+                    o->clamp_size(nw, nh);
+                    o->w = nw;
+                    o->h = nh;
+                }
+        };
+        link(l->link_width, true);
+        link(l->link_height, false);
         c->layouts.push_back(l);
     }
     if (!c->layouts.empty()) c->current = c->layouts.front().get();
