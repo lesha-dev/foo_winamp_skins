@@ -1273,7 +1273,9 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 th.title_text = L"Visualizer test - Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";
                 th.tag_artist = th.tag_album = L"Visualizer test";
                 th.tag_title = L"Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";
-                th.vu = 150;
+                // nothing output yet when play starts (and pause comes with no time between): what onPlay reads
+                // (Chevy_Number_8_Car's VU gauge), as in Winamp and foobar2000
+                th.vu = 0;
                 te.on_title_changed();
                 te.on_play_status_changed();
                 th.status = -1;
