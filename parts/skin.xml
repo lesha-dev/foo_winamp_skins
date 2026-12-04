@@ -190,6 +190,12 @@
     <bitmap id="wasabi.button.less.pressed" file="buttons/less.pressed.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.close" file="buttons/close.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.close.pressed" file="buttons/close.pressed.png" gammagroup="Buttons"/>
+    <!-- and windowshade / minimize (a skin's own frame buttons naming Winamp's art: Xbox_Amp's playlist winshade), ours in
+         the close button's style: a bar at the top (rolled up) / at the bottom -->
+    <bitmap id="wasabi.button.winshade" file="buttons/winshade.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.button.winshade.pressed" file="buttons/winshade.pressed.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.button.minimize" file="buttons/minimize.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.button.minimize.pressed" file="buttons/minimize.pressed.png" gammagroup="Buttons"/>
   </elements>
 
   <!-- Winamp's built-in Wasabi:TitleBar, for skins that use it without defining it: the window's name in the title
