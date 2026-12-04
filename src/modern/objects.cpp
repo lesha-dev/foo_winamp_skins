@@ -105,6 +105,7 @@ ConfigAttributeObject::ConfigAttributeObject(Engine* e, ConfigItemObject* i, std
 std::string ConfigAttributeObject::key() const { return cfg_key(narrow(item->name), narrow(name)); }
 
 void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
+    if (key() == cfg_desktop_alpha) return; // always on
     // foobar2000's own (Repeat, Shuffle, Always on top): set there, not stored with the skin's.
     if (m_engine && cfg_attrib_supported(key())) {
         int cur = 0;
@@ -125,6 +126,7 @@ void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
 }
 
 std::wstring ConfigAttributeObject::get() const {
+    if (key() == cfg_desktop_alpha) return L"1";
     int v = 0;
     if (m_engine && cfg_attrib_supported(key()) && m_engine->host().cfg_attrib(key(), v)) return std::to_wstring(v);
     return data;
@@ -252,7 +254,7 @@ void WasabiObject::on_mouse_up(POINT p, MouseButton b) {
     pressed = false;
     if (kind == "checkbox") {
         // Linked to a config item we don't have: stays as it is.
-        if (!cfgattrib.empty() && (!m_engine || !m_engine->cfg_known(cfgattrib))) return;
+        if (!cfgattrib.empty() && (!m_engine || !m_engine->cfg_known(cfgattrib) || cfgattrib == cfg_desktop_alpha)) return;
         checked = !checked;
         invalidate();
         if (!cfgattrib.empty()) m_engine->cfg_set(cfgattrib, checked ? 1 : 0);

@@ -640,9 +640,13 @@ ConfigAttributeObject* script_cfg_attr(Engine& e, const std::string& key) {
 constexpr wchar_t options_menu_item[] = L"{1828d28f-78dd-4647-8532-eba504b8fc04}"; // skin_declares_options
 } // namespace
 
-bool Engine::cfg_known(const std::string& key) { return cfg_attrib_supported(key) || script_cfg_attr(*this, key); }
+bool Engine::cfg_known(const std::string& key) { return key == cfg_desktop_alpha || cfg_attrib_supported(key) || script_cfg_attr(*this, key); }
 
 bool Engine::cfg_get(const std::string& key, int& value) {
+    if (key == cfg_desktop_alpha) {
+        value = 1;
+        return true;
+    }
     if (cfg_attrib_supported(key)) return m_host.cfg_attrib(key, value);
     ConfigAttributeObject* a = script_cfg_attr(*this, key);
     if (!a) return false;
@@ -651,6 +655,7 @@ bool Engine::cfg_get(const std::string& key, int& value) {
 }
 
 void Engine::cfg_set(const std::string& key, int value) {
+    if (key == cfg_desktop_alpha) return;
     if (cfg_attrib_supported(key)) m_host.set_cfg_attrib(key, value);
     else if (ConfigAttributeObject* a = script_cfg_attr(*this, key)) a->set(std::to_wstring(value), true);
 }
@@ -707,9 +712,9 @@ void Engine::note_cfg_gaps() {
         if (_wcsicmp(item->name.c_str(), options_menu_item) == 0) continue;
         for (const auto& a : item->attrs) {
             const std::string key = a->key();
-            if (a->declared || cfg_attrib_supported(key) || declined_feature(key)) continue;
+            if (a->declared || key == cfg_desktop_alpha || cfg_attrib_supported(key) || declined_feature(key)) continue;
             // Wasabi's skinned popup menu (its alpha) isn't built into Winamp 5: its menus are Win32 ones.
-            if (key == "skins and ui tweaks;popup menu alpha") m_param_gaps.insert("param ignored: config " + key + " (no effect in Winamp 5)");
+            if (key == "{9149c445-3c30-4e04-8433-5a518ed0fdde};popup menu alpha") m_param_gaps.insert("param ignored: config " + key + " (no effect in Winamp 5)");
             else m_param_gaps.insert("param config: " + key.substr(0, 80));
         }
     }
@@ -725,6 +730,7 @@ std::string cfg_key(const std::string& item, const std::string& attr) {
     std::string i = to_lower(trim(item));
     if (i == "options") i = "{280876cf-48c0-40bc-8e86-73ce6bb462e5}";              // Wasabi's Options
     else if (i == "playlist editor") i = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}"; // gen_ff's
+    else if (i == "skins and ui tweaks") i = "{9149c445-3c30-4e04-8433-5a518ed0fdde}"; // Wasabi's UIOptions
     return i + ";" + to_lower(trim(attr));
 }
 
