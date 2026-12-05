@@ -956,13 +956,24 @@ protected:
     virtual int current() const { return -1; } // the row shown selected while none is
     virtual bool bold(int) const { return false; }
     virtual void activate(int) {}
-    int row_h() const;
+    virtual bool show_headers() const { return true; } // ListWnd's showColumnsHeaders
+    virtual bool row_selected(int row, int sel) const { return row == sel; } // sel: m_sel, else current()
+    // a left click on a row (-1: the list below or beside its rows): button down and up
+    virtual void row_down(int row);
+    virtual void row_up(int) {}
+    virtual int row_h() const; // the text height + 2 (14 for the default size)
+    int header_h() const;      // getHeaderHeight: none hidden or without columns
     // ListWnd::ensureItemVisible: scrolls pos into view; bounds_reset as right after its items are reloaded
     // (firstItemVisible/lastItemVisible -1: it always scrolls)
     void ensure_visible(int pos, bool bounds_reset);
     int m_sel = -1; // -1: none (current() shows)
     int m_scroll = 0;   // pixels (ScrlBkgWnd's scroll y)
     int m_scroll_x = 0; // and x
+    int m_text_size = 14; // the items' font size (setFontSize)
+    Ref<Text> m_style;
+    int client_h() const;
+    int max_scroll(int count) const;
+    int max_scroll_x() const;
 
 private:
     // Wasabi's list scrollbars from the skin's wasabi.scrollbar.vertical.* / horizontal.* bitmaps; shown when
@@ -983,9 +994,6 @@ private:
     enum SbPart { sb_none, sb_up, sb_down, sb_thumb, sb_page_up, sb_page_down };
     int items_top() const;
     RECT client(const Bars& b) const; // below the column headers, less the scrollbars
-    int client_h() const;
-    int max_scroll(int count) const;
-    int max_scroll_x() const;
     int contents_w(int client_w) const;
     Bars bars(int count) const;
     Scrollbar make_bar(bool vertical, const RECT& rect, int scroll, int max) const;
@@ -995,9 +1003,9 @@ private:
     int item_at(POINT p) const;
     // the columns' widths in this width (ListWnd::recalcHeaders)
     std::vector<int> widths(const std::vector<Column>& cols, int client_w) const;
-    Ref<Text> m_style;
     int m_sb_pressed = sb_none;
     bool m_sb_horizontal = false; // m_sb_pressed is on the horizontal bar
+    bool m_row_down = false;      // the left button went down on the rows (not a scrollbar)
     int m_drag_dy = 0;            // thumb drag: mouse offset in the thumb, along the bar
 };
 
@@ -1051,6 +1059,87 @@ private:
     std::vector<Row> m_rows;
     int m_revision = -1;
     int m_active = -1;
+};
+
+// Wasabi's ScriptList (<list>, GuiList in scripts): rows from its items parameter or scripts, in columns
+// (one unnamed, dynamic column unless numcolumns sets them), optionally sorted; selection by position as
+// SelItemList keeps it (a sort or an insert doesn't move it), one row only unless multiselect.
+class GuiList : public ListWnd {
+public:
+    GuiList(Engine* e, Group* parent) : ListWnd(e, parent) {}
+    struct Item {
+        std::wstring label;
+        std::map<int, std::wstring> sub; // by column (1+)
+        unsigned uid = 0;
+    };
+    struct Col {
+        Column c;
+        bool numeric = false;
+    };
+    void on_init() override;
+    int num_items() const { return int(items.size()); }
+    int add_item(const std::wstring& label, int pos = -1); // -1: last; its position after the sort
+    void set_sub_item(int pos, int col, const std::wstring& t);
+    std::wstring sub_text(int pos, int col) const;
+    void set_label(int pos, const std::wstring& t);
+    bool delete_by_pos(int pos);
+    void delete_all();
+    void move_item(int from, int to);
+    void resort();
+    int add_column(const std::wstring& name, int width, bool numeric);
+    bool selected(int pos) const { return pos >= 0 && pos < int(m_selected.size()) && m_selected[pos]; }
+    void set_selected(int pos, bool v, bool cb = true);
+    void select_all(bool cb = true);
+    void deselect_all(bool cb = true);
+    void invert_selection();
+    void toggle_selection(int pos, bool set_focus = true, bool cb = true);
+    void selection_start(int pos, bool cb = true);
+    void selection_end(int pos);
+    int next_selected(int after) const;
+    int focused() const;
+    void set_focused(int pos, bool ensure);
+    void scroll_to_item(int pos);
+    void ensure_item_visible(int pos) { ensure_visible(pos, false), invalidate(); }
+    void set_text_size(int size) { if (size >= 0) m_text_size = size; invalidate(); }
+    int text_size() const { return m_text_size; }
+    int first_visible() const;
+    int last_visible() const;
+    void scroll_rows(int rows);
+    void scroll_x(int x);
+    int scroll_x() const { return m_scroll_x; }
+    int header_height() const { return header_h(); }
+
+    std::vector<Item> items;
+    std::vector<Col> cols;
+    bool prevent_multi = true, auto_deselect = true, auto_sort = false;
+    int sort_col = 0, sort_dir = 0;
+    int last_added = -1; // uid
+
+protected:
+    bool apply_param(const std::string& n, const std::string& v) override;
+    std::vector<Column> columns() const override;
+    int row_count() const override { return int(items.size()); }
+    std::wstring cell(int row, int column) const override { return sub_text(row, column); }
+    bool show_headers() const override { return m_headers; }
+    bool row_selected(int row, int) const override { return selected(row); }
+    void row_down(int row) override;
+    void row_up(int row) override;
+    void activate(int row) override;
+
+private:
+    void fill_from_params();
+    void set_num_columns();
+    void sort_items();
+    void item_selection(int pos, bool v);
+    std::wstring m_items, m_widths, m_labels;
+    int m_xml_columns = -1, m_last_columns = INT_MIN;
+    bool m_headers = true;
+    bool m_multiselect = false;
+    std::vector<char> m_selected; // by position (SelItemList)
+    bool m_up_selects = false; // ListWnd's processbup: the click went to an already selected row
+    int m_sel_start = -1;
+    int m_focus = 0; // uid, 0 none
+    unsigned m_next_uid = 1;
 };
 
 // Native stand-ins for Winamp's wasabi:* objects when a skin doesn't define them.

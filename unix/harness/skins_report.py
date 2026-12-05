@@ -30,6 +30,11 @@ closed={'edit':table('api/skin/widgets/edit.cpp','api/wnd/wndclass/guiobjwnd.cpp
         'eqvis':table('api/skin/widgets/seqvis.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         # Group's own table and GuiObject's (others reach only the group's scripts: onSetXuiParam, as ours)
         'group':table('api/skin/widgets/group.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        # ScriptList's, ListWnd's (its ScrlBkgWnd and LabelWnd read none) and GuiObject's
+        'list':table('api/skin/widgets/xuilist.cpp','api/wnd/wndclass/listwnd.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        # Button's (ButtonWnd reads none) and GuiObject's; ToggleButton's own on top
+        'button':table('api/skin/widgets/button.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'togglebutton':table('api/skin/widgets/tgbutton.cpp','api/skin/widgets/button.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'text':table('api/skin/widgets/text.cpp','api/skin/widgets/textbase.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         # skin/skinelem.cpp: Font::installBitmapFont's arguments
         'bitmapfont':{'id','file','charwidth','charheight','hspacing','vspacing','allowmapping'}}
@@ -52,7 +57,7 @@ for l in open(sys.argv[1],encoding='utf-8',errors='replace'):
         if m.group(2)=='FAILED': skins[cur].append('load failed')
         continue
     if cur and l.startswith('  '): skins[cur].append(l.strip())
-stubs={'albumart':'albumart','list':r'(?:wasabi:)?list|tree|guilist','frame':r'wasabi:frame|frame|groupxfade','mouseredir':'mouseredir'}
+stubs={'albumart':'albumart','tree':'tree','frame':r'wasabi:frame|frame|groupxfade','mouseredir':'mouseredir'}
 rx={k:re.compile(r'<\s*(?:'+v+r')[\s/>]',re.I) for k,v in stubs.items()}
 # keep the Manual/Shot marks of an existing SKINS.txt (columns located by its header line)
 manual=set();shot=set()

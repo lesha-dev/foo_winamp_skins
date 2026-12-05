@@ -118,7 +118,7 @@ namespace {
 // Every event the engine and the UI fire (keep in step with their fire()/fire_system() calls).
 bool engine_fires(const std::string& lname) {
     static const char* const fired[] = {
-        "onactivate", "oncolorthemechanged", "ondatachanged", "onenterarea", "oneqbandchanged", "oneqchanged",
+        "onactivate", "oncolorthemechanged", "ondatachanged", "ondoubleclick", "onitemselection", "onenterarea", "oneqbandchanged", "oneqchanged",
         "oneqpreampchanged", "onframe", "onhidelayout", "onleavearea", "onleftbuttondblclk", "onleftbuttondown",
         "onleftbuttonup", "onleftclick", "onmousemove", "onnotify", "onpause", "onplay", "onpostedposition", "onresize",
         "onresume", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
@@ -1272,8 +1272,10 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new Placeholder(this, cls::GuiObject, parent);
     } else if (tag == "colorthemes:list") {
         o = new ThemesList(this, parent);
-    } else if (tag == "list" || tag == "tree" || tag == "wasabi:list" || tag == "guilist") {
-        o = new Placeholder(this, cls::GuiList, parent);
+    } else if (tag == "list" || tag == "wasabi:list" || tag == "guilist") {
+        o = new GuiList(this, parent);
+    } else if (tag == "tree") {
+        o = new Placeholder(this, cls::GuiTree, parent);
     } else if (tag == "mouseredir") {
         o = new Placeholder(this, cls::MouseRedir, parent);
     } else if (tag == "wasabi:text") {

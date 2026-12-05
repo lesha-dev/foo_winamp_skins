@@ -2658,21 +2658,24 @@ namespace {
 // Wasabi's ListWnd sorts with WCSICMP: CompareStringW (en-US, NORM_IGNORECASE) in its default word sort.
 // Hyphens and apostrophes are ignored (they only break ties), punctuation sorts before digits and digits
 // before letters, in the Windows sort table's order ("-Grey" sorts as "Grey", "_Xbox" before it).
-int word_sort_weight(unsigned char c) {
+int word_sort_weight(unsigned c) {
     static const char symbols[] = " !\"#$%&()*,./:;?@[\\]^_`{|}~+<=>";
-    if (const char* f = c ? std::strchr(symbols, c) : nullptr) return 1 + int(f - symbols);
-    if (c >= '0' && c <= '9') return 100 + (c - '0');
-    if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-    if (c >= 'a' && c <= 'z') return 200 + (c - 'a');
-    return 300 + c;
+    if (const char* f = c && c < 128 ? std::strchr(symbols, int(c)) : nullptr) return 1 + int(f - symbols);
+    if (c >= '0' && c <= '9') return 100 + int(c - '0');
+    if (c >= 'A' && c <= 'Z') c = c - 'A' + 'a';
+    if (c >= 'a' && c <= 'z') return 200 + int(c - 'a');
+    return 300 + int(c);
 }
 
-bool word_sort_less(const std::string& a, const std::string& b) {
-    auto key = [](const std::string& s, bool all) {
+template <class S>
+bool word_sort_less(const S& a, const S& b) {
+    auto key = [](const S& s, bool all) {
         std::vector<int> k;
-        for (unsigned char c : s)
+        for (auto ch : s) {
+            const unsigned c = unsigned(std::make_unsigned_t<typename S::value_type>(ch));
             if (all || (c != '-' && c != '\''))
                 k.push_back(word_sort_weight(c));
+        }
         return k;
     };
     const auto ka = key(a, false), kb = key(b, false);
@@ -2716,13 +2719,27 @@ namespace {
 constexpr int list_header_h = 12, list_y_shift = 2, list_x_shift = 2;
 }
 
-int ListWnd::row_h() const { return 14; }
+int ListWnd::row_h() const {
+    if (m_text_size == 14 || !m_engine) return 14;
+    m_style->font_size = m_text_size;
+    const int h = m_engine->text_height(*m_style) + 2;
+    m_style->font_size = 14;
+    return h;
+}
 
-int ListWnd::items_top() const { return m_rect.top + list_header_h + list_y_shift; }
+int ListWnd::header_h() const { return show_headers() && !columns().empty() ? list_header_h : 0; }
+
+void ListWnd::row_down(int row) {
+    if (row < 0) return;
+    m_sel = row;
+    invalidate();
+}
+
+int ListWnd::items_top() const { return m_rect.top + header_h() + list_y_shift; }
 
 // ScrlBkgWnd::getClientRect: below the column headers, less the scrollbars shown
 RECT ListWnd::client(const Bars& b) const {
-    RECT r{m_rect.left, m_rect.top + list_header_h, m_rect.right, m_rect.bottom};
+    RECT r{m_rect.left, m_rect.top + header_h(), m_rect.right, m_rect.bottom};
     if (b.v) r.right -= b.width;
     if (b.h) r.bottom -= b.width;
     if (r.right < r.left) r.right = r.left;
@@ -2861,11 +2878,11 @@ ListWnd::Bars ListWnd::bars(int count) const {
     for (int k = 0; k < 2; ++k) {
         const int cw = W - (v ? r.width : 0);
         h = contents_w(cw) > cw;
-        v = contents_h > H - list_header_h - (h ? r.width : 0);
+        v = contents_h > H - header_h() - (h ? r.width : 0);
     }
     const LONG right = m_rect.right - (v ? r.width : 0), bottom = m_rect.bottom - (h ? r.width : 0);
     if (v) r.v = make_bar(true, RECT{m_rect.right - r.width, m_rect.top, m_rect.right, bottom}, m_scroll,
-                          std::max(0, contents_h - int(bottom - m_rect.top - list_header_h)));
+                          std::max(0, contents_h - int(bottom - m_rect.top - header_h())));
     if (h) r.h = make_bar(false, RECT{m_rect.left, m_rect.bottom - r.width, right, m_rect.bottom}, m_scroll_x,
                           std::max(0, contents_w(int(right - m_rect.left)) - int(right - m_rect.left)));
     return r;
@@ -2939,7 +2956,7 @@ void ListWnd::paint(Surface& s, int a) {
     BitmapRef lb = m_engine->skin().bitmap("wasabi.list.background");
     if (!lb) lb = m_engine->skin().bitmap("studio.list.background");
     if (lb && lb.height() > 0) {
-        const int top0 = m_rect.top + list_header_h; // the client area: the items start Y_SHIFT below
+        const int top0 = m_rect.top + header_h(); // the client area: the items start Y_SHIFT below
         const int off = m_scroll % lb.height(), off_x = lb.width() > 0 ? m_scroll_x % lb.width() : 0;
         s.push_clip(RECT{m_rect.left, top0, right, bottom});
         s.tile(lb, RECT{m_rect.left - off_x, top0 - off, right, bottom}, a);
@@ -2952,8 +2969,8 @@ void ListWnd::paint(Surface& s, int a) {
     std::vector<int> cx; // each column's left
     for (int i = 0, x = int(m_rect.left) + list_x_shift - m_scroll_x; i < int(cols.size()); x += cw[i], ++i) cx.push_back(x);
     const int cols_r = cols.empty() ? int(m_rect.left) : cx.back() + cw.back();
-    const RECT hr{m_rect.left, m_rect.top, right, m_rect.top + list_header_h};
-    fill(hr, head_bg);
+    const RECT hr{m_rect.left, m_rect.top, right, m_rect.top + header_h()};
+    if (hr.bottom > hr.top) fill(hr, head_bg);
     m_style->font_size = list_header_h; // Wasabi sizes the header text by the header height
     m_style->color = head_fg;
     m_style->bold = false;
@@ -2961,7 +2978,7 @@ void ListWnd::paint(Surface& s, int a) {
     // into a box that tall.
     const int th = m_engine->text_height(*m_style);
     const int text_y = hr.top + (list_header_h - 1 - th) / 2;
-    for (int i = 0; i < int(cols.size()); ++i) {
+    for (int i = 0; i < int(cols.size()) && hr.bottom > hr.top; ++i) {
         const int sep_x = cx[i] + cw[i];
         fill(RECT{sep_x, hr.top, sep_x + 1, hr.bottom}, head_sep);
         // ListWnd::drawColumnHeaders: COLUMNS_MARGIN (2) in from the column's left, but X_SHIFT back for the first
@@ -2970,7 +2987,7 @@ void ListWnd::paint(Surface& s, int a) {
         const int hl = cx[i] + (i ? 2 : 0);
         m_engine->draw_text(s, RECT{hl, text_y, cx[i] + cw[i] - 3, text_y + th}, cols[i].name, *m_style, a, 0);
     }
-    m_style->font_size = 14;
+    m_style->font_size = m_text_size;
     // the items
     const int sel = m_sel >= 0 ? m_sel : current();
     const int rowh = row_h();
@@ -2980,8 +2997,9 @@ void ListWnd::paint(Surface& s, int a) {
         // Wasabi fills the selection across the columns only (getItemRect: to the columns' width + 1 from the
         // client's left, unscrolled), clipped to the client area.
         const RECT r{m_rect.left + list_x_shift - m_scroll_x, py, std::min<int>(int(m_rect.left) + list_x_shift + (cols_r - cx.front()) - 1, right), py + rowh};
-        if (i == sel) fill(r, sel_bg);
-        m_style->color = i == sel ? sel_fg : fg;
+        const bool is_sel = row_selected(i, sel);
+        if (is_sel) fill(r, sel_bg);
+        m_style->color = is_sel ? sel_fg : fg;
         m_style->bold = bold(i);
         for (int c = 0; c < int(cols.size()); ++c) {
             // ListWnd::drawItems: the cell from the column's left, its width less 4, the text 2 px in and 4
@@ -2993,6 +3011,7 @@ void ListWnd::paint(Surface& s, int a) {
         }
     }
     m_style->align = "left";
+    m_style->font_size = 14;
     s.pop_clip();
     s.pop_clip();
     for (const Scrollbar* sb : {&bs.v, &bs.h})
@@ -3075,9 +3094,9 @@ bool ListWnd::on_mouse_down(POINT p, MouseButton b) {
         invalidate();
         return true;
     }
-    if (const int i = item_at(p); i >= 0) {
-        m_sel = i;
-        invalidate();
+    if (b == MouseButton::left) {
+        m_row_down = true;
+        row_down(item_at(p));
     }
     return true;
 }
@@ -3104,7 +3123,10 @@ void ListWnd::on_mouse_up(POINT p, MouseButton b) {
     if (m_sb_pressed != sb_none) {
         m_sb_pressed = sb_none;
         invalidate();
+    } else if (b == MouseButton::left && m_row_down) {
+        row_up(item_at(p));
     }
+    m_row_down = false;
 }
 
 void ListWnd::on_dblclick(POINT p) {
@@ -3199,6 +3221,348 @@ void PlaylistsList::activate(int row) {
     tick();
     invalidate();
 }
+
+// --- GuiList -----------------------------------------------------------------------------------
+
+namespace {
+// ParamParser (wcstok): the pieces between separators, empty ones skipped
+std::vector<std::wstring> param_items(const std::wstring& s, wchar_t sep) {
+    std::vector<std::wstring> v;
+    size_t i = 0;
+    while (i <= s.size()) {
+        const size_t j = std::min(s.find(sep, i), s.size());
+        if (j > i) v.push_back(s.substr(i, j - i));
+        i = j + 1;
+    }
+    return v;
+}
+constexpr int list_column_default_w = 96; // COLUMNS_DEFAULT_WIDTH
+} // namespace
+
+void GuiList::on_init() {
+    // ScriptList::onInit: the columns (again), then the selection mode
+    m_last_columns = INT_MIN;
+    set_num_columns();
+    prevent_multi = !m_multiselect;
+}
+
+bool GuiList::apply_param(const std::string& n, const std::string& v) {
+    // ScriptList::setXuiParam, then ListWnd's
+    if (n == "items") {
+        m_items = widen(v);
+        fill_from_params();
+    } else if (n == "multiselect") m_multiselect = parse_int(v) != 0;
+    else if (n == "autodeselect") auto_deselect = parse_int(v) != 0;
+    else if (n == "select") {
+        int found = -1;
+        for (int i = 0; i < int(items.size()) && found < 0; ++i)
+            if (iequals(narrow(items[i].label), v)) found = i;
+        if (found >= 0) {
+            set_selected(found, true);
+            ensure_visible(found, false);
+        } else if (!items.empty()) { // selectFirstEntry
+            selection_start(0);
+            ensure_visible(0, false);
+        }
+    } else if (n == "sort") {
+        auto_sort = parse_int(v) != 0;
+        if (auto_sort) sort_items();
+    } else if (n == "numcolumns") {
+        m_xml_columns = parse_int(v);
+        set_num_columns();
+    } else if (n == "columnwidths") {
+        m_widths = widen(v);
+        const auto w = param_items(m_widths, L';');
+        for (size_t i = 0; i < w.size() && i < cols.size(); ++i) cols[i].c.width = parse_int(narrow(w[i]));
+    } else if (n == "columnlabels") {
+        m_labels = widen(v);
+        const auto l = param_items(m_labels, L';');
+        for (size_t i = 0; i < l.size() && i < cols.size(); ++i) cols[i].c.name = l[i];
+    } else if (n == "nocolheader") m_headers = parse_int(v) == 0;
+    else if (n == "antialias") m_style->antialias = parse_int(v) != 0;
+    else return GuiObject::apply_param(n, v);
+    invalidate();
+    return true;
+}
+
+// ScriptList::setNumColumns: without numcolumns one unnamed dynamic column; with it, those columns (a width
+// from columnwidths, else dynamic; a label from columnlabels) and the items again
+void GuiList::set_num_columns() {
+    if (m_last_columns == m_xml_columns) return;
+    if (m_xml_columns == -1) {
+        cols.push_back({{L"", list_column_default_w, true}});
+    } else {
+        cols.clear();
+        const auto w = param_items(m_widths, L';'), l = param_items(m_labels, L';');
+        for (int i = 0; i < m_xml_columns; ++i) {
+            const int cw = i < int(w.size()) ? parse_int(narrow(w[i])) : -1;
+            cols.push_back({{i < int(l.size()) ? l[i] : L"", cw >= 0 ? cw : list_column_default_w, cw < 0}});
+        }
+        fill_from_params();
+    }
+    m_last_columns = m_xml_columns;
+}
+
+// ScriptList::fillFromParams: ';' between rows; with numcolumns, ',' between a row's cells
+void GuiList::fill_from_params() {
+    delete_all();
+    const auto rows = param_items(m_items, L';');
+    for (int i = 0; i < int(rows.size()); ++i) {
+        if (m_xml_columns == -1) {
+            add_item(rows[i]);
+            continue;
+        }
+        const auto c = param_items(rows[i], L',');
+        add_item(c.empty() ? L"" : c[0]);
+        for (int j = 1; j < int(c.size()); ++j) set_sub_item(i, j, c[j]); // by the row's number, as Wasabi
+    }
+}
+
+std::vector<ListWnd::Column> GuiList::columns() const {
+    std::vector<Column> v;
+    for (const Col& c : cols) v.push_back(c.c);
+    return v;
+}
+
+int GuiList::add_item(const std::wstring& label, int pos) {
+    // ListWnd::doAddItem
+    Item it{label, {}, m_next_uid++};
+    const unsigned uid = it.uid;
+    int p = pos < 0 || pos > int(items.size()) ? int(items.size()) : pos;
+    items.insert(items.begin() + p, std::move(it));
+    last_added = int(uid);
+    if (p <= m_sel_start) ++m_sel_start;
+    if (auto_sort) {
+        sort_items();
+        for (int i = 0; i < int(items.size()); ++i)
+            if (items[i].uid == uid) p = i;
+    }
+    invalidate();
+    return p;
+}
+
+void GuiList::set_sub_item(int pos, int col, const std::wstring& t) {
+    if (pos < 0 || pos >= int(items.size())) return;
+    if (col == 0) items[pos].label = t;
+    else items[pos].sub[col] = t;
+    invalidate();
+}
+
+std::wstring GuiList::sub_text(int pos, int col) const {
+    if (pos < 0 || pos >= int(items.size())) return {};
+    if (col == 0) return items[pos].label;
+    const auto it = items[pos].sub.find(col);
+    return it == items[pos].sub.end() ? std::wstring() : it->second;
+}
+
+void GuiList::set_label(int pos, const std::wstring& t) {
+    if (pos < 0 || pos >= int(items.size())) return;
+    items[pos].label = t;
+    invalidate();
+}
+
+bool GuiList::delete_by_pos(int pos) {
+    if (pos < 0 || pos >= int(items.size())) return false;
+    if (pos < int(m_selected.size())) m_selected.erase(m_selected.begin() + pos); // SelItemList::deleteByPos
+    items.erase(items.begin() + pos);
+    invalidate();
+    return true;
+}
+
+void GuiList::delete_all() {
+    deselect_all();
+    m_selected.clear();
+    items.clear();
+    invalidate();
+}
+
+void GuiList::move_item(int from, int to) {
+    const int n = int(items.size());
+    if (from < 0 || from >= n || to < 0 || to >= n || from == to) return;
+    Item it = std::move(items[from]);
+    items.erase(items.begin() + from);
+    items.insert(items.begin() + to, std::move(it));
+    invalidate();
+}
+
+// ListWnd::sortCompareItem: the sort column's text (its number for a numeric column), case-insensitive
+void GuiList::sort_items() {
+    const int c = sort_col;
+    const bool numeric = c >= 0 && c < int(cols.size()) && cols[c].numeric;
+    std::stable_sort(items.begin(), items.end(), [&](const Item& x, const Item& y) {
+        auto text = [&](const Item& i) {
+            if (c == 0) return i.label;
+            const auto f = i.sub.find(c);
+            return f == i.sub.end() ? std::wstring() : f->second;
+        };
+        const std::wstring a = sort_dir ? text(y) : text(x), b = sort_dir ? text(x) : text(y);
+        if (numeric) return _wtoi(a.c_str()) < _wtoi(b.c_str());
+        return word_sort_less(a, b);
+    });
+}
+
+void GuiList::resort() {
+    sort_items();
+    invalidate();
+}
+
+int GuiList::add_column(const std::wstring& name, int width, bool numeric) {
+    Col c{{name, width, false}, numeric};
+    cols.push_back(c);
+    invalidate();
+    return int(cols.size());
+}
+
+void GuiList::item_selection(int pos, bool v) {
+    invalidate();
+    fire("onitemselection", {Value::of_int(pos), Value::of_bool(v)});
+}
+
+// SelItemList::setSelected: one row only while multiple selection is prevented
+void GuiList::set_selected(int pos, bool v, bool cb) {
+    if (pos < 0) return;
+    if (v) {
+        if (prevent_multi) deselect_all(cb);
+        if (pos >= int(m_selected.size())) m_selected.resize(pos + 1, 0);
+        if (!m_selected[pos]) {
+            m_selected[pos] = 1;
+            if (cb) item_selection(pos, true);
+        }
+    } else if (selected(pos)) {
+        m_selected[pos] = 0;
+        if (cb) item_selection(pos, false);
+    }
+    invalidate();
+}
+
+void GuiList::select_all(bool cb) {
+    if (prevent_multi) return;
+    for (int i = 0; i < int(items.size()); ++i) set_selected(i, true, cb);
+}
+
+void GuiList::deselect_all(bool cb) {
+    m_focus = 0;
+    for (int i = 0; i < int(items.size()); ++i) set_selected(i, false, cb);
+}
+
+void GuiList::invert_selection() {
+    if (prevent_multi) return;
+    for (int i = 0; i < int(items.size()); ++i) toggle_selection(i, false, true);
+}
+
+void GuiList::toggle_selection(int pos, bool set_focus, bool cb) {
+    if (pos < 0) return;
+    if (!selected(pos)) {
+        set_selected(pos, true, cb);
+        if (set_focus && pos < int(items.size())) m_focus = int(items[pos].uid);
+    } else {
+        set_selected(pos, false, cb);
+        if (set_focus) m_focus = 0;
+    }
+}
+
+void GuiList::selection_start(int pos, bool cb) {
+    if (pos < 0) return;
+    if (auto_deselect) deselect_all(cb);
+    if (!selected(pos)) {
+        set_selected(pos, true, cb);
+        if (pos < int(items.size())) m_focus = int(items[pos].uid);
+    }
+    m_sel_start = pos;
+}
+
+void GuiList::selection_end(int pos) {
+    if (items.empty() || pos < 0) return;
+    if (m_sel_start == -1) m_sel_start = 0;
+    if (auto_deselect) deselect_all();
+    const int inc = m_sel_start > pos ? -1 : 1;
+    for (int i = m_sel_start;; i += inc) {
+        if (!selected(i)) {
+            set_selected(i, true);
+            if (i < int(items.size())) m_focus = int(items[i].uid);
+        }
+        if (i == pos) break;
+    }
+}
+
+int GuiList::next_selected(int after) const {
+    for (int i = std::max(after, -1) + 1; i < int(items.size()); ++i)
+        if (selected(i)) return i;
+    return -1;
+}
+
+int GuiList::focused() const {
+    if (!m_focus) return -1;
+    for (int i = 0; i < int(items.size()); ++i)
+        if (int(items[i].uid) == m_focus) return i;
+    return -1;
+}
+
+void GuiList::set_focused(int pos, bool ensure) {
+    m_focus = pos >= 0 && pos < int(items.size()) ? int(items[pos].uid) : 0;
+    if (ensure) ensure_item_visible(pos);
+    invalidate();
+}
+
+void GuiList::scroll_to_item(int pos) {
+    m_scroll = std::clamp(list_y_shift + pos * row_h(), 0, max_scroll(row_count()));
+    invalidate();
+}
+
+int GuiList::first_visible() const { return std::max(0, (m_scroll - list_y_shift) / std::max(1, row_h())); }
+
+int GuiList::last_visible() const {
+    const int n = int(items.size());
+    return std::min(n - 1, (m_scroll - list_y_shift + client_h()) / std::max(1, row_h()));
+}
+
+void GuiList::scroll_rows(int rows) {
+    m_scroll = std::clamp(m_scroll + rows * row_h(), 0, max_scroll(row_count()));
+    invalidate();
+}
+
+void GuiList::scroll_x(int x) {
+    m_scroll_x = std::clamp(x, 0, max_scroll_x());
+    invalidate();
+}
+
+// ListWnd::onLeftButtonDown: a selected row waits for the button's release
+void GuiList::row_down(int i) {
+    m_up_selects = false;
+    if (i < 0) {
+        if (auto_deselect) deselect_all();
+        return;
+    }
+    const bool shift = GetKeyState(VK_SHIFT) < 0, ctrl = GetKeyState(VK_CONTROL) < 0;
+    if (selected(i)) m_up_selects = true;
+    else if (shift) selection_end(i);
+    else if (ctrl) toggle_selection(i);
+    else selection_start(i);
+}
+
+// ListWnd::onLeftButtonUp
+void GuiList::row_up(int i) {
+    if (m_up_selects) {
+        if (i >= 0) {
+            const bool shift = GetKeyState(VK_SHIFT) < 0, ctrl = GetKeyState(VK_CONTROL) < 0;
+            if (shift) {
+                if (selected(i)) selection_start(i);
+                else selection_end(i);
+            } else if (ctrl || !auto_deselect) {
+                toggle_selection(i);
+                m_sel_start = i;
+            } else {
+                selection_start(i);
+            }
+        } else if (auto_deselect) {
+            deselect_all();
+        }
+    }
+    m_up_selects = false;
+    if (i >= 0) fire("onleftclick", {Value::of_int(i)});
+}
+
+void GuiList::activate(int row) { fire("ondoubleclick", {Value::of_int(row)}); }
 
 // --- EditBox -----------------------------------------------------------------------------------
 

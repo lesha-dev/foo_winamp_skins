@@ -915,6 +915,75 @@ void register_widgets() {
     register_method(cls::CheckBox, "ischecked", FN { UNUSED; auto* w = dynamic_cast<WasabiObject*>(&self); return num(w && w->checked ? 1 : 0); });
     register_method(cls::CheckBox, "settext", FN { UNUSED; if (auto* w = dynamic_cast<WasabiObject*>(&self)) { w->text = A(0).s; w->invalidate(); } return none(); });
     register_method(cls::CheckBox, "gettext", FN { UNUSED; auto* w = dynamic_cast<WasabiObject*>(&self); return str(w ? w->text : L""); });
+
+    // GuiList (widgets/xuilist.cpp: GuiListScriptController over ListWnd)
+#define GL(body) FN { UNUSED; auto* l = dynamic_cast<GuiList*>(&self); if (!l) return none(); body }
+    register_method(cls::GuiList, "getnumitems", GL(return num(l->num_items());));
+    register_method(cls::GuiList, "getitemcount", GL(return num(l->num_items());));
+    register_method(cls::GuiList, "getwantautodeselect", GL(return num(l->auto_deselect ? 1 : 0);));
+    register_method(cls::GuiList, "setwantautodeselect", GL(l->auto_deselect = A(0).to_bool(); return none();));
+    register_method(cls::GuiList, "setautosort", GL(l->auto_sort = A(0).to_bool(); if (l->auto_sort) l->resort(); return none();));
+    register_method(cls::GuiList, "selectfirstentry", GL(if (l->num_items()) { l->selection_start(0); l->ensure_item_visible(0); } return none();));
+    register_method(cls::GuiList, "next", GL(const int to = l->focused() + 1; if (to >= 1 && to < l->num_items()) { l->selection_start(to); l->ensure_item_visible(to); } return none();));
+    register_method(cls::GuiList, "previous", GL(const int to = l->focused() - 1; if (to >= 0 && to < l->num_items()) { l->selection_start(to); l->ensure_item_visible(to); } return none();));
+    register_method(cls::GuiList, "selectcurrent", GL(const int to = l->focused(); if (to >= 0 && to < l->num_items()) { l->selection_start(to); l->ensure_item_visible(to); } return none();));
+    register_method(cls::GuiList, "home", GL(if (l->num_items()) { l->selection_start(0); l->ensure_item_visible(0); } return none();));
+    register_method(cls::GuiList, "end", GL(if (const int i = l->num_items() - 1; i >= 0) { l->selection_start(i); l->ensure_item_visible(i); } return none();));
+    register_method(cls::GuiList, "reset", GL(l->delete_all(); l->cols.clear(); l->invalidate(); return none();));
+    register_method(cls::GuiList, "addcolumn", GL(return num(l->add_column(A(0).s, A(1).to_int(), A(2).to_bool()));));
+    register_method(cls::GuiList, "getnumcolumns", GL(return num(int(l->cols.size()));));
+    register_method(cls::GuiList, "getcolumnwidth", GL(const int c = A(0).to_int(); return num(c >= 0 && c < int(l->cols.size()) ? l->cols[c].c.width : 0);));
+    register_method(cls::GuiList, "setcolumnwidth", GL(const int c = A(0).to_int(); if (c >= 0 && c < int(l->cols.size())) l->cols[c].c.width = A(1).to_int(); l->invalidate(); return none();));
+    register_method(cls::GuiList, "getcolumnlabel", GL(const int c = A(0).to_int(); return str(c >= 0 && c < int(l->cols.size()) ? l->cols[c].c.name : L"");));
+    register_method(cls::GuiList, "setcolumnlabel", GL(const int c = A(0).to_int(); if (c >= 0 && c < int(l->cols.size())) l->cols[c].c.name = A(1).s; l->invalidate(); return none();));
+    register_method(cls::GuiList, "getcolumnnumeric", GL(const int c = A(0).to_int(); return num(c >= 0 && c < int(l->cols.size()) && l->cols[c].numeric ? 1 : 0);));
+    register_method(cls::GuiList, "setcolumndynamic", GL(const int c = A(0).to_int(); if (c >= 0 && c < int(l->cols.size())) l->cols[c].c.dynamic = A(1).to_bool(); l->invalidate(); return none();));
+    register_method(cls::GuiList, "iscolumndynamic", GL(const int c = A(0).to_int(); return num(c >= 0 && c < int(l->cols.size()) && l->cols[c].c.dynamic ? 1 : 0);));
+    register_method(cls::GuiList, "setminimumsize", GL(return none();)); // a preallocation
+    register_method(cls::GuiList, "additem", GL(return num(l->add_item(A(0).s));));
+    register_method(cls::GuiList, "insertitem", GL(return num(l->add_item(A(1).s, A(0).to_int()));));
+    register_method(cls::GuiList, "getlastaddeditempos", GL(for (int i = 0; i < l->num_items(); ++i) if (int(l->items[i].uid) == l->last_added) return num(i); return num(-1);));
+    register_method(cls::GuiList, "setsubitem", GL(l->set_sub_item(A(0).to_int(), A(1).to_int(), A(2).s); return none();));
+    register_method(cls::GuiList, "deleteallitems", GL(l->delete_all(); return none();));
+    register_method(cls::GuiList, "deletebypos", GL(return num(l->delete_by_pos(A(0).to_int()) ? 1 : 0);));
+    register_method(cls::GuiList, "getitemlabel", GL(return str(l->sub_text(A(0).to_int(), A(1).to_int()));));
+    register_method(cls::GuiList, "getsubitemtext", GL(return str(l->sub_text(A(0).to_int(), A(1).to_int()));));
+    register_method(cls::GuiList, "setitemlabel", GL(l->set_label(A(0).to_int(), A(1).s); return none();));
+    register_method(cls::GuiList, "getitemselected", GL(return num(l->selected(A(0).to_int()) ? 1 : 0);));
+    register_method(cls::GuiList, "isitemfocused", GL(return num(A(0).to_int() == l->focused() && l->focused() >= 0 ? 1 : 0);));
+    register_method(cls::GuiList, "getitemfocused", GL(return num(l->focused());));
+    register_method(cls::GuiList, "setitemfocused", GL(l->set_focused(A(0).to_int(), true); return none();));
+    register_method(cls::GuiList, "ensureitemvisible", GL(l->ensure_item_visible(A(0).to_int()); return none();));
+    register_method(cls::GuiList, "invalidatecolumns", GL(l->invalidate(); return none();));
+    register_method(cls::GuiList, "invalidateitem", GL(l->invalidate(); return num(1);));
+    register_method(cls::GuiList, "scrollabsolute", GL(l->scroll_x(A(0).to_int()); return num(l->scroll_x());));
+    register_method(cls::GuiList, "scrollrelative", GL(l->scroll_x(l->scroll_x() + A(0).to_int()); return num(l->scroll_x());));
+    register_method(cls::GuiList, "scrollup", GL(l->scroll_rows(-1); return none();)); // Wasabi ignores the count
+    register_method(cls::GuiList, "scrolldown", GL(l->scroll_rows(1); return none();));
+    register_method(cls::GuiList, "getfirstitemselected", GL(return num(l->next_selected(-1));));
+    register_method(cls::GuiList, "getnextitemselected", GL(return num(l->next_selected(A(0).to_int()));));
+    register_method(cls::GuiList, "selectall", GL(l->select_all(); return num(1);));
+    register_method(cls::GuiList, "deselectall", GL(l->deselect_all(); return num(1);));
+    register_method(cls::GuiList, "invertselection", GL(l->invert_selection(); return num(1);));
+    register_method(cls::GuiList, "getfirstitemvisible", GL(return num(l->first_visible());));
+    register_method(cls::GuiList, "getlastitemvisible", GL(return num(l->last_visible());));
+    register_method(cls::GuiList, "setfontsize", GL(l->set_text_size(A(0).to_int()); return num(1);));
+    register_method(cls::GuiList, "getfontsize", GL(return num(l->text_size());));
+    register_method(cls::GuiList, "scrolltoitem", GL(l->scroll_to_item(A(0).to_int()); return none();));
+    register_method(cls::GuiList, "resort", GL(l->resort(); return none();));
+    register_method(cls::GuiList, "getsortdirection", GL(return num(l->sort_dir);));
+    register_method(cls::GuiList, "getsortcolumn", GL(return num(l->sort_col);));
+    register_method(cls::GuiList, "setsortcolumn", GL(l->sort_col = A(0).to_int(); return none();));
+    register_method(cls::GuiList, "setsortdirection", GL(l->sort_dir = A(0).to_int(); return none();));
+    register_method(cls::GuiList, "setselectionstart", GL(l->selection_start(A(0).to_int()); return none();));
+    register_method(cls::GuiList, "setselectionend", GL(l->selection_end(A(0).to_int()); return none();));
+    register_method(cls::GuiList, "setselected", GL(l->set_selected(A(0).to_int(), A(1).to_bool()); return none();));
+    register_method(cls::GuiList, "toggleselection", GL(l->toggle_selection(A(0).to_int(), A(1).to_bool()); return none();));
+    register_method(cls::GuiList, "getheaderheight", GL(return num(l->header_height());));
+    register_method(cls::GuiList, "getpreventmultipleselection", GL(return num(l->prevent_multi ? 1 : 0);));
+    register_method(cls::GuiList, "setpreventmultipleselection", GL(l->prevent_multi = A(0).to_bool(); return num(l->prevent_multi ? 1 : 0);));
+    register_method(cls::GuiList, "moveitem", GL(l->move_item(A(0).to_int(), A(1).to_int()); return none();));
+#undef GL
 }
 
 void register_utility() {
