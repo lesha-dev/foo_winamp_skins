@@ -1816,8 +1816,11 @@ void Slider::sync_from_player() {
     } else if (action == "eq_preamp" || (action == "eq_band" && to_lower(param) == "preamp")) v = host.eq_preamp(); // as Wasabi
     else if (action == "eq_band") v = host.eq_band(parse_int(param, 1) - 1);
     else return;
+    // clamped first (SliderWnd::setPosition): a value past the slider's limits (Scare-amp's pan slider, high="100")
+    // is no change on every poll
+    v = std::clamp(v, std::min(low, high), std::max(low, high));
     if (v != position) {
-        position = std::clamp(v, std::min(low, high), std::max(low, high));
+        position = v;
         invalidate();
         posted = posted || action == "volume" || action == "pan";
     }

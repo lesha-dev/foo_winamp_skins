@@ -309,6 +309,11 @@ public:
         ~DispatchTick() { e.m_dispatch_tick = saved; }
     };
     long long m_dispatch_tick = -1;
+    // The simulated clock as a script reads it (time of day, date, tick count): on exact ticks, during a timer's
+    // dispatch, that tick's own time (Winamp's handler runs then; our simulated clock may still stand before it)
+    double clock_sim_now() const {
+        return m_exact_ticks && m_dispatch_tick >= 0 ? std::max(m_sim_now, (double(m_dispatch_tick) + 0.5) * tick_ms() / 1000.0) : m_sim_now;
+    }
     // The tick a multiplexed timer set at t first runs at, k slices on (TimerMultiplexer::distribute: slice k after
     // the next one to run). On exact ticks, in tick 0 (the virtual time stands at 0 while the skin loads; the
     // multiplexer's first event comes then, after the load: it sets the wheel up and runs slice 0 at once), slice

@@ -47,7 +47,8 @@ int Engine::random() {
 }
 
 int Engine::time_of_day_ms() const {
-    if (m_sim_now >= 0) return int((m_sim_start_ms + static_cast<long long>(m_sim_now * 1000)) % (24 * 3600 * 1000));
+    // simulated time sums 10 ms steps in a double (1 s comes out a hair short): to the nearest ms, not truncated
+    if (m_sim_now >= 0) return int((m_sim_start_ms + std::llround(clock_sim_now() * 1000)) % (24 * 3600 * 1000));
     if (m_wall_ms >= 0) return int((m_wall_ms + static_cast<long long>((wall_now() - m_wall_at) * 1000)) % (24 * 3600 * 1000));
     SYSTEMTIME st;
     GetLocalTime(&st);
@@ -55,13 +56,13 @@ int Engine::time_of_day_ms() const {
 }
 
 int Engine::unix_time() const {
-    if (m_sim_now >= 0) return int(1767225600 + m_sim_start_ms / 1000 + m_sim_now); // 2026-01-01 (12:00:00 UTC by default)
+    if (m_sim_now >= 0) return int(1767225600 + (m_sim_start_ms + std::llround(clock_sim_now() * 1000)) / 1000); // 2026-01-01 (12:00:00 UTC by default)
     if (m_wall_ms >= 0) return int(1767225600 + m_wall_ms / 1000 + (wall_now() - m_wall_at)); // 2026-01-01 00:00:00 UTC + time
     return int(time(nullptr));
 }
 
 int Engine::tick_count() const {
-    if (m_sim_now >= 0) return int(1000000 + m_sim_now * 1000);
+    if (m_sim_now >= 0) return int(1000000 + std::llround(clock_sim_now() * 1000));
     if (m_virt) return int(m_virt_tick0 + DWORD(now() * 1000));
     return int(GetTickCount());
 }
