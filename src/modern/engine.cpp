@@ -785,6 +785,25 @@ bool is_supported_button_action(const std::string& a) {
     return std::any_of(std::begin(known), std::end(known), [&](const char* k) { return a == k; });
 }
 
+bool winamp_knows_action(const std::string& a) {
+    // SkinParser's action list (skinparse.cpp; "none" is ACTION_NONE: nothing) and the actions gen_ff registers
+    // (wa2coreactions.cpp, menuactions.cpp). Anything else finds no svc_action: the click does nothing in Winamp.
+    static const char* const known[] = {
+        "about", "mb_forward", "mb_back", "mb_url", "mb_home", "mb_stop", "mb_refresh", "text_larger", "text_smaller",
+        "preferences", "view_file_info", "doublesize", "add_bookmark", "menu", "sysmenu", "windowmenu", "controlmenu",
+        "cb_next", "cb_prev", "cb_prevpage", "cb_nextpage", "endmodal", "minimize", "maximize", "close", "close_window",
+        "switch", "toggle", "reload_skin", "enforce_minmax", "toggle_always_on_top",
+        "prev", "play", "pause", "stop", "next", "eject", "eject_url", "eject_dir", "seek", "volume", "pan", "volume_up",
+        "volume_down", "rewind_5s", "ffwd_5s", "toggle_repeat", "toggle_shuffle", "toggle_crossfader", "mute", "eq_toggle",
+        "eq_preamp", "eq_band", "eq_auto", "eq_reset", "play_cd1", "play_cd2", "play_cd3", "play_cd4", "wa5:prefs",
+        "menu:wa5:file", "menu:wa5:play", "menu:wa5:options", "menu:wa5:windows", "menu:wa5:help", "menu:wa5:pe_file",
+        "menu:wa5:pe_playlist", "menu:wa5:pe_sort", "menu:wa5:pe_help", "menu:wa5:ml_file", "menu:wa5:ml_view",
+        "menu:wa5:ml_help", "pe_add", "pe_rem", "pe_sel", "pe_misc", "pe_list", "pe_listoflists", "vid_fs", "vid_1x",
+        "vid_2x", "vid_tv", "vid_misc", "vis_next", "vis_prev", "vis_fs", "vis_cfg", "vis_menu", "trackinfo", "trackmenu",
+        "ml_sendto"};
+    return std::any_of(std::begin(known), std::end(known), [&](const char* k) { return a == k; });
+}
+
 void Engine::run_action(GuiObject& from, const std::string& action, const std::string& param) {
     const std::string target = from.get_param("action_target");
     // As Wasabi's Button: an action_target found gets the action alone (screen coordinates of the click).
@@ -1828,10 +1847,26 @@ void Engine::on_play_status_changed() {
     if (st == 1) fire_system(prev == -1 ? "onresume" : "onplay");
     else if (st == -1) fire_system("onpause");
     else fire_system("onstop");
+    notify_texts();
 }
 
 void Engine::on_title_changed() {
     fire_system("ontitlechange", {Value::of_string(m_host.title())});
+    notify_texts();
+}
+
+void Engine::notify_texts() {
+    std::vector<Ref<Text>> texts;
+    std::function<void(Group&)> walk = [&](Group& g) {
+        for (const auto& c : g.children) {
+            if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+            else if (auto* t = dynamic_cast<Text*>(c.get())) texts.emplace_back(t);
+        }
+    };
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts) walk(*l);
+    for (const auto& t : texts)
+        if (t->alive()) t->notify_text_changed();
 }
 
 void Engine::on_volume_changed() { fire_system("onvolumechanged", {Value::of_int(m_host.volume())}); }

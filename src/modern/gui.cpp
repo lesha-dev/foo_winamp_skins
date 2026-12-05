@@ -172,7 +172,7 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
         // As Wasabi's Layer/Text: "SWITCH;<layout>", else an action name (param from dblclickparam)
         dblclick_action = v;
         const std::string a = to_lower(trim(v));
-        if (!a.empty() && a.rfind("switch;", 0) != 0 && !is_supported_button_action(a) && !declined_action(a)) unsupported_value(n, v);
+        if (winamp_knows_action(a) && !is_supported_button_action(a) && !declined_action(a)) unsupported_value(n, v);
     }
     else if (n == "dblclickparam") dblclick_param = v;
     else if (n == "fitparent") {
@@ -1578,7 +1578,7 @@ void Button::on_init() {
     // desktop alpha" button, in a frame content built after the start, is on from the start
     if (int v = 0; toggle && !cfgattrib.empty() && m_engine && m_engine->cfg_get(cfgattrib, v)) set_cfg_value(v);
     // With an action_target, Wasabi's Button sends any action to that object (its script's onAction), as ours.
-    if (!action.empty() && !is_supported_button_action(action) && get_param("action_target").empty() && !declined_action(action))
+    if (winamp_knows_action(action) && !is_supported_button_action(action) && get_param("action_target").empty() && !declined_action(action))
         unsupported_value("action", action);
 }
 
@@ -1668,9 +1668,7 @@ bool Slider::apply_param(const std::string& n, const std::string& v) {
     else if (n == "high") high = parse_int(v, 255);
     else if (n == "action") {
         action = to_lower(v);
-        static const char* const known[] = {"volume", "pan", "seek", "eq_band", "eq_preamp"};
-        if (!action.empty() && std::none_of(std::begin(known), std::end(known), [&](const char* k) { return action == k; }))
-            unsupported_value(n, v);
+        // Wasabi's PSliderWnd factory knows these five, as here; any other action makes a plain slider there too
         // SPanBar keeps PSliderWnd's 0..255 limits and holds pan + 127 (hot position 127).
         if (action == "pan") { low = 0; high = 255; }
         // SEQBand / SEQPreamp keep SliderWnd's orientation (horizontal unless orientation="v"): Radiohead's

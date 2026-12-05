@@ -234,6 +234,9 @@ public:
     bool check_script(const std::string& file);
 
 private:
+    // gen_ff's core callbacks update the song texts at once (Text::onTextChanged during the callback, with the player
+    // status of that moment), not at the next timer tick
+    void notify_texts();
     std::unique_ptr<Script> load_script(const XmlNode& node, Group* group);
     void start_script(Script& s);
     void collect_scripts(Group& g, std::vector<Script*>& out);

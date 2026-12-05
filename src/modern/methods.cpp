@@ -854,7 +854,16 @@ void register_widgets() {
     register_method(cls::ToggleButton, "getcurcfgval", FN { UNUSED; return num(static_cast<Button&>(self).cfgval); });
 
     // Slider
-    register_method(cls::Slider, "setposition", FN { UNUSED; static_cast<Slider&>(self).set_position(A(0).to_int(), false); return none(); });
+    register_method(cls::Slider, "setposition", FN {
+        UNUSED;
+        // PSliderWnd::script_setPosition: SliderWnd::setPosition with its callback, so onSetPosition fires even when
+        // the value doesn't change (Qwest_Amp's seek.setPosition(0) at load sets its seek arc's region from a map)
+        auto& s = static_cast<Slider&>(self);
+        const int before = s.position;
+        s.set_position(A(0).to_int(), false);
+        if (s.alive() && s.position == before) s.fire("onsetposition", {Value::of_int(s.position)});
+        return none();
+    });
     register_method(cls::Slider, "getposition", FN { UNUSED; return num(static_cast<Slider&>(self).position); });
     register_noop(cls::Slider, "lock", FN { UNUSED; e.note_noop(self, "lock"); return none(); });
     register_noop(cls::Slider, "unlock", FN { UNUSED; e.note_noop(self, "unlock"); return none(); });

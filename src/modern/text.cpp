@@ -549,7 +549,7 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
         // As Wasabi's TextBase: the action on a right click; gen_ff's only one used is "trackmenu" (the playing
         // track's menu, which song titles get anyway)
         rclick_action = to_lower(trim(v));
-        if (!rclick_action.empty() && rclick_action != "trackmenu") unsupported_value(n, v);
+        if (winamp_knows_action(rclick_action) && rclick_action != "trackmenu") unsupported_value(n, v);
     } else if (n == "leftpadding") lpadding = parse_int(v);
     else if (n == "rightpadding") rpadding = parse_int(v);
     else if (n == "font") font = alt_set.font = v;

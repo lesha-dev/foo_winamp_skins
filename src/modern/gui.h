@@ -434,6 +434,8 @@ protected:
 
 // Button actions the engine and the UI handle (keep in step with ModernUI::action and Button's own).
 bool is_supported_button_action(const std::string& lower_action);
+// An action Winamp has (built in or registered by gen_ff); others do nothing there, so they are no gap here.
+bool winamp_knows_action(const std::string& lower_action);
 // Actions of declined features, not reported: MB_* (the embedded web browser), VID_* (video: foobar2000 plays none).
 bool declined_action(const std::string& lower_action);
 class SkinData;
