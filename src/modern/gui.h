@@ -1227,6 +1227,22 @@ private:
     bool m_built = false, m_no_cfg_event = false;
 };
 
+// <CustomObject groupid="..."/> (XuiCustomObject, a GuiObjectWnd): hosts that group as its content, over its whole
+// area (setContent); groupid set again replaces it. findObject finds what's in it (Quadelic's main.infos).
+class CustomObject : public Group {
+public:
+    CustomObject(Engine* e, Group* parent) : Group(e, cls::GuiObject, parent) {}
+    std::string group_id;
+    void set_content(const std::string& gid);
+    void on_init() override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    bool m_inited = false;
+};
+
 class WasabiContainer : public Group {
 public:
     WasabiContainer(Engine* e, ClassId c, Group* parent, std::string kind) : Group(e, c, parent), kind(std::move(kind)) {}

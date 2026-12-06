@@ -219,6 +219,14 @@ public:
             XmlNode* raw = node.get();
             stack.back()->children.push_back(std::move(node));
             if (!self_close && !is_void_tag(raw->tag) && stack.size() < 256) stack.push_back(raw);
+            // Wasabi's SkinParser keeps an inElements flag, not a tree: <elements/> written for </elements> ends the
+            // open <elements> as its end tag would (Quadelic's configuration.xml: the container after it is one)
+            if (self_close && raw->tag == "elements")
+                for (size_t k = stack.size(); k-- > 1;)
+                    if (stack[k]->tag == "elements") {
+                        stack.resize(k);
+                        break;
+                    }
         }
         return root;
     }

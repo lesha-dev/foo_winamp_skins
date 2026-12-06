@@ -1333,6 +1333,8 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = t;
     } else if (tag == "wasabi:titlebox" || tag == "wasabi:tabsheet") {
         o = new WasabiContainer(this, tag == "wasabi:tabsheet" ? cls::TabSheet : cls::GuiObject, parent, tag.substr(7));
+    } else if (tag == "customobject") {
+        o = new CustomObject(this, parent);
     } else if (tag == "wasabi:dropdownlist") {
         o = new DropDownListObject(this, parent);
     } else if (tag == "wasabi:button" || tag == "wasabi:togglebutton") {

@@ -198,6 +198,7 @@ public:
     void setup_standard_frame(Group& frame, const char* margins, const std::string& content_id = {});
     // Loads and starts scripts of a freshly created subtree (onScriptLoaded).
     void start_scripts(Group& g);
+    bool started() const { return m_started; } // start() ran: the static windows' scripts are live
     void stop_scripts(Group& g);
 
     void register_timer(Timer* t);

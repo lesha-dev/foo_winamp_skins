@@ -298,6 +298,51 @@ void WasabiObject::on_mouse_up(POINT p, MouseButton b) {
     }
 }
 
+// --- CustomObject --------------------------------------------------------------------------------
+
+void CustomObject::on_init() {
+    Group::on_init();
+    m_inited = true;
+}
+
+bool CustomObject::apply_param(const std::string& n, const std::string& v) {
+    if (n == "groupid") {
+        set_content(v);
+        return true;
+    }
+    return GuiObject::apply_param(n, v); // a GuiObjectWnd: no group params of its own
+}
+
+void CustomObject::set_content(const std::string& gid) {
+    if (!m_engine) return;
+    group_id = trim(gid);
+    // the old content goes (its scripts unloaded when they ran)
+    const bool live = m_inited && m_engine->started();
+    for (auto& c : children)
+        if (auto* g = dynamic_cast<Group*>(c.get()); g && live) m_engine->stop_scripts(*g);
+    for (auto& c : children) c->kill();
+    children.clear();
+    if (const XmlNode* def = group_id.empty() ? nullptr : m_engine->groupdef(group_id)) {
+        Ref<Group> g(new Group(m_engine, cls::Group, this));
+        g->groupdef_id = to_lower(group_id);
+        g->tag = "group";
+        for (const auto& [k, v] : def->attrs)
+            if (k != "id" && k != "xuitag") g->set_param(k, v);
+        m_engine->fill_group(*g, *def);
+        for (const char* p : {"x", "y", "w", "h"}) g->set_param(p, "0");
+        g->set_param("relatw", "1");
+        g->set_param("relath", "1");
+        g->on_init();
+        children.push_back(g);
+        // made while the window runs: placed and its scripts started now (at load: with the window's)
+        if (live) {
+            g->update_rect(m_rect);
+            m_engine->start_scripts(*g);
+        }
+    }
+    invalidate();
+}
+
 // --- Wasabi:DropDownList --------------------------------------------------------------------------
 
 namespace {
