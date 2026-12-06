@@ -835,7 +835,8 @@ PLAYLIST_TITLE = re.compile(r'^(Winamp )?Playlist Editor$', re.I)
 
 
 # Winamp's own windows (not declared by the skin): foobar2000 opens its own elements for them on request only
-WINAMP_OWN = {'Media_Library', 'Winamp_Library', 'Video', 'Winamp_Video', 'AVS', 'Visualization'}
+# (Winamp_Preferences: Winamp's Preferences dialog, opened by a container embedding its preferences component, T_624)
+WINAMP_OWN = {'Media_Library', 'Winamp_Library', 'Video', 'Winamp_Video', 'AVS', 'Visualization', 'Winamp_Preferences'}
 
 
 def is_playlist(key, title=''):
@@ -1074,6 +1075,20 @@ SKIN_PLAYLIST_IDS = ('pledit', 'pl', 'playlist', 'playlisteditor')
 FALLBACK_PLAYLIST = 'fb2k.playlist'
 
 
+def own_playlist(skin):
+    """Whether a modern skin has its own playlist window: a "#container" of its plan by its id, or by its window's
+    title (another id for the playlist component: Barracuda_Winamp's "normal"). Without one Winamp shows its Playlist
+    Editor in its own frame, and ours is foobar2000's playlist in the generic frame (FALLBACK_PLAYLIST)."""
+    pf = CAPTURES / skin / 'plan.txt'
+    if not pf.exists():
+        return False
+    for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
+        f = ln.split('\t')
+        if f[0] == '#container' and len(f) >= 4 and (f[2].lower() in SKIN_PLAYLIST_IDS or PLAYLIST_TITLE.match(f[3])):
+            return True
+    return False
+
+
 def open_all_template(template, dest, m, skins, sa_mode='1'):
     """A copy of a modern profile template where every declared window of the skins (the "#container" lines of
     their Winamp capture's plan) is saved as open: the modern UI opens them all at start, as winamp_capture makes
@@ -1087,18 +1102,14 @@ def open_all_template(template, dest, m, skins, sa_mode='1'):
     for s in skins:
         pf = CAPTURES / s / 'plan.txt'
         stem = Path(m.get(s, 'file')).stem
-        own_playlist = False
         if pf.exists():
             for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
                 f = ln.split('\t')
                 if f[0] == '#container' and len(f) >= 4:
                     store[f'open:{stem}:{f[2]}'] = '1'
-                    # the skin's playlist: by its id, or by its window's title (another id for the playlist
-                    # component: Barracuda_Winamp's "normal")
-                    own_playlist |= f[2].lower() in SKIN_PLAYLIST_IDS or bool(PLAYLIST_TITLE.match(f[3]))
         # No playlist window in the skin: Winamp shows its Playlist Editor in the skin's frame; ours is foobar2000's
         # playlist in the generic frame (FALLBACK_PLAYLIST), opened when Winamp had its window open.
-        if not own_playlist:
+        if not own_playlist(s):
             wf = CAPTURES / s / 'windows.txt'
             if wf.exists() and any(len(f) > 2 and PLAYLIST_TITLE.match(f[2]) for f in
                                    (ln.split('\t') for ln in wf.read_text(encoding='utf-8', errors='replace').splitlines())):
