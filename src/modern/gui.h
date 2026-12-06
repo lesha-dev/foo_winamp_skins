@@ -742,7 +742,7 @@ protected:
 // 3x3 tiled frame (grid / progressgrid).
 class Grid : public GuiObject {
 public:
-    using GuiObject::GuiObject;
+    Grid(Engine* e, ClassId c, Group* parent) : GuiObject(e, c, parent) { rectrgn = true; } // Grid::Grid: setRectRgn(1)
     BitmapRef parts[9]; // tl t tr l m r bl b br
     bool progress = false;
     bool vertical = false;

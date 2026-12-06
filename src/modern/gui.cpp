@@ -641,6 +641,30 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
             return;
         }
         const RECT cr = intersect(c.rect(), area);
+        // a skin Button (no borders: no rect region) is its current image's shape at the image's own size
+        // (ButtonWnd::getRegion: RegionI of the normal, pushed or hilited bitmap, minalpha 1); without one, nothing
+        if (auto* b = dynamic_cast<Button*>(&c); b && !b->borders) {
+            const BitmapRef* bm = &b->image;
+            if (b->pressed && b->hovered) { if (b->down) bm = &b->down; }
+            else if (b->hovered && b->hover) bm = &b->hover;
+            if (!*bm) return;
+            const RECT& br = c.rect();
+            for (int py = cr.top; py < std::min<int>(cr.bottom, br.top + bm->height()); ++py)
+                for (int px = cr.left; px < std::min<int>(cr.right, br.left + bm->width()); ++px)
+                    if (bm->pixel(px - br.left, py - br.top) >> 24) m[size_t(py - area.top) * aw + (px - area.left)] = 1;
+            return;
+        }
+        // a grid with rectrgn="0": its cells' shapes, each stretched as drawn (Grid::doPaint's region); else its rect
+        if (auto* gd = dynamic_cast<Grid*>(&c); gd && !gd->rectrgn) {
+            Surface tmp;
+            tmp.resize(area.right, area.bottom);
+            tmp.clear(0);
+            gd->paint(tmp, 255);
+            for (int py = cr.top; py < cr.bottom; ++py)
+                for (int px = cr.left; px < cr.right; ++px)
+                    if (tmp.data()[size_t(py) * tmp.width() + px] >> 24) m[size_t(py - area.top) * aw + (px - area.left)] = 1;
+            return;
+        }
         auto* l = dynamic_cast<Layer*>(&c);
         for (int py = cr.top; py < cr.bottom; ++py)
             for (int px = cr.left; px < cr.right; ++px)
