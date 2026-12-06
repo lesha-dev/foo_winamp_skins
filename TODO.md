@@ -6,12 +6,17 @@
 - take next skin with lowest unsupported index
 
 ## Next
+- Default modern + easter egg visualization with lamas
+- Bento
+- Quinto
 - playback buttons in window thumbnail
 - paddings in About window
 - [ ] When there are too many skins, there's no way to fit them into menu
 - fix pink selection and header separator
-- readme: add info about modern skins, add note about feedback, add links to ther winamp sites (mywinamp, winampheritage, winamp forum)
-- check sources on concrete skin names
+- readme:
+  - add info about modern skins
+  - add note about feedback
+  - add links to ther winamp sites (mywinamp, winampheritage, winamp site https://web.archive.org/web/20050106022936/http://www.winamp.com/skins/index.php)
 
 ## Backlog
 - [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel
