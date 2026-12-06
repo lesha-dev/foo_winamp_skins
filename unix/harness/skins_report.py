@@ -50,7 +50,9 @@ closed={'edit':table('api/skin/widgets/edit.cpp','api/wnd/wndclass/guiobjwnd.cpp
         'progressgrid':table('api/skin/widgets/xuiprogressgrid.cpp','api/skin/widgets/xuigrid.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'colorthemes:list':table('api/skin/widgets/xuithemeslist.cpp','api/wnd/wndclass/listwnd.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'wasabi:checkbox':table('api/skin/widgets/xuicheckbox.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
-        'wasabi:dropdownlist':table('api/skin/widgets/xuidropdownlist.cpp','api/skin/widgets/dropdownlist.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        # an EmbeddedXuiObject: what it doesn't take goes to its Wasabi:Text dropdownlist.text (a notifier's default=)
+        'wasabi:dropdownlist':table('api/skin/widgets/xuidropdownlist.cpp','api/skin/widgets/dropdownlist.cpp','api/wnd/wndclass/guiobjwnd.cpp',
+                                    'api/skin/widgets/group.cpp','api/skin/widgets/text.cpp','api/skin/widgets/textbase.cpp'),
         'wasabi:combobox':table('api/skin/widgets/xuicombobox.cpp','api/skin/widgets/combobox.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'wasabi:historyeditbox':table('api/skin/widgets/xuihistoryedit.cpp','api/skin/widgets/historyeditbox.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'wasabi:tabsheet':table('api/skin/widgets/xuitabsheet.cpp','api/wnd/wndclass/guiobjwnd.cpp'),

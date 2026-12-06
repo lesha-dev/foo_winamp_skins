@@ -175,6 +175,9 @@ public:
     bool cfg_known(const std::string& key);
     bool cfg_get(const std::string& key, int& value);
     void cfg_set(const std::string& key, int value);
+    // String config values (guiobject_getCfgString / setCfgString: a dropdown's cfgattrib): the skin's own attributes
+    bool cfg_get_string(const std::string& key, std::wstring& value);
+    void cfg_set_string(const std::string& key, const std::wstring& value);
     // A Vis clicked to its next mode: stored as the global mode without the other Vis objects following (SAWnd);
     // a change from elsewhere (our menus, preferences) still reaches them all.
     void set_sa_mode_from_vis(int mode) {

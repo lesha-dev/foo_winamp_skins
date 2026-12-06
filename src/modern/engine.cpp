@@ -122,7 +122,7 @@ bool engine_fires(const std::string& lname) {
         "onactivate", "oncolorthemechanged", "ondatachanged", "ondoubleclick", "onitemselection", "onenterarea", "oneqbandchanged", "oneqchanged",
         "oneqpreampchanged", "onframe", "onhidelayout", "onleavearea", "onleftbuttondblclk", "onleftbuttondown",
         "onleftbuttonup", "onleftclick", "onmousemove", "onnotify", "onpause", "onplay", "onpostedposition", "onresize",
-        "onresume", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
+        "onresume", "onselect", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
         "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onsnapadjustchanged", "onstartup", "onstop",
         "onswitchtolayout", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
@@ -642,6 +642,24 @@ constexpr wchar_t options_menu_item[] = L"{1828d28f-78dd-4647-8532-eba504b8fc04}
 } // namespace
 
 bool Engine::cfg_known(const std::string& key) { return key == cfg_desktop_alpha || cfg_attrib_supported(key) || script_cfg_attr(*this, key); }
+
+bool Engine::cfg_get_string(const std::string& key, std::wstring& value) {
+    if (cfg_attrib_supported(key) || key == cfg_desktop_alpha) {
+        int v = 0;
+        if (!cfg_get(key, v)) return false;
+        value = std::to_wstring(v);
+        return true;
+    }
+    ConfigAttributeObject* a = script_cfg_attr(*this, key);
+    if (!a) return false;
+    value = a->get();
+    return true;
+}
+
+void Engine::cfg_set_string(const std::string& key, const std::wstring& value) {
+    if (cfg_attrib_supported(key)) cfg_set(key, _wtoi(value.c_str()));
+    else if (ConfigAttributeObject* a = script_cfg_attr(*this, key)) a->set(value, true);
+}
 
 bool Engine::cfg_get(const std::string& key, int& value) {
     if (key == cfg_desktop_alpha) {
@@ -1311,6 +1329,8 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = t;
     } else if (tag == "wasabi:titlebox" || tag == "wasabi:tabsheet") {
         o = new WasabiContainer(this, tag == "wasabi:tabsheet" ? cls::TabSheet : cls::GuiObject, parent, tag.substr(7));
+    } else if (tag == "wasabi:dropdownlist") {
+        o = new DropDownListObject(this, parent);
     } else if (tag == "wasabi:button" || tag == "wasabi:togglebutton") {
         auto* b = new WasabiButton(this, tag == "wasabi:button" ? cls::Button : cls::ToggleButton, parent);
         b->toggle = tag == "wasabi:togglebutton";
@@ -1320,7 +1340,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         ClassId c = cls::GuiObject;
         if (kind == "checkbox") c = cls::CheckBox;
         else if (kind == "tabsheet") c = cls::TabSheet;
-        else if (kind == "dropdownlist" || kind == "customdropdownlist") c = cls::DropDownList;
+        else if (kind == "customdropdownlist") c = cls::DropDownList;
         o = new WasabiObject(this, c, parent, kind);
     } else {
         return nullptr;
@@ -1346,6 +1366,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         if (!g->h_set) g->h = g->default_h;
     }
     if (auto* wc = dynamic_cast<WasabiContainer*>(o.get())) wc->build();
+    if (auto* dl = dynamic_cast<DropDownListObject*>(o.get())) dl->build();
     o->on_init();
     if (parent) parent->children.push_back(o);
     if (frame_margins) {

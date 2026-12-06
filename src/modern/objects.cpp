@@ -2,6 +2,7 @@
 #include "modern/engine.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace wsz::modern {
 
@@ -295,6 +296,161 @@ void WasabiObject::on_mouse_up(POINT p, MouseButton b) {
         if (!cfgattrib.empty()) m_engine->cfg_set(cfgattrib, checked ? 1 : 0);
         fire("ontoggle", {Value::of_int(checked ? 1 : 0)});
     }
+}
+
+// --- Wasabi:DropDownList --------------------------------------------------------------------------
+
+namespace {
+int ddl_id_gen = 0; // DDLEntry::id_gen: one counter for every dropdown
+int ddl_cmp(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()); }
+} // namespace
+
+void DropDownListObject::build() {
+    if (m_built || !m_engine) return;
+    m_built = true;
+    // onInit: abstract_setContent(wasabi.dropdownlist.main.group), then EmbeddedXuiObject::onNewContent hands the
+    // params kept so far to the embedded text
+    if (const XmlNode* def = m_engine->groupdef("wasabi.dropdownlist.main.group")) m_engine->fill_group(*this, *def);
+    if (GuiObject* t = find_object("dropdownlist.text"))
+        for (const auto& [k, v] : m_forward) t->set_param(k, v);
+    m_forward.clear();
+    update_text();  // abstract_onNewContent: updateTextInControl(getSelectedText())
+    reload_config(); // onReloadConfig at init
+}
+
+bool DropDownListObject::apply_param(const std::string& n, const std::string& v) {
+    if (n == "items") set_items(widen(v));
+    else if (n == "select") select_item(find_item(widen(v)));
+    else if (n == "listheight") list_height = parse_int(v);
+    else if (n == "maxitems") max_items = parse_int(v);
+    else if (n == "feed" || n == "antialias") {
+    } else if (GuiObject::apply_param(n, v)) {
+        return true;
+    } else if (GuiObject* t = m_built ? find_object("dropdownlist.text") : nullptr) {
+        t->set_param(n, v); // EmbeddedXuiObject::onUnknownXuiParam
+    } else {
+        m_forward.emplace_back(n, v);
+    }
+    return true;
+}
+
+int DropDownListObject::add_item(const std::wstring& t) {
+    // PtrListInsertSorted (SortDDLEntries: WCSICMP)
+    const auto at = std::upper_bound(items.begin(), items.end(), t, [](const std::wstring& a, const Item& b) { return ddl_cmp(a, b.text) < 0; });
+    Item it;
+    it.text = t;
+    it.id = ddl_id_gen++;
+    items.insert(at, it);
+    return it.id;
+}
+
+void DropDownListObject::del_item(int id) {
+    for (auto it = items.begin(); it != items.end(); ++it)
+        if (it->id == id) {
+            items.erase(it);
+            break;
+        }
+}
+
+void DropDownListObject::delete_all() {
+    items.clear();
+    selected = -1;
+}
+
+void DropDownListObject::set_items(const std::wstring& v) {
+    // setItems: ParamParser (';'-separated, empty ones skipped), then selectDefault (onReloadConfig)
+    delete_all();
+    size_t p = 0;
+    while (p <= v.size()) {
+        const size_t e = std::min(v.find(L';', p), v.size());
+        if (e > p) add_item(v.substr(p, e - p));
+        p = e + 1;
+    }
+    reload_config();
+}
+
+int DropDownListObject::find_item(const std::wstring& t) const {
+    for (const auto& it : items)
+        if (ddl_cmp(it.text, t) == 0) return it.id;
+    return -1;
+}
+
+std::wstring DropDownListObject::item_text(int id) const {
+    for (const auto& it : items)
+        if (it.id == id) return it.text;
+    return {};
+}
+
+std::wstring DropDownListObject::selected_text() const { return selected == -1 ? noitemtext : item_text(selected); }
+
+void DropDownListObject::update_text() {
+    // updateTextInControl: C_Text::setText on dropdownlist.text ("" shows its display / default again)
+    auto* t = dynamic_cast<Text*>(find_object("dropdownlist.text"));
+    if (!t) return;
+    const std::wstring s = selected_text();
+    if (t->text == s) return;
+    t->text = s;
+    t->invalidate();
+    t->notify_text_changed();
+}
+
+void DropDownListObject::select_item(int id, bool hover) {
+    // selectItem: always (no same-id test), then onSelect: the text, the cfgattrib (not while hovering or reloading
+    // it), the script's onSelect
+    selected = id;
+    update_text();
+    if (!m_no_cfg_event && !hover && !cfgattrib.empty() && m_engine) m_engine->cfg_set_string(cfgattrib, selected == -1 ? std::wstring() : selected_text());
+    fire("onselect", {Value::of_int(id), Value::of_int(hover ? 1 : 0)});
+}
+
+void DropDownListObject::set_no_item_text(const std::wstring& t) {
+    noitemtext = t;
+    if (selected == -1) update_text();
+}
+
+void DropDownListObject::reload_config() {
+    // updateTextFromConfig: the config value selected when it's another item's text
+    std::wstring val;
+    if (cfgattrib.empty() || !m_engine || !m_engine->cfg_get_string(cfgattrib, val)) return;
+    if (ddl_cmp(val, selected_text()) == 0) return;
+    const int id = find_item(val);
+    if (id == -1) return;
+    m_no_cfg_event = true;
+    select_item(id);
+    m_no_cfg_event = false;
+}
+
+void DropDownListObject::open_list() {
+    if (!m_engine || items.empty()) return;
+    Ref<PopupMenuObject> menu(new PopupMenuObject(m_engine));
+    for (int i = 0; i < int(items.size()); ++i) {
+        PopupMenuObject::Item it;
+        it.text = items[i].text;
+        it.id = i;
+        it.checked = items[i].id == selected;
+        menu->items.push_back(it);
+    }
+    // under the dropdown, as Winamp's list opens (r.top = r.bottom)
+    Layout* l = layout();
+    const double f = m_engine->host().dpi_scale() * m_engine->scale(l);
+    const int sx = (l ? l->screen_x : 0) + int(std::lround(m_rect.left * f));
+    const int sy = (l ? l->screen_y : 0) + int(std::lround(m_rect.bottom * f));
+    Ref<ScriptObject> keep(this);
+    const int r = menu->popup(sx, sy);
+    if (r >= 0 && r < int(items.size()) && alive()) select_item(items[r].id);
+}
+
+GuiObject* DropDownListObject::hit_child(POINT p) {
+    // DDLClicksCallback: the text and the button open the list
+    GuiObject* c = Group::hit_child(p);
+    if (c && (c == find_object("dropdownlist.text") || c == find_object("dropdownlist.button"))) return this;
+    return c;
+}
+
+bool DropDownListObject::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    if (b == MouseButton::left) open_list();
+    return true;
 }
 
 // --- Wasabi:TitleBox / Wasabi:TabSheet -----------------------------------------------------------

@@ -260,6 +260,22 @@
       topright="wasabi.panel.top.right" left="wasabi.panel.left" right="wasabi.panel.right" bottomleft="wasabi.panel.bottom.left"
       bottom="wasabi.panel.bottom" bottomright="wasabi.panel.bottom.right"/>
   </groupdef>
+  <!-- Winamp's object frame (groups/objectframe.xml): the sunken border of edit boxes and dropdowns, for groups that
+       inherit it -->
+  <groupdef id="wasabi.objectframe.group">
+    <grid id="objectframe.grid" x="0" y="0" w="0" h="0" relatw="1" relath="1" topleft="wasabi.objectframe.top.left"
+      top="wasabi.objectframe.top" topright="wasabi.objectframe.top.right" left="wasabi.objectframe.left"
+      middle="wasabi.objectframe.center" right="wasabi.objectframe.right" bottomleft="wasabi.objectframe.bottom.left"
+      bottom="wasabi.objectframe.bottom" bottomright="wasabi.objectframe.bottom.right"/>
+  </groupdef>
+  <!-- Wasabi:DropDownList's content (Winamp's wasabi.dropdownlist.main.group): in the object frame the selected item's
+       text, 3 px in and clear of the button, and the down-arrow button along the right edge. The ids are Winamp's:
+       skins' scripts look them up (findObject("dropdownlist.text")). -->
+  <groupdef id="wasabi.dropdownlist.main.group" inherit_group="wasabi.objectframe.group">
+    <Wasabi:Text id="dropdownlist.text" x="3" y="3" w="-23" h="-6" relatw="1" relath="1"/>
+    <Wasabi:Button id="dropdownlist.button" x="-18" y="1" w="17" h="-2" relatx="1" relath="1"
+      image="wasabi.button.label.arrow.down" center_image="1"/>
+  </groupdef>
   <!-- Winamp's built-in standard frames, for skins that use the tags without defining them (or define them only
        after the window: Winamp builds a window as it reads it): the frame texture and border, the title bar and a
        control menu and close buttons (the border's layers, the buttons and the title bar where Winamp's wasabi.frame.layout has them, without its resize=). The engine places the content= group in it as Winamp's frame script does (5,15,-10,-20; with a

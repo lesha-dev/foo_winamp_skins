@@ -1180,6 +1180,47 @@ protected:
 // (one page group per tab, from children="a;b;c", then the windows of its windowtype=: "plsc", the playlist
 // sidecar, is gen_ff's playlists list). type="2" (ButtBar::STACK): instead of tabs, a bar of the skin's
 // wasabi.buttonbar.stack group naming the page shown; a click on it offers the pages in a menu.
+// Wasabi:DropDownList (widgets/dropdownlist.cpp, an EmbeddedXuiObject): its content is the group
+// wasabi.dropdownlist.main.group (the skin's, else ours) holding the Wasabi:Text dropdownlist.text and the
+// Wasabi:Button dropdownlist.button; params it doesn't take go to that text (embeddedxui: a notifier's default=).
+// Items stay sorted by text (WCSICMP), their ids from a running counter; the selection shows in the text and goes
+// to the cfgattrib as a string. A click on the text or the button lists the items in a menu (Winamp: a skinned
+// list popup, wasabi.dropdownlist.list.group, which also selects while hovering).
+class DropDownListObject : public Group {
+public:
+    DropDownListObject(Engine* e, Group* parent) : Group(e, cls::DropDownList, parent) {}
+    struct Item {
+        std::wstring text;
+        int id = 0;
+    };
+    std::vector<Item> items;
+    int selected = -1;
+    std::wstring noitemtext;
+    int list_height = 128, max_items = 0; // kept for the scripts; our menu sizes itself
+    void build();
+    int add_item(const std::wstring& t);
+    void del_item(int id);
+    void set_items(const std::wstring& v);
+    void delete_all();
+    int find_item(const std::wstring& t) const;
+    std::wstring item_text(int id) const;
+    std::wstring selected_text() const;
+    void select_item(int id, bool hover = false);
+    void set_no_item_text(const std::wstring& t);
+    void reload_config(); // onReloadConfig: the cfgattrib's value selected, if it is an item
+    void open_list();
+    GuiObject* hit_child(POINT p) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    void update_text();
+    std::vector<std::pair<std::string, std::string>> m_forward; // params for the embedded text, until it exists
+    bool m_built = false, m_no_cfg_event = false;
+};
+
 class WasabiContainer : public Group {
 public:
     WasabiContainer(Engine* e, ClassId c, Group* parent, std::string kind) : Group(e, c, parent), kind(std::move(kind)) {}

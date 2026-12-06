@@ -940,6 +940,24 @@ void register_widgets() {
     register_method(cls::CheckBox, "gettext", FN { UNUSED; auto* w = dynamic_cast<WasabiObject*>(&self); return str(w ? w->text : L""); });
 
     // GuiList (widgets/xuilist.cpp: GuiListScriptController over ListWnd)
+#define DD(body) FN { UNUSED; auto* d = dynamic_cast<DropDownListObject*>(&self); if (!d) return none(); body }
+    register_method(cls::DropDownList, "getitemselected", DD(return str(d->selected_text());));
+    register_method(cls::DropDownList, "setlistheight", DD(d->list_height = A(0).to_int(); return none();));
+    register_method(cls::DropDownList, "openlist", DD(d->open_list(); return none();));
+    register_method(cls::DropDownList, "closelist", DD(return none();)); // our menu closes itself
+    register_method(cls::DropDownList, "setitems", DD(d->set_items(A(0).s); return none();));
+    register_method(cls::DropDownList, "additem", DD(return num(d->add_item(A(0).s));));
+    register_method(cls::DropDownList, "delitem", DD(d->del_item(A(0).to_int()); return none();));
+    register_method(cls::DropDownList, "finditem", DD(return num(d->find_item(A(0).s));));
+    register_method(cls::DropDownList, "getnumitems", DD(return num(int(d->items.size()));));
+    register_method(cls::DropDownList, "selectitem", DD(d->select_item(A(0).to_int(), A(1).to_int() != 0); return none();));
+    register_method(cls::DropDownList, "getitemtext", DD(return str(d->item_text(A(0).to_int()));));
+    register_method(cls::DropDownList, "getselected", DD(return num(d->selected);));
+    register_method(cls::DropDownList, "getselectedtext", DD(return str(d->selected_text());));
+    register_method(cls::DropDownList, "getcustomtext", DD(return str(d->noitemtext);));
+    register_method(cls::DropDownList, "deleteallitems", DD(d->delete_all(); return none();));
+    register_method(cls::DropDownList, "setnoitemtext", DD(d->set_no_item_text(A(0).s); return none();));
+#undef DD
 #define GL(body) FN { UNUSED; auto* l = dynamic_cast<GuiList*>(&self); if (!l) return none(); body }
     register_method(cls::GuiList, "getnumitems", GL(return num(l->num_items());));
     register_method(cls::GuiList, "getitemcount", GL(return num(l->num_items());));
