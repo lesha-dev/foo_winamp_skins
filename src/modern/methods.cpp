@@ -508,6 +508,18 @@ void register_object() {
     register_noop(cls::GuiObject, "isactive", FN { UNUSED; e.note_noop(self, "isactive"); return num(1); });
     register_noop(cls::GuiObject, "setfocus", FN { UNUSED; e.note_noop(self, "setfocus"); return none(); });
     register_method(cls::GuiObject, "ismouseover", FN { UNUSED; return num(gui(self).hovered ? 1 : 0); });
+    // GuiObject::isMouseOverRect: the cursor in the object's window rect on screen, its right and bottom edges included
+    register_method(cls::GuiObject, "ismouseoverrect", FN {
+        UNUSED;
+        Layout* l = gui(self).layout();
+        const double f = e.host().dpi_scale() * e.scale(l); // the window's pixels per layout pixel
+        const RECT& r = gui(self).rect();
+        const int ox = l ? l->screen_x : 0, oy = l ? l->screen_y : 0;
+        const POINT c = e.host().cursor_pos();
+        const int left = ox + int(std::lround(r.left * f)), right = ox + int(std::lround(r.right * f));
+        const int top = oy + int(std::lround(r.top * f)), bottom = oy + int(std::lround(r.bottom * f));
+        return num(c.x >= left && c.x <= right && c.y >= top && c.y <= bottom ? 1 : 0);
+    });
     register_noop(cls::GuiObject, "getinterface", FN { UNUSED; e.note_noop(self, "getinterface"); return Value::null_object(); });
     register_method(cls::GuiObject, "sendaction", FN {
         UNUSED;

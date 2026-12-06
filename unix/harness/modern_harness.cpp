@@ -56,7 +56,9 @@ public:
     int play_status() override { return idle ? 0 : status; }
     bool quiet = false; // probes for the click plan: no prints
     // System.getMousePosX/Y: the screen point a "hover" plan step put the mouse on (else 0,0, as before)
-    POINT cursor{0, 0};
+    // parked as the capture tools park it (capture_util.h park_cursor: the screen's right edge, half way down; the
+    // sandbox's 1920x1200 screen), off the windows: not over any object (GuiObject.isMouseOverRect)
+    POINT cursor{1919, 600};
     POINT cursor_pos() override { return cursor; }
     // layout_hash's cache: each shown layout's pixel hash, until the engine invalidates it (a skin's 4000x3000
     // window, Scattershot's button canvas, rendered 100 times per settle_wait made its plan take hours)
