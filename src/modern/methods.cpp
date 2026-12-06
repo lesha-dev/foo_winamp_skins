@@ -797,7 +797,9 @@ void register_widgets() {
     register_method(cls::AnimatedLayer, "gotoframe", FN {
         UNUSED;
         auto& l = static_cast<AnimatedLayer&>(self);
-        l.frame = std::clamp(A(0).to_int(), 0, std::max(0, l.frame_count() - 1));
+        // as given (AnimatedLayer::gotoFrame): past the last frame frame 0 is drawn, before the first nothing
+        // (Alfa Romeo's seek arc at 124 of 124 frames when stopped: Winamp's -1 * 124 / -1)
+        l.frame = A(0).to_int();
         l.invalidate();
         return none();
     });
