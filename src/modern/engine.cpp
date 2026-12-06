@@ -865,10 +865,13 @@ void Engine::fire_system(std::string_view lname, std::initializer_list<Value> ar
 Value Engine::call(Script* s, ScriptObject* self, ClassId declared, const std::string& lname, const MethodSig* sig,
                    const Value* args, int nargs) {
     if (!self || !self->alive()) {
-        if (m_unknown_logged.insert("null:" + lname).second && m_unknown_logged.size() < 600)
-            log("script " + (s ? s->name() : std::string()) + ": " + lname + "() called on a null object");
+        // ours: the null came from something we lack (report: script errors); else the skin's own, Winamp's too
+        const bool ours = self == nullptr && std::exchange(m_self_null_ours, false);
+        if (m_unknown_logged.insert((ours ? "null:" : "nullw:") + lname).second && m_unknown_logged.size() < 600)
+            log("script " + (s ? s->name() : std::string()) + ": " + lname + "() called on a null object" + (ours ? "" : " (Winamp's too)"));
         return default_value(sig);
     }
+    m_self_null_ours = false;
     NativeFn fn = find_method(self->class_id(), lname);
     if (!fn && declared >= 0) fn = find_method(declared, lname);
     if (!fn && lname.size() > 2 && lname[0] == 'o' && lname[1] == 'n') {
@@ -879,13 +882,21 @@ Value Engine::call(Script* s, ScriptObject* self, ClassId declared, const std::s
         const std::string key = std::string(self->class_name()) + "." + lname;
         if (!declined_script(key) && m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600)
             log("not implemented: " + key);
-        return default_value(sig ? sig : find_signature(self->class_id(), lname));
+        Value d = default_value(sig ? sig : find_signature(self->class_id(), lname));
+        d.null_ours = d.type == VType::Object;
+        return d;
     }
     Ref<ScriptObject> keep(self);
     Script* prev = m_current;
     if (s) m_current = s;
     Value r = fn(*this, *self, args, nargs);
     m_current = prev;
+    if (r.type == VType::Object && !r.obj()) {
+        // a no-op's made-up null, or a lookup of an object of the skin's we didn't make: ours
+        if (method_noop(self->class_id(), lname)) r.null_ours = true;
+        else if ((lname == "findobject" || lname == "getobject") && nargs > 0 && args[0].type == VType::String)
+            r.null_ours = m_skipped_ids.count(to_lower(narrow(args[0].s))) != 0;
+    }
     return r;
 }
 
@@ -1493,13 +1504,17 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
             // have it (Intensity_3, donaumarkt_MP3_Festival) put it only in containers neither Winamp nor we show:
             // "Component" (generic windows use resizable_status / resizable_nostatus) and "mb" (nothing opens it).
             m_param_gaps.insert("param ignored: <titlebar> (only in containers that are never shown)");
+            if (!c.get("id").empty()) m_skipped_ids.insert(to_lower(c.get("id")));
         } else if (c.tag == "menu") {
             // Wasabi's Menu object (xuimenu.cpp): a menubar entry opening one of gen_ff's menus (menu="wa5:file"...)
             const std::string m = to_lower(c.get("menu"));
+            if (!c.get("id").empty()) m_skipped_ids.insert(to_lower(c.get("id")));
             if (m_unknown_logged.insert("tag:menu:" + m).second) m_skin->warn("unsupported object <menu menu=\"" + m + "\">");
         } else {
-            if (!create_object(c, &g) && m_unknown_logged.insert("tag:" + c.tag).second)
-                m_skin->warn("unsupported object <" + c.tag + ">");
+            if (!create_object(c, &g)) {
+                if (!c.get("id").empty()) m_skipped_ids.insert(to_lower(c.get("id")));
+                if (m_unknown_logged.insert("tag:" + c.tag).second) m_skin->warn("unsupported object <" + c.tag + ">");
+            }
         }
     }
 }

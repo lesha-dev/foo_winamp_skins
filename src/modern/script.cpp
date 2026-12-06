@@ -143,7 +143,10 @@ Value convert(const Value& v, VType t) {
     case VType::String: return Value::of_string(v.type == VType::String ? v.s : v.to_string());
     default: {
         Value r = Value::null_object();
-        if (v.type == VType::Object || v.type == VType::Any || v.type == VType::Void) r.o = v.o;
+        if (v.type == VType::Object || v.type == VType::Any || v.type == VType::Void) {
+            r.o = v.o;
+            r.null_ours = v.null_ours;
+        }
         return r;
     }
     }
@@ -365,6 +368,8 @@ void Script::assign(int var, const Value& v) {
             auto* g = dynamic_cast<GuiObject*>(c.o.get());
             GuiObject* inner = g ? g->embedded_object() : nullptr;
             c.o = inner && inner->alive() && inner->is_a(t.cls) ? inner : nullptr;
+            // nothing of that class: Winamp's null too, unless the object was one of our stand-ins for it
+            if (!c.o) c.null_ours = dynamic_cast<WasabiObject*>(g) || dynamic_cast<Placeholder*>(g);
         }
     }
     t.v = std::move(c);
@@ -510,6 +515,7 @@ void Script::call_method(int dlf, int nparams) {
     }
     Slot self = std::move(m_stack.back());
     m_stack.pop_back();
+    m_engine.set_self_null_ours(self.v.null_ours);
     Value r = m_engine.call(this, self.v.obj(), d.cls, d.name, d.sig, args, na);
     m_stack.push_back({std::move(r), -1});
 }

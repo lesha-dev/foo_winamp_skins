@@ -3,7 +3,9 @@
 
 #include <cstring>
 #include <algorithm>
+#include <climits>
 #include <cmath>
+#include <limits>
 
 namespace wsz::modern {
 
@@ -1382,7 +1384,7 @@ uint32_t AnimatedLayer::pixel_at(POINT p) const {
 bool AnimatedLayer::apply_param(const std::string& n, const std::string& v) {
     if (n == "frameheight") frame_h = parse_int(v);
     else if (n == "framewidth") frame_w = parse_int(v);
-    else if (n == "speed") speed = std::max(1, parse_int(v, 200));
+    else if (n == "speed") speed = parse_int(v, 200); // <= 0: see tick
     else if (n == "autoreplay") autoreplay = parse_bool(v, true);
     else if (n == "autoplay") autoplay = parse_bool(v);
     else if (n == "start") { if (parse_int(v) >= 0) start_frame = parse_int(v); } // setStartFrame: < 0 ignored
@@ -1443,7 +1445,7 @@ void AnimatedLayer::paint(Surface& s, int a) {
 void AnimatedLayer::restart_timer() {
     next_tick = -1;
     if (!m_engine || m_engine->dispatch_tick() < 0) return;
-    const int d = std::max(speed, 1);
+    const int d = std::max(speed, 0);
     next_tick = m_engine->first_run_tick(m_engine->now(), (d / Engine::timer_resolution_ms) % Engine::timer_slices);
     last_run = -1;
     lost = 0;
@@ -1456,7 +1458,10 @@ bool AnimatedLayer::tick(double now) {
     // setTimer(TIMER_ANIM, speed) on the multiplexer (Engine::tick has the rules): the first run in the slice
     // speed / resolution after the next tick, then every speed / resolution ticks (at least one); a run late
     // by a whole period or more counts skips, and AnimatedLayer::timerCallback steps skipped + 1 frames.
-    const int d = std::max(speed, 1);
+    // A speed of 0 (Lou_Reed_-_The_Raven's beak: setSpeed(0.1)), or below (the test Winamp's guard runs it as 0): the
+    // first run steps a frame; any later one is late by more than 0 ms, and lost / 0 makes MultiplexedTimer::lost
+    // infinite: (int) of it is INT_MIN skips (x86), no frame stepped from then on.
+    const int d = std::max(speed, 0);
     const int k = (d / Engine::timer_resolution_ms) % Engine::timer_slices;
     const long long tick = m_engine->timer_tick_at(now);
     if (next_tick < 0) {
@@ -1469,9 +1474,9 @@ bool AnimatedLayer::tick(double now) {
     const double t = double(tick) * m_engine->tick_ms(); // ms
     const double spent = last_run < 0 ? 0 : t - last_run;
     last_run = t;
-    if (spent > d) lost += float(int(std::floor(spent)) - d) / float(d);
-    const int skipped = int(lost);
-    lost -= skipped;
+    if (spent > d) lost = d == 0 ? std::numeric_limits<float>::infinity() : lost + float(int(std::floor(spent)) - d) / float(d);
+    const int skipped = std::isinf(lost) ? INT_MIN : int(lost);
+    if (!std::isinf(lost)) lost -= skipped;
     const int n = frame_count();
     const int first = std::clamp(start_frame, 0, std::max(0, n - 1));
     const int last = end_frame < 0 ? n - 1 : std::clamp(end_frame, 0, std::max(0, n - 1));

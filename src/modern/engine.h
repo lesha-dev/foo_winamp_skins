@@ -198,6 +198,7 @@ public:
     void setup_standard_frame(Group& frame, const char* margins, const std::string& content_id = {});
     // Loads and starts scripts of a freshly created subtree (onScriptLoaded).
     void start_scripts(Group& g);
+    void set_self_null_ours(bool v) { m_self_null_ours = v; }
     bool started() const { return m_started; } // start() ran: the static windows' scripts are live
     void stop_scripts(Group& g);
 
@@ -336,6 +337,8 @@ private:
     Script* m_current = nullptr;
     LARGE_INTEGER m_freq{}, m_t0{};
     std::set<std::string> m_unknown_logged;
+    std::set<std::string> m_skipped_ids; // ids (lowercase) of the skin's XML objects we don't make
+    bool m_self_null_ours = false;       // the object of the call being made: a null of ours (Value::null_ours)
     std::set<std::string> m_param_gaps;
     // Last EQ values seen, for onEqBandChanged / onEqPreAmpChanged / onEqChanged (bands 0..9, then preamp).
     int m_eq_seen[11] = {};

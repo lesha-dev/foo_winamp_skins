@@ -75,9 +75,67 @@ public:
     bool alt_fonts() override { return getenv("ALTFONTS") != nullptr; }
     bool alt_fonts_keep_7bit() override { const char* v = getenv("ALTFONTS"); return !v || atoi(v) != 2; }
     void play_file(const std::wstring& f) override { if (!quiet) printf("playfile: %s\n", narrow(f).c_str()); }
-    void play_skin_file(const std::string& rel, const std::vector<uint8_t>& d) override { if (!quiet) printf("playfile: skin file %s (%zu bytes)\n", rel.c_str(), d.size()); }
+    // System.playFile of a skin's own file (Lou_Reed_-_The_Raven's talking clock): played as Winamp plays it, the
+    // playlist cleared and the file its only item, from 0:00 on the engine's clock until its end, then stopped
+    // (its title and length kept); title "<artist> - <title>" (as Winamp's songname text shows it) from its ID3v1 tag, length and rate from its
+    // MPEG audio frame header (constant bit rate)
+    void play_skin_file(const std::string& rel, const std::vector<uint8_t>& d) override {
+        if (!quiet) printf("playfile: skin file %s (%zu bytes)\n", rel.c_str(), d.size());
+        if (!engine) return;
+        played = mp3_info(rel, d);
+        idle = false;
+        status = 1;
+        play_start = engine->now();
+        title_text = played.title;
+        len_ms = played.len_ms;
+        engine->on_title_changed();
+        engine->on_play_status_changed();
+    }
+    struct Played {
+        bool on = false;
+        std::wstring title;
+        int len_ms = 0, kbps = 0, rate = 0, channels = 0;
+    } played;
+    double play_start = 0;
+    static Played mp3_info(const std::string& rel, const std::vector<uint8_t>& d) {
+        Played p;
+        p.on = true;
+        size_t end = d.size(), i = 0;
+        std::string artist, title;
+        auto field = [&](size_t at) { std::string s(reinterpret_cast<const char*>(&d[at]), 30); s.resize(strnlen(s.c_str(), 30)); while (!s.empty() && s.back() == ' ') s.pop_back(); return s; };
+        if (end >= 128 && memcmp(&d[end - 128], "TAG", 3) == 0) {
+            title = field(end - 125);
+            artist = field(end - 95);
+            end -= 128;
+        }
+        if (end >= 10 && memcmp(d.data(), "ID3", 3) == 0) i = 10 + ((d[6] & 127) << 21 | (d[7] & 127) << 14 | (d[8] & 127) << 7 | (d[9] & 127));
+        while (i + 4 <= end && !(d[i] == 0xFF && (d[i + 1] & 0xE0) == 0xE0)) ++i;
+        if (i + 4 <= end) {
+            static const int l3_v1[16] = {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0};
+            static const int l3_v2[16] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0};
+            static const int rates[3] = {44100, 48000, 32000};
+            const int ver = (d[i + 1] >> 3) & 3; // 3: MPEG 1, 2: MPEG 2, 0: MPEG 2.5
+            p.kbps = (ver == 3 ? l3_v1 : l3_v2)[d[i + 2] >> 4];
+            const int sr = (d[i + 2] >> 2) & 3;
+            p.rate = sr < 3 ? rates[sr] / (ver == 3 ? 1 : ver == 2 ? 2 : 4) : 0;
+            p.channels = (d[i + 3] >> 6) == 3 ? 1 : 2;
+            if (p.kbps) p.len_ms = int((end - i) * 8 / p.kbps);
+        }
+        std::string name = rel.substr(rel.find_last_of('/') + 1);
+        p.title = widen(!title.empty() ? (artist.empty() ? title : artist + " - " + title) : name.substr(0, name.rfind('.')));
+        return p;
+    }
+    // a played file's end: stopped there, at 0:00 (run_for, each tick)
+    void tick() {
+        if (!played.on || status != 1 || !engine || (engine->now() - play_start) * 1000 < played.len_ms) return;
+        status = 0;
+        engine->on_play_status_changed();
+    }
     int pos_ms = 83000, len_ms = 241000;
-    int position_ms() override { return idle ? 0 : pos_ms; }
+    int position_ms() override {
+        if (played.on) return status == 1 && engine ? std::min(played.len_ms, int((engine->now() - play_start) * 1000)) : 0;
+        return idle ? 0 : pos_ms;
+    }
     int length_ms() override { return idle ? -1 : len_ms; }
     std::wstring title_text = L"1. Artist - Song Title (harness)";
     std::wstring title() override { return idle ? L"" : title_text; }
@@ -92,18 +150,24 @@ public:
         if (f == L"title") return tag_title;
         return {};
     }
-    std::wstring song_info() override { return idle ? L"" : L"320kbps stereo 44.1kHz"; }
+    std::wstring song_info() override {
+        if (played.on) return status ? std::to_wstring(played.kbps) + L"kbps " + (played.channels == 1 ? L"mono " : L"stereo ") + std::to_wstring(played.rate / 1000) + L"." + std::to_wstring(played.rate / 100 % 10) + L"kHz" : L"";
+        return idle ? L"" : L"320kbps stereo 44.1kHz";
+    }
     // the test tracks (skintest): the first (0:20) selected of four, 1:26 in all
-    std::wstring playlist_info() override { return idle ? L"0:00/0:00" : L"0:20/1:26"; }
+    std::wstring playlist_info() override {
+        if (played.on) return L"0:00/" + std::to_wstring(played.len_ms / 60000) + (played.len_ms / 1000 % 60 < 10 ? L":0" : L":") + std::to_wstring(played.len_ms / 1000 % 60);
+        return idle ? L"0:00/0:00" : L"0:20/1:26";
+    }
     // PlDir lists: foobar2000's default playlist; idle (as Winamp's captures, no Media Library playlists): none
     std::vector<PlaylistEntry> playlists() override {
-        if (idle) return {};
+        if (idle || played.on) return {};
         return {{L"Default", 3, 4 * 60 + 18}, {L"Library Selection", 128, 9 * 3600 + 7 * 60 + 41}};
     }
     int active_playlist() override { return idle ? -1 : 0; }
-    int bitrate() override { return idle ? 0 : 320; }
-    int samplerate() override { return idle ? 0 : 44100; }
-    int channels() override { return idle ? 0 : 2; }
+    int bitrate() override { return played.on ? (status ? played.kbps : 0) : idle ? 0 : 320; }
+    int samplerate() override { return played.on ? (status ? played.rate : 0) : idle ? 0 : 44100; }
+    int channels() override { return played.on ? (status ? played.channels : 0) : idle ? 0 : 2; }
     int volume() override { return 200; }
     int vu = 0; // the VU meter (0..255): 0 unless the tracks state is simulated (settle_tracks)
     int vu_meter(bool) override { return idle ? 0 : vu; }
@@ -247,6 +311,7 @@ void run_for(Engine& e, double seconds, bool simulated = false) {
     const double end = e.now() + seconds;
     if (simulated) { // batch: no waiting; steps of 10 ms that end on the end itself (summed, they'd overshoot it)
         for (;;) {
+            if (auto* h = dynamic_cast<FakeHost*>(&e.host())) h->tick();
             e.tick();
             const double left = end - e.now();
             if (left <= 1e-9) break;
@@ -255,6 +320,7 @@ void run_for(Engine& e, double seconds, bool simulated = false) {
         return; // ticked at the end too: a program held there has run its timers up to it (fb2k_capture)
     }
     while (e.now() < end) {
+        if (auto* h = dynamic_cast<FakeHost*>(&e.host())) h->tick();
         e.tick();
         Sleep(10);
     }
@@ -1268,6 +1334,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 }
                 // the third test track (vis-test "03 Tones -6dB.mp3": 22.5 s, 320 kbps joint stereo 44.1 kHz) as
                 // foobar2000's UI shows it in the tests (skintest's MAIN_TITLE_FORMAT for modern skins: [%artist% - ]%title%)
+                th.played = {}; // replaces what a skin's playFile played since the start (Lou_Reed_-_The_Raven's clock)
                 th.idle = false;
                 th.status = 1;
                 th.pos_ms = 0;

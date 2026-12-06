@@ -46,6 +46,9 @@ struct Value {
     };
     std::wstring s;
     Ref<ScriptObject> o; // null object: o empty
+    // A null object we gave (an unimplemented or no-op method, an object of the skin's we didn't make, a cast from one
+    // of our stand-ins); else a null Winamp gives too (a lookup that finds nothing, a never-set variable)
+    bool null_ours = false;
 
     Value() {}
     static Value of_int(int v) { Value r; r.type = VType::Int; r.i = v; return r; }

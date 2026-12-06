@@ -87,6 +87,8 @@ def inert(kind,item):
         if i=='wac.sendcommand': return 'a dummy in Winamp 5 (wacobj.cpp)'
         if i=='system.getwac': return 'null in Winamp 5 (no WASABI_COMPILE_COMPONENTS)'
         if i=='system.setmenutransparency': return 'Winamp 3 only (WA3COMPATIBILITY)'
+    elif kind=='script':
+        if i.endswith("(winamp's too)"): return 'the skin\'s scripts call objects it lacks; Winamp\'s are null as well'
     elif kind=='noop':
         if i in ('slider.lock','slider.unlock'): return 'empty in Winamp (PSliderWnd::lock)'
     elif kind=='event':
@@ -131,6 +133,8 @@ def split_entry(e):
     for p,k in (('warn: unsupported object ','object'),('not implemented: ','method'),('no-op: ','noop'),
                 ('event not fired: ','event'),('plugin: ','plugin'),('feature: ','feature')):
         if e.startswith(p): return (k,e[len(p):])
+    # the engine marks the nulls Winamp gives too ("(Winamp's too)"): a lookup that finds nothing, an unset variable
+    if 'called on a null object' in e: return ('script','script errors'+(" (Winamp's too)" if "(Winamp's too)" in e else ''))
     return None
 def inert_entry(e):
     ki=split_entry(e)
@@ -203,7 +207,8 @@ f"{ok} have API ok.","",
 "           Class.onX (event)     script event the skin handles that we never fire",
 "           config {guid};name    Winamp config item a script reads/sets (kept, not applied)",
 "           name (stub)    object accepted but drawn as an empty placeholder",
-"           script errors  the skin's scripts call methods on missing objects",
+"           script errors  the skin's scripts call methods on null objects of ours (an object or",
+"                          function we lack; those Winamp's are null too aren't listed)",
 "           switchSkin     the skin's scripts switch skins (ignored)",
 "           old MAKI       a script in a MAKI version we can't run",
 "           skin options menu  the skin's own options (Winamp's Options menu) aren't shown",
@@ -230,7 +235,7 @@ for s,es in skins.items():
         if not ki: continue
         why=inert(*ki)
         use[('inert',ki[1]+' ('+why+')') if why else ki].add(s)
-labels={'feature':'feature','plugin':'plugin','object':'object','method':'method','noop':'no-op','event':'event','config':'config','unknown':'attribute','value':'value','ignored':'ignored','inert':'inert','typo':'typo'}
+labels={'feature':'feature','plugin':'plugin','object':'object','method':'method','noop':'no-op','event':'event','config':'config','unknown':'attribute','value':'value','ignored':'ignored','inert':'inert','typo':'typo','script':'script'}
 last={'ignored':1,'inert':2,'typo':3}
 items=sorted(use.items(),key=lambda kv:(last.get(kv[0][0],0),-len(kv[1]),kv[0][1].lower()))
 u=["Unsupported in modern skins","",
@@ -241,6 +246,7 @@ f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (rege
 "object     XML object not supported",
 "method     script function not implemented",
 "no-op      script function accepted but does nothing (or returns a made-up value)",
+"script     the skin's scripts call methods on null objects of ours (from an object or function we lack)",
 "event      script event the skin handles that we never fire (by name; scripts may still call it)",
 "config     Winamp config item a script reads or sets ({guid};name): kept for the skin, not applied",
 "attribute  XML attribute not implemented (set in XML or by setXmlParam)",

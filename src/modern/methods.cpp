@@ -830,7 +830,7 @@ void register_widgets() {
         UNUSED;
         // AnimatedLayer::setSpeed: a playing one's timer is set again
         auto& l = static_cast<AnimatedLayer&>(self);
-        l.speed = std::max(1, A(0).to_int());
+        l.speed = A(0).to_int(); // <= 0: AnimatedLayer::tick
         if (l.playing) l.restart_timer();
         return none();
     });
