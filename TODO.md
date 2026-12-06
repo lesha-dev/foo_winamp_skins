@@ -17,6 +17,7 @@
   - add info about modern skins
   - add note about feedback
   - add links to ther winamp sites (mywinamp, winampheritage, winamp site https://web.archive.org/web/20050106022936/http://www.winamp.com/skins/index.php)
+- find info on Moder Skin Plus Pack
 
 ## Backlog
 - [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel

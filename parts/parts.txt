@@ -17,6 +17,9 @@ buttons/   more, less (14x9), close, winshade, minimize (9x9), each also .presse
 frame/     background.png: the frame texture (16x512 gray gradient) for skins without wasabi.frame.basetexture;
            the built-in frames' border (wasabi.frame.*): a 5 px bevel, top pieces 15x15, sides 5x15, bottom pieces 15 wide
            in 2 + 1 + 2 rows; resizer.png, the status bar frame's 12x12 resize grip (wasabi.frame.resizer)
+slider/    wasabi.slider.* (Wasabi:HSlider / VSlider): horizontal.{left,right} 8x8 and middle 10x8, a sunken 4 px groove;
+           vertical.{top,bottom} 8x8 and middle 8x10, the same turned; horizontal.button 15x13, vertical.button 16x12,
+           each also .pressed: a gray thumb with three grip lines
 fonts/     basic4.ttf: "Basic⁴" by Perru (https://fontstruct.com/fontstructions/show/1948578), CC BY 3.0
            (basic4-license.txt, basic4-readme.txt); converted from the original basic4.otf to TrueType outlines (same
            shapes): Winamp's small font (wasabi.font.default)

@@ -196,6 +196,18 @@
     <bitmap id="wasabi.button.winshade.pressed" file="buttons/winshade.pressed.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.minimize" file="buttons/minimize.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.minimize.pressed" file="buttons/minimize.pressed.png" gammagroup="Buttons"/>
+    <!-- Winamp's slider pieces (wasabi.slider.*: Wasabi:HSlider / VSlider), ours at its sizes: a sunken 4 px groove
+         (caps 8x8, middle 10x8; turned for the vertical one) and a gray thumb with three grip lines (15x13 / 16x12) -->
+    <bitmap id="wasabi.slider.horizontal.left" file="slider/horizontal.left.png" gammagroup="Sliders Backgrounds"/>
+    <bitmap id="wasabi.slider.horizontal.middle" file="slider/horizontal.middle.png" gammagroup="Sliders Backgrounds"/>
+    <bitmap id="wasabi.slider.horizontal.right" file="slider/horizontal.right.png" gammagroup="Sliders Backgrounds"/>
+    <bitmap id="wasabi.slider.vertical.top" file="slider/vertical.top.png" gammagroup="Sliders Backgrounds"/>
+    <bitmap id="wasabi.slider.vertical.middle" file="slider/vertical.middle.png" gammagroup="Sliders Backgrounds"/>
+    <bitmap id="wasabi.slider.vertical.bottom" file="slider/vertical.bottom.png" gammagroup="Sliders Backgrounds"/>
+    <bitmap id="wasabi.slider.horizontal.button" file="slider/horizontal.button.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.slider.horizontal.button.pressed" file="slider/horizontal.button.pressed.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.slider.vertical.button" file="slider/vertical.button.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.slider.vertical.button.pressed" file="slider/vertical.button.pressed.png" gammagroup="Buttons"/>
     <!-- Winamp's button arrows (wasabi.button.label.arrow.*: Thinger scroll buttons, dropdowns), ours at its sizes: solid
          triangles in the close glyph's color -->
     <bitmap id="wasabi.button.label.arrow.left" file="buttons/arrow.left.png" gammagroup="Button Fonts"/>
@@ -275,6 +287,22 @@
     <Wasabi:Text id="dropdownlist.text" x="3" y="3" w="-23" h="-6" relatw="1" relath="1"/>
     <Wasabi:Button id="dropdownlist.button" x="-18" y="1" w="17" h="-2" relatx="1" relath="1"
       image="wasabi.button.label.arrow.down" center_image="1"/>
+  </groupdef>
+  <!-- Winamp's Wasabi:HSlider and Wasabi:VSlider (its xui/slider.xml): the groove in three pieces along the group and
+       the slider slider.button over it, which takes the tag's other params (embed_xui: high=, low=, thumb=...) -->
+  <groupdef id="wasabi.slider.horizontal" xuitag="Wasabi:HSlider" embed_xui="slider.button" h="15">
+    <layer id="slider.background" x="0" y="1" image="wasabi.slider.horizontal.left"/>
+    <layer id="slider.background" x="8" y="1" w="-16" relatw="1" image="wasabi.slider.horizontal.middle"/>
+    <layer id="slider.background" x="-8" y="1" relatx="1" image="wasabi.slider.horizontal.right"/>
+    <slider id="slider.button" x="0" y="0" w="0" h="13" relatw="1" thumb="wasabi.slider.horizontal.button"
+      downThumb="wasabi.slider.horizontal.button.pressed"/>
+  </groupdef>
+  <groupdef id="wasabi.slider.vertical" xuitag="Wasabi:VSlider" embed_xui="slider.button" w="16">
+    <layer id="slider.background" x="4" y="0" image="wasabi.slider.vertical.top"/>
+    <layer id="slider.background" x="4" y="8" h="-17" relath="1" image="wasabi.slider.vertical.middle"/>
+    <layer id="slider.background" x="4" y="-9" relaty="1" image="wasabi.slider.vertical.bottom"/>
+    <slider id="slider.button" x="0" y="0" w="16" h="0" relath="1" thumb="wasabi.slider.vertical.button"
+      downThumb="wasabi.slider.vertical.button.pressed" orientation="v"/>
   </groupdef>
   <!-- Winamp's built-in standard frames, for skins that use the tags without defining them (or define them only
        after the window: Winamp builds a window as it reads it): the frame texture and border, the title bar and a

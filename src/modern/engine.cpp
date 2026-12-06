@@ -1097,6 +1097,10 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     // A static window is built as Winamp reads it (SkinParser: getXuiGroupDef at the tag): a skin's XUI tag defined
     // only further on isn't known yet (Alpine9243Ramp's frames: Winamp's own built-in one shows instead).
     if (!xui_group.empty() && m_groupdef_limit != SIZE_MAX && !m_skin->groupdef_before(xui_group, m_groupdef_limit)) xui_group.clear();
+    // Winamp's own XML XUI objects (freeform/xml/wasabi/xml/xui) for skins without them: Wasabi:HSlider and VSlider
+    // from our system skin (a notifier's Slider var = findObject: its slider.button, by embed_xui)
+    if (xui_group.empty() && (tag == "wasabi:hslider" || tag == "wasabi:vslider"))
+        if (const SkinData* sys = SkinData::system()) xui_group = sys->xui_group(tag);
     // Winamp's built-in standard frames: the skin provides the groups, Winamp the tag mapping.
     const char* frame_margins = nullptr;
     if (xui_group.empty() && tag.compare(0, 21, "wasabi:standardframe:") == 0) {
