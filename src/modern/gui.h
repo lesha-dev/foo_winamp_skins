@@ -112,6 +112,9 @@ public:
     // Hit testing in layout coordinates.
     virtual bool hit(POINT p) const;
     virtual GuiObject* hit_child(POINT p) { return hit(p) ? this : nullptr; }
+    // The object a script gets when it assigns this one to a variable of a class it isn't (Group::script_cast,
+    // EmbeddedXuiScriptController::cast): an embed_xui group's or an EmbeddedXuiObject's embedded object; else none.
+    virtual GuiObject* embedded_object() { return nullptr; }
 
     // Mouse (layout coordinates). Return true when the object handles the press itself (no window drag).
     virtual bool on_mouse_down(POINT p, MouseButton b);
@@ -179,6 +182,8 @@ public:
     std::vector<Ref<GuiObject>> children;
     std::vector<std::unique_ptr<Script>> scripts;
     std::string groupdef_id;
+    std::string embed_xui; // its groupdef's embed_xui: the object other params and script casts go to
+    GuiObject* embedded_object() override { return embed_xui.empty() ? nullptr : find_object(embed_xui); }
     std::string background; // image id
     BitmapRef background_bmp;
     // Wasabi's drawbackground: background= turns it on, drawbackground= sets it (in attribute order); off,
@@ -1211,6 +1216,7 @@ public:
     void open_list();
     GuiObject* hit_child(POINT p) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
+    GuiObject* embedded_object() override { return find_object("dropdownlist.text"); }
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;

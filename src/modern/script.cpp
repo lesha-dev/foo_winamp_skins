@@ -357,7 +357,15 @@ void Script::assign(int var, const Value& v) {
     }
     Value c = convert(v, t.decl);
     if (t.decl == VType::Object && c.o) {
-        if (!c.o->alive() || (t.cls >= 0 && !c.o->is_a(t.cls))) c.o = nullptr;
+        if (!c.o->alive()) {
+            c.o = nullptr;
+        } else if (t.cls >= 0 && !c.o->is_a(t.cls)) {
+            // VCPU::assign: not of the variable's class, the object is asked for one that is (vcpu_getInterfaceObject:
+            // an embed_xui group's embedded object, e.g. a notifier's Slider var = findObject on a Wasabi:HSlider), else null
+            auto* g = dynamic_cast<GuiObject*>(c.o.get());
+            GuiObject* inner = g ? g->embedded_object() : nullptr;
+            c.o = inner && inner->alive() && inner->is_a(t.cls) ? inner : nullptr;
+        }
     }
     t.v = std::move(c);
 }

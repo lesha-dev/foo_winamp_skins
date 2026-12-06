@@ -1353,7 +1353,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         // embed_xui="<id>": the object's other parameters go to that inner object, as in Winamp (also for a <group>
         // instance: Simplistic_Vision_2's wasabi.titlebar font= and color=).
         if (const std::string embed = content ? content->get("embed_xui") : std::string(); !embed.empty())
-            if (GuiObject* inner = g->find_object(embed)) {
+            if (g->embed_xui = embed; GuiObject* inner = g->find_object(embed)) {
                 static const char* const own[] = {"id", "x", "y", "w", "h", "relatx", "relaty", "relatw", "relath",
                                                   "visible", "alpha", "ghost", "move", "sysregion", "xuitag"};
                 for (const auto& [k, v] : n.attrs)
