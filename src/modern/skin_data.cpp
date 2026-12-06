@@ -854,6 +854,12 @@ COLORREF SkinData::filter_color(COLORREF c, const std::string& gammagroup) const
     return RGB((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
 }
 
+bool SkinData::bitmap_missing(const std::string& id) const {
+    if (id.empty() || id[0] == '$') return false; // generated ($gradient, $wallpaper)
+    const BitmapDef* d = bitmap_def(id);
+    return d && !d->file.empty() && !image(d->file, d->gammagroup);
+}
+
 BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir, size_t limit) const {
     BitmapRef ref;
     if (id_or_file.empty()) return ref;

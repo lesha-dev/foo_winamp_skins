@@ -491,6 +491,14 @@ int Group::auto_height() const {
 void Group::on_init() {
     if (default_w == 0 && base_texture()) default_w = base_texture().width();
     if (default_h == 0 && base_texture()) default_h = base_texture().height();
+    // a background whose file is missing: Winamp's "bitmap not found" image (64x64) is its base texture, so it
+    // sizes the group (Alfa Romeo's playlist shade, then its normal layout through linkwidth: 275, not 320).
+    // Not drawn here: that image is Winamp's art.
+    constexpr int not_found_size = 64;
+    if (!base_texture() && !background.empty() && m_engine && m_engine->skin().bitmap_missing(background)) {
+        if (default_w == 0) default_w = not_found_size;
+        if (default_h == 0) default_h = not_found_size;
+    }
 }
 
 void Group::update_rect(const RECT& p) {

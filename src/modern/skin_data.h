@@ -94,6 +94,9 @@ public:
     // limit: a document position (doc_end) - an id defined more than once takes its last definition before it
     // (a static layout's objects, built at </layout>: PaletteManager::getBitmapElement finds the last one read).
     const BitmapDef* bitmap_def(const std::string& id, size_t limit = SIZE_MAX) const;
+    // The skin defines the element but its file doesn't load: Winamp shows its "bitmap not found" image instead
+    // (wnd/bitmap.cpp: wasabi.bitmapnotfound, else xml/wasabi/window/error.png, 64x64).
+    bool bitmap_missing(const std::string& id) const;
     // A bitmap element, or a file name used directly as image. Empty ref if unknown.
     BitmapRef bitmap(const std::string& id_or_file, const std::string& dir = {}, size_t limit = SIZE_MAX) const;
     // Every image loaded so far (Engine::fallback_texture_area repaints the system skin's to find where they show).
