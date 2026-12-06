@@ -453,6 +453,17 @@ bool Group::apply_param(const std::string& n, const std::string& v) {
     if (n == "autoheightsource") { auto_h_source = v; based_h = INT_MIN; return true; }
     // Wasabi applies a group's limits to its window only with propagatesize=1; ours always (by request).
     if (n == "propagatesize") return true;
+    // XUIGROUP_INSTANCEID: the object's id from then on, also over a later id= (Group::setXmlParam); the groupdef
+    // was id='s (SimpleSkin_1's title bar streaks: <group id="wasabi.titlebar.streak" instanceid="...left">)
+    if (n == "instanceid") {
+        instance_id = v;
+        id = v;
+        return true;
+    }
+    if (n == "id" && !instance_id.empty()) {
+        id = instance_id;
+        return true;
+    }
     // read by the engine when it builds the group
     if (n == "inherit_group" || n == "inherit_content" || n == "instance_id" || n == "xuitag" || n == "name" || n == "embed_xui")
         return true;

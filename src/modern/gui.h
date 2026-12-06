@@ -183,6 +183,7 @@ public:
     std::vector<std::unique_ptr<Script>> scripts;
     std::string groupdef_id;
     std::string embed_xui; // its groupdef's embed_xui: the object other params and script casts go to
+    std::string instance_id; // instanceid=: its object id (findObject), the groupdef still id='s (Group::setXuiParam)
     GuiObject* embedded_object() override { return embed_xui.empty() ? nullptr : find_object(embed_xui); }
     std::string background; // image id
     BitmapRef background_bmp;
