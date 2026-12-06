@@ -528,6 +528,7 @@ void WasabiContainer::build() {
         Ref<Group> g(new Group(m_engine, cls::Group, this));
         g->groupdef_id = to_lower(trim(gid));
         g->tag = "group";
+        g->id = trim(gid); // made by its groupdef id (group_create): findObject finds the page by it (D-Shock's configure.general)
         for (const auto& [k, v] : def->attrs)
             if (k != "id" && k != "xuitag") g->set_param(k, v);
         m_engine->fill_group(*g, *def);
