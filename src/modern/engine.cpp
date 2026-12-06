@@ -1292,6 +1292,8 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new Placeholder(this, cls::GuiObject, parent);
     } else if (tag == "colorthemes:list") {
         o = new ThemesList(this, parent);
+    } else if (tag == "colorthemes:mgr") {
+        o = new ColorThemesMgr(this, parent);
     } else if (tag == "list" || tag == "wasabi:list" || tag == "guilist") {
         o = new GuiList(this, parent);
     } else if (tag == "tree") {

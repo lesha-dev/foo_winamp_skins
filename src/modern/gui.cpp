@@ -3215,6 +3215,30 @@ void ThemesList::advance(int n) {
     invalidate();
 }
 
+void ColorThemesMgr::on_init() {
+    // NakedObject::onResize / onSetVisible: resized to 0x0, hidden again whenever shown
+    w = h = 0;
+    w_set = h_set = true;
+    visible = false;
+}
+
+bool ColorThemesMgr::on_action(const std::string& action, const std::string&) {
+    const std::string a = to_lower(action);
+    const int n = a == "colorthemes_next" ? 1 : a == "colorthemes_previous" ? -1 : 0;
+    if (!n) return false;
+    if (!m_engine) return true;
+    std::vector<std::string> v;
+    for (const auto& s : m_engine->skin().gamma_sets()) v.push_back(s.id);
+    // PtrListQuickSorted with NakedItemSort::compareItem: _wcsicmp
+    std::stable_sort(v.begin(), v.end(), [](const std::string& x, const std::string& y) { return _wcsicmp(widen(x).c_str(), widen(y).c_str()) < 0; });
+    int i = 0;
+    while (i < int(v.size()) && !iequals(v[i], m_engine->skin().gamma_set())) ++i;
+    if (i >= int(v.size())) return true; // colorthemes_advance: the current one not found, nothing
+    i = (i + n + int(v.size())) % int(v.size());
+    m_engine->set_color_theme(v[i]);
+    return true;
+}
+
 PlaylistsList::PlaylistsList(Engine* e, Group* parent) : ListWnd(e, parent) {
     tick();
 }

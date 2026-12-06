@@ -1037,6 +1037,18 @@ private:
     bool m_ensure_reset = false;
 };
 
+// ColorThemes:Mgr (NakedColorThemesList over NakedObject): invisible and 0x0 (it hides and shrinks itself when shown);
+// a button's colorthemes_next/previous sent to it (action_target) step the color theme through the skin's themes
+// sorted by name (_wcsicmp), wrapping; nothing when the current theme isn't one of them.
+class ColorThemesMgr : public GuiObject {
+public:
+    ColorThemesMgr(Engine* e, Group* parent) : GuiObject(e, cls::GuiObject, parent) {}
+    void on_init() override;
+    bool on_action(const std::string& action, const std::string& param) override;
+    bool hit(POINT) const override { return false; }
+    bool reports_params() const override { return false; } // NakedObject reads none of its own: Winamp ignores the rest
+};
+
 // PlDir as gen_ff puts it in a playlist sidecar (Wasabi:TabSheet windowtype="plsc"): the player's playlists with
 // their item counts and lengths; a double-click switches to one. The active one shows selected until a row is clicked.
 class PlaylistsList : public ListWnd {
