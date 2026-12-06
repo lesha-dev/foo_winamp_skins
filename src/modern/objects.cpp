@@ -99,10 +99,13 @@ int PopupMenuObject::popup(int x, int y) {
 
 ConfigAttributeObject::ConfigAttributeObject(Engine* e, ConfigItemObject* i, std::wstring n)
     : ScriptObject(e, cls::ConfigAttribute), item(i), name(std::move(n)) {
-    if (m_engine) data = m_engine->host().get_private(L"config:" + item->name, name, L"");
+    if (!m_engine) return;
+    data = m_engine->host().get_private(L"config:" + item->ident(), name, L"");
+    // kept under the item's name before it was keyed by GUID
+    if (data.empty() && item->ident() != item->name) data = m_engine->host().get_private(L"config:" + item->name, name, L"");
 }
 
-std::string ConfigAttributeObject::key() const { return cfg_key(narrow(item->name), narrow(name)); }
+std::string ConfigAttributeObject::key() const { return cfg_key(narrow(item->ident()), narrow(name)); }
 
 void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
     if (key() == cfg_desktop_alpha) return; // always on
@@ -119,7 +122,7 @@ void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
     if (v == data) return;
     data = v;
     if (m_engine) {
-        m_engine->host().set_private(L"config:" + item->name, name, v);
+        m_engine->host().set_private(L"config:" + item->ident(), name, v);
         if (notify) m_engine->fire(this, "ondatachanged", nullptr, 0);
         if (declared) m_engine->sync_cfg_objects(); // cfgattrib= buttons linked to it
     }
@@ -138,14 +141,46 @@ ConfigAttributeObject* ConfigItemObject::find(const std::wstring& n) const {
     return nullptr;
 }
 
-ConfigItemObject* config_item(Engine& e, const std::wstring& name, bool create) {
-    std::wstring key = name;
-    for (auto& c : key) c = towlower(c);
-    auto it = e.config_items.find(key);
-    if (it != e.config_items.end()) return static_cast<ConfigItemObject*>(it->second.get());
+namespace {
+std::wstring lower_trim(std::wstring s) {
+    const size_t b = s.find_first_not_of(L" \t"), en = s.find_last_not_of(L" \t");
+    s = b == std::wstring::npos ? std::wstring() : s.substr(b, en - b + 1);
+    for (auto& c : s) c = towlower(c);
+    return s;
+}
+// Winamp's own items scripts get by name (gen_ff, Wasabi api/config)
+std::wstring winamp_item_guid(const std::wstring& lname) {
+    if (lname == L"options") return L"{280876cf-48c0-40bc-8e86-73ce6bb462e5}";
+    if (lname == L"playlist editor") return L"{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}";
+    if (lname == L"skins and ui tweaks") return L"{9149c445-3c30-4e04-8433-5a518ed0fdde}";
+    if (lname == L"custom optionsmenu items") return L"{1828d28f-78dd-4647-8532-eba504b8fc04}";
+    return {};
+}
+} // namespace
+
+ConfigItemObject* config_item(Engine& e, const std::wstring& name_or_guid, bool create, const std::wstring& guid) {
+    const std::wstring key = lower_trim(name_or_guid), g = lower_trim(guid);
+    auto find = [&](const std::wstring& k) -> ConfigItemObject* {
+        if (k.empty()) return nullptr;
+        for (const auto& [mk, o] : e.config_items) {
+            auto* item = static_cast<ConfigItemObject*>(o.get());
+            if (lower_trim(item->name) == k || lower_trim(item->guid) == k) return item;
+        }
+        return nullptr;
+    };
+    ConfigItemObject* item = find(key);
+    if (!item) item = find(g);
+    if (!item) item = find(winamp_item_guid(key));
+    if (item) {
+        // got by GUID first, then made with its name (or the other way round): one item, as in Winamp
+        if (item->guid.empty() && !g.empty() && g.front() == L'{') item->guid = g;
+        if (lower_trim(item->name) == lower_trim(item->guid) && key != lower_trim(item->guid)) item->name = name_or_guid;
+        return item;
+    }
     if (!create) return nullptr;
-    auto* item = new ConfigItemObject(&e, name);
-    e.config_items[key] = item;
+    std::wstring ig = !g.empty() && g.front() == L'{' ? g : key.size() && key.front() == L'{' ? key : winamp_item_guid(key);
+    item = new ConfigItemObject(&e, name_or_guid, ig);
+    e.config_items[key + L"|" + ig] = item;
     return item;
 }
 

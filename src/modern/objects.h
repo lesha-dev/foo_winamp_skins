@@ -94,8 +94,12 @@ public:
 
 class ConfigItemObject : public ScriptObject {
 public:
-    ConfigItemObject(Engine* e, std::wstring name) : ScriptObject(e, cls::ConfigItem), name(std::move(name)) {}
+    ConfigItemObject(Engine* e, std::wstring name, std::wstring guid)
+        : ScriptObject(e, cls::ConfigItem), name(std::move(name)), guid(std::move(guid)) {}
+    // Wasabi's CfgItem has both: Config.getItem finds it by either (ConfigObject::getItem)
     std::wstring name;
+    std::wstring guid;                                                  // "{...}", or empty if unknown
+    const std::wstring& ident() const { return guid.empty() ? name : guid; } // its settings key
     std::vector<Ref<ConfigAttributeObject>> attrs;
     ConfigAttributeObject* find(const std::wstring& n) const;
 };
@@ -116,6 +120,7 @@ public:
 };
 
 // Registry of ConfigItems shared by all scripts of the skin.
-ConfigItemObject* config_item(Engine& e, const std::wstring& name, bool create);
+// By name or GUID (Config.getItem, getItemByGuid); newItem passes its GUID too, matched when the name isn't.
+ConfigItemObject* config_item(Engine& e, const std::wstring& name_or_guid, bool create, const std::wstring& guid = {});
 
 } // namespace wsz::modern

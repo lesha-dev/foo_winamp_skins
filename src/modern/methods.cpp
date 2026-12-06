@@ -1172,7 +1172,7 @@ void register_utility() {
     // Winamp's own config items don't exist here; hand out empty ones so scripts keep working.
     register_method(cls::Config, "getitem", FN { UNUSED; return obj(config_item(e, A(0).s, true)); });
     register_method(cls::Config, "getitembyguid", FN { UNUSED; return obj(config_item(e, A(0).s, true)); });
-    register_method(cls::Config, "newitem", FN { UNUSED; return obj(config_item(e, A(0).s, true)); });
+    register_method(cls::Config, "newitem", FN { UNUSED; return obj(config_item(e, A(0).s, true, A(1).s)); });
     register_method(cls::ConfigItem, "getattribute", FN {
         UNUSED;
         auto& item = static_cast<ConfigItemObject&>(self);
@@ -1195,7 +1195,7 @@ void register_utility() {
         return obj(at.get());
     });
     register_method(cls::ConfigItem, "getname", FN { UNUSED; return str(static_cast<ConfigItemObject&>(self).name); });
-    register_method(cls::ConfigItem, "getguid", FN { UNUSED; return str(static_cast<ConfigItemObject&>(self).name); });
+    register_method(cls::ConfigItem, "getguid", FN { UNUSED; return str(static_cast<ConfigItemObject&>(self).ident()); });
     register_method(cls::ConfigAttribute, "setdata", FN { UNUSED; static_cast<ConfigAttributeObject&>(self).set(A(0).s, true); return none(); });
     register_method(cls::ConfigAttribute, "getdata", FN { UNUSED; return str(static_cast<ConfigAttributeObject&>(self).get()); });
     register_method(cls::ConfigAttribute, "getparentitem", FN { UNUSED; return obj(static_cast<ConfigAttributeObject&>(self).item); });

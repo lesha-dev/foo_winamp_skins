@@ -23,7 +23,7 @@ one_class={'alphabackground':{'layout'},  # Wasabi/api/wndmgr/layout.cpp
 def table(*files):
     s=set()
     for p in files:
-        p=os.path.join(wa_src,'Wasabi',p)
+        p=os.path.join(wa_src,p) if p.startswith('Plugins') else os.path.join(wa_src,'Wasabi',p)
         if os.path.exists(p): s|={m.lower() for m in re.findall(r'\{\s*[A-Z_0-9]+\s*,\s*L"([A-Za-z_0-9]+)"',open(p,encoding='latin1').read())}
     return s
 closed={'edit':table('api/skin/widgets/edit.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
@@ -36,8 +36,80 @@ closed={'edit':table('api/skin/widgets/edit.cpp','api/wnd/wndclass/guiobjwnd.cpp
         'button':table('api/skin/widgets/button.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'togglebutton':table('api/skin/widgets/tgbutton.cpp','api/skin/widgets/button.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'text':table('api/skin/widgets/text.cpp','api/skin/widgets/textbase.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'layer':table('api/skin/widgets/layer.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'animatedlayer':table('api/skin/widgets/animlayer.cpp','api/skin/widgets/layer.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'albumart':table('Plugins/General/gen_ff/AlbumArt.cpp','api/skin/widgets/layer.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        # Layout is a Group (the rest reaches the layout's scripts, as ours)
+        'layout':table('api/wndmgr/layout.cpp','api/skin/widgets/group.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'slider':table('api/skin/widgets/pslider.cpp','api/wnd/wndclass/slider.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'vis':table('api/skin/widgets/sa.cpp','api/wnd/wndclass/qpaintwnd.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'componentbucket':table('api/skin/widgets/compbuck2.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'gradient':table('api/skin/widgets/xuigradientwnd.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'rect':table('api/skin/widgets/xuirect.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'grid':table('api/skin/widgets/xuigrid.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'progressgrid':table('api/skin/widgets/xuiprogressgrid.cpp','api/skin/widgets/xuigrid.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'colorthemes:list':table('api/skin/widgets/xuithemeslist.cpp','api/wnd/wndclass/listwnd.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'wasabi:checkbox':table('api/skin/widgets/xuicheckbox.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'wasabi:dropdownlist':table('api/skin/widgets/xuidropdownlist.cpp','api/skin/widgets/dropdownlist.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'wasabi:combobox':table('api/skin/widgets/xuicombobox.cpp','api/skin/widgets/combobox.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'wasabi:historyeditbox':table('api/skin/widgets/xuihistoryedit.cpp','api/skin/widgets/historyeditbox.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'wasabi:tabsheet':table('api/skin/widgets/xuitabsheet.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'wasabi:titlebox':table('api/skin/widgets/xuititlebox.cpp','api/skin/widgets/titlebox.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        # Winamp's XML-made ones (freeform/xml/wasabi/xml/xui): the group's params, the rest to its embed_xui object
+        'wasabi:hslider':table('api/skin/widgets/group.cpp','api/skin/widgets/pslider.cpp','api/wnd/wndclass/slider.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'wasabi:vslider':table('api/skin/widgets/group.cpp','api/skin/widgets/pslider.cpp','api/wnd/wndclass/slider.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'wasabi:titlebar':table('api/skin/widgets/group.cpp','api/skin/widgets/text.cpp','api/skin/widgets/textbase.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'wasabi:text':table('api/skin/widgets/group.cpp','api/skin/widgets/text.cpp','api/skin/widgets/textbase.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        'wasabi:button':table('api/skin/widgets/group.cpp','api/skin/widgets/button.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         # skin/skinelem.cpp: Font::installBitmapFont's arguments
         'bitmapfont':{'id','file','charwidth','charheight','hspacing','vspacing','allowmapping'}}
+# XUI tags Winamp itself defines: C++ (XuiObjectStr) and its own XML (freeform/xml, xuitag=); a tag with a
+# prefix it doesn't define is the skin's own group (xuitag=), which gets the params as ours does
+winamp_xui=set()
+for d in ('Wasabi','Plugins/General/gen_ff'):
+    for f in glob.glob(os.path.join(wa_src,d,'**','*.cpp'),recursive=True)+glob.glob(os.path.join(wa_src,d,'**','*.h'),recursive=True):
+        winamp_xui|={m.lower() for m in re.findall(r'XuiObjectStr\[\]\s*=\s*L"([^"]+)"',open(f,encoding='latin1').read())}
+for f in glob.glob(os.path.join(wa_src,'resources','data','freeform','**','*.xml'),recursive=True):
+    winamp_xui|={m.lower() for m in re.findall(r'xuitag="([^"]+)"',open(f,encoding='latin1').read(),re.I)}
+# Gaps Winamp 5 has no effect for either (gen_ff, Wasabi as built for it: Plugins/General/gen_ff/wasabicfg.h):
+# listed as "inert" with the reason, not counted in SKINS.txt
+def inert(kind,item):
+    i=item.lower()
+    if kind=='object':
+        if i in ('<querydrag>','<queryline>','<queryresults>','<filterlist>'): return 'a media library database widget, not built into Winamp 5 (no WASABI_COMPILE_METADB)'
+        if i=='<svc>': return 'SvcWnd, not built into Winamp 5'
+        if i=='<winamp:browser>': return "no such tag in Winamp (its browser is <browser>)"
+        if i=='<layoutstatu>': return 'no such tag in Winamp (LayoutStatus misspelt)'
+        if re.match(r'<(sc|centro|classicpro2):',i) or i in ('<modernsongticker>','<medialibrary:addmusic>','<shoutcast:add>'): return "a plug-in's object, not Winamp's"
+    elif kind=='method':
+        if i=='wac.sendcommand': return 'a dummy in Winamp 5 (wacobj.cpp)'
+        if i=='system.getwac': return 'null in Winamp 5 (no WASABI_COMPILE_COMPONENTS)'
+        if i=='system.setmenutransparency': return 'Winamp 3 only (WA3COMPATIBILITY)'
+    elif kind=='noop':
+        if i in ('slider.lock','slider.unlock'): return 'empty in Winamp (PSliderWnd::lock)'
+    elif kind=='event':
+        if i=='system.oncurrenttrackrated': return 'in std.mi, but Winamp neither exports nor fires it'
+        if i=='queryList.onresetquery'.lower(): return 'no QueryList in Winamp 5'
+        if i.endswith('.init'): return 'a method, never fired as an event'
+    elif kind in ('config','value'):
+        if i=='playlist;repeat': return 'no Winamp item is named "playlist" (gen_ff\'s is "Playlist Editor")'
+        if re.search(r'\{(b66f7ce8|149aef68)-',i): return 'no such Winamp config item'
+        if kind=='config': return None
+        if re.search(r'\.action=mute$',i): return 'commented out in gen_ff (wa2coreactions.cpp)'
+        if re.search(r'button\.action=volume$',i): return 'a slider action: buttons do nothing with it'
+        if i.endswith('.action=doublesize'): return 'Winamp 3 only (WA3COMPATIBILITY)'
+        if re.search(r'\.param=menu:',i): return 'gen_ff\'s menu action opens only "presets"'
+        if re.search(r'\.param=toggle:(guid:)?eq$',i): return 'no "eq" container: Winamp toggles nothing either (SkinParser::toggleContainer)'
+        if re.search(r'\.param=toggle:(guid:)?\{(6a17d510|5daadb6f)-',i): return 'no Winamp window has this GUID'
+        m=re.match(r'songticker\.ticker=(.*)$',i)
+        if m and m.group(1) not in ('bounce','scroll','off'): return 'Winamp knows bounce, scroll, off'
+        for a,ok in (('bandwidth',('wide','thin')),('coloring',('fire','normal','line')),('oscstyle',('dots','solid','lines'))):
+            m=re.match(r'vis\.'+a+r'=(.*)$',i)
+            if m and m.group(1) not in ok: return 'Winamp knows '+', '.join(ok)
+        if i.startswith('vis.setmode='): return "no such attribute in Winamp (it's mode=)"
+        if re.match(r'text\.v?align=',i): return "Winamp doesn't handle this value either (SkinParser::getAlign)"
+        if re.search(r'\.sysregion=(3|4)$',i): return 'no such region operation in Winamp'
+    return None
 def typo(item):
     # tag.attr[=value]: a plain tag's attribute Winamp doesn't know either (wasabi:* objects come from
     # Winamp's XML and scripts, which take more)
@@ -47,8 +119,20 @@ def typo(item):
     # embedded <button>'s) read no gammagroup either
     if owner and (':' not in tag or tag in ('colorthemes:list','wasabi:button')): return tag not in owner
     if tag in closed and closed[tag]: return rest.split('=')[0] not in closed[tag]
+    if ':' in tag and winamp_xui and tag not in winamp_xui: return True
     known=elem_attrs if tag in elem_tags else wa_attrs
     return bool(wa_attrs) and ':' not in tag and rest.split('=')[0] not in known
+def split_entry(e):
+    # a report line as (kind, item), the kinds of UNSUPPORTED.txt
+    m=re.match(r'param (unknown|value|ignored|config): (.*)$',e)
+    if m: return ('typo' if m.group(1)=='unknown' and typo(m.group(2)) else m.group(1),m.group(2))
+    for p,k in (('warn: unsupported object ','object'),('not implemented: ','method'),('no-op: ','noop'),
+                ('event not fired: ','event'),('plugin: ','plugin'),('feature: ','feature')):
+        if e.startswith(p): return (k,e[len(p):])
+    return None
+def inert_entry(e):
+    ki=split_entry(e)
+    return ki is not None and inert(*ki) is not None
 skins={};cur=None
 for l in open(sys.argv[1],encoding='utf-8',errors='replace'):
     m=re.match(r'^(\S.*?\.wal): (shown=|FAILED)',l,re.I)
@@ -76,6 +160,7 @@ for s in sorted(skins,key=str.lower):
     def add(x):
         if x not in seen: seen.add(x); items.append(x)
     for e in skins[s]:
+        if inert_entry(e): continue
         if e.startswith('warn: unsupported object'): add(e[len('warn: unsupported object '):])
         elif e.startswith('not implemented: '): add(e[len('not implemented: '):])
         elif 'called on a null object' in e: add('script errors')
@@ -126,7 +211,8 @@ f"{ok} have API ok.","",
 "         Declined and not listed: crossfading (foobar2000 has none); keyboard events",
 "         (System.onKeyDown, onAccelerator: only show/hide windows; foobar2000's shortcuts do);",
 "         the web browser's script API (Browser.*, System.navigateUrlBrowser...: shown as its",
-"         address only).","",
+"         address only). Neither are skin typos and what Winamp 5 does nothing with either",
+"         (UNSUPPORTED.txt: typo, inert).","",
 f"{'Skin':<{w}}  Manual  Shot  API",
 f"{'-'*w}  ------  ----  ---"]
 out=hdr+[f"{n:<{w}}  {'yes' if n in manual else '':<6}  {'yes' if n in shot else '':<4}  {a}" for n,a in rows]
@@ -138,19 +224,16 @@ kinds=collections.OrderedDict([('unknown','attribute'),('value','value'),('ignor
 use=collections.defaultdict(set)
 for s,es in skins.items():
     for e in es:
-        m=re.match(r'param (unknown|value|ignored|config): (.*)$',e)
-        if m: use[('typo' if m.group(1)=='unknown' and typo(m.group(2)) else m.group(1),m.group(2))].add(s)
-        elif e.startswith('warn: unsupported object'): use[('object',e[len('warn: unsupported object '):])].add(s)
-        elif e.startswith('not implemented: '): use[('method',e[len('not implemented: '):])].add(s)
-        elif e.startswith('no-op: '): use[('noop',e[len('no-op: '):])].add(s)
-        elif e.startswith('event not fired: '): use[('event',e[len('event not fired: '):])].add(s)
-        elif e.startswith('plugin: '): use[('plugin',e[len('plugin: '):])].add(s)
-        elif e.startswith('feature: '): use[('feature',e[len('feature: '):])].add(s)
-labels={'feature':'feature','plugin':'plugin','object':'object','method':'method','noop':'no-op','event':'event','config':'config','unknown':'attribute','value':'value','ignored':'ignored','typo':'typo'}
-items=sorted(use.items(),key=lambda kv:(kv[0][0] in ('ignored','typo'),kv[0][0]=='typo',-len(kv[1]),kv[0][1].lower()))
+        ki=split_entry(e)
+        if not ki: continue
+        why=inert(*ki)
+        use[('inert',ki[1]+' ('+why+')') if why else ki].add(s)
+labels={'feature':'feature','plugin':'plugin','object':'object','method':'method','noop':'no-op','event':'event','config':'config','unknown':'attribute','value':'value','ignored':'ignored','inert':'inert','typo':'typo'}
+last={'ignored':1,'inert':2,'typo':3}
+items=sorted(use.items(),key=lambda kv:(last.get(kv[0][0],0),-len(kv[1]),kv[0][1].lower()))
 u=["Unsupported in modern skins","",
 f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (regenerate with",
-"foo_winamp_skins/unix/harness/skins_report.py). Most used first; ignored ones and typos last.","",
+"foo_winamp_skins/unix/harness/skins_report.py). Most used first; ignored, inert ones and typos last.","",
 "feature    Winamp feature the skin offers that we don't (skin options menu: the skin's own options)",
 "plugin     Winamp plugin whose skin part (XML, scripts) the skin loads from the plugin's folder",
 "object     XML object not supported",
@@ -161,6 +244,7 @@ f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (rege
 "attribute  XML attribute not implemented (set in XML or by setXmlParam)",
 "value      attribute known, this value not handled (cfgattrib=: the control stays as it is)",
 "ignored    attribute skipped by decision (reason in parentheses)",
+"inert      Winamp 5 does nothing with it either (reason in parentheses; not counted in SKINS.txt)",
 "typo       attribute Winamp doesn't know either (a skin's mistake; not counted in SKINS.txt): Wasabi",
 "           ignores it (XmlObjectI::setXmlParam); a group or layout hands it to its scripts'",
 "           onSetXuiParam, as we do","",

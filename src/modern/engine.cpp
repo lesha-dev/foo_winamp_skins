@@ -710,7 +710,7 @@ void Engine::note_cfg_gaps() {
     // Script config attributes read from Winamp's items (not declared by the skin, not ours).
     for (const auto& [k, o] : config_items) {
         auto* item = static_cast<ConfigItemObject*>(o.get());
-        if (_wcsicmp(item->name.c_str(), options_menu_item) == 0) continue;
+        if (_wcsicmp(item->ident().c_str(), options_menu_item) == 0) continue;
         for (const auto& a : item->attrs) {
             const std::string key = a->key();
             if (a->declared || key == cfg_desktop_alpha || cfg_attrib_supported(key) || declined_feature(key)) continue;
