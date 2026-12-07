@@ -211,6 +211,61 @@ def sandbox_on():
     return on
 
 
+# One capture run at a time (foobar2000 or Winamp): they share the profile templates (runs/fb2k-<arch>-template*,
+# rebuilt by each run) and the sandbox's single job file, so a second run started meanwhile changes what the first
+# one's later starts load (a run's template with only its own skins' windows saved open: the first run's other skins
+# then opened only their default windows). The lock file names its holder and is touched while it runs; one left by a
+# stopped run is taken over once it's stale.
+CAPTURE_LOCK = RUNS / 'capture.lock'
+CAPTURE_LOCK_STALE = 60  # s without a touch
+_capture_lock_depth = [0]
+
+
+def capture_lock(fn):
+    """Decorator: fn runs holding CAPTURE_LOCK (nested calls in this process share it); another live holder is a
+    SetupError."""
+    import functools
+    import threading
+
+    @functools.wraps(fn)
+    def wrapped(*a, **kw):
+        if _capture_lock_depth[0]:
+            return fn(*a, **kw)
+        RUNS.mkdir(parents=True, exist_ok=True)
+        me = f'{os.getpid()} {" ".join(sys.argv[1:])[:200]}'
+        try:
+            fd = os.open(CAPTURE_LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                age = time.time() - CAPTURE_LOCK.stat().st_mtime
+                holder = CAPTURE_LOCK.read_text(encoding='utf-8', errors='replace').strip()
+            except OSError:
+                age, holder = CAPTURE_LOCK_STALE + 1, ''
+            if age <= CAPTURE_LOCK_STALE:
+                raise SetupError(f'another capture run is in progress (skintest {holder}); wait for it to finish')
+            CAPTURE_LOCK.unlink(missing_ok=True)
+            fd = os.open(CAPTURE_LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(fd, me.encode('utf-8'))
+        os.close(fd)
+        stop = threading.Event()
+
+        def touch():
+            while not stop.wait(10):
+                try:
+                    os.utime(CAPTURE_LOCK)
+                except OSError:
+                    pass
+        threading.Thread(target=touch, daemon=True).start()
+        _capture_lock_depth[0] += 1
+        try:
+            return fn(*a, **kw)
+        finally:
+            _capture_lock_depth[0] -= 1
+            stop.set()
+            CAPTURE_LOCK.unlink(missing_ok=True)
+    return wrapped
+
+
 def run_in_sandbox(name, exe, args, timeout, env):
     """run_tool in the sandbox: a job for its agent, waited for; a CompletedProcess, None on timeout."""
     if name not in _sandbox_said:
@@ -1200,6 +1255,7 @@ def capture_times(folder):
     return out
 
 
+@capture_lock
 def fb2k_capture(m, skins, arch, out, clear=True):
     """Captures the skins in the foobar2000 test install (newest DLL deployed into its profile templates) into out."""
     install, templates = fb2k_paths(arch)
@@ -1496,6 +1552,7 @@ def find_skin_file(name):
     raise SetupError(f'{name}: no such skin in {SKIN_DIRS["modern"]} or {SKIN_DIRS["classic"]}')
 
 
+@capture_lock
 def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
     """Winamp captures (+ the other layouts of modern skins) into skintest/winamp_captures/<skin>. Modern skins
     replay the plan stored with their last capture; it's made again (modern_harness --modes, about 10 s a skin) only
