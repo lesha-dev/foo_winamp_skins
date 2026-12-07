@@ -580,7 +580,10 @@ extern bool g_test_tickers_off;
 class Text : public GuiObject {
 public:
     using GuiObject::GuiObject;
-    std::wstring text;           // explicit text (setText / text param)
+    std::wstring text;           // explicit text (setText / text param), through parse_text
+    // Text::parseText: a typed "\n" (backslash, n) becomes a line break; by decision also Windows (CR LF) and lone
+    // CR line breaks, which Winamp draws as boxes (its XML parser makes those in attributes spaces)
+    static std::wstring parse_text(const std::wstring& s);
     std::wstring alternate;      // setAlternateText (wins while set, for a second)
     double alternate_until = 0;
     std::string display;         // songname, time, ...

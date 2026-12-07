@@ -334,7 +334,11 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
             while (i < text.size() && y < r.bottom) {
                 while (i < text.size() && text[i] == L' ') ++i;
                 size_t end = std::min(text.size(), i + per_line);
-                if (end < text.size() && text[end] != L' ') {
+                // ours: a line break ends the line (Winamp's bitmap fonts draw it as a glyph)
+                const size_t nl = text.find(L'\n', i);
+                const bool hard = nl != std::wstring::npos && nl <= end;
+                if (hard) end = nl;
+                else if (end < text.size() && text[end] != L' ') {
                     const size_t sp = text.rfind(L' ', end);
                     if (sp != std::wstring::npos && sp > i) end = sp;
                 }
@@ -351,7 +355,7 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
                     lx += adv;
                 }
                 y += ch + def->vspacing;
-                i = end;
+                i = hard ? end + 1 : end;
             }
             }
             return;
@@ -542,10 +546,35 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
 
 // --- Text --------------------------------------------------------------------------------------
 
+std::wstring Text::parse_text(const std::wstring& s) {
+    // A typed \n next to a real line break (before or after it) is one break: skins written for Winamp, whose
+    // XML parser makes the real ones spaces, put a \n at each line's start or end (Blue_and_Silver_Pro's About).
+    std::wstring t;
+    t.reserve(s.size());
+    auto typed = [&](size_t i) { return i + 1 < s.size() && s[i] == L'\\' && s[i + 1] == L'n'; };
+    auto real = [&](size_t i) -> size_t { // the length of a real line break at i (CR LF, CR or LF), else 0
+        if (i >= s.size()) return 0;
+        if (s[i] == L'\r') return i + 1 < s.size() && s[i + 1] == L'\n' ? 2 : 1;
+        return s[i] == L'\n' ? 1 : 0;
+    };
+    for (size_t i = 0; i < s.size();) {
+        if (typed(i)) {
+            t += L'\n';
+            i += 2;
+            i += real(i);
+        } else if (const size_t n = real(i)) {
+            t += L'\n';
+            i += n;
+            if (typed(i)) i += 2;
+        } else t += s[i++];
+    }
+    return t;
+}
+
 bool Text::apply_param(const std::string& n, const std::string& v) {
     if (alt_on) swap_alt_font(); // the fields hold the font again; choose_font picks the alternate one later
     if (n == "text" || n == "default") { // one value in Wasabi (deftext), as setText()
-        std::wstring t = widen(v);
+        std::wstring t = parse_text(widen(v));
         // Text::onTextChanged: a new text's width (getTextWidth -> GetFontInfo) fetches the color
         if (t != text && !t.empty()) color_fetched = true;
         text = std::move(t);
@@ -729,6 +758,8 @@ std::wstring Text::drawn_text() const {
     std::wstring t = shown_text();
     if (force_case > 0 && !t.empty()) CharUpperBuffW(t.data(), DWORD(t.size()));
     else if (force_case < 0 && !t.empty()) CharLowerBuffW(t.data(), DWORD(t.size()));
+    // A line break in a one-line Text (no wrap) drawn as a space, by decision (Winamp draws a box)
+    if (!wrap) std::replace(t.begin(), t.end(), L'\n', L' ');
     return t;
 }
 static std::vector<std::wstring> split_w(const std::wstring& s, wchar_t sep) {

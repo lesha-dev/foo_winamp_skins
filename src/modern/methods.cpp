@@ -886,8 +886,8 @@ void register_widgets() {
     register_method(cls::Text, "settext", FN {
         UNUSED;
         auto& t = static_cast<Text&>(self);
-        if (t.text != A(0).s) {
-            t.text = A(0).s; // wins over the display while set; "" brings the display back (as Winamp)
+        if (const std::wstring v = Text::parse_text(A(0).s); t.text != v) {
+            t.text = v; // wins over the display while set; "" brings the display back (as Winamp)
             t.invalidate();
             t.notify_text_changed();
         }
