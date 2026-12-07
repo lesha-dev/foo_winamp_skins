@@ -2047,12 +2047,20 @@ void draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down,
     }
     auto wd = [&](int i) { return p[i] ? p[i].width() : 0; };
     auto ht = [&](int i) { return p[i] ? p[i].height() : 0; };
-    const int lw = std::max({wd(0), wd(3), wd(6)}), rw = std::max({wd(2), wd(5), wd(8)});
-    const int th = std::max({ht(0), ht(1), ht(2)}), bh = std::max({ht(6), ht(7), ht(8)});
-    const int x0 = r.left, x1 = r.left + lw, x2 = r.right - rw, x3 = r.right;
-    const int y0 = r.top, y1 = r.top + th, y2 = r.bottom - bh, y3 = r.bottom;
-    const RECT cells[9] = {{x0, y0, x1, y1}, {x1, y0, x2, y1}, {x2, y0, x3, y1}, {x0, y1, x1, y2}, {x1, y1, x2, y2},
-                           {x2, y1, x3, y2}, {x0, y2, x1, y3}, {x1, y2, x2, y3}, {x2, y2, x3, y3}};
+    // PaintSetButtonUp / Down::render: every piece at its own size (not stretched to its row's or column's widest:
+    // the skins' studio.button art has a 17 px top left over a 12 px left and a 16 px bottom left); the top row as
+    // tall as the top left, the middle between the top left's and the top right's widths, drawn in this order.
+    enum { TL, T, TR, L, M, R, BL, B, BR };
+    const RECT cells[9] = {
+        {r.left, r.top, r.left + wd(TL), r.top + ht(TL)},
+        {r.left + wd(TL), r.top, r.right - wd(TR), r.top + ht(TL)},
+        {r.right - wd(TR), r.top, r.right, r.top + ht(TL)},
+        {r.left, r.top + ht(TL), r.left + wd(L), r.bottom - ht(BL)},
+        {r.left + wd(TL), r.top + ht(TL), r.right - wd(TR), r.bottom - ht(BL)},
+        {r.right - wd(R), r.top + ht(TR), r.right, r.bottom - ht(BR)},
+        {r.left, r.bottom - ht(BL), r.left + wd(BL), r.bottom},
+        {r.left + wd(BL), r.bottom - ht(B), r.right - wd(BR), r.bottom},
+        {r.right - wd(BR), r.bottom - ht(BR), r.right, r.bottom}};
     for (int i = 0; i < 9; ++i)
         if (p[i] && cells[i].right > cells[i].left && cells[i].bottom > cells[i].top) s.draw(p[i], cells[i], a);
 }
