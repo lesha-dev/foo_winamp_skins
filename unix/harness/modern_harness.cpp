@@ -998,12 +998,13 @@ bool click_step(Engine& e, const PlanStep& st, bool miss_ok = false) {
     return true;
 }
 
-// "#vis_off<TAB>skin<TAB>steps" of the plan: its steps ("id|name|kind|x|y|target|target_name|settle_ms", ';'
-// between); none without the line.
-std::vector<PlanStep> plan_vis_off(const std::wstring& plan, const std::wstring& skin) {
+// "#vis_off<TAB>skin<TAB>steps" of the plan (with id and layout: "#vis_off_mode<TAB>skin<TAB>id<TAB>layout<TAB>steps",
+// the clicks after that mode's steps): its steps ("id|name|kind|x|y|target|target_name|settle_ms", ';' between); none
+// without the line.
+std::vector<PlanStep> plan_vis_off(const std::wstring& plan, const std::wstring& skin, const std::string& id = "", const std::string& layout = "") {
     std::vector<PlanStep> out;
     std::ifstream in(plan);
-    const std::string key = "#vis_off\t" + narrow(skin) + "\t";
+    const std::string key = id.empty() ? "#vis_off\t" + narrow(skin) + "\t" : "#vis_off_mode\t" + narrow(skin) + "\t" + id + "\t" + layout + "\t";
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.rfind(key, 0) != 0) continue;
@@ -1138,7 +1139,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             for (std::string line; std::getline(modes_in, line);) {
                 if (!line.empty() && line.back() == '\r') line.pop_back();
                 const std::vector<std::string> f = split(line, '\t');
-                if (f.size() < 3) continue;
+                if (f.size() < 3 || f[0].rfind("tracks:", 0) == 0) continue; // the tracks state's: below
                 char buf[512];
                 // a panel: its clicks replayed in a fresh start; every mode so when Winamp's start was held on the virtual
                 // clock (winamp_capture run_modes: each from such a start, its clicks on the clock)
@@ -1379,6 +1380,45 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     total_px += px;
                     snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", "[tracks]", m->id.c_str(), wa.width(), wa.height(),
                              ours.width(), ours.height(), share * 100);
+                    lines += buf;
+                }
+                // its windowshade modes (modes.txt "tracks:<id><TAB>shade"): the plan's clicks for "<id>:shade" in this
+                // engine one after another, in the capture tools' order, each with its settle wait + 700 ms as on
+                // Winamp's virtual clock, then its Vis turned off by the plan's "#vis_off_mode" clicks; "tracks:<id>:shade"
+                std::ifstream tm_in(cap_dir + L"\\modes.txt");
+                for (std::string line; std::getline(tm_in, line);) {
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    const std::vector<std::string> f = split(line, '\t');
+                    if (f.size() < 3 || f[0].rfind("tracks:", 0) != 0) continue;
+                    const std::string id = f[0].substr(7), key = f[0] + ":" + f[1];
+                    char buf[512];
+                    std::vector<PlanStep> steps = plan_mode_steps(cap_dir + L"\\plan.txt", name, id, f[1]);
+                    bool ok = !steps.empty();
+                    if (ok)
+                        for (const PlanStep& st : plan_vis_off(cap_dir + L"\\plan.txt", name, id, f[1])) steps.push_back(st);
+                    for (const PlanStep& st : steps) {
+                        if (!(ok = click_step(te, st, true))) break;
+                        run_for(te, (st.settle_ms + 700) / 1000.0, true);
+                    }
+                    Container* pm = ok ? te.find_container(id) : nullptr;
+                    Surface wa, ours;
+                    if (!pm || !pm->current || !read_png(cap_dir + L"\\" + widen(f[2]), wa)) {
+                        snprintf(buf, sizeof buf, "  %-28s %-12s not reached or no capture\n", ("[tracks " + f[1] + "]").c_str(), id.c_str());
+                        lines += buf;
+                        tsv_line(name, "#nomatch:" + key, cap_dir + L"\\" + widen(f[2]), L"", false, 1.0);
+                        continue;
+                    }
+                    te.tick();
+                    te.render(*pm->current, ours);
+                    paint_playlist_standin(*pm->current, te, ours);
+                    const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(key) + L".png");
+                    record(key, cap_dir + L"\\" + widen(f[2]), ours, false, share);
+                    worst = std::max(worst, share);
+                    const double px = compared_pixels(wa, ours);
+                    total_diff += share * px;
+                    total_px += px;
+                    snprintf(buf, sizeof buf, "  %-28s %-12s Winamp %dx%d, ours %dx%d: %5.1f%% differ\n", ("[tracks " + f[1] + "]").c_str(), id.c_str(),
+                             wa.width(), wa.height(), ours.width(), ours.height(), share * 100);
                     lines += buf;
                 }
                 te.stop();
@@ -1781,9 +1821,10 @@ struct Probe {
     // A step's click (an "open" step whose target is open already: nothing); false if its window or object isn't there.
     bool step(const PlanStep& st) { return click_step(*e, st); }
     // The visualizers' areas (container id, rect) in the tracks state reached after the steps (from a settled
-    // start; as settle_tracks). Bare: no steps but as much time (a ticker crossing the areas has scrolled as far)
-    // and every Vis hidden: what the areas show with no visualizer at all.
-    std::vector<uint32_t> area_pixels(const std::wstring& path, const std::vector<PlanStep>& steps, const std::vector<std::pair<std::string, RECT>>& areas, bool bare) {
+    // start; as settle_tracks). Bare: only the first keep steps (those that reach a layout) but as much time (a
+    // ticker crossing the areas has scrolled as far) and every Vis hidden: what the areas show with no visualizer at all.
+    std::vector<uint32_t> area_pixels(const std::wstring& path, const std::vector<PlanStep>& steps, const std::vector<std::pair<std::string, RECT>>& areas, bool bare,
+                                      size_t keep = 0) {
         double until = 0;
         if (bare) {
             Probe timed;
@@ -1792,7 +1833,7 @@ struct Probe {
         }
         start(path);
         settle_wait(*e);
-        for (const PlanStep& st : bare ? std::vector<PlanStep>{} : steps) {
+        for (const PlanStep& st : bare ? std::vector<PlanStep>(steps.begin(), steps.begin() + std::min(keep, steps.size())) : steps) {
             if (!step(st)) return {};
             settle_wait(*e);
         }
@@ -1841,9 +1882,20 @@ struct Probe {
     // step's wait: settle_wait after it. False when 12 clicks don't turn every Vis off, or a click changes a
     // window, or nothing shown is on (none to click: Juke_Box_1950's appears later): the tools then start the
     // tracks state with the visualizer off instead.
-    bool vis_off(const std::wstring& path, std::vector<PlanStep>& out) {
+    // pre: clicks done first (each settled), the visualizer's own off clicks and a mode's steps: the clicks that then
+    // turn off the Vis of the layout they reach (a shade's, made only when it's first shown: "#vis_off_mode").
+    bool vis_off(const std::wstring& path, std::vector<PlanStep>& out, const std::vector<PlanStep>& pre = {}) {
         start(path);
         settle_wait(*e);
+        for (const PlanStep& st : pre) {
+            if (!step(st)) return false;
+            settle_wait(*e);
+        }
+        auto with_pre = [&] {
+            std::vector<PlanStep> all = pre;
+            all.insert(all.end(), out.begin(), out.end());
+            return all;
+        };
         const auto before = state();
         auto shown_vis = [&](bool on_only) {
             std::vector<std::pair<Container*, Vis*>> v;
@@ -1863,7 +1915,7 @@ struct Probe {
             const auto on = shown_vis(true);
             // no Vis on: off once the areas look as with no visualizer at all; while the clicks show something else
             // there instead (-Flo-'s script cycles through animations before its "none"), the same click again
-            if (on.empty() && (n == 0 || Probe().area_pixels(path, out, areas, false) == Probe().area_pixels(path, out, areas, true))) return n > 0;
+            if (on.empty() && (n == 0 || Probe().area_pixels(path, with_pre(), areas, false) == Probe().area_pixels(path, with_pre(), areas, true, pre.size()))) return n > 0;
             if (n == 12) break;
             // a shown Vis, preferably one still on, clicked where it's on top (else at its middle: what's there gets the click)
             std::vector<std::pair<Container*, Vis*>> order = on;
@@ -2463,6 +2515,19 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                 out << "#vis_off\t" << narrow(name) << '\t' << txt << "\r\n";
             }
             out << "#settle_tracks\t" << narrow(name) << '\t' << Probe().settle_tracks(path, vis_ok ? &vis_steps : nullptr) << "\r\n";
+            // the windowshades replayed in the tracks state ("tracks:<id><TAB>shade"): their Vis made on when first shown,
+            // after the off clicks above; the clicks that turn it off there too, as above, clicked after the mode's
+            // steps ("#vis_off_mode<TAB>skin<TAB>id<TAB>layout<TAB>steps")
+            if (vis_ok)
+                for (const WindowState& ws : window_states) {
+                    if (ws.layout != "shade") continue;
+                    std::vector<PlanStep> pre = vis_steps, mode_off;
+                    pre.insert(pre.end(), ws.steps.begin(), ws.steps.end());
+                    if (!Probe().vis_off(path, mode_off, pre)) continue;
+                    std::string txt;
+                    for (const auto& x : mode_off) txt += (txt.empty() ? "" : ";") + x.text();
+                    out << "#vis_off_mode\t" << narrow(name) << '\t' << ws.id << '\t' << ws.layout << '\t' << txt << "\r\n";
+                }
             // the skin's about page (skin.about.group): captured in Preferences only when declared
             {
                 Surface about;

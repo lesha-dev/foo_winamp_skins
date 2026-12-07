@@ -1245,7 +1245,7 @@ def fb2k_capture(m, skins, arch, out, clear=True):
             pf = CAPTURES / s / 'plan.txt'
             if pf.exists():
                 lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines()
-                          if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t', '#settle_tracks\t', '#tracks_pos\t', '#vis_off\t')))]
+                          if ln and (not ln.startswith('#') or ln.startswith(('#about\t', '#settle\t', '#settle_tracks\t', '#tracks_pos\t', '#vis_off\t', '#vis_off_mode\t')))]
             stem = Path(m.get(s, 'file')).stem
             # the second Winamp's clocks showed: its screenshot came after their last tick (20:57:29.926 showed
             # 20:57:29; foobar2000 set to .926 had ticked to :30 by its own capture)

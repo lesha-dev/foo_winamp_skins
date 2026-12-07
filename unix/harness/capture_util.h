@@ -414,6 +414,31 @@ inline std::map<std::wstring, std::vector<PlanStep>> read_vis_off(const std::wst
     return out;
 }
 
+// The plan's "#vis_off_mode<TAB>skin<TAB>id<TAB>layout<TAB>steps" lines: the clicks that turn off the Vis of a
+// windowshade replayed in the tracks state (made on when first shown, after the "#vis_off" clicks), clicked after
+// that mode's steps. Skin -> "id<TAB>layout" -> steps.
+inline std::map<std::wstring, std::map<std::wstring, std::vector<PlanStep>>> read_vis_off_mode(const std::wstring& path) {
+    std::map<std::wstring, std::map<std::wstring, std::vector<PlanStep>>> out;
+    std::ifstream in(path, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("#vis_off_mode\t", 0) != 0) continue;
+        const std::vector<std::wstring> f = split_w(widen(line), L'\t');
+        if (f.size() >= 5)
+            if (std::vector<PlanStep> s = parse_steps(f[4]); !s.empty()) out[f[1]][f[2] + L"\t" + f[3]] = std::move(s);
+    }
+    return out;
+}
+
+// A plan entry with its "#vis_off_mode" clicks after its steps (vm: read_vis_off_mode's).
+inline PlanEntry with_vis_off_mode(const PlanEntry& m, const std::wstring& skin,
+                                   const std::map<std::wstring, std::map<std::wstring, std::vector<PlanStep>>>& vm) {
+    PlanEntry r = m;
+    if (const auto s = vm.find(skin); s != vm.end())
+        if (const auto v = s->second.find(m.id + L"\t" + m.layout); v != s->second.end()) r.steps.insert(r.steps.end(), v->second.begin(), v->second.end());
+    return r;
+}
+
 inline std::map<std::wstring, std::vector<PlanEntry>> read_plan(const std::wstring& path) {
     std::map<std::wstring, std::vector<PlanEntry>> plan;
     std::ifstream in(path, std::ios::binary);

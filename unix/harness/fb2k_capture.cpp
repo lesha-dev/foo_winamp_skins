@@ -269,6 +269,7 @@ void clock_then_wait(const fs::path& fb2k, int at, int wait_ms) {
 
 std::map<std::wstring, int> g_settle_tracks; // "#settle_tracks": the wait after the tracks state is set up
 std::map<std::wstring, std::vector<PlanStep>> g_vis_off; // "#vis_off": the clicks that turn the visualizer off
+std::map<std::wstring, std::map<std::wstring, std::vector<PlanStep>>> g_vis_off_mode; // "#vis_off_mode": a tracks shade's
 std::map<std::wstring, int> g_tracks_pos;    // "#tracks_pos": where the tracks state is paused (ms; else 0:05)
 
 // A fresh profile from the template, foobar2000 started with the skin; after the component says the skin is
@@ -494,6 +495,59 @@ std::wstring g_tracks;                                 // --tracks: folder of te
 fs::path g_tracks_profile; // --tracks-profile: the profile template for the tracks state (else the main one)
 std::set<std::wstring> g_about; // the plan's "#about<TAB>skin" lines: skins declaring skin.about.group
 
+// A plan entry's clicks in foobar2000 (pid), each followed by the window it leads to changing and its settle wait
+// (t: the virtual time the clicks have reached, ms, else -1; clock_key: the state whose Winamp capture time the
+// clock is set to before the capture). The windows clicked go into dirty. false: a window to click wasn't there.
+bool play_steps(const fs::path& fb2k, const fs::path& skin, DWORD pid, const PlanEntry& m, int& t, bool panel, const std::wstring& clock_key,
+                std::set<std::wstring>& dirty) {
+    for (const PlanStep& st : m.steps) {
+        if (st.kind == L"open" && find_window(pid, st.target, st.target_name)) continue;
+        HWND w = find_window(pid, st.id, st.name);
+        if (!w) {
+            fprintf(stderr, "%s: no window %s\n", utf8(skin.filename().wstring()).c_str(), utf8(st.name).c_str());
+            return false;
+        }
+        const bool last = &st == &m.steps.back();
+        // last step: the entry's window, which must change (shown, or another window or size); else the window the
+        // next step clicks, which must be there
+        const PlanStep* next = last ? nullptr : &st + 1;
+        const std::wstring& id = last ? m.id : next->id;
+        const std::wstring& name = last ? m.name : next->name;
+        const HWND before = find_window(pid, id, name);
+        RECT rb{};
+        if (before) GetWindowRect(before, &rb);
+        post_click(w, st);
+        if (t >= 0) { // the time for the click's effects first: it stands still otherwise
+            t += st.settle_ms + kRealTimeMargin;
+            forward(fb2k, L" /winamp_skin_time:" + std::to_wstring(t));
+            Sleep(static_cast<DWORD>(st.settle_ms + kRealTimeMargin + 300));
+        }
+        // the window the click leads to changed first, then the step's settle time
+        for (int i = 0; i < 60; ++i) { // 3 s at most
+            const HWND now = find_window(pid, id, name);
+            RECT rn{};
+            if (now) GetWindowRect(now, &rn);
+            if (now && (!last || panel || now != before || rn.right - rn.left != rb.right - rb.left || rn.bottom - rn.top != rb.bottom - rb.top)) break;
+            Sleep(50);
+        }
+        // then its size steady for 100 ms (Winamp resizes a window in steps, e.g. to shade it)
+        for (int i = 0, steady = 0; i < 60 && steady < 2; ++i) {
+            const HWND a = find_window(pid, id, name);
+            RECT ra{}, rb2{};
+            if (a) GetWindowRect(a, &ra);
+            Sleep(50);
+            const HWND b = find_window(pid, id, name);
+            if (b) GetWindowRect(b, &rb2);
+            steady = a == b && EqualRect(&ra, &rb2) ? steady + 1 : 0;
+        }
+        // the window's capture: the clock as Winamp's screenshot of this layout shows it
+        if (t < 0) clock_then_wait(fb2k, &st == &m.steps.back() ? clock_of(skin, clock_key) : -1, st.settle_ms);
+        dirty.insert(st.id);
+        if (!st.target.empty()) dirty.insert(st.target);
+    }
+    return true;
+}
+
 bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, const fs::path& out_root, int wait_ms) {
     const fs::path out = out_root / skin.stem();
     std::error_code ec;
@@ -541,52 +595,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             bool ok = true;
             // "<layout>@<name>": a panel the clicks show in a window that keeps its layout and size (modern_harness --modes)
             const bool panel = m.layout.find(L'@') != std::wstring::npos;
-            for (const PlanStep& st : m.steps) {
-                if (st.kind == L"open" && find_window(pid, st.target, st.target_name)) continue;
-                HWND w = find_window(pid, st.id, st.name);
-                if (!w) {
-                    fprintf(stderr, "%s: no window %s\n", utf8(skin.filename().wstring()).c_str(), utf8(st.name).c_str());
-                    ok = false;
-                    break;
-                }
-                const bool last = &st == &m.steps.back();
-                // last step: the entry's window, which must change (shown, or another window or size); else the window the
-                // next step clicks, which must be there
-                const PlanStep* next = last ? nullptr : &st + 1;
-                const std::wstring& id = last ? m.id : next->id;
-                const std::wstring& name = last ? m.name : next->name;
-                const HWND before = find_window(pid, id, name);
-                RECT rb{};
-                if (before) GetWindowRect(before, &rb);
-                post_click(w, st);
-                if (t >= 0) { // the time for the click's effects first: it stands still otherwise
-                    t += st.settle_ms + kRealTimeMargin;
-                    forward(fb2k, L" /winamp_skin_time:" + std::to_wstring(t));
-                    Sleep(static_cast<DWORD>(st.settle_ms + kRealTimeMargin + 300));
-                }
-                // the window the click leads to changed first, then the step's settle time
-                for (int i = 0; i < 60; ++i) { // 3 s at most
-                    const HWND now = find_window(pid, id, name);
-                    RECT rn{};
-                    if (now) GetWindowRect(now, &rn);
-                    if (now && (!last || panel || now != before || rn.right - rn.left != rb.right - rb.left || rn.bottom - rn.top != rb.bottom - rb.top)) break;
-                    Sleep(50);
-                }
-                // then its size steady for 100 ms (Winamp resizes a window in steps, e.g. to shade it)
-                for (int i = 0, steady = 0; i < 60 && steady < 2; ++i) {
-                    const HWND a = find_window(pid, id, name);
-                    RECT ra{}, rb2{};
-                    if (a) GetWindowRect(a, &ra);
-                    Sleep(50);
-                    const HWND b = find_window(pid, id, name);
-                    if (b) GetWindowRect(b, &rb2);
-                    steady = a == b && EqualRect(&ra, &rb2) ? steady + 1 : 0;
-                }
-                // the window's capture: the clock as Winamp's screenshot of this layout shows it
-                if (t < 0) clock_then_wait(fb2k, &st == &m.steps.back() ? clock_of(skin, m.id + L":" + m.layout) : -1, st.settle_ms);
-                dirty.insert(st.id);
-                if (!st.target.empty()) dirty.insert(st.target);
-            }
+            if (!play_steps(fb2k, skin, pid, m, t, panel, m.id + L":" + m.layout, dirty)) ok = false;
             dirty.insert(m.id);
             HWND now = ok ? find_window(pid, m.id, m.name) : nullptr;
             if (!now) {
@@ -711,6 +720,46 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             } else if (classic) {
                 fwprintf(stderr, L"  tracks: the playlist editor didn't windowshade\n");
             }
+            // modern skins: the plan's windowshade entries in this state too, as winamp_capture does
+            // ("tracks:<id><TAB>shade", TM<n>_*.png): one after another, each only where no earlier one changed a
+            // window it clicks
+            if (const auto it = classic ? g_plan.end() : g_plan.find(skin.stem().wstring()); it != g_plan.end()) {
+                std::set<std::wstring> shaded;
+                int k = 0, t = vtt != g_virtual_tracks.end() ? vtt->second.first : -1;
+                const DWORD pid = l->pi.dwProcessId;
+                for (const PlanEntry& m : it->second) {
+                    if (m.layout != L"shade") continue;
+                    bool clash = shaded.count(m.id) > 0;
+                    for (const PlanStep& st : m.steps) clash |= shaded.count(st.id) || (!st.target.empty() && shaded.count(st.target));
+                    if (clash) {
+                        fprintf(stderr, "  tracks: %s shade not captured (an earlier shade changed its windows)\n", utf8(m.id).c_str());
+                        continue;
+                    }
+                    // its steps, then the clicks that turn its Vis off ("#vis_off_mode")
+                    const bool ok = play_steps(fb2k, skin, pid, with_vis_off_mode(m, skin.stem().wstring(), g_vis_off_mode), t, false,
+                                               L"tracks:" + m.id + L":shade", shaded);
+                    shaded.insert(m.id);
+                    HWND now = ok ? find_window(pid, m.id, m.name) : nullptr;
+                    if (!now) {
+                        fprintf(stderr, "  tracks: %s shade didn't open\n", utf8(m.id).c_str());
+                        continue;
+                    }
+                    cancel_progress(pid);
+                    bring_to_front(now);
+                    RECT r;
+                    GetWindowRect(now, &r);
+                    wchar_t name[200];
+                    swprintf(name, 200, L"TM%d_%ls_shade_%ldx%ld.png", k, sanitize(window_text(now)).c_str(), r.right - r.left, r.bottom - r.top);
+                    bool opaque = false;
+                    if (capture_with_hosts(now, r, windows_of(pid), (out / name).wstring(), opaque)) {
+                        std::ofstream ml(out / L"modes.txt", std::ios::binary | std::ios::app);
+                        ml << "tracks:" << utf8(m.id) << "\tshade\t" << utf8(name) << "\r\n";
+                    }
+                    ++k;
+                    park_cursor();
+                }
+                if (k) printf("  tracks: %d shade window(s)\n", k);
+            }
         } else {
             std::ifstream lg(fb2k / L"profile" / L"skintest.log");
             std::string steps, ln;
@@ -747,6 +796,7 @@ int wmain(int argc, wchar_t** argv) {
             g_settle_tracks = read_settle(argv[i], "#settle_tracks");
             g_tracks_pos = read_settle(argv[i], "#tracks_pos");
             g_vis_off = read_vis_off(argv[i]);
+            g_vis_off_mode = read_vis_off_mode(argv[i]);
             std::ifstream pl{fs::path(argv[i])};
             for (std::string ln; std::getline(pl, ln);) {
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();

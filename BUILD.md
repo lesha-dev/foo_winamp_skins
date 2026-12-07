@@ -67,7 +67,7 @@ the focused row with tracks (ours draws it, Winamp doesn't). Each capture tool a
 capturing it (Winamp: 0.3 s more after an activation, Wasabi's fade to the active alpha). Windows and layouts:
 `modern_harness --modes` clicks every visible object in a fresh engine, two clicks deep, and records what opens
 or switches (TOGGLE/SWITCH buttons, double-click actions, the skin's scripts) as a click plan, kept with the
-Winamp capture as `plan.txt` (skintest runs one `--modes` per skin, `SKINTEST_JOBS` at a time, default the CPU count); classic skins get windowshade of the main window, equalizer and playlist editor (the playlist editor's also in the tracks state: `tracks:pledit:shade`). Every window the
+Winamp capture as `plan.txt` (skintest runs one `--modes` per skin, `SKINTEST_JOBS` at a time, default the CPU count); classic skins get windowshade of the main window, equalizer and playlist editor (the playlist editor's also in the tracks state: `tracks:pledit:shade`); modern skins' `shade` entries are replayed in the tracks state too (`tracks:<id>:shade`, `TM<n>_*.png`), each where no earlier one changed a window it clicks. Every window the
 skin declares is open at start in both programs (Winamp: its saved `activated` windows in `studio.xnf`;
 foobar2000: our saved open windows in a per-run copy of the profile template), so all of them are tested, not
 just the default ones. The plan also lists looping animations (`#animated`: the 4x4 blocks their frames differ at, as rects; masked in modes and the tracks state, which run in real time; not in
@@ -137,6 +137,8 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
   mode off in Winamp (a click changes only the vis clicked), so where `modern_harness --modes` finds clicks on the
   visualizers that turn every shown Vis off, the plan lists them (`#vis_off<TAB>skin<TAB>steps`, steps as the click plan's):
   both capture tools start the tracks state with it on, as the start state, and click it off before adding the tracks.
+  A windowshade replayed in the tracks state makes its Vis only then, on: its off clicks follow the mode's steps
+  (`#vis_off_mode<TAB>skin<TAB>id<TAB>layout<TAB>steps`), in both capture tools and the harness.
   Skins without the line (no clickable vis, nothing on, or clicks that never turn it off: -Flo-, 3Sat; Max_Payne's vis
   is under a layer, which takes the clicks in Winamp too) keep the settings.
 - Media Library, Video and AVS windows (Winamp's own, or a skin's frame titled for them) are not tested: Winamp
