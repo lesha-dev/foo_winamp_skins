@@ -214,16 +214,17 @@ def sandbox_on():
 # One capture run at a time (foobar2000 or Winamp): they share the profile templates (runs/fb2k-<arch>-template*,
 # rebuilt by each run) and the sandbox's single job file, so a second run started meanwhile changes what the first
 # one's later starts load (a run's template with only its own skins' windows saved open: the first run's other skins
-# then opened only their default windows). The lock file names its holder and is touched while it runs; one left by a
-# stopped run is taken over once it's stale.
+# then opened only their default windows). The lock file names its holder and is touched while it runs; a run started
+# meanwhile waits for it (queued: the next to find it free goes on), and one left by a stopped run is taken over once
+# it's stale.
 CAPTURE_LOCK = RUNS / 'capture.lock'
 CAPTURE_LOCK_STALE = 60  # s without a touch
 _capture_lock_depth = [0]
 
 
 def capture_lock(fn):
-    """Decorator: fn runs holding CAPTURE_LOCK (nested calls in this process share it); another live holder is a
-    SetupError."""
+    """Decorator: fn runs holding CAPTURE_LOCK (nested calls in this process share it), waiting while another live
+    run holds it."""
     import functools
     import threading
 
@@ -233,18 +234,25 @@ def capture_lock(fn):
             return fn(*a, **kw)
         RUNS.mkdir(parents=True, exist_ok=True)
         me = f'{os.getpid()} {" ".join(sys.argv[1:])[:200]}'
-        try:
-            fd = os.open(CAPTURE_LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
+        said = ''
+        while True:
+            try:
+                fd = os.open(CAPTURE_LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                break
+            except FileExistsError:
+                pass
             try:
                 age = time.time() - CAPTURE_LOCK.stat().st_mtime
                 holder = CAPTURE_LOCK.read_text(encoding='utf-8', errors='replace').strip()
             except OSError:
-                age, holder = CAPTURE_LOCK_STALE + 1, ''
-            if age <= CAPTURE_LOCK_STALE:
-                raise SetupError(f'another capture run is in progress (skintest {holder}); wait for it to finish')
-            CAPTURE_LOCK.unlink(missing_ok=True)
-            fd = os.open(CAPTURE_LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                continue  # released meanwhile: try again
+            if age > CAPTURE_LOCK_STALE:
+                CAPTURE_LOCK.unlink(missing_ok=True)  # left by a stopped run
+                continue
+            if holder != said:
+                said = holder
+                print(f'waiting for another capture run (skintest {holder})', file=sys.stderr, flush=True)
+            time.sleep(2)
         os.write(fd, me.encode('utf-8'))
         os.close(fd)
         stop = threading.Event()
