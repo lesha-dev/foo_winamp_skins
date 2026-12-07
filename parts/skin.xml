@@ -9,6 +9,8 @@
        antialias=  0/1: smoothing whatever the text asks for
        fauxbold=   1: the regular font smeared 1 px to the right
        spacing=    extra pixels between characters
+       charwidth=  every character advances this many pixels, its glyph centred in the cell (as a fixed-cell
+                   bitmap font); default: the font's own advances
        capheight=  the capitals' height in pixels: the text is placed as a bitmap font's cell of capheight + 1
                    rows, the capitals at its top (as Winamp places its bitmap fonts)
        uppercase=  1: lowercase drawn as capitals (Winamp's own fonts have capitals only) -->
@@ -77,9 +79,9 @@
     <color id="wsz.frame.close" value="220,220,220"/>
     <color id="wsz.frame.grip" value="160,160,160"/>
 
-    <!-- Winamp's small font (its fonts/default-font.png: 5x6 cells): Basic4, 4x6 glyphs 5 px apart. Both are bitmap
-         fonts in Winamp: white glyphs whatever the Text's color, through their own gammagroup (glyphcolor, glyphgamma) -->
-    <truetypefont id="wasabi.font.default" file="fonts/basic4.ttf" size="8" antialias="0" capheight="6" uppercase="1" glyphcolor="255,255,255" glyphgamma="Display Fonts"/>
+    <!-- Winamp's small font (its fonts/default-font.png: 5x6 cells): Basic4, 4x6 glyphs in 5 px cells (charwidth).
+         Both are bitmap fonts in Winamp: white glyphs whatever the Text's color, through their own gammagroup (glyphcolor, glyphgamma) -->
+    <truetypefont id="wasabi.font.default" file="fonts/basic4.ttf" size="8" antialias="0" charwidth="5" capheight="6" uppercase="1" glyphcolor="255,255,255" glyphgamma="Display Fonts"/>
     <!-- Winamp's window title font (fonts/titlebar-font.png: heavy capitals 7 px tall, 7 px apart) -->
     <truetypefont id="studio.component.title" face="Arial" size="10" antialias="0" fauxbold="1" spacing="1" capheight="7" uppercase="1" glyphcolor="255,255,255" glyphgamma="Titlebar Font"/>
 
@@ -105,7 +107,7 @@
     <elementalias id="wasabi.basetexture" target="wasabi.frame.basetexture"/>
     <elementalias id="studio.basetexture" target="wasabi.frame.basetexture"/>
 
-    <!-- Winamp's title bar streaks (wasabi.titlebar.*): a skin's own, else ours, a plain etched line fading in and out -->
+    <!-- Winamp's title bar streaks (wasabi.titlebar.*): a skin's own, else ours: a raised double line on rows 2-6, the full width of the caps (Winamp's size), its ends rounded -->
     <bitmap id="wasabi.titlebar.left.active" file="titlebar/left.active.png" gammagroup="Titlebars"/>
     <bitmap id="wasabi.titlebar.center.active" file="titlebar/center.active.png" gammagroup="Titlebars"/>
     <bitmap id="wasabi.titlebar.right.active" file="titlebar/right.active.png" gammagroup="Titlebars"/>
@@ -183,7 +185,7 @@
     <bitmap id="wasabi.panel.bottom.right" file="panel/bottom.right.png" gammagroup="Backgrounds"/>
 
     <!-- Winamp's small frame buttons: ">>" / "<<" (wasabi.button.more / less, e.g. an equalizer's advanced
-         layout) and close, 14x9 and 9x9, each also .pressed -->
+         layout) and close, 14x9 as Winamp's, each also .pressed -->
     <bitmap id="wasabi.button.more" file="buttons/more.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.more.pressed" file="buttons/more.pressed.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.less" file="buttons/less.png" gammagroup="Buttons"/>
@@ -196,6 +198,14 @@
     <bitmap id="wasabi.button.winshade.pressed" file="buttons/winshade.pressed.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.minimize" file="buttons/minimize.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.minimize.pressed" file="buttons/minimize.pressed.png" gammagroup="Buttons"/>
+    <!-- the control menu (wasabi.button.sysmenu, 14x9: three lines) and the small app menu / exit buttons (10x9: a
+         down arrow / a cross) of skins' own shade bars (AxAmp_patched's) -->
+    <bitmap id="wasabi.button.sysmenu" file="buttons/sysmenu.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.button.sysmenu.pressed" file="buttons/sysmenu.pressed.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.button.appmenu" file="buttons/appmenu.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.button.appmenu.pressed" file="buttons/appmenu.pressed.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.button.exit" file="buttons/exit.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.button.exit.pressed" file="buttons/exit.pressed.png" gammagroup="Buttons"/>
     <!-- Winamp's slider pieces (wasabi.slider.*: Wasabi:HSlider / VSlider), ours at its sizes: a sunken 4 px groove
          (caps 8x8, middle 10x8; turned for the vertical one) and a gray thumb with three grip lines (15x13 / 16x12) -->
     <bitmap id="wasabi.slider.horizontal.left" file="slider/horizontal.left.png" gammagroup="Sliders Backgrounds"/>
