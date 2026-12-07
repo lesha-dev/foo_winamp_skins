@@ -669,6 +669,7 @@ std::wstring Text::shown_text() const {
         if (display == "componentbucket") return ComponentBucket::hover_text_in(layout());
         if (display == "pe_info") return host.playlist_info(); // a text feed (svc_textFeed) of Winamp's
         if (display == "vid_info") return {}; // Winamp's video window's info text feed: no such window here
+        // By decision from the tags: Winamp 5 leaves both empty (only a Wasabi metadb fills them; gen_ff has none). UNSUPPORTED.txt
         if (display == "songartist") return host.metadata(L"artist");
         if (display == "songalbum") return host.metadata(L"album");
         if (display == "songlength") return host.length_ms() > 0 ? format_time(host.length_ms(), true) : std::wstring();

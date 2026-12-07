@@ -269,7 +269,9 @@ f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (rege
 "Not copied (a Winamp bug; the batch can't see it):",
 "  time width     A time Text without w is as wide as its text. Winamp's leaves out the minutes'",
 "                 last character (Text::getPreferences copies them with a count that holds the",
-"                 terminator), so a centred time starts left of its box and is cut off at its edges.","",
+"                 terminator), so a centred time starts left of its box and is cut off at its edges.",
+"  songartist,    Shown from the track's tags. Winamp 5 leaves these Texts empty: only Wasabi's",
+"  songalbum      metadb fills them, and its modern skin plug-in (gen_ff) is built without one.","",
 "Skins  Kind       Item",
 "-----  ---------  ----"]
 u+=[f"{len(v):>5}  {labels[k]:<9}  {i}" for (k,i),v in items]
