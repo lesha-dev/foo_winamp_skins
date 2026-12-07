@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <cwctype>
 #include <stdexcept>
 
 namespace wsz::modern {
@@ -10,6 +11,7 @@ namespace wsz::modern {
 namespace {
 
 constexpr int class_id_base = 0x100;
+constexpr int member_var_base = 0x40000000; // Script::m_members' slots
 constexpr int max_steps = 20'000'000; // per top-level event: guards against endless loops
 constexpr int max_depth = 64;         // nested events (an event handler triggering another)
 
@@ -351,9 +353,15 @@ bool Script::handles(ScriptObject* obj, std::string_view lname) const {
     return false;
 }
 
+Script::Var* Script::var_at(int var) {
+    if (var >= member_var_base) return var - member_var_base < (int)m_members.size() ? &m_members[size_t(var - member_var_base)] : nullptr;
+    return var >= 0 && var < (int)m_vars.size() ? &m_vars[size_t(var)] : nullptr;
+}
+
 void Script::assign(int var, const Value& v) {
-    if (var < 0 || var >= (int)m_vars.size()) return;
-    Var& t = m_vars[var];
+    Var* tp = var_at(var);
+    if (!tp) return;
+    Var& t = *tp;
     if (t.decl == VType::Any) {
         t.v = v;
         return;
@@ -577,7 +585,8 @@ Value Script::run(int offset, const Value* args, int nargs) {
                 Slot v2 = pop();
                 Slot v1 = pop();
                 assign(v1.var, v2.v);
-                push(v1.var >= 0 ? m_vars[v1.var].v : v2.v);
+                const Var* t = var_at(v1.var);
+                push(t ? t->v : v2.v);
                 break;
             }
             case op_cmpeq:
@@ -776,10 +785,42 @@ Value Script::run(int offset, const Value* args, int nargs) {
                 break;
             }
             case op_umv: {
-                rd32();
-                pop();
-                pop();
-                push(Value::null_object());
+                // VCPU's OPCODE_UMV: the object's member of that name for this script (vcpu_getMember), created on
+                // first use with the type the opcode gives; pushed as a variable, so set / ++ / delete assign it
+                const int type = rd32();
+                Slot name = pop();
+                Slot obj = pop();
+                ScriptObject* o = obj.v.type == VType::Object ? obj.v.o.get() : nullptr;
+                if (!o || !o->alive()) { // Winamp asserts
+                    push(Value::null_object());
+                    break;
+                }
+                std::wstring n = name.v.to_string();
+                for (auto& c : n) c = wchar_t(std::towlower(c));
+                size_t idx = 0;
+                while (idx < m_member_keys.size() && (m_member_keys[idx].obj.get() != o || m_member_keys[idx].name != n)) ++idx;
+                if (idx == m_member_keys.size()) {
+                    Var m;
+                    if (type >= class_id_base && type < 0x10000) {
+                        m.decl = VType::Object;
+                        const int t = type - class_id_base;
+                        m.cls = t < (int)m_types.size() ? m_types[size_t(t)] : -1;
+                    } else {
+                        m.decl = type >= 0 && type <= 8 ? static_cast<VType>(type) : VType::Int;
+                    }
+                    switch (m.decl) {
+                    case VType::Int: m.v = Value::of_int(0); break;
+                    case VType::Bool: m.v = Value::of_bool(false); break;
+                    case VType::Float: m.v = Value::of_float(0); break;
+                    case VType::Double: m.v = Value::of_double(0); break;
+                    case VType::String: m.v = Value::of_string({}); break;
+                    case VType::Object: m.v = Value::null_object(); break;
+                    default: m.v = Value::of_int(0); m.decl = VType::Any; break;
+                    }
+                    m_members.push_back(std::move(m));
+                    m_member_keys.push_back({Ref<ScriptObject>(o), std::move(n)});
+                }
+                push(m_members[idx].v, member_var_base + int(idx));
                 break;
             }
             default: {

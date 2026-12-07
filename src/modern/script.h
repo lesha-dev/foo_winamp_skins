@@ -3,6 +3,7 @@
 
 #include "modern/maki_classes.h"
 
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
@@ -88,6 +89,15 @@ private:
     std::vector<ClassId> m_types;
     std::vector<Dlf> m_dlfs;
     std::vector<Var> m_vars;
+    // Member variables (OPCODE_UMV: a script's `Member int Layer.pos`), one per object and name (case-insensitive)
+    // as Winamp's ScriptObjectI::vcpu_getMember; slot var ids member_var_base + index (a deque: Var references stay)
+    struct MemberKey {
+        Ref<ScriptObject> obj;
+        std::wstring name; // lowercase
+    };
+    std::deque<Var> m_members;
+    std::vector<MemberKey> m_member_keys;
+    Var* var_at(int var);
     std::vector<Event> m_events;
     std::vector<uint8_t> m_code;
     Ref<ScriptObject> m_system;
