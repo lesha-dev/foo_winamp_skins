@@ -758,6 +758,19 @@ protected:
     bool apply_param(const std::string& name, const std::string& value) override;
 };
 
+// Wasabi's old Title (<titlebar>, widgets/title.cpp): its title= in capitals (as written: ":componentname" stays) in
+// studio.component.title, centred 4 px clear of two streaks of wasabi.titlebar.*.active (paintset_renderTitle)
+class OldTitleBar : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    std::wstring title;
+    bool streaks = true;
+    void paint(Surface& s, int alpha) override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+};
+
 // Wasabi's Edit (edit/wasabi:edit/wasabi:editbox; widgets/edit.cpp over wnd/wndclass/editwnd.cpp): a Win32 EDIT.
 // The UI puts a real one over it (an owned popup, as layered windows can't show child windows); this
 // object keeps the text and paints the same box for the window surface (the harness, screenshots).

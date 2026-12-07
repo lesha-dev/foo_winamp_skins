@@ -1,6 +1,7 @@
 #include "modern/gui.h"
 #include "modern/engine.h"
 
+#include <cwctype>
 #include <cstring>
 #include <algorithm>
 #include <climits>
@@ -2065,6 +2066,63 @@ void Grid::paint(Surface& s, int a) {
         else r.right = r.left + int((r.right - r.left) * f);
     }
     paint_grid(s, r, parts, a);
+}
+
+bool OldTitleBar::apply_param(const std::string& n, const std::string& v) {
+    if (n == "title") { // Title::setTitle: in capitals
+        title = widen(v);
+        for (auto& c : title) c = wchar_t(std::towupper(c));
+        invalidate();
+        return true;
+    }
+    if (n == "streaks") {
+        streaks = parse_int(v) != 0;
+        invalidate();
+        return true;
+    }
+    // border=: the outline Winamp gives a TrueType title font; our stand-in draws as its bitmap one, without
+    if (n == "border") return true;
+    if (n == "maximize") { // a double click maximizes the layout
+        if (parse_int(v) != 0) unsupported_value(n, v);
+        return true;
+    }
+    return GuiObject::apply_param(n, v);
+}
+
+void OldTitleBar::paint(Surface& s, int a) {
+    if (!m_engine) return;
+    const RECT r = m_rect;
+    const int h = (r.bottom - r.top) - 2; // VERTPAD
+    Text style(m_engine, cls::Text, nullptr);
+    style.font = "studio.component.title";
+    style.font_size = std::max(1, h);
+    style.color = RGB(255, 255, 255);
+    m_engine->skin().color("wasabi.component.title.foreground", style.color);
+    style.valign = "top";
+    const int tw = title.empty() ? 0 : m_engine->measure_text(title, style);
+    const int w = ((r.right - r.left) - (tw + 8)) / 2; // TITLE_PADDING 4 each side
+    const int x = r.left + w + 4, y = r.top + 1;
+    if (!title.empty() && h > 0) m_engine->draw_text(s, RECT{x, y, x + tw, y + h}, title, style, a, 0);
+    if (!streaks) return;
+    // PaintSetTitleStreak::render: the left piece, the right piece, the middle stretched between, centred on the
+    // left piece's height
+    const BitmapRef left = load_bmp(this, "wasabi.titlebar.left.active"), mid = load_bmp(this, "wasabi.titlebar.center.active"),
+                    right = load_bmp(this, "wasabi.titlebar.right.active");
+    if (!left) return;
+    auto streak = [&](RECT pr) {
+        const int bh = left.height(), top = pr.top + ((pr.bottom - pr.top) - bh) / 2;
+        const RECT lr{pr.left, top, pr.left + left.width(), top + bh};
+        if (lr.right <= lr.left) return;
+        s.draw(left, lr, a);
+        const RECT rr{pr.right - (right ? right.width() : 0), top, pr.right, top + bh};
+        if (rr.right <= rr.left) return;
+        s.draw(right, rr, a);
+        const RECT cr{lr.right, top, rr.left, top + bh};
+        if (cr.right <= cr.left || !mid) return;
+        s.draw(mid, cr, a);
+    };
+    streak(RECT{r.left, r.top, r.left + w, r.bottom});
+    streak(RECT{r.right - w, r.top, r.right, r.bottom});
 }
 
 RECT Placeholder::link_rect() const {
