@@ -616,6 +616,32 @@ void WasabiContainer::paint(Surface& s, int a) {
     style.font_size = 13;
     style.color = RGB(0, 0, 0);
     style.valign = "center";
+    // A TitleBox's label: the Text of wasabi.titlebox.center.group's titlebox.text (the skin's, e.g. Mini_Me's
+    // black Tahoma 13), else Winamp's system one: Tahoma 14 in wasabi.text.color, 1 px above the box. Also
+    // without the skin's wasabi.groupbox art (Winamp then draws its own system art).
+    int ly = -1;
+    if (kind == "titlebox" && m_engine) {
+        std::string lfont = "Tahoma", lcolor = "wasabi.text.color";
+        int lsize = 14;
+        if (const XmlNode* g = m_engine->groupdef("wasabi.titlebox.center.group"))
+            for (const auto& c : g->children)
+                if (c->tag == "text" && to_lower(c->get("id")) == "titlebox.text") {
+                    lfont = c->get("font", lfont);
+                    lsize = c->get_int("fontsize", lsize);
+                    lcolor = c->get("color", lcolor);
+                    ly = c->get_int("y", ly);
+                    break;
+                }
+        style.font = lfont;
+        style.font_size = lsize;
+        COLORREF tc = RGB(0, 0, 0);
+        if (!m_engine->skin().themed_color(lcolor, tc, "text")) {
+            tc = RGB(0, 0, 0);
+            m_engine->skin().color(lcolor, tc);
+            tc = m_engine->skin().filter_color(tc, "text");
+        }
+        style.color = tc;
+    }
     if (kind == "titlebox" && m_engine && m_engine->skin().bitmap("wasabi.groupbox.top.left")) {
         // Winamp's TitleBox from the skin's wasabi.groupbox.* bitmaps: 3 px corners, sides from 9 px down,
         // the top line 6 px down, broken by the title (Tahoma 14, wasabi.text.color) 6 px from the left.
@@ -631,28 +657,6 @@ void WasabiContainer::paint(Surface& s, int a) {
         put("right", RECT{r.right - 3, r.top + 9, r.right - 3 + rt.width(), r.bottom - 3});
         put("bottom.left", RECT{r.left, r.bottom - 3, r.left + bl.width(), r.bottom - 3 + bl.height()});
         put("bottom.right", RECT{r.right - 3, r.bottom - 3, r.right - 3 + br.width(), r.bottom - 3 + br.height()});
-        // The label's Text from wasabi.titlebox.center.group's titlebox.text (the skin's, e.g. Mini_Me's black
-        // Tahoma 13), else Winamp's: Tahoma 14 in wasabi.text.color, 1 px above the box.
-        std::string lfont = "Tahoma", lcolor = "wasabi.text.color";
-        int lsize = 14, ly = -1;
-        if (const XmlNode* g = m_engine->groupdef("wasabi.titlebox.center.group"))
-            for (const auto& c : g->children)
-                if (c->tag == "text" && to_lower(c->get("id")) == "titlebox.text") {
-                    lfont = c->get("font", lfont);
-                    lsize = c->get_int("fontsize", lsize);
-                    lcolor = c->get("color", lcolor);
-                    ly = c->get_int("y", ly);
-                    break;
-                }
-        style.font = lfont;
-        style.font_size = lsize;
-        COLORREF tc = RGB(0, 0, 0);
-        if (!skin.themed_color(lcolor, tc, "text")) {
-            tc = RGB(0, 0, 0);
-            skin.color(lcolor, tc);
-            tc = skin.filter_color(tc, "text");
-        }
-        style.color = tc;
         const int tw = title.empty() ? 0 : m_engine->measure_text(title, style);
         // wasabi.titlebox.center.group: 6 px in, as wide as its Text wants (the text + 4), the Text 1 px above
         // the box and 13 px tall, drawing 2 px in from its left.
@@ -673,7 +677,7 @@ void WasabiContainer::paint(Surface& s, int a) {
         if (tw > 0) {
             s.fill(RECT{f.left, f.top, r.left + 6, f.top + 1}, line);
             s.fill(RECT{std::min<int>(f.right, r.left + 10 + tw), f.top, f.right, f.top + 1}, line);
-            m_engine->draw_text(s, RECT{r.left + 8, r.top, r.left + 10 + tw, r.top + title_h}, title, style, a, 0);
+            m_engine->draw_text(s, RECT{r.left + 8, r.top + ly, r.left + 10 + tw, r.top + ly + 13}, title, style, a, 0);
         } else {
             s.fill(RECT{f.left, f.top, f.right, f.top + 1}, line);
         }
