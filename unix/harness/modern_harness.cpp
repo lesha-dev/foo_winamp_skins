@@ -1801,6 +1801,9 @@ struct Probe {
         e = std::make_unique<Engine>(host, SkinData::load(path));
         host.engine = e.get();
         e->use_simulated_clock();
+        // the time of day of Winamp's captures on gen_skintest's virtual clock (00:00:01 at its 0), not the engine's
+        // 12:00: a script's time-of-day branch then shows what Winamp will (Casio-G-Shocked-V2's night glow over its vis)
+        e->set_simulated_start(1000);
         e->start();
         // a copy: showing a window can make containers (Ebonite_2_1's), which would move the engine's list
         const std::vector<Ref<Container>> all = e->containers();
