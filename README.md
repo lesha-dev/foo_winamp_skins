@@ -3,7 +3,7 @@
 <img src="https://www.foobar2000.org/foobarlogo.svg" height="50px"> **+**
 <img src="https://upload.wikimedia.org/wikipedia/en/4/41/Winamp_media_player_logomark.png" height="50px">
 
-foobar2000 user interface module that renders classic Winamp 2.x skins (`.wsz`).
+foobar2000 user interface module that renders classic and modern Winamp skins (`.wsz` and `.wal`).
 
 Requires foobar2000 2.0 or newer (x86 or x64).
 
@@ -11,10 +11,20 @@ Download `foo_winamp_skins-<version>.fb2k-component` from the [releases page](ht
 and open it with foobar2000 (or *Preferences → Components → Install...*), then restart foobar2000.
 Select *Winamp Skins* in *Preferences → Display → User interface module*.
 
-You can download skins from the [Winamp Skin Museum](https://skins.webamp.org).
+The component doesn't include any skins. You can download them from:
+
+- [Winamp Skin Museum](https://skins.webamp.org)
+- [The Unofficial Winamp Web Site](https://www.mywinamp.com/category/skins/)
+- [Winamp Heritage](https://winampheritage.com/skins)
+- [Archived copy of the winamp.com site](https://web.archive.org/web/20050106022936/http://www.winamp.com/skins/index.php)
+
 Put them into the skins folder (*Preferences → Display → Winamp Skins*; `<profile>\winamp-skins` by default).
 
 Now you can finally kick a llama's ass in foobar2000!
+
+## Feedback
+
+Bugs, crashes, differences, quirks and feedback are welcome here: https://github.com/lesha-dev/foo_winamp_skins/issues
 
 ## Not supported by decision
 
@@ -39,12 +49,13 @@ foo_winamp_skins is MIT licensed, see [LICENSE](LICENSE). Third-party code keeps
 - [FreeType](https://freetype.org) by David Turner, Robert Wilhelm, Werner Lemberg et al., FreeType License (FTL): `3rdParty/freetype/docs/FTL.TXT`.
 - [Basic⁴](https://fontstruct.com/fontstructions/show/1948578) font by Perru, CC BY 3.0: `parts/fonts/basic4-license.txt`
   (converted from OpenType to TrueType outlines, same glyphs).
-- Winamp (Nullsoft): its classic skin format and behaviour served as the reference; no Winamp code or assets are included.
+- Winamp (Nullsoft): its classic and modern skin formats and behaviour served as the reference; no Winamp code or assets are included.
 
 Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.
 
 Winamp and foobar2000 are trademarks of their respective owners.
 foo_winamp_skins is an independent project and is not affiliated with, sponsored by or endorsed by either.
+
 Winamp skins remain the property of their authors and are not included here.
 
 Project page: https://github.com/lesha-dev/foo_winamp_skins
