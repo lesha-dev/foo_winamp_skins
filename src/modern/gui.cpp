@@ -974,7 +974,10 @@ void Container::switch_to(Layout* l) {
         }
         m_engine->show(l);
     }
-    if (m_engine) m_engine->fire(this, "onswitchtolayout", nullptr, 0);
+    if (m_engine) { // onSwitchToLayout(Layout newlayout): CCZ_Skateboard reads its id to start its EQ flip
+        const Value a = Value::of_object(l);
+        m_engine->fire(this, "onswitchtolayout", &a, 1);
+    }
 }
 
 void Container::show() {
