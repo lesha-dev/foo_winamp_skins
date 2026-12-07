@@ -8,7 +8,7 @@
 # skintest stopped, or killed, stops its job). A kill takes the job's process tree (Winamp, foobar2000 with it).
 # <jobs>\..\agent.alive is rewritten every second while the agent runs (skintest uses the sandbox while
 # it's fresh).
-param([string]$Drive, [string]$Jobs, [string]$WorkArea = '')
+param([string]$Drive, [string]$Jobs, [string]$WorkArea = '', [switch]$Sound)
 $ErrorActionPreference = 'Continue'
 # one agent only: a second one would run every job again (two captures fighting over Winamp's Settings)
 $mutex = New-Object System.Threading.Mutex($false, 'Global\skintest-sandbox-agent')
@@ -36,6 +36,47 @@ function Keep-WorkArea {  # reapplied when it changed (a display resize resets i
     [W.S]::SystemParametersInfo(0x2F, 0, [ref]$r, 2) | Out-Null  # SPI_SETWORKAREA, SPIF_SENDCHANGE
 }
 Keep-WorkArea
+# The sandbox muted (its default output device's master mute; playback itself unchanged, so the tracks state and
+# the visualizers' data are the same) unless started with -Sound. Its audio device can come up after logon: retried.
+if (-not $Sound) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+[ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioEndpointVolume {
+    int RegisterControlChangeNotify(IntPtr p); int UnregisterControlChangeNotify(IntPtr p); int GetChannelCount(out uint n);
+    int SetMasterVolumeLevel(float db, ref Guid ctx); int SetMasterVolumeLevelScalar(float v, ref Guid ctx);
+    int GetMasterVolumeLevel(out float db); int GetMasterVolumeLevelScalar(out float v);
+    int SetChannelVolumeLevel(uint c, float db, ref Guid ctx); int SetChannelVolumeLevelScalar(uint c, float v, ref Guid ctx);
+    int GetChannelVolumeLevel(uint c, out float db); int GetChannelVolumeLevelScalar(uint c, out float v);
+    int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+}
+[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice { int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator { int EnumAudioEndpoints(int flow, int mask, out IntPtr devices); int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice d); }
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }
+public static class SkintestMute {
+    public static int Mute() {  // 0: muted, else the failing HRESULT
+        var en = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+        IMMDevice d;
+        int hr = en.GetDefaultAudioEndpoint(0, 1, out d);  // eRender, eMultimedia
+        if (hr != 0) return hr;
+        Guid iid = typeof(IAudioEndpointVolume).GUID, ctx = Guid.Empty;
+        object o;
+        hr = d.Activate(ref iid, 23, IntPtr.Zero, out o);  // CLSCTX_ALL
+        if (hr != 0) return hr;
+        return ((IAudioEndpointVolume)o).SetMute(true, ref ctx);
+    }
+}
+'@
+    $muted = $false
+    for ($i = 0; $i -lt 30 -and -not $muted; $i++) {
+        try { $muted = [SkintestMute]::Mute() -eq 0 } catch {}
+        if (-not $muted) { Start-Sleep -Seconds 1 }
+    }
+    Write-Host ($(if ($muted) { 'sound muted' } else { 'sound not muted (no audio device)' }))
+}
 # Winamp's plug-ins need the Visual C++ 2015-2022 runtime (x86), which a fresh sandbox lacks (offline: no download):
 # installed from the vc_redist.x86.exe / vc_redist.x64.exe put next to the .wsb
 foreach ($a in 'x86', 'x64') {

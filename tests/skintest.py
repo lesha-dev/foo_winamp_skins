@@ -2050,7 +2050,8 @@ def cmd_sandbox(args):
     # skins sized to the screen, as -Flo-, are captured in Winamp in the sandbox too)
     work = args.workarea or ''
     cmd = (f'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File "{agent}" '
-           f'-Drive {drive} -Jobs "{winpath(SANDBOX / "jobs")}"' + (f' -WorkArea {work}' if work else ''))
+           f'-Drive {drive} -Jobs "{winpath(SANDBOX / "jobs")}"' + (f' -WorkArea {work}' if work else '') +
+           (' -Sound' if args.sound else ''))  # muted unless --sound
     wsb.write_text(f'''<Configuration>
   <Networking>Disable</Networking>
   <MemoryInMB>{args.memory}</MemoryInMB>
@@ -2190,6 +2191,7 @@ def main():
     p.add_argument('--memory', type=int, default=4096, help='MB')
     p.add_argument('--stop', action='store_true', help='kill the job running in the sandbox (and the programs it started)')
     p.add_argument('--workarea', help='l,t,r,b: the sandbox without its taskbar, with this work area (e.g. another desktop\'s)')
+    p.add_argument('--sound', action='store_true', help='keep the sandbox\'s sound on (default: muted)')
     p = sub.add_parser('accept', help="make the last run's results the expected ones")
     p.add_argument('skins', nargs='*')
     p.add_argument('--all', action='store_true')
