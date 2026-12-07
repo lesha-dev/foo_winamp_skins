@@ -266,6 +266,10 @@ f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (rege
 "                 (Winamp reverses them) are drawn left to right. Format 1.3+ skins get GDI as",
 "                 Winamp's Win32 TextOut renderer (ClearType when Windows uses it, as there).",
 "                 Winamp's font options (renderer, character mapping, font mapper) aren't offered.","",
+"Not copied (a Winamp bug; the batch can't see it):",
+"  time width     A time Text without w is as wide as its text. Winamp's leaves out the minutes'",
+"                 last character (Text::getPreferences copies them with a count that holds the",
+"                 terminator), so a centred time starts left of its box and is cut off at its edges.","",
 "Skins  Kind       Item",
 "-----  ---------  ----"]
 u+=[f"{len(v):>5}  {labels[k]:<9}  {i}" for (k,i),v in items]

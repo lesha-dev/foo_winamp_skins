@@ -746,6 +746,9 @@ int Text::auto_width() const {
     const std::wstring t = drawn_text();
     if (t.empty()) return 32;
     const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
+    // A time's whole width, by decision: Winamp's Text::getPreferences copies the minutes with WCSCPYN(mins, thaname,
+    // p - thaname), whose count holds the terminator, so its box is one minutes character narrower and a centred
+    // time is clipped, starting left of it (Bleu_Thing_V3's shade timer). Not copied (UNSUPPORTED.txt).
     if (const size_t colon = t.find(L':'); time && colon != std::wstring::npos) {
         if (force_fixed) {
             const int fixw = m_engine->measure_text(L"0", *this);
