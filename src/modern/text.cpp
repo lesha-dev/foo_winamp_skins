@@ -287,11 +287,14 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
     // A skin Text wider than its box (Wasabi's Text::getBufferPaintSize): drawn into a buffer of the text's width + 4
     // at x 2 (our r.left) with width + 2, aligned in that, and shown from the buffer's left (or the ticker's
     // position): +1 px centred, +2 right-aligned, never clipped to its middle.
-    const int over_pen = skin_text && tw > rw ? (st.align == "center" ? 1 : st.align == "right" ? 2 : 0) : 0;
+    // That buffer is used from a text 4 px narrower than the box (our r, 2 px in: tw > rw - 2), so a text that
+    // nearly fills its box sits 1 px right of its middle (CarlosPs_Nokia_3650's "Choose": 47 px in 50).
+    const bool wider = skin_text ? tw > rw - 2 : tw > rw;
+    const int over_pen = skin_text && wider ? (st.align == "center" ? 1 : st.align == "right" ? 2 : 0) : 0;
     int x;
-    const bool centred = !(tw > rw && (st.ticker || skin_text)) && st.align == "center";
+    const bool centred = !(wider && (st.ticker || skin_text)) && st.align == "center";
     if (st.ticker && tw > rw) x = r.left - scroll + over_pen;
-    else if (skin_text && tw > rw) x = r.left + over_pen;
+    else if (skin_text && wider) x = r.left + over_pen;
     else if (centred) x = r.left + (rw - tw) / 2;
     else if (st.align == "right") x = r.right - tw;
     else x = r.left;
@@ -421,7 +424,7 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         // wider than the box; centred vertically on its "Mg" height (integer division).
         const bool scrolling = st.ticker && tw > rw;
         int pen = over_pen;
-        if (!scrolling && tw <= rw) {
+        if (!scrolling && !wider) {
             if (st.align == "center") pen = (rw - tw) / 2;
             else if (st.align == "right") pen = rw - tw;
         }
