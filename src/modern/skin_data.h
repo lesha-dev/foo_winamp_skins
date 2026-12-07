@@ -34,6 +34,8 @@ struct FontDef {
     int antialias = -1;   // antialias=0/1: smoothing whatever the Text asks for; -1: the Text's
     bool faux_bold = false; // fauxbold=1: the regular font smeared 1 px to the right (Engine::draw_text's)
     int spacing = 0;      // spacing=: extra pixels between characters
+    // charwidth= (the field above): every character advances this many pixels, its glyph centred in the cell (a
+    // stand-in for one of Winamp's fixed-cell bitmap fonts); 0: the font's own advances
     int cap = 0;          // capheight=: its capitals' height: placed as a bitmap font's cell of cap + 1 rows
     bool uppercase = false; // uppercase=1: lowercase drawn as capitals (as Winamp's capitals-only bitmap fonts)
     // glyphcolor= / glyphgamma=: a stand-in for one of Winamp's bitmap fonts, whose glyphs keep their own color

@@ -238,7 +238,8 @@ int Engine::measure_text(const std::wstring& text_in, const Text& st) {
     bool faux_bold = false; // as draw_text
     HGDIOBJ old = SelectObject(m_fonts->dc, text_font(*m_fonts, face, def, st, faux_bold, win32_cleartype(*this, def, st)));
     SIZE sz{};
-    GetTextExtentPoint32W(m_fonts->dc, text.c_str(), int(text.size()), &sz);
+    if (def && def->charwidth > 0) sz.cx = int(text.size()) * def->charwidth; // ours: fixed cells
+    else GetTextExtentPoint32W(m_fonts->dc, text.c_str(), int(text.size()), &sz);
     SelectObject(m_fonts->dc, old);
     return sz.cx + (faux_bold ? 1 : 0);
 }
@@ -474,6 +475,15 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         RECT tr{0, 0, bw, bh};
         const UINT fmt = DT_WORDBREAK | DT_NOPREFIX | DT_LEFT;
         DrawTextW(fc.dc, text.c_str(), int(text.size()), &tr, fmt);
+    } else if (def && def->charwidth > 0) {
+        // ours: each glyph centred in a cell of charwidth pixels, as Winamp's fixed-cell bitmap fonts place them
+        // (default-font.png's colon in its cell's middle columns)
+        const int cw = def->charwidth;
+        for (size_t i = 0; i < text.size(); ++i) {
+            SIZE gs{};
+            GetTextExtentPoint32W(fc.dc, &text[i], 1, &gs);
+            TextOutW(fc.dc, int(i) * cw + (cw - int(gs.cx)) / 2, 0, &text[i], 1);
+        }
     } else {
         TextOutW(fc.dc, 0, 0, text.c_str(), int(text.size()));
     }
