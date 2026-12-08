@@ -74,6 +74,9 @@ public:
     // System.getTimeOfDay (ms since midnight), getDate (Unix seconds), getTickCount: the real ones, or on the
     // simulated clock 2026-01-01 12:00:00 local plus the simulated time.
     int time_of_day_ms() const;
+    // vcpu_getTimeOfDay's statics (time_of_day_ms)
+    mutable int m_tod_lastv = 0, m_tod_total = 0;
+    mutable uint32_t m_tod_lasttc = 0;
     int unix_time() const;
     int tick_count() const;
     // Maki's System.random: Winamp's is the C runtime's rand() (seeded with the time at Wasabi's start); this is the

@@ -47,12 +47,30 @@ int Engine::random() {
 }
 
 int Engine::time_of_day_ms() const {
-    // simulated time sums 10 ms steps in a double (1 s comes out a hair short): to the nearest ms, not truncated
-    if (m_sim_now >= 0) return int((m_sim_start_ms + std::llround(clock_sim_now() * 1000)) % (24 * 3600 * 1000));
-    if (m_wall_ms >= 0) return int((m_wall_ms + static_cast<long long>((wall_now() - m_wall_at) * 1000)) % (24 * 3600 * 1000));
-    SYSTEMTIME st;
-    GetLocalTime(&st);
-    return ((st.wHour * 60 + st.wMinute) * 60 + st.wSecond) * 1000 + st.wMilliseconds;
+    // Maki's getTimeOfDay (SystemObject::vcpu_getTimeOfDay): the time of day in whole seconds, plus the tick count
+    // since the first reading in that second (its statics, shared by every script): a second's first reading has
+    // no milliseconds whatever the time's are (Nokia_6600_AWK's analog clock, which moves its hands once 1000 ms
+    // have passed since their last move, went a second or two ahead of Winamp's with exact times)
+    const int exact = [&] {
+        // simulated time sums 10 ms steps in a double (1 s comes out a hair short): to the nearest ms, not truncated
+        if (m_sim_now >= 0) return int((m_sim_start_ms + std::llround(clock_sim_now() * 1000)) % (24 * 3600 * 1000));
+        if (m_wall_ms >= 0) return int((m_wall_ms + static_cast<long long>((wall_now() - m_wall_at) * 1000)) % (24 * 3600 * 1000));
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        return ((st.wHour * 60 + st.wMinute) * 60 + st.wSecond) * 1000 + st.wMilliseconds;
+    }();
+    const uint32_t tc = uint32_t(tick_count());
+    int v = exact / 1000 * 1000;
+    const int tv = v;
+    if (v == m_tod_lastv) {
+        m_tod_total += int(tc - m_tod_lasttc);
+        v += m_tod_total;
+    } else {
+        m_tod_total = 0;
+    }
+    m_tod_lasttc = tc;
+    m_tod_lastv = tv;
+    return v;
 }
 
 int Engine::unix_time() const {
