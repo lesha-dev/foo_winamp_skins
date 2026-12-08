@@ -1562,6 +1562,13 @@ void Engine::tick_hidden_animations(Group& g, double t) {
     std::vector<Ref<GuiObject>> kids = g.children;
     for (const auto& k : kids) {
         if (!k->alive()) continue;
+        // a target move too: GuiObjectI's target timer runs whatever the visibility (Eeyore-toy1's shade blink,
+        // its anishade.maki's cycle from the skin's load)
+        if (k->target.active) {
+            DispatchTick in_tick(*this, timer_tick_at(t));
+            if (!k->step_target(t)) k->fire("ontargetreached");
+        }
+        if (!k->alive()) continue;
         if (auto* a = dynamic_cast<AnimatedLayer*>(k.get())) a->tick(t);
         else if (auto* sg = dynamic_cast<Group*>(k.get())) tick_hidden_animations(*sg, t);
     }
@@ -1570,6 +1577,9 @@ void Engine::tick_hidden_animations(Group& g, double t) {
 void Engine::tick_object(GuiObject& o, double t) {
     if (!o.alive()) return;
     if (o.target.active) {
+        // GuiObjectI::onTargetTimer runs on the multiplexer: onTargetReached in that tick (a timer its handler sets
+        // runs in it too: first_run_tick, AnimatedLayer::restart_timer, goto_target)
+        DispatchTick in_tick(*this, timer_tick_at(t));
         const bool more = o.step_target(t);
         invalidate(&o);
         if (!more) o.fire("ontargetreached");
