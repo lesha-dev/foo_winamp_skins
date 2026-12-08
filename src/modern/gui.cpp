@@ -1534,6 +1534,31 @@ bool Button::apply_param(const std::string& n, const std::string& v) {
     return true;
 }
 
+// ButtonWnd's label: FontInfo's default face at DEFAULT_BUTTON_TEXT_SIZE, centred, in wasabi.button.text.
+static void button_label_style(Text& style, Engine& e) {
+    style.font = "Arial";
+    style.font_size = 14;
+    style.align = "center";
+    style.valign = "center";
+    style.color = e.skin().button_text();
+}
+
+int Button::auto_width() const {
+    if (image || text.empty() || !m_engine) return image.width();
+    // ButtonWnd::getWidth without a bitmap: "j<text>j" + 10 %, at least 8
+    Text style(m_engine, cls::Text, nullptr);
+    button_label_style(style, *m_engine);
+    return std::max(m_engine->measure_text(L"j" + text + L"j", style) * 11 / 10, 8);
+}
+
+int Button::auto_height() const {
+    if (image || text.empty() || !m_engine) return image.height();
+    // ButtonWnd::getHeight without a bitmap: the text's height + 10 %, at least 4
+    Text style(m_engine, cls::Text, nullptr);
+    button_label_style(style, *m_engine);
+    return std::max(m_engine->text_height(style) * 11 / 10, 4);
+}
+
 void Button::paint(Surface& s, int a) {
     // ButtonWnd::onPaint with borders: the paint set first, its pushed art only while held (an activated toggle keeps
     // the normal art)
@@ -1546,7 +1571,17 @@ void Button::paint(Surface& s, int a) {
     if (pressed && hovered && down) b = &down;
     else if (activated && active) b = &active;
     else if (hovered && hover) b = &hover;
-    if (!*b) return;
+    if (!*b) {
+        // ButtonWnd::onPaint draws its text over whatever it has (a plain Button with text and no image: Cyborg_Amp's)
+        if (!image && !text.empty() && m_engine && !dynamic_cast<const WasabiButton*>(this)) {
+            Text style(m_engine, cls::Text, nullptr);
+            button_label_style(style, *m_engine);
+            RECT tr{m_rect.left, m_rect.top, m_rect.right - 1, m_rect.bottom};
+            if (pressed && hovered) OffsetRect(&tr, 1, 1);
+            m_engine->draw_text(s, tr, text, style, a, 0);
+        }
+        return;
+    }
     if (!center_image) {
         s.draw(*b, m_rect, a);
         return;
@@ -1573,11 +1608,7 @@ void WasabiButton::paint(Surface& s, int a) {
     Button::paint(s, a); // the paint set (borders), then the image
     if (text.empty() || !m_engine) return;
     Text style(m_engine, cls::Text, nullptr);
-    style.font = "Arial"; // ButtonWnd: FontInfo's default face, DEFAULT_BUTTON_TEXT_SIZE
-    style.font_size = 14;
-    style.align = "center";
-    style.valign = "center";
-    style.color = m_engine->skin().button_text();
+    button_label_style(style, *m_engine);
     // centred as Winamp shows it: (w - textw - 1) / 2 from the left (Nitrous_Audio_CTI's ADD / REM / SEL)
     RECT tr{r.left, r.top, r.right - 1, r.bottom};
     if (down_now) OffsetRect(&tr, 1, 1);

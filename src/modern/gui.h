@@ -509,8 +509,9 @@ public:
     int state_cfgval() const;
     void set_cfg_value(int v); // shows a cfgattrib value (Wasabi's setActivatedButton)
     void on_init() override;
-    int auto_width() const override { return image.width(); }
-    int auto_height() const override { return image.height(); }
+    // the image's size; without one, its text's (ButtonWnd::getWidth / getHeight: Cyborg_Amp's text buttons)
+    int auto_width() const override;
+    int auto_height() const override;
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
     void on_mouse_up(POINT p, MouseButton b) override;
