@@ -288,7 +288,12 @@ private:
     std::vector<Ref<Container>> m_containers;
     Ref<Layout> m_about; // open_about
     std::vector<std::unique_ptr<Script>> m_skin_scripts;
-    std::set<Script*> m_live_scripts;
+    // The running scripts in the order they started (Script::live_seq): an event reaches them in that order, as
+    // Wasabi's VCPU runs it for the variables holding the object in the order they were assigned (roughly the
+    // scripts' load order). By address it changed between builds (Center_Fresh's two drawer.maki).
+    struct LiveOrder { bool operator()(const Script* a, const Script* b) const; };
+    std::set<Script*, LiveOrder> m_live_scripts;
+    unsigned long long m_live_seq = 0;
     std::vector<Timer*> m_timers;
     long long m_timer_tick = -1; // the last multiplexer tick run
     long long m_low_res_runs = 0; // low precision timer runs so far (the harness's settle measure)

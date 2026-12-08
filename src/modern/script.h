@@ -23,6 +23,8 @@ public:
     // <script param="...">, the group it belongs to (null for skin-level scripts) and its System object.
     std::wstring param;
     Group* group = nullptr;
+    // When it started (Engine::start_script): the engine's scripts get an event in that order.
+    unsigned long long live_seq = 0;
     ScriptObject* system() const { return m_system.get(); }
     void set_system(ScriptObject* s);
 

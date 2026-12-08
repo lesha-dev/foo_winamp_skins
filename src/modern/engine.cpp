@@ -437,7 +437,10 @@ void Engine::stop() {
     m_started = false;
 }
 
+bool Engine::LiveOrder::operator()(const Script* a, const Script* b) const { return a->live_seq < b->live_seq; }
+
 void Engine::start_script(Script& s) {
+    s.live_seq = ++m_live_seq;
     m_live_scripts.insert(&s);
     Value none;
     Script* prev = m_current;

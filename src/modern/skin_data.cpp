@@ -689,6 +689,12 @@ void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
                                                       [&](const XmlNode* o) { return to_lower(o->get("id")) == id; }),
                                        m_containers.end());
                 m_containers.push_back(&c);
+                // a <script> in the container itself (not in a layout): Wasabi's skinparse loads it as a skin-level
+                // script where it stands, unless the container is dynamic (recorded for later). Coca_Cola__My_Coke_Music's
+                // display.maki, which sets its volume bar's frame.
+                if (c.get_int("dynamic") == 0)
+                    for (const auto& s : c.children)
+                        if (s->tag == "script") m_scripts.push_back(s.get());
             }
             collect(c, false, true); // nested groupdefs / elements
         } else if (c.tag == "script") {
