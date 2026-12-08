@@ -432,6 +432,7 @@
     X(16, "getvisband", Int, 2) \
     X(16, "getruntimeversion", Double, 0) \
     X(16, "getwinampversion", String, 0) \
+    X(16, "getwac", Object, 1) \
     X(16, "getbuildnumber", Int, 0) \
     X(16, "getfilesize", Int, 1) \
     X(17, "onswitchtolayout", Void, 1) \
@@ -572,6 +573,17 @@
     X(28, "onmouseenterlayout", Void, 0) \
     X(28, "onmouseleavelayout", Void, 0) \
     X(28, "onsnapadjustchanged", Void, 0) \
+    X(18, "getguid", String, 1) \
+    X(18, "getname", String, 1) \
+    X(18, "onnotify", Int, 3) \
+    X(18, "sendcommand", Int, 4) \
+    X(18, "show", Void, 0) \
+    X(18, "hide", Void, 0) \
+    X(18, "isvisible", Int, 0) \
+    X(18, "onshow", Void, 0) \
+    X(18, "onhide", Void, 0) \
+    X(18, "setstatusbar", Void, 1) \
+    X(18, "getstatusbar", Int, 0) \
     X(19, "additem", Void, 1) \
     X(19, "removeitem", Void, 1) \
     X(19, "enumitem", Any, 1) \

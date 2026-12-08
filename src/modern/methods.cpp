@@ -66,6 +66,11 @@ void register_system() {
         UNUSED;
         return obj(sys(self).script ? sys(self).script->group : nullptr);
     });
+    // Winamp 3 components (WACs): none in Winamp 5, getWac gives null; Wac's own methods are Wasabi's deprecated
+    // no-ops (wacobj.cpp)
+    register_method(cls::System, "getwac", FN { UNUSED; return Value::null_object(); });
+    for (const char* m : {"sendcommand", "show", "hide", "isvisible", "onshow", "onhide", "setstatusbar", "getstatusbar"})
+        register_method(cls::Wac, m, FN { UNUSED; return none(); });
     register_method(cls::System, "getparam", FN { UNUSED; return str(sys(self).script ? sys(self).script->param : L""); });
     register_method(cls::System, "messagebox", FN {
         UNUSED;
