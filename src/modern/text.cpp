@@ -401,12 +401,30 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         const ft::Style fs = ft_style(st);
         const int asc = fr.ascent(ftf, fs), lh = fr.height(ftf, fs);
         if (st.wrap) {
-            // Explicit lines (see the GDI path below), ascent + descent apart.
+            // Explicit lines, each wider than the box broken at its spaces (ours, see the GDI path below), ascent +
+            // descent apart.
             std::vector<std::wstring> lines;
             for (size_t i = 0; i <= text.size();) {
                 const size_t e = std::min(text.find(L'\n', i), text.size());
-                lines.push_back(text.substr(i, e - i));
+                const std::wstring l = text.substr(i, e - i);
                 i = e + 1;
+                if (fr.width(ftf, fs, l) <= rw) {
+                    lines.push_back(l);
+                    continue;
+                }
+                for (size_t a = 0; a < l.size();) {
+                    size_t best = std::wstring::npos;
+                    for (size_t j = a;;) { // the most whole words that fit (at least one: a longer word is cut)
+                        const size_t w = std::min(l.find(L' ', j), l.size());
+                        if (best != std::wstring::npos && fr.width(ftf, fs, l.substr(a, w - a)) > rw) break;
+                        best = w;
+                        if (w >= l.size()) break;
+                        j = w + 1;
+                    }
+                    lines.push_back(l.substr(a, best - a));
+                    a = best;
+                    while (a < l.size() && l[a] == L' ') ++a;
+                }
             }
             int longest = 0;
             for (const auto& l : lines) longest = std::max(longest, fr.width(ftf, fs, l));
@@ -448,9 +466,11 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
     TEXTMETRICW tm{};
     GetTextMetricsW(fc.dc, &tm);
     const int th = tm.tmHeight;
-    // Wrapped text, as Winamp's Text: drawn into a buffer as wide as its longest line (+4) when that's wider
-    // than the box, so only explicit line breaks break it; a line wider than the box is cut off at the box's
-    // edge. Its lines are always left-aligned, whatever align says (as Winamp shows them).
+    // Wrapped text: Winamp's Text draws it into a buffer as wide as its longest line (+4) when that's wider than
+    // the box, so only explicit line breaks break it and the rest of a long line is cut off at the box's edge
+    // (ClipUp_101's colour customizer loses most of its first sentence). Ours: drawn in the box's width, so a
+    // line wider than the box breaks at its spaces, by decision (UNSUPPORTED.txt). Its lines are always
+    // left-aligned, whatever align says (as Winamp shows them).
     int longest = 0;
     if (st.wrap)
         for (size_t i = 0; i <= text.size();) {
@@ -461,7 +481,7 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
             i = e + 1;
         }
     const bool too_wide = st.wrap && longest + 4 > rw - 2;
-    const int bw = st.wrap ? std::max({1, rw, longest + 4}) : std::min(tw + 4, 8192), bh = st.wrap ? std::max(1, rh) : std::max(th, 1);
+    const int bw = st.wrap ? std::max(1, rw) : std::min(tw + 4, 8192), bh = st.wrap ? std::max(1, rh) : std::max(th, 1);
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
     bi.bmiHeader.biWidth = bw;
