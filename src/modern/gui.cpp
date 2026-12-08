@@ -3784,6 +3784,12 @@ void EditBox::set_text(const std::wstring& t) {
     text = t.substr(0, 0x7ffe - 2); // Edit's buffer (BUFSIZE - 1, its last char a terminator)
     ++text_rev;
     invalidate();
+    // As Wasabi's Edit::setText: SetWindowTextW on its edit control, whose EN_CHANGE runs onEditUpdate (once the
+    // edit is up; WeeAmp_2's presets set the layout code there, its layout.m rebuilds the bar in onEditUpdate)
+    if (m_engine && m_engine->started()) {
+        Ref<ScriptObject> keep(this);
+        fire("oneditupdate");
+    }
 }
 
 COLORREF EditBox::background() const {

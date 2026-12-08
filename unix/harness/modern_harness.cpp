@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <regex>
 #include <string>
 
 using namespace wsz::modern;
@@ -769,7 +770,10 @@ Container* match_container(Engine& e, const CapturedWindow& c, const std::vector
         }
         return best;
     }
-    if (c.title.rfind("Winamp", 0) == 0)
+    // the song: "<song> - Winamp", "<song> - Winamp [Paused]" (skintest.py window_key; WeeAmp_2's tracks main window,
+    // whose width differs from ours)
+    static const std::regex song_title(R"( - Winamp( \[\w+\])?$)");
+    if (c.title.rfind("Winamp", 0) == 0 || std::regex_search(c.title, song_title))
         if (Container* m = e.find_container("main"); m && free(m)) return m;
     if (!by_size) return nullptr;
     for (const auto& x : e.containers())
