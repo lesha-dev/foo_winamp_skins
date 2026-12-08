@@ -320,6 +320,20 @@ inline bool untested_window(const std::wstring& title) {
     return false;
 }
 
+// The same for a window without a title (blank, e.g. DDtank_Glass's Video frame titled " "), told by its child
+// windows' texts (" | <text> | <text>...", child_text_proc), e.g. " | Video | Winamp Video | WinampVideoChildWindow".
+inline bool untested_window(const std::wstring& title, const std::wstring& children) {
+    if (untested_window(title)) return true;
+    if (title.find_first_not_of(L' ') != std::wstring::npos) return false;
+    for (size_t i = 0; i < children.size();) {
+        const size_t j = children.find(L" | ", i);
+        const size_t a = j == std::wstring::npos ? children.size() : j;
+        if (a > i && untested_window(children.substr(i, a - i))) return true;
+        i = j == std::wstring::npos ? children.size() : j + 3;
+    }
+    return false;
+}
+
 inline std::wstring sanitize(std::wstring s) {
     for (auto& c : s)
         if (c < 32 || wcschr(L"\\/:*?\"<>|", c)) c = L'_';

@@ -808,6 +808,20 @@ def harness_keys(skin):
     return out
 
 
+def blank_playlist_row(f):
+    """A windows.txt row (split) of Winamp's untitled window whose child windows' texts (the last column) name the
+    playlist editor."""
+    return len(f) > 7 and not f[2].strip() and any(PLAYLIST_TITLE.match(c.strip()) for c in f[7].split(' | '))
+
+
+def blank_playlist(skin):
+    """Whether the skin's untitled window is its playlist editor (in Winamp's capture: blank_playlist_row): the
+    foobar2000 capture's untitled window, and Winamp's in tracks.txt (no child texts there), are keyed "pledit" too."""
+    p = CAPTURES / skin / 'windows.txt'
+    return p.exists() and any(blank_playlist_row(ln.split('\t'))
+                              for ln in p.read_text(encoding='utf-8', errors='replace').splitlines())
+
+
 def read_windows(folder, skin, log='windows.txt', prefix=''):
     """windows.txt of a capture -> [(key, class, title, png path or None, state)]. tracks.txt (prefix "T"): the
     windows with tracks loaded, keys "tracks:<window>". Keys: main, eq, pledit, else the container id."""
@@ -830,6 +844,8 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
             continue
         ex = int(ex[3:], 16) if ex.startswith('ex=') else 0
         key = window_key(cls, title, ex)
+        if not title.strip() and (blank_playlist_row(f) or blank_playlist(skin)):
+            key = 'pledit'  # an untitled playlist (DDtank_Glass's container named ""), told by Winamp's child windows
         if key not in ('main', 'eq', 'pledit'):
             key = ids.get(key, key)
         if key in shared and pngs.get(idx) and pngs[idx].name in paired:  # Winamp's: as the harness paired it

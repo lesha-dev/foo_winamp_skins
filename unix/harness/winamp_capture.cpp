@@ -986,7 +986,9 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         wchar_t name[160];
         swprintf(name, 160, L"T%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
         bool opaque = false;
-        const bool skip = untested_window(title);
+        std::wstring children; // the child windows' texts (child_text_proc): a blank title's window is told by them
+        EnumChildWindows(f.hwnd, child_text_proc, reinterpret_cast<LPARAM>(&children));
+        const bool skip = untested_window(title, children);
         const bool fresh = !skip && GetForegroundWindow() != f.hwnd; // activated just now: its alpha may still fade
         if (!skip) bring_to_front(f.hwnd); // each window captured active (its title bar), as in fb2k_capture
         if (!skip && m4 && f.hwnd != m4) wait_time_shown(m4, 4000, nullptr, false);
@@ -1260,7 +1262,9 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         wchar_t name[160];
         swprintf(name, 160, L"%02d_%ls_%dx%d.png", n, sanitize(title.empty() ? cls : title).c_str(), w, h);
         bool opaque = false;
-        const bool skip = untested_window(title);
+        std::wstring children; // the child windows' texts (child_text_proc): a blank title's window is told by them
+        EnumChildWindows(f.hwnd, child_text_proc, reinterpret_cast<LPARAM>(&children));
+        const bool skip = untested_window(title, children);
         const bool fresh = !skip && GetForegroundWindow() != f.hwnd; // activated just now: its alpha may still fade
         if (!skip) bring_to_front(f.hwnd); // each window captured active (its title bar), as in fb2k_capture
         const std::string at = clock_time_of_day(); // gen_skintest's clock (from midnight) where it runs
@@ -1271,8 +1275,6 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
         std::error_code ec;
         if (unseen) fs::remove(out / name, ec);
         const std::string state = skip ? "skipped" : unseen ? std::string("skipped (") + unseen + ")" : ok ? "saved" : "failed";
-        std::wstring children;
-        EnumChildWindows(f.hwnd, child_text_proc, reinterpret_cast<LPARAM>(&children));
         char line[1024];
         snprintf(line, sizeof line, "%02d\t%s\t%s\t%ld,%ld %dx%d\tex=%08lx\t%s%s\tt=%s\t%s\r\n", n, utf8(cls).c_str(), utf8(title).c_str(),
                  f.rect.left, f.rect.top, w, h, static_cast<unsigned long>(GetWindowLongW(f.hwnd, GWL_EXSTYLE)),

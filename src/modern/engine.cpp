@@ -206,8 +206,12 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
     c->default_y = cn.get_int("default_y", -1);
     // The player window ("main") is always shown, like Winamp.
     // Dynamic containers are templates opened on demand.
-    c->dynamic = parse_bool(cn.get("dynamic", "0"));
+    const bool made_on_demand = parse_bool(cn.get("dynamic", "0"));
     c->component = window_alias(cn.get("component"));
+    // A dynamic container for Winamp's playlist (component="guid:pl") is the skin's playlist window: Winamp's
+    // playlist is open at start, and gen_ff makes the container holding it then (DDtank_Glass_Winamp_Skin's
+    // "Pledit"). Ours: a window of its own like a static one, built as a dynamic one (made_on_demand).
+    c->dynamic = made_on_demand && c->component != "pledit";
     c->video = window_alias(c->id) == "video" || c->component == "video";
     c->default_visible = iequals(c->id, "main") || (!c->dynamic && parse_bool(cn.get("default_visible", "1"), true));
     // its layouts, and those of containers nested in it (Wasabi: not containers of their own, SkinData::collect)
@@ -222,7 +226,7 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
     for (const XmlNode* ln : layouts) {
         // a static container's layout is made at its </layout>, with the groupdefs (and bitmaps) read so far
         // (SkinParser::_onXmlEndElement: curLayout->init); a dynamic one later, with all of them
-        const size_t saved_limit = std::exchange(m_groupdef_limit, c->dynamic ? SIZE_MAX : m_skin->doc_end(*ln));
+        const size_t saved_limit = std::exchange(m_groupdef_limit, made_on_demand ? SIZE_MAX : m_skin->doc_end(*ln));
         Ref<Layout> l(new Layout(this, c.get()));
         l->tag = "layout";
         for (const auto& [k, v] : ln->attrs) l->set_param(k, v);
@@ -237,8 +241,8 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
         // when w or h is unset), then the minimum/maximum
         // a dynamic container's (opened from scratch, Layout::onInit): Group::getPreferences(SUGGESTED_*), its
         // default_w/default_h, else BaseWnd's 320x200; its background's size only counts for a static one
-        if (!l->w_set) l->w = (c->dynamic ? l->default_w_given : true) && l->default_w > 0 ? l->default_w : 320;
-        if (!l->h_set) l->h = (c->dynamic ? l->default_h_given : true) && l->default_h > 0 ? l->default_h : 200;
+        if (!l->w_set) l->w = (made_on_demand ? l->default_w_given : true) && l->default_w > 0 ? l->default_w : 320;
+        if (!l->h_set) l->h = (made_on_demand ? l->default_h_given : true) && l->default_h > 0 ? l->default_h : 200;
         // the layout's own minimum/maximum bound the initial size, a dynamic container's too: Group::getPreferences
         // clamps SUGGESTED_W/H to them (Catwoman's, CocaCola's playlist holders: 320x200 -> 375x270, 320x300)
         if (l->min_w > 0 && l->w < l->min_w) l->w = l->min_w;
@@ -251,7 +255,7 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
         // that one exists already (Xbox_Amp's playlist: normal, 320 wide by default, takes its later shade's 275); not
         // in a dynamic container, made when opened (Bach's playlist keeps its normal's 275, its shade's 320 aside)
         auto link = [&](const std::string& id, bool width) {
-            if (id.empty() || l->unlinked || c->dynamic) return;
+            if (id.empty() || l->unlinked || made_on_demand) return;
             for (const auto& o : c->layouts)
                 if (iequals(o->id, id) && !o->unlinked) {
                     int nw = width ? l->w : o->w, nh = width ? o->h : l->h;
