@@ -1483,7 +1483,12 @@ def fb2k_skin(skin, arch, out):
         if key not in seen:
             res.add(skin, gate, key, 'fail', f'foobar2000 opened a dialog on its clicks ({our_dialogs[key].split(' | ')[0][:80]}): not captured', arch=arch)
             seen.add(key)
+    # foobar2000's playlist editors, idle and with tracks: a Winamp playlist under another name (Dragon_v3.0's, which
+    # Winamp opens as its own "Playlist Editor" instead of the skin's "Winamp PlayList") isn't missing
+    our_pl = {k.startswith('tracks:') for k, cls, title, png, state in ours if png and is_playlist(k, title)}
     for key in wa:  # Winamp shows it, foobar2000 doesn't: 100% different until fixed or accepted
+        if key not in seen and is_playlist(key) and key.startswith('tracks:') in our_pl:
+            continue
         if key not in seen and key.split(':')[-1] not in WINAMP_OWN:
             score(res, skin, gate + ':winamp', key, png_area(wa[key]), m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
                   **missing_sheet(skin, gate + ':winamp', key, wa[key]))
@@ -1627,7 +1632,7 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
         args += ['--plugin', winpath(helper)]
         if VIRTUAL_CLOCK:  # and its virtual clock: the start state at the settle time
             args.append('--clock')
-    print(f'capturing {len(skins)} skin(s) in Winamp (takes over the desktop)...', file=sys.stderr)
+    print(f'capturing {len(skins)} skin(s) in Winamp...', file=sys.stderr)
     started = time.time() - 5
     r = run_tool('winamp_capture', args + [winpath(skin_path(m, s)) for s in skins], timeout=120 + 60 * len(skins))
     if r is None or r.returncode != 0:

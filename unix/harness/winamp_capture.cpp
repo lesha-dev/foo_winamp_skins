@@ -494,6 +494,21 @@ static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_s
         Sleep(50);
     }
     mark("skin window shown");
+    if (clock) {
+        // gen_skintest answers once Winamp has run its init(), after gen_ff's and gen_ml's (gen.cpp's preload order):
+        // a prompt during theirs (Dragon_v3.0's start) holds it up while the skin already shows. Waited for, the
+        // prompts dismissed meanwhile; its clock is held at 0 until then (DllMain), so the wait doesn't count.
+        int i = 0;
+        for (; i < 500 && !FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr); ++i) {
+            if (i == 10) {
+                if (const std::wstring d = error_dialog(pi.dwProcessId); !d.empty())
+                    fwprintf(stderr, L"%ls: dialog while gen_skintest waits: %ls\n", skin_src.filename().c_str(), d.c_str());
+            }
+            dismiss_prompts(pi.dwProcessId);
+            Sleep(20);
+        }
+        if (i >= 10) printf("%s: gen_skintest up after %d ms\n", utf8(skin_src.filename().wstring()).c_str(), i * 20);
+    }
     tickers_off(false);
     const int settle = start_wait(skin_src, wait_ms);
     g_clock_held = -1;

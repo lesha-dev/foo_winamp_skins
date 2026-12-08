@@ -745,8 +745,10 @@ class Status : public GuiObject {
 public:
     using GuiObject::GuiObject;
     BitmapRef playing, paused, stopped;
-    int auto_width() const override { return playing.width(); }
-    int auto_height() const override { return playing.height(); }
+    // SStatus::getWidth / getHeight: the play bitmap's size, 16 x 16 without one (the stop / pause bitmap
+    // stretched to it: Dragon_v3.0's statuses with only a stopBitmap or pauseBitmap)
+    int auto_width() const override { return playing ? playing.width() : 16; }
+    int auto_height() const override { return playing ? playing.height() : 16; }
     void paint(Surface& s, int alpha) override;
 
 protected:
