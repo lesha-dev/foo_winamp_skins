@@ -494,6 +494,9 @@ void register_object() {
         // each parent up to the layout (iPhone theme's EQ drawer script finds the EQ button in a sibling group)
         GuiObject& g = gui(self);
         const std::string id = sa(A(0));
+        // RootWndFinder matches no window for an empty id (Flashing_Jukebox's titlebar.maki, given no param, looks
+        // up "" three times and sets x/w on what it finds: in Winamp nothing; here it was the id-less frame group)
+        if (id.empty()) return obj(nullptr);
         GuiObject* r = nullptr;
         for (GuiObject* p = &g; !r && p; p = p->parent()) r = iequals(p->id, id) ? p : find_in(*p, id);
         if (r && e.not_created_yet(*r)) r = nullptr; // Wasabi hasn't made it yet (Engine::init_group)
