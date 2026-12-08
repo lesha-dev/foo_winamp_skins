@@ -1660,7 +1660,9 @@ void Engine::tick_at(double t) {
     if (m_timer_tick < 0) m_timer_tick = last_tick - 1;
     for (long long n = std::max(m_timer_tick + 1, last_tick - 100); n <= last_tick; ++n) {
         m_timer_tick = n;
-        const long long now_ms = static_cast<long long>(t * 1000.0);
+        // the tick's own time (onServerTimer's GetTickCount), not the time caught up to: ticks run late in a row
+        // would find a low precision timer due ticks early (Nebular's 1000 ms drawer timer: at 990 ms, not 1221)
+        const long long now_ms = std::min(static_cast<long long>(t * 1000.0), static_cast<long long>(std::llround(double(n) * tick_ms())));
         const bool low_res = (n % timer_slices) % (timer_slices / timer_low_res_div) == 0;
         std::vector<Ref<ScriptObject>> due;
         for (Timer* tm : m_timers) {
@@ -1682,7 +1684,7 @@ void Engine::tick_at(double t) {
                 const int k = (d / timer_resolution_ms) % timer_slices;
                 tm->next_tick = n + (k == 0 ? 1 : k);
             }
-            DispatchTick in_tick(*this, n);
+            DispatchTick in_tick(*this, n, d >= timer_max_delay_ms);
             fire(tm, "ontimer", nullptr, 0);
         }
     }

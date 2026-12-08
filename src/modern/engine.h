@@ -322,13 +322,28 @@ public:
     void use_exact_timer_ticks() { m_exact_ticks = true; }
     // The multiplexer tick whose timer callbacks run now (-1: none), for first_run_tick; set with DispatchTick.
     long long dispatch_tick() const { return m_dispatch_tick; }
+    // The callbacks running are a low precision timer's (runLowPrecisionTimers, after the tick's slice ran)
+    bool dispatch_low_res() const { return m_dispatch_tick >= 0 && m_dispatch_low_res; }
+    // The tick a timer of slice 0 set now first runs at: from a low precision timer's callback the wheel's running
+    // slice has been run (runCurSlice's loop is over), so the timer waits for that slice's next turn, a whole wheel
+    // on (Nebular's drawer: its 1000 ms timer's gotoTarget moves a second later); else the next tick
+    long long slice0_after_dispatch() const { return m_dispatch_tick + (m_dispatch_low_res ? timer_slices : 1); }
     struct DispatchTick {
         Engine& e;
         long long saved;
-        DispatchTick(Engine& en, long long n) : e(en), saved(en.m_dispatch_tick) { e.m_dispatch_tick = n; }
-        ~DispatchTick() { e.m_dispatch_tick = saved; }
+        bool saved_low;
+        DispatchTick(Engine& en, long long n, bool low_res = false)
+            : e(en), saved(en.m_dispatch_tick), saved_low(en.m_dispatch_low_res) {
+            e.m_dispatch_tick = n;
+            e.m_dispatch_low_res = low_res;
+        }
+        ~DispatchTick() {
+            e.m_dispatch_tick = saved;
+            e.m_dispatch_low_res = saved_low;
+        }
     };
     long long m_dispatch_tick = -1;
+    bool m_dispatch_low_res = false;
     // The simulated clock as a script reads it (time of day, date, tick count): on exact ticks, during a timer's
     // dispatch, that tick's own time (Winamp's handler runs then; our simulated clock may still stand before it)
     double clock_sim_now() const {
@@ -342,8 +357,9 @@ public:
         // set from a multiplexed timer's callback (onTimer, an AnimatedLayer's onStop...): the wheel still stands at
         // the running slice (curslice moves on after runCurSlice), so slice k from it, the next tick for k = 1
         // (The_Official_Slither_Winamp5_Skin restarts its slugs in their onStop: a tick later, a frame behind).
-        // k = 0 would run again in the same tick (runCurSlice's loop): the next one here.
-        if (m_dispatch_tick >= 0) return m_dispatch_tick + std::max(k, 1);
+        // k = 0 would run again in the same tick (runCurSlice's loop): the next one here; from a low precision
+        // timer's callback a whole wheel on (slice0_after_dispatch).
+        if (m_dispatch_tick >= 0) return k == 0 ? slice0_after_dispatch() : m_dispatch_tick + k;
         const long long n = timer_tick_at(t);
         return (m_exact_ticks && n <= 0 ? 0 : n + 1) + k;
     }

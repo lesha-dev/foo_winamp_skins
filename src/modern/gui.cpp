@@ -351,10 +351,11 @@ void GuiObject::goto_target() {
     if (!target.has_a) target.a1 = alpha;
     // guiobject_gotoTarget: start_time = 0, the target timer (20 ms: slice 0) set: its first run is the next tick;
     // set from a timer's callback, in the running tick (runCurSlice's loop runs the slice again), whose first run
-    // takes its time as start_time without moving (n = 0): Eeyore-toy1's blink, a gotoTarget in onTargetReached
+    // takes its time as start_time without moving (n = 0): Eeyore-toy1's blink, a gotoTarget in onTargetReached.
+    // From a low precision timer's callback the slice's next turn, a wheel on (Engine::slice0_after_dispatch).
     target.t0 = -1;
     target.next_tick = m_engine ? m_engine->first_run_tick(m_engine->now(), 0) : 0;
-    if (m_engine && m_engine->dispatch_tick() >= 0) {
+    if (m_engine && m_engine->dispatch_tick() >= 0 && !m_engine->dispatch_low_res()) {
         target.t0 = double(m_engine->dispatch_tick()) * m_engine->tick_ms() / 1000.0;
         target.next_tick = m_engine->dispatch_tick() + 1;
     }
@@ -1462,7 +1463,9 @@ void AnimatedLayer::restart_timer() {
     const int k = (d / Engine::timer_resolution_ms) % Engine::timer_slices;
     // slice 0 set from a timer's callback: run again in that tick (runCurSlice's loop), stepping a frame at once
     // (Eeyore-toy1's setSpeed(0) + play() in onTargetReached)
-    next_tick = k == 0 ? m_engine->dispatch_tick() : m_engine->first_run_tick(m_engine->now(), k);
+    // (from a low precision timer's: that slice's next turn, Engine::slice0_after_dispatch)
+    next_tick = k == 0 ? (m_engine->dispatch_low_res() ? m_engine->slice0_after_dispatch() : m_engine->dispatch_tick())
+                       : m_engine->first_run_tick(m_engine->now(), k);
     last_run = -1;
     lost = 0;
 }
