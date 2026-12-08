@@ -1456,7 +1456,9 @@ def fb2k_skin(skin, arch, out):
         golden = gdir / (fname(key) + '.png')
         golden_check(res, skin, gate + ':golden', key, png, golden, rects, tol,
                      sheet=not as_idle(key, png, golden, gdir / (fname(key[len('tracks:'):]) + '.png'), rects), arch=arch)
-        if m.kind(skin) == 'modern' and is_playlist(key, title) and wa.get(key):
+        # a playlist by its title, or any window fb2k_capture found an embedded playlist in (Dragon_v3.0's "Winamp PlayList",
+        # Wurlitzer-1's main window): its parts file
+        if m.kind(skin) == 'modern' and (is_playlist(key, title) or Path(str(png)[:-len('.png')] + '.playlist.txt').exists()) and wa.get(key):
             # modern playlists: their default masks (command bar, scrollbar, the list's left edge, track lines with
             # tracks) and mask.winamp.<window> (Winamp's own drawing we don't copy, as in the harness gate)
             rects = rects + m.masks(skin, 'winamp', key) + playlist_masks(

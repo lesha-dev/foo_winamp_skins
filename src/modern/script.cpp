@@ -167,16 +167,27 @@ Script::Script(Engine& e, const std::vector<uint8_t>& data, std::string name) : 
     if (data.size() < 8 || data[0] != 'F' || data[1] != 'G' || data[2] != 3 || data[3] != 4)
         throw std::runtime_error("not a compiled MAKI script");
     const int version = data[4];
-    if (version < 0x16) throw std::runtime_error("unsupported MAKI version (too old)");
+    if (version < 0x15) throw std::runtime_error("unsupported MAKI version (too old)");
     if (version > 0x17) throw std::runtime_error("unsupported MAKI version (too new)");
     Reader r(data);
     r.skip(8);
 
-    const int ntypes = r.get<int32_t>();
-    if (ntypes < 0 || ntypes > 4096) throw std::runtime_error("bad type table");
-    for (int i = 0; i < ntypes; ++i) {
-        const GUID g = r.get<GUID>();
-        m_types.push_back(class_by_guid(g));
+    m_old_format = version == 0x15;
+    if (m_old_format) {
+        // the fixed class numbers 7..34 of MAKI 0x15, by the names Winamp's VCPU translates them to (ours for
+        // SystemObject and Popup); names Winamp registers no class for (Image, SBitList, ...) stay -1 there too
+        for (const char* n : {"Object", "System", "Container", "Layout", "Button", "Slider", "Text", "Image", "Anim",
+                              "Vis", "Component", "ToggleButton", "Timer", "Layer", "GuiObject", "AnimatedLayer", "Browser",
+                              "Edit", "Map", "PopupMenu", "Title", "ComponentBucket", "Status", "Region", "Wac", "List",
+                              "SBitList", "SEqVis"})
+            m_types.push_back(class_by_name(n));
+    } else {
+        const int ntypes = r.get<int32_t>();
+        if (ntypes < 0 || ntypes > 4096) throw std::runtime_error("bad type table");
+        for (int i = 0; i < ntypes; ++i) {
+            const GUID g = r.get<GUID>();
+            m_types.push_back(class_by_guid(g));
+        }
     }
     auto resolve_type = [&](int t) -> ClassId {
         if (t >= class_id_base && t < 0x10000) {
@@ -189,7 +200,7 @@ Script::Script(Engine& e, const std::vector<uint8_t>& data, std::string name) : 
     const int ndlf = r.get<int32_t>();
     if (ndlf < 0 || ndlf > 65536) throw std::runtime_error("bad function table");
     for (int i = 0; i < ndlf; ++i) {
-        const int type = r.get<int32_t>();
+        const int type = old_type(r.get<int32_t>());
         const uint16_t len = r.get<uint16_t>();
         Dlf d;
         d.name = to_lower(r.str(len));
@@ -202,7 +213,7 @@ Script::Script(Engine& e, const std::vector<uint8_t>& data, std::string name) : 
     if (nvars < 0 || nvars > 1 << 20) throw std::runtime_error("bad variable table");
     std::vector<int> raw_types(nvars);
     for (int i = 0; i < nvars; ++i) {
-        const int type = r.get<int32_t>();
+        const int type = old_type(r.get<int32_t>());
         uint8_t raw[8];
         for (auto& b : raw) b = r.get<uint8_t>();
         r.get<uint8_t>(); // transient
@@ -390,9 +401,13 @@ void Script::assign(int var, const Value& v) {
     t.v = std::move(c);
 }
 
+int Script::old_type(int t) const {
+    return m_old_format && t >= 7 && t < 0x10000 ? class_id_base + (t - 7) : t;
+}
+
 void Script::instantiate(int type) {
     ClassId c = -1;
-    int t = type;
+    int t = m_old_format && type >= 7 && type < 0x10000 ? type - 7 : type; // "new": a type index (old: n - 7)
     for (int guard = 0; t >= 0x10000 && guard < 32; ++guard) {
         const int cv = t - 0x10000;
         if (cv >= (int)m_vars.size()) break;
@@ -799,7 +814,7 @@ Value Script::run(int offset, const Value* args, int nargs) {
             case op_umv: {
                 // VCPU's OPCODE_UMV: the object's member of that name for this script (vcpu_getMember), created on
                 // first use with the type the opcode gives; pushed as a variable, so set / ++ / delete assign it
-                const int type = rd32();
+                const int type = old_type(rd32());
                 Slot name = pop();
                 Slot obj = pop();
                 ScriptObject* o = obj.v.type == VType::Object ? obj.v.o.get() : nullptr;

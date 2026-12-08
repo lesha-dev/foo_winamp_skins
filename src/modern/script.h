@@ -89,6 +89,10 @@ private:
     Engine& m_engine;
     std::string m_name;
     std::vector<ClassId> m_types;
+    // MAKI 0x15 (an older compiler's format): no class GUID table; classes are fixed numbers from 7, kept as type
+    // indices n - 7 into m_types (old_type)
+    bool m_old_format = false;
+    int old_type(int t) const;
     std::vector<Dlf> m_dlfs;
     std::vector<Var> m_vars;
     // Member variables (OPCODE_UMV: a script's `Member int Layer.pos`), one per object and name (case-insensitive)
