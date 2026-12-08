@@ -439,9 +439,19 @@ inline std::map<std::wstring, std::map<std::wstring, std::vector<PlanStep>>> rea
         if (line.rfind("#vis_off_mode\t", 0) != 0) continue;
         const std::vector<std::wstring> f = split_w(widen(line), L'\t');
         if (f.size() >= 5)
-            if (std::vector<PlanStep> s = parse_steps(f[4]); !s.empty()) out[f[1]][f[2] + L"\t" + f[3]] = std::move(s);
+            out[f[1]][f[2] + L"\t" + f[3]] = parse_steps(f[4]); // no steps: turned off directly (vis_forced_off)
     }
     return out;
+}
+
+// A "#vis_off_mode" line without steps: no click reaches that layout's Vis (iRobot's shade: a layer over it, in Winamp
+// too), so the capture tools turn it off directly, as for a skin without "#vis_off" clicks.
+inline bool vis_forced_off(const std::wstring& skin, const std::wstring& id, const std::wstring& layout,
+                           const std::map<std::wstring, std::map<std::wstring, std::vector<PlanStep>>>& vm) {
+    const auto s = vm.find(skin);
+    if (s == vm.end()) return false;
+    const auto v = s->second.find(id + L"\t" + layout);
+    return v != s->second.end() && v->second.empty();
 }
 
 // A plan entry with its "#vis_off_mode" clicks after its steps (vm: read_vis_off_mode's).

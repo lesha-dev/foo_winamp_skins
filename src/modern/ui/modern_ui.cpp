@@ -3437,7 +3437,12 @@ void set_test_tickers_off() {
 }
 
 void set_test_vis_off() {
-    if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->cfg_set(cfg_sa_mode, 0);
+    // the setting, and every Vis with a mode of its own too (a layout's made at start, a click's): as gen_skintest's
+    // setMode(0) on each Vis in the test Winamp
+    if (Engine* e = g_ui ? g_ui->engine() : nullptr) {
+        e->cfg_set(cfg_sa_mode, 0);
+        e->set_every_vis_mode(0);
+    }
 }
 
 GUID window_default(const char* which) {

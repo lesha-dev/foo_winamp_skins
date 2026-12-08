@@ -743,6 +743,20 @@ void Engine::sync_cfg_objects() {
         for (const auto& l : c->layouts) walk(*l);
 }
 
+void Engine::set_every_vis_mode(int mode) {
+    std::function<void(Group&)> walk = [&](Group& g) {
+        for (const auto& c : g.children) {
+            if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+            if (auto* vis = dynamic_cast<Vis*>(c.get()); vis && vis->mode != mode) {
+                vis->mode = mode;
+                vis->invalidate();
+            }
+        }
+    };
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts) walk(*l);
+}
+
 void Engine::note_cfg_gaps() {
     std::function<void(Group&)> walk = [&](Group& g) {
         for (const auto& c : g.children) {

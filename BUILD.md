@@ -139,6 +139,7 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
   both capture tools start the tracks state with it on, as the start state, and click it off before adding the tracks.
   A windowshade replayed in the tracks state makes its Vis only then, on: its off clicks follow the mode's steps
   (`#vis_off_mode<TAB>skin<TAB>id<TAB>layout<TAB>steps`), in both capture tools and the harness.
+  No steps: no click reaches that Vis (iRobot's shade: a layer over it), so the tools turn it off directly.
   Skins without the line (no clickable vis, nothing on, or clicks that never turn it off: -Flo-, 3Sat; Max_Payne's vis
   is under a layer, which takes the clicks in Winamp too) keep the settings.
 - Media Library, Video and AVS windows (Winamp's own, or a skin's frame titled for them) are not tested: Winamp

@@ -744,6 +744,11 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                         fprintf(stderr, "  tracks: %s shade didn't open\n", utf8(m.id).c_str());
                         continue;
                     }
+                    // a "#vis_off_mode" line without steps: no click reaches its Vis, turned off directly (as winamp_capture)
+                    if (vis_forced_off(skin.stem().wstring(), m.id, m.layout, g_vis_off_mode)) {
+                        forward(fb2k, L" /winamp_skin_vis:off");
+                        Sleep(300);
+                    }
                     cancel_progress(pid);
                     bring_to_front(now);
                     RECT r;

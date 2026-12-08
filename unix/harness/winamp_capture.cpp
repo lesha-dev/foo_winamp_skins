@@ -1075,8 +1075,10 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
                 continue;
             }
             // the shade layout's Vis made only now: off as the start's were (gen_skintest; skins with "#vis_off" clicks:
-            // by "#vis_off_mode" ones, above)
-            if (vo == g_vis_off.end() && !g_plugin.empty() && set_vis_mode(0) > 0) Sleep(200 + kRealTimeMargin);
+            // by "#vis_off_mode" ones, above; one without steps: no click reaches it, so directly too)
+            if ((vo == g_vis_off.end() || vis_forced_off(skin_src.stem().wstring(), m.id, m.layout, g_vis_off_mode)) && !g_plugin.empty() &&
+                set_vis_mode(0) > 0)
+                Sleep(200 + kRealTimeMargin);
             tickers_off();
             dismiss_prompts(pi.dwProcessId);
             bring_to_front(now);

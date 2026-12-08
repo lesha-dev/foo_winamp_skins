@@ -1021,6 +1021,17 @@ std::vector<PlanStep> plan_vis_off(const std::wstring& plan, const std::wstring&
     return out;
 }
 
+// A "#vis_off_mode<TAB>skin<TAB>id<TAB>layout<TAB>" line without steps: no click reaches that layout's Vis; turned off directly.
+bool plan_vis_forced_off(const std::wstring& plan, const std::wstring& skin, const std::string& id, const std::string& layout) {
+    std::ifstream in(plan);
+    const std::string key = "#vis_off_mode\t" + narrow(skin) + "\t" + id + "\t" + layout + "\t";
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line == key) return true;
+    }
+    return false;
+}
+
 int compare(const std::wstring& skins, const std::wstring& captures, const std::wstring& out, const std::vector<std::wstring>& only) {
     CreateDirectoryW(out.c_str(), nullptr);
     g_test_tickers_off = true; // as the test Winamp (gen_skintest) and foobar2000 (/winamp_skin_tickers:off) have them
@@ -1400,6 +1411,11 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                         if (!(ok = click_step(te, st, true))) break;
                         run_for(te, (st.settle_ms + 700) / 1000.0, true);
                     }
+                    // a "#vis_off_mode" line without steps: its Vis turned off directly (gen_skintest, /winamp_skin_vis:off)
+                    if (ok && plan_vis_forced_off(cap_dir + L"\\plan.txt", name, id, f[1])) {
+                        te.set_every_vis_mode(0);
+                        run_for(te, 0.3, true);
+                    }
                     Container* pm = ok ? te.find_container(id) : nullptr;
                     Surface wa, ours;
                     if (!pm || !pm->current || !read_png(cap_dir + L"\\" + widen(f[2]), wa)) {
@@ -1643,6 +1659,8 @@ static void write_shown_parts(std::ostream& out, const std::string& skin, Engine
 // (ticker=1), masked in every state.
 // "#vis_off<TAB>skin<TAB>steps": the clicks (steps as above) that turn the visualizer off, replayed before the
 // tracks state is set up (no line: it starts with the visualizer off instead).
+// "#vis_off_mode<TAB>skin<TAB>id<TAB>layout<TAB>steps": the same for a windowshade replayed in the tracks state, clicked
+// after its steps; no steps: no click reaches its Vis (a layer over it), turned off directly.
 // Waits: "#settle<TAB>skin<TAB>ms" after the start, "#settle_tracks<TAB>skin<TAB>ms" after the tracks state is
 // set up, and each step's 8th field after that click: how long the capture tools wait before capturing
 // (settle_wait).
@@ -1887,6 +1905,7 @@ struct Probe {
     // tracks state with the visualizer off instead.
     // pre: clicks done first (each settled), the visualizer's own off clicks and a mode's steps: the clicks that then
     // turn off the Vis of the layout they reach (a shade's, made only when it's first shown: "#vis_off_mode").
+    bool vis_left_on = false; // vis_off: false with a shown Vis still on that no click turns off (a layer over it)
     bool vis_off(const std::wstring& path, std::vector<PlanStep>& out, const std::vector<PlanStep>& pre = {}) {
         start(path);
         settle_wait(*e);
@@ -1942,12 +1961,16 @@ struct Probe {
                 st = last;
                 found = true;
             }
-            if (!found || !step(st)) return false;
+            if (!found || !step(st)) {
+                vis_left_on = !on.empty();
+                return false;
+            }
             last = st;
             st.settle_ms = settle_wait(*e);
             if (state() != before) return false;
             out.push_back(st);
         }
+        vis_left_on = true; // 12 clicks, still on
         return false;
     }
     // The tracks state as the capture tools set it up (a track played for 0.3 s, paused, moved to 0:05), from a
@@ -2526,7 +2549,13 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                     if (ws.layout != "shade") continue;
                     std::vector<PlanStep> pre = vis_steps, mode_off;
                     pre.insert(pre.end(), ws.steps.begin(), ws.steps.end());
-                    if (!Probe().vis_off(path, mode_off, pre)) continue;
+                    Probe vp;
+                    if (!vp.vis_off(path, mode_off, pre)) {
+                        // on, and no click reaches it (iRobot's shade: a layer over its Vis, in Winamp too): no steps, the
+                        // tools turn it off directly
+                        if (vp.vis_left_on) out << "#vis_off_mode\t" << narrow(name) << '\t' << ws.id << '\t' << ws.layout << "\t\r\n";
+                        continue;
+                    }
                     std::string txt;
                     for (const auto& x : mode_off) txt += (txt.empty() ? "" : ";") + x.text();
                     out << "#vis_off_mode\t" << narrow(name) << '\t' << ws.id << '\t' << ws.layout << '\t' << txt << "\r\n";
