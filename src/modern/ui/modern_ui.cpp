@@ -2011,8 +2011,10 @@ private:
     void on_playback_new_track(metadb_handle_ptr) {
         m_shown_pos = -1;
         if (!m_engine) return;
-        m_engine->on_play_status_changed();
+        // as gen_ff (and the harness): the title first, then the status, whose text refresh brings the song info
+        // after System.onTitleChange (Prakrit hides its mono/stereo lamps there, relit by the info text's change)
         m_engine->on_title_changed();
+        m_engine->on_play_status_changed();
     }
     void on_playback_stop(play_control::t_stop_reason reason) {
         if (m_engine && reason != playback_control::stop_reason_starting_another) m_engine->on_play_status_changed();
