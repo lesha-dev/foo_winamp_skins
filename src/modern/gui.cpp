@@ -1430,6 +1430,9 @@ void AnimatedLayer::on_init() {
         if (image.width() != w) frame_w = w;
         else if (image.height() != h) frame_h = h;
     }
+    // only w (zechitoplayer's vis1, w="126.5"): frameWidth from it, and a strip wider than that runs horizontally
+    else if (frame_w <= 0 && frame_h <= 0 && image && w_set && !h_set && rw == 0 && w > 0 && image.width() != w)
+        frame_w = w;
     if (autoplay) {
         if (start_frame < 0) start_frame = 0; // onInit: setStartFrame(0) when unset, then play()
         playing = true;
