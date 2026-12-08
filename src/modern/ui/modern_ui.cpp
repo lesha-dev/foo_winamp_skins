@@ -1789,6 +1789,8 @@ private:
         else if (a == "prev") player::prev_button();
         else if (a == "next") player::next_button();
         else if (a == "eject") player::open_files();
+        else if (a == "rewind_5s") standard_commands::run_main(standard_commands::guid_seek_back_5s); // gen_ff's -/+5 s
+        else if (a == "ffwd_5s") standard_commands::run_main(standard_commands::guid_seek_ahead_5s);
         else if (a == "close" || a == "close_window") {
             if (!from || !from->container || iequals(from->container->id, "main")) standard_commands::main_exit();
             else from->container->hide();
