@@ -14,6 +14,13 @@ constexpr int class_id_base = 0x100;
 constexpr int member_var_base = 0x40000000; // Script::m_members' slots
 constexpr int max_steps = 20'000'000; // per top-level event: guards against endless loops
 constexpr int max_depth = 64;         // nested events (an event handler triggering another)
+// Events nested across all scripts under one outermost event: a cascade that branches (ABPlayer loads
+// TrebleSlider.maki twice on one slider: onSetPosition -> setEqBand -> onEqBandChanged in both copies -> setPosition
+// twice -> ...) stays within each script's max_depth yet never ends; Winamp recurses until its stack overflows.
+// Past max_cascade nested runs, the cascade's further events are dropped.
+constexpr long max_cascade = 10'000;
+thread_local int t_nest = 0;      // events running, all scripts
+thread_local long t_cascade = 0;  // nested runs since the outermost event started
 
 enum Op : uint8_t {
     op_nop = 0x00,
@@ -530,10 +537,15 @@ void Script::call_method(int dlf, int nparams) {
 
 Value Script::run(int offset, const Value* args, int nargs) {
     if (m_depth >= max_depth) return Value::of_int(0);
+    if (t_nest > 0 && ++t_cascade > max_cascade) return Value::of_int(0);
     ++m_depth;
+    ++t_nest;
     struct DepthGuard {
         int& d;
-        ~DepthGuard() { --d; }
+        ~DepthGuard() {
+            --d;
+            if (--t_nest == 0) t_cascade = 0;
+        }
     } guard{m_depth};
 
     const size_t base = m_stack.size();

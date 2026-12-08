@@ -1693,6 +1693,10 @@ VIRTUAL_CLOCK = os.environ.get('SKINTEST_CLOCK') != '0'
 PLAN_JOBS = int(os.environ.get('SKINTEST_JOBS') or os.cpu_count() or 2)
 
 
+# one skin's modern_harness --modes: WeeAmp_2's takes 205 s alone, more with every core busy
+PLAN_TIMEOUT = 900
+
+
 def make_plans(skins):
     """The click plans of modern skins (modern_harness --modes): one process per skin, SKINTEST_JOBS (default: the
     CPU count) at a time, as each skin's plan is independent. Returns the plan lines in the skins' order."""
@@ -1710,9 +1714,9 @@ def make_plans(skins):
         i, s = job
         f = out / f'{i}.txt'
         given = [f'--state={k}={",".join(v.split())}' for k, v in m.keys(by_stem.get(s, s), 'click.').items()]
-        r = run_tool('modern_harness', ['--modes', winpath(SKIN_DIRS['modern']), winpath(f), s] + given, timeout=300)
+        r = run_tool('modern_harness', ['--modes', winpath(SKIN_DIRS['modern']), winpath(f), s] + given, timeout=PLAN_TIMEOUT)
         if r is None or r.returncode != 0 or not f.exists():
-            why = 'timeout (300 s)' if r is None else ' '.join((r.stdout + r.stderr).split()[-12:])
+            why = f'timeout ({PLAN_TIMEOUT} s)' if r is None else ' '.join((r.stdout + r.stderr).split()[-12:])
             raise SetupError(f'modern_harness --modes failed for {s}: {why}')
         return f.read_text(encoding='utf-8', errors='replace').splitlines()
     with ThreadPoolExecutor(max(1, min(len(skins), PLAN_JOBS))) as ex:
