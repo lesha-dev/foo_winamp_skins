@@ -496,10 +496,32 @@ void Engine::start_group_scripts(Group& g) {
             sl->sync_from_player();
     std::vector<Script*> own;
     for (const auto& s : g.scripts) own.push_back(s.get());
+    Group* prev_init = std::exchange(init_group, &g);
     for (Script* s : own)
         if (!m_live_scripts.count(s)) start_script(*s);
     for (const auto& c : kids)
         if (c->alive()) send_notifies(*c);
+    init_group = prev_init;
+}
+
+bool Engine::not_created_yet(const GuiObject& o) const {
+    if (!init_group) return false;
+    std::vector<const GuiObject*> a, b; // from the window down
+    for (const GuiObject* p = &o; p; p = p->parent()) a.insert(a.begin(), p);
+    for (const GuiObject* p = init_group; p; p = p->parent()) b.insert(b.begin(), p);
+    if (a.front() != b.front()) return false; // another window's
+    size_t i = 0;
+    while (i < a.size() && i < b.size() && a[i] == b[i]) ++i;
+    if (i == a.size() || i == b.size()) return false; // an ancestor of the group, or in it
+    const auto* parent = dynamic_cast<const Group*>(a[i - 1]);
+    if (!parent) return false;
+    int ia = -1, ib = -1;
+    for (size_t k = 0; k < parent->children.size(); ++k) {
+        if (parent->children[k].get() == a[i]) ia = int(k);
+        if (parent->children[k].get() == b[i]) ib = int(k);
+    }
+    // a later sibling itself exists (Group::onInit's fillGroup made it); what's in it doesn't until its own init
+    return ia > ib && ib >= 0 && i + 1 < a.size();
 }
 
 void Engine::send_notifies(GuiObject& o) {

@@ -491,6 +491,7 @@ void register_object() {
         const std::string id = sa(A(0));
         GuiObject* r = nullptr;
         for (GuiObject* p = &g; !r && p; p = p->parent()) r = iequals(p->id, id) ? p : find_in(*p, id);
+        if (r && e.not_created_yet(*r)) r = nullptr; // Wasabi hasn't made it yet (Engine::init_group)
         return obj(r);
     });
     register_noop(cls::GuiObject, "findobjectxy", FN { UNUSED; e.note_noop(self, "findobjectxy"); return Value::null_object(); });
@@ -576,6 +577,7 @@ void register_object() {
         auto& g = static_cast<Group&>(self);
         GuiObject* o = g.get_object(sa(A(0)));
         if (!o) o = g.find_object(sa(A(0)));
+        if (o && e.not_created_yet(*o)) o = nullptr; // Wasabi hasn't made it yet (Engine::init_group)
         return obj(o);
     });
     register_method(cls::Group, "getnumobjects", FN { UNUSED; return num(int(static_cast<Group&>(self).children.size())); });

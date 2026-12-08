@@ -229,6 +229,13 @@ public:
     // An object of the group whose scripts are starting: getLeft/getTop/getWidth/getHeight read 0 (KidsWB's
     // volume.maki offsets its region by -getTop() in onScriptLoaded).
     bool unplaced(const GuiObject& o) const;
+    // The group whose own scripts are starting (start_group_scripts). Wasabi's Group::onInit creates its children
+    // and starts its scripts before the groups after it exist, so findObject / getObject don't find those then
+    // (Center_Fresh: the EQ drawer's drawer.maki, in a group before the toggle buttons, never gets their ebutton).
+    Group* init_group = nullptr;
+    // An object in a group placed after init_group's subtree (fillGroup made that group, its own init fills it):
+    // not created yet in Wasabi.
+    bool not_created_yet(const GuiObject& o) const;
     GuiObject* hovered = nullptr;
 
     // Skin-wide ConfigItems (Config.newItem / getItem).
