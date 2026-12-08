@@ -118,6 +118,11 @@ void Engine::FontCacheDeleter::operator()(FontCache* f) const { delete f; }
 namespace {
 
 std::wstring face_for(Engine& e, Engine::FontCache& fc, const std::string& font, bool& bitmap, const FontDef*& def) {
+    if (font == kEditStockFont) { // the stock font itself (text_font)
+        def = nullptr;
+        bitmap = false;
+        return {};
+    }
     def = e.skin().font(font);
     bitmap = def && def->bitmap;
     if (bitmap) return {};
@@ -142,7 +147,7 @@ std::wstring face_for(Engine& e, Engine::FontCache& fc, const std::string& font,
 // The FreeType font for a text's font id, as Winamp's FreeType renderer loads it, or -1 for GDI: skins of format
 // 1.3 and later get Wasabi's Win32 TextOut renderer instead, and bitmap fonts aren't TrueType.
 int ft_font_for(Engine& e, Engine::FontCache& fc, const std::string& font) {
-    if (e.skin().format_version() >= 1.3) return -1;
+    if (e.skin().format_version() >= 1.3 || font == kEditStockFont) return -1;
     const std::string key = to_lower(font);
     auto it = fc.ft_fonts.find(key);
     if (it != fc.ft_fonts.end()) return it->second;
@@ -202,6 +207,11 @@ HFONT get_font(Engine::FontCache& fc, const std::wstring& face, int size, bool b
 // Tiny bold: hinting gives Windows' bold the same 1 px stems as regular, so the regular font is drawn smeared
 // 1 px to the right instead (faux_bold; how Windows emboldens bitmap fonts).
 HFONT text_font(Engine::FontCache& fc, const std::wstring& face, const FontDef* def, const Text& st, bool& faux_bold, bool cleartype = false) {
+    if (st.font == kEditStockFont) {
+        SetTextCharacterExtra(fc.dc, 0);
+        faux_bold = false;
+        return HFONT(GetStockObject(ANSI_VAR_FONT));
+    }
     if (def && def->px > 0) {
         faux_bold = def->faux_bold;
         SetTextCharacterExtra(fc.dc, def->spacing);

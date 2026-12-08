@@ -17,6 +17,10 @@
 
 namespace wsz::modern {
 
+// The font id of an edit box's text: the stock ANSI_VAR_FONT that Wasabi's EditWnd gives its edit control, drawn
+// with GDI whatever renderer the skin's texts use (EditBox::paint)
+inline constexpr const char* kEditStockFont = "\x01ansi_var_font";
+
 class Timer;
 
 // Winamp's own windows as TOGGLE parameters ("pl", "guid:ml", "{6B0EDF80-...}", ...): "pledit", "eq",

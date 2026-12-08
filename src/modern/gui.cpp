@@ -3824,17 +3824,6 @@ void EditBox::idle() {
     if (idle_enabled) fire("onidleeditupdate");
 }
 
-// The control's font: EditWnd sets the stock ANSI_VAR_FONT.
-static void edit_font(std::string& face, int& size) {
-    LOGFONTW lf{};
-    if (GetObjectW(GetStockObject(ANSI_VAR_FONT), sizeof(lf), &lf)) {
-        face = narrow(lf.lfFaceName);
-        size = std::abs(lf.lfHeight);
-    }
-    if (face.empty()) face = "MS Sans Serif";
-    if (size <= 0) size = 13;
-}
-
 void EditBox::paint(Surface& s, int a) {
     if (!m_engine || IsRectEmpty(&m_rect)) return;
     if (framed) {
@@ -3849,7 +3838,7 @@ void EditBox::paint(Surface& s, int a) {
     s.fill(box, premul(uint8_t(a), GetRValue(bg), GetGValue(bg), GetBValue(bg)));
     if (text.empty()) return;
     Text style(m_engine, cls::Text, nullptr);
-    edit_font(style.font, style.font_size);
+    style.font = kEditStockFont; // the control's: EditWnd sets the stock ANSI_VAR_FONT (GDI, any skin format)
     style.color = foreground();
     style.valign = "top";
     style.wrap = multiline;
