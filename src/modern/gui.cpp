@@ -958,10 +958,12 @@ Layout* Container::get_layout(const std::string& lid) const {
 }
 
 void Container::switch_to(Layout* l) {
-    if (!l || l == current) return;
+    if (!l || (l == current && layout_chosen)) return;
+    const bool same = l == current; // the first choice of the layout current holds: only the event
+    layout_chosen = true;
     Layout* old = current;
     current = l;
-    if (visible && m_engine) {
+    if (visible && m_engine && !same) {
         if (old) {
             // As Wasabi's Container::switchToLayout: the new layout opens where the old one was
             // (its top-left), unless either is unlinked.
@@ -984,6 +986,7 @@ void Container::show() {
     if (video) return;
     if (!current && !layouts.empty()) current = layouts.front().get();
     visible = true;
+    layout_chosen = true;
     if (current && m_engine) m_engine->show(current);
     if (m_engine) {
         Value a = Value::of_bool(true);

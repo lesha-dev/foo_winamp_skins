@@ -350,6 +350,10 @@ public:
     std::string component;
     std::vector<Ref<Layout>> layouts;
     Layout* current = nullptr;
+    // Wasabi's currentLayout is -1 until the container is first shown or switched: a script's switchToLayout
+    // before that (a skin-level script's onScriptLoaded runs while the skin is parsed) is a switch even to the
+    // layout current holds, and fires onSwitchToLayout (CCZ_Skateboard keeps its mode from it)
+    bool layout_chosen = false;
     std::wstring script_id() const override { return widen(id); }
 
     Layout* get_layout(const std::string& id) const;
