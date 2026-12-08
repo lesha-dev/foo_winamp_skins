@@ -991,6 +991,10 @@ def animated_masks(skin, kind='#animated'):
                 out.add('tracks:' + cid, rect)
         if not held:  # the modes too: winamp_capture and fb2k_capture capture each from a start held on the clock
             out.add(f'{cid}:{layout}', rect)
+        # a windowshade captured in the tracks state ("tracks:<id>:<layout>", modes.txt "tracks:<id>"): its layout's
+        # (Official_Zwan_Skin's shade Thinger, seen through its doors' soft edges, was compared)
+        if not held_tracks and '@' not in layout:
+            out.add(f'tracks:{cid}:{layout}', rect)
     return out
 
 
