@@ -2950,9 +2950,9 @@ std::vector<int> ListWnd::widths(const std::vector<Column>& cols, int client_w) 
     std::vector<int> w;
     int fixed = 0, dynamic = 0;
     for (const Column& c : cols) {
-        w.push_back(c.width);
+        w.push_back(c.fill ? std::max(0, int(m_rect.right - m_rect.left) - 4) : c.width);
         if (c.dynamic) ++dynamic;
-        else fixed += c.width + 1;
+        else fixed += w.back() + 1;
     }
     const int left = client_w - 2 - fixed;
     if (dynamic && left > 1)
@@ -3038,7 +3038,7 @@ ListWnd::Bars ListWnd::bars(int count) const {
     bool v = false, h = false;
     for (int k = 0; k < 2; ++k) {
         const int cw = W - (v ? r.width : 0);
-        h = contents_w(cw) > cw;
+        h = want_hscroll() && contents_w(cw) > cw;
         v = contents_h > H - header_h() - (h ? r.width : 0);
     }
     const LONG right = m_rect.right - (v ? r.width : 0), bottom = m_rect.bottom - (h ? r.width : 0);
@@ -3304,6 +3304,14 @@ void ListWnd::on_dblclick(POINT p) {
 
 bool ListWnd::on_wheel(POINT, int delta) {
     m_scroll = std::max(0, m_scroll + (delta > 0 ? -3 : 3) * row_h()); // clamped when painted
+    invalidate();
+    return true;
+}
+
+bool ThemesList::apply_param(const std::string& n, const std::string& v) {
+    if (n == "nocolheader") m_headers = parse_int(v) == 0;
+    else if (n == "nohscroll") m_nohscroll = parse_int(v) != 0;
+    else return ListWnd::apply_param(n, v);
     invalidate();
     return true;
 }

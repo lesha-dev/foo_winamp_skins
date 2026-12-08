@@ -980,6 +980,9 @@ protected:
         int width = 0;        // a fixed column's width
         bool dynamic = false; // shares the width the fixed ones leave (ListColumn's isdynamic)
         bool right = false;   // right-aligned (COL_RIGHTALIGN)
+        // ColorThemesList's nohscroll onResize: the client width less 4, taken before its themes load (no
+        // vertical scrollbar yet): the list's whole width less 4
+        bool fill = false;
     };
     virtual std::vector<Column> columns() const = 0;
     virtual int row_count() const = 0;
@@ -988,6 +991,7 @@ protected:
     virtual bool bold(int) const { return false; }
     virtual void activate(int) {}
     virtual bool show_headers() const { return true; } // ListWnd's showColumnsHeaders
+    virtual bool want_hscroll() const { return true; } // ScrlBkgWnd::wantHScroll
     virtual bool row_selected(int row, int sel) const { return row == sel; } // sel: m_sel, else current()
     // a left click on a row (-1: the list below or beside its rows): button down and up
     virtual void row_down(int row);
@@ -1045,12 +1049,15 @@ private:
 class ThemesList : public ListWnd {
 public:
     ThemesList(Engine* e, Group* parent) : ListWnd(e, parent) {}
+    bool apply_param(const std::string& name, const std::string& value) override;
     bool on_action(const std::string& action, const std::string& param) override;
     void on_shown(bool v) override;
     void paint(Surface& s, int alpha) override;
 
 protected:
-    std::vector<Column> columns() const override { return {{L"Theme", 250}}; }
+    std::vector<Column> columns() const override { return {{L"Theme", 250, false, false, m_nohscroll}}; }
+    bool show_headers() const override { return m_headers; }
+    bool want_hscroll() const override { return !m_nohscroll; }
     int row_count() const override { return int(items().size()); }
     std::wstring cell(int row, int column) const override;
     int current() const override;
@@ -1064,6 +1071,8 @@ private:
     // list was (re)loaded (onSetVisible's loadThemes)
     int m_ensure = -1;
     bool m_ensure_reset = false;
+    bool m_headers = true;    // ListWnd's nocolheader
+    bool m_nohscroll = false; // nohscroll: the column as wide as the client (less 4), no horizontal scrollbar
 };
 
 // ColorThemes:Mgr (NakedColorThemesList over NakedObject): invisible and 0x0 (it hides and shrinks itself when shown);
