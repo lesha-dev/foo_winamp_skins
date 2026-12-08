@@ -1492,6 +1492,20 @@ private:
         }
         return wide(out);
     }
+    // the playing track's path, else (stopped) the playlist's focused item's, as title() picks it
+    std::wstring play_item_string() override {
+        metadb_handle_ptr h;
+        if (!playback_control::get()->get_now_playing(h)) {
+            auto pm = playlist_manager::get();
+            const size_t focus = pm->activeplaylist_get_focus_item();
+            if (focus < pm->activeplaylist_get_item_count()) h = pm->activeplaylist_get_item_handle(focus);
+            else h = m_last_played;
+        }
+        if (!h.is_valid()) return {};
+        pfc::string8 path;
+        filesystem::g_get_display_path(h->get_path(), path);
+        return wide(path.c_str());
+    }
     std::wstring version_string() override {
         return wide(core_version_info::g_get_version_string()); // "foobar2000 v2.26.2"
     }
@@ -1961,6 +1975,7 @@ private:
         void on_playback_pause(bool p) override { m_ui.on_playback_pause(p); }
         void on_playback_seek(double t) override { m_ui.on_playback_seek(t); }
         void on_playback_dynamic_info_track(const file_info& i) override { m_ui.on_playback_dynamic_info_track(i); }
+        void on_playback_dynamic_info(const file_info&) override { if (m_ui.m_engine) m_ui.m_engine->on_info_changed(); } // VBR bit rate
         void on_volume_change(float v) override { m_ui.on_volume_change(v); }
 
     private:

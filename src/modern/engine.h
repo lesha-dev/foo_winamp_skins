@@ -122,6 +122,7 @@ public:
     // Player notifications from the host.
     void on_play_status_changed();
     void on_title_changed();
+    void on_info_changed(); // System.onInfoChange when the bit rate, sample rate or channels changed
     void on_volume_changed();
     // A seek the skin makes (seeker, System.seekTo): as gen_ff's Core::setPosition, the only seeks that send
     // System.onSeek (foobar2000's own or other seeks don't).
@@ -362,6 +363,7 @@ private:
     bool m_started = false;
     mutable std::map<std::string, double> m_scales; // unlinked: by lowercase container id (loaded on use)
     int m_last_status = 0;
+    int m_last_info[3] = {}; // bit rate, sample rate, channels as onInfoChange last reported them
 
 public:
     struct FontCache;

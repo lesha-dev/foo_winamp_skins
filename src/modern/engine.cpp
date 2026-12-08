@@ -1946,7 +1946,16 @@ void Engine::on_play_status_changed() {
 
 void Engine::on_title_changed() {
     fire_system("ontitlechange", {Value::of_string(m_host.title())});
+    on_info_changed(); // Winamp's info callback follows the title's
     notify_texts();
+}
+
+// gen_ff's IPC_CB_MISC_INFO (wa2core.cpp): INFOCHANGE with the song info text when any of the three changed
+void Engine::on_info_changed() {
+    const int now[3] = {m_host.bitrate(), m_host.samplerate(), m_host.channels()};
+    if (std::equal(now, now + 3, m_last_info)) return;
+    std::copy(now, now + 3, m_last_info);
+    fire_system("oninfochange", {Value::of_string(m_host.song_info())});
 }
 
 void Engine::notify_texts() {

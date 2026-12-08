@@ -83,6 +83,7 @@ public:
         if (!quiet) printf("playfile: skin file %s (%zu bytes)\n", rel.c_str(), d.size());
         if (!engine) return;
         played = mp3_info(rel, d);
+        played_path = widen(rel);
         idle = false;
         status = 1;
         play_start = engine->now();
@@ -139,6 +140,9 @@ public:
     int length_ms() override { return idle ? -1 : len_ms; }
     std::wstring title_text = L"1. Artist - Song Title (harness)";
     std::wstring title() override { return idle ? L"" : title_text; }
+    // the playing file: a skin's own (playFile), else the test tracks' third, an MP3 as Winamp's
+    std::wstring play_item_string() override { return idle ? L"" : played.on ? played_path : L"C:\\Music\\03 Tones.mp3"; }
+    std::wstring played_path;
     // the playing track's tags (getPlayItemMetaDataString): none unless a state sets them
     std::wstring tag_artist, tag_album, tag_title;
     std::wstring metadata(const std::wstring& field) override {

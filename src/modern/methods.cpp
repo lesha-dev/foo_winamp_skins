@@ -274,7 +274,7 @@ void register_system() {
     // 255 * getPosition() / getPlayItemLength() and shows full).
     register_method(cls::System, "getplayitemlength", FN { UNUSED; return num(e.host().play_status() == 0 ? -1 : e.host().length_ms()); });
     // As Winamp, also while stopped: the current entry (the focused track), empty with an empty playlist.
-    register_method(cls::System, "getplayitemstring", FN { UNUSED; return str(e.host().title()); });
+    register_method(cls::System, "getplayitemstring", FN { UNUSED; return str(e.host().play_item_string()); });
     register_method(cls::System, "getplayitemdisplaytitle", FN { UNUSED; return str(e.host().title()); });
     register_method(cls::System, "getplayitemmetadatastring", FN { UNUSED; return str(e.host().metadata(A(0).s)); });
     register_method(cls::System, "getmetadatastring", FN { UNUSED; return str(e.host().metadata(A(1).s)); });
