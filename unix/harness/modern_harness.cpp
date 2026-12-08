@@ -148,6 +148,11 @@ public:
         if (f == L"artist") return tag_artist;
         if (f == L"album") return tag_album;
         if (f == L"title") return tag_title;
+        // as foobar2000's (modern_ui.cpp metadata): "length" in ms, "bitrate" in kbps, "stereo"/"vbr" as "1"/"0"
+        if (f == L"length") return length_ms() > 0 ? std::to_wstring(length_ms()) : std::wstring();
+        if (f == L"bitrate") return bitrate() > 0 ? std::to_wstring(bitrate()) : std::wstring();
+        if (f == L"stereo") return channels() >= 2 ? L"1" : L"0";
+        if (f == L"vbr") return L"0";
         return {};
     }
     std::wstring song_info() override {
