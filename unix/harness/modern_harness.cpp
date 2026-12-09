@@ -1821,6 +1821,11 @@ int settle_wait(Engine& e) {
     return (q < 0 ? 0 : q) + slack + 100;
 }
 
+// How long a Probe's start runs before its clicks (s): in --modes the skin's start settle wait (its plan's #settle), as
+// the capture tools hold a start there and only then click: a click point found earlier misses where a start
+// animation moves its object (Scion's radio slides down from y=60 to 165: the shade button's 293,97 hit nothing).
+static double g_probe_start_wait = 0.5;
+
 struct Probe {
     FakeHost host;
     std::unique_ptr<Engine> e;
@@ -1845,7 +1850,7 @@ struct Probe {
     // step_wait: after each click (panels: as long as the capture tools wait, so a later click finds the panel in place)
     bool run(const std::wstring& path, const std::vector<PlanStep>& steps, double step_wait = 0.3) {
         start(path);
-        run_for(*e, 0.5, true);
+        run_for(*e, g_probe_start_wait, true);
         for (const PlanStep& st : steps) {
             if (!step(st)) return false;
             run_for(*e, step_wait, true);
@@ -2130,6 +2135,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
         const std::wstring path = find_skin(dir, name);
         if (path.empty()) continue;
         try {
+            g_probe_start_wait = std::max(0.5, Probe().settle(path, {})[0] / 1000.0);
             Probe start;
             start.run(path, {});
             const auto start_state = start.state();
