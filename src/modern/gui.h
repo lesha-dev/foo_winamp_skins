@@ -984,9 +984,10 @@ protected:
         int width = 0;        // a fixed column's width
         bool dynamic = false; // shares the width the fixed ones leave (ListColumn's isdynamic)
         bool right = false;   // right-aligned (COL_RIGHTALIGN)
-        // ColorThemesList's nohscroll onResize: the client width less 4, taken before its themes load (no
-        // vertical scrollbar yet): the list's whole width less 4
+        // ColorThemesList's nohscroll onResize: the client width less 4 (fill_client: with the vertical
+        // scrollbar taken off, else the list's whole width)
         bool fill = false;
+        bool fill_client = false;
     };
     virtual std::vector<Column> columns() const = 0;
     virtual int row_count() const = 0;
@@ -1059,7 +1060,7 @@ public:
     void paint(Surface& s, int alpha) override;
 
 protected:
-    std::vector<Column> columns() const override { return {{L"Theme", 250, false, false, m_nohscroll}}; }
+    std::vector<Column> columns() const override { return {{L"Theme", 250, false, false, m_nohscroll, m_fill_client}}; }
     bool show_headers() const override { return m_headers; }
     bool want_hscroll() const override { return !m_nohscroll; }
     int row_count() const override { return int(items().size()); }
@@ -1077,6 +1078,11 @@ private:
     bool m_ensure_reset = false;
     bool m_headers = true;    // ListWnd's nocolheader
     bool m_nohscroll = false; // nohscroll: the column as wide as the client (less 4), no horizontal scrollbar
+    // the column sized with the themes loaded (their vertical scrollbar off the client): shown as its window opened
+    // (dark_peace_v3's Config, FRIENDS_1_1_1's Skin Colors). Shown in a window already open (Moon_Groove's
+    // ColorPage), it keeps the width from before they loaded (the whole list's): the window's resize after it
+    // opens comes after the load (onSetVisible's loadThemes), none follows a group shown in it
+    bool m_fill_client = false;
 };
 
 // ColorThemes:Mgr (NakedColorThemesList over NakedObject): invisible and 0x0 (it hides and shrinks itself when shown);

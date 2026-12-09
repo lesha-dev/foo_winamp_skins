@@ -1119,7 +1119,9 @@ void Engine::show(Layout* l) {
     Value a = Value::of_object(l);
     fire_system("onshowlayout", {a});
     Ref<Layout> keep(l);
+    m_showing_layout = true;
     l->notify_children_visible(true);
+    m_showing_layout = false;
     if (l->alive()) l->fire("onsetvisible", {Value::of_bool(true)});
 }
 

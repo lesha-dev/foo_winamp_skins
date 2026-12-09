@@ -2960,7 +2960,7 @@ std::vector<int> ListWnd::widths(const std::vector<Column>& cols, int client_w) 
     std::vector<int> w;
     int fixed = 0, dynamic = 0;
     for (const Column& c : cols) {
-        w.push_back(c.fill ? std::max(0, int(m_rect.right - m_rect.left) - 4) : c.width);
+        w.push_back(c.fill ? std::max(0, (c.fill_client ? client_w : int(m_rect.right - m_rect.left)) - 4) : c.width);
         if (c.dynamic) ++dynamic;
         else fixed += w.back() + 1;
     }
@@ -3344,6 +3344,7 @@ bool ThemesList::on_action(const std::string& action, const std::string&) {
 // ColorThemesList::onSetVisible: shown, it reloads the themes and scrolls the current one into view
 void ThemesList::on_shown(bool v) {
     if (!v) return;
+    if (m_engine->showing_layout()) m_fill_client = true;
     m_ensure = current();
     m_ensure_reset = true;
 }

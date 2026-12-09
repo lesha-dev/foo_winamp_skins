@@ -218,6 +218,8 @@ public:
     void invalidate(GuiObject* o);
     void layout_changed(Layout* l); // geometry
     void show(Layout* l);
+    // while a layout being shown tells its children (show's notify_children_visible)
+    bool showing_layout() const { return m_showing_layout; }
     void hide(Layout* l);
 
     // Text rendering helpers (fonts.cpp).
@@ -381,6 +383,7 @@ private:
     std::set<std::string> m_param_gaps;
     // Last EQ values seen, for onEqBandChanged / onEqPreAmpChanged / onEqChanged (bands 0..9, then preamp).
     int m_eq_seen[11] = {};
+    bool m_showing_layout = false;
     bool m_eq_preamp_set = false; // a script set the preamp (m_eq_seen[10] holds it before the first poll)
     int m_eq_on_seen = -1;
     int m_sa_mode_seen = 1; // Wasabi's "Spectrum analyzer mode" as the Vis objects last took it
