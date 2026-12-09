@@ -178,10 +178,16 @@ public:
     int bitrate() override { return played.on ? (status ? played.kbps : 0) : idle ? 0 : 320; }
     int samplerate() override { return played.on ? (status ? played.rate : 0) : idle ? 0 : 44100; }
     int channels() override { return played.on ? (status ? played.channels : 0) : idle ? 0 : 2; }
-    int volume() override { return 200; }
+    // Winamp's Settings.clean volume (200); a script's setVolume sticks, as in Winamp (ProtoType sets 127 at load,
+    // then cuts its volume arc by getVolume)
+    int vol = 200;
+    int volume() override { return vol; }
     int vu = 0; // the VU meter (0..255): 0 unless the tracks state is simulated (settle_tracks)
     int vu_meter(bool) override { return idle ? 0 : vu; }
-    void set_volume(int v) override { if (!quiet) printf("set_volume %d\n", v); }
+    void set_volume(int v) override {
+        vol = std::clamp(v, 0, 255);
+        if (!quiet) printf("set_volume %d\n", v);
+    }
     int eq[11] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}; // bands 0..9, preamp; Winamp's 0 dB (level 31) reads 1
     int eq_band(int b) override { return b >= 0 && b < 10 ? eq[b] : 0; }
     void set_eq_band(int b, int v) override { if (b >= 0 && b < 10) eq[b] = v; }

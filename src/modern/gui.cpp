@@ -1432,7 +1432,9 @@ void AnimatedLayer::on_init() {
     // horizontally when the bitmap is wider than that, else vertically.
     if (frame_w <= 0 && frame_h <= 0 && image && w_set && h_set && rw == 0 && rh == 0 && w > 0 && h > 0) {
         if (image.width() != w) frame_w = w;
-        else if (image.height() != h) frame_h = h;
+        // as tall as the bitmap too: one frame of the object's size (onInit's frameHeight = h; ProtoType's 77x34
+        // VolumeAnim, not a square 77x77 frame squeezed into it)
+        else frame_h = h;
     }
     // only w (zechitoplayer's vis1, w="126.5"): frameWidth from it, and a strip wider than that runs horizontally
     else if (frame_w <= 0 && frame_h <= 0 && image && w_set && !h_set && rw == 0 && w > 0 && image.width() != w)
