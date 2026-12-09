@@ -1240,11 +1240,24 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
             if (flags) {
                 const XmlNode* prior = !og.empty() ? groupdef(og) : m_skin->groupdef_ancestor(d);
                 if (prior) collect(*prior, (flags & 4) != 0, depth + 1);
-                else if (is_frame(og.empty() ? id : og)) builtin(og.empty() ? id : og, (flags & 4) != 0, depth + 1);
+                else if (const std::string b = og.empty() ? id : og; is_frame(b) || b == "wasabi.titlebar") builtin(b, (flags & 4) != 0, depth + 1);
             }
             if (take_params) steps.push_back({&d, false});
         };
         builtin = [&](const std::string& id, bool take_params, int depth) {
+            if (id == "wasabi.titlebar") {
+                // Winamp's TitleBar (freeform/xml/wasabi/xml/xui/titlebar/titlebar.xml): xuitag="Wasabi:TitleBar"
+                // embed_xui="window.titlebar.title", so a skin's own wasabi.titlebar passes the frame's params on to its
+                // title (WoopieAMP3's fontsize="12")
+                static const XmlNode titlebar = [] {
+                    XmlNode n;
+                    n.tag = "groupdef";
+                    n.attrs.emplace_back("embed_xui", "window.titlebar.title");
+                    return n;
+                }();
+                if (take_params) steps.push_back({&titlebar, false});
+                return;
+            }
             if (id == "wasabi.standardframe.modal" || id == "wasabi.standardframe.static") {
                 // inherit_group="wasabi.standardframe.nostatusbar": the skin's latest one, else the built-in
                 if (const XmlNode* n = groupdef("wasabi.standardframe.nostatusbar")) collect(*n, take_params, depth + 1);
@@ -1433,7 +1446,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         if (content) fill_group(*g, *content);
         // embed_xui="<id>": the object's other parameters go to that inner object, as in Winamp (also for a <group>
         // instance: Simplistic_Vision_2's wasabi.titlebar font= and color=).
-        if (const std::string embed = content ? content->get("embed_xui") : std::string(); !embed.empty())
+        if (const std::string embed = !g->embed_xui.empty() ? g->embed_xui : content ? content->get("embed_xui") : std::string(); !embed.empty())
             if (g->embed_xui = embed; GuiObject* inner = g->find_object(embed)) {
                 static const char* const own[] = {"id", "x", "y", "w", "h", "relatx", "relaty", "relatw", "relath",
                                                   "visible", "alpha", "ghost", "move", "sysregion", "xuitag"};

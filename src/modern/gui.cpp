@@ -475,8 +475,12 @@ bool Group::apply_param(const std::string& n, const std::string& v) {
         return true;
     }
     // read by the engine when it builds the group
-    if (n == "inherit_group" || n == "inherit_content" || n == "instance_id" || n == "xuitag" || n == "name" || n == "embed_xui")
+    if (n == "inherit_group" || n == "inherit_content" || n == "instance_id" || n == "xuitag" || n == "name") return true;
+    // its groupdef's (or an inherited one's: WoopieAMP3's wasabi.titlebar takes Winamp's), read when the engine builds it
+    if (n == "embed_xui") {
+        if (!v.empty()) embed_xui = v;
         return true;
+    }
     // notify="content,<groupdef>" on Winamp3 frames: also read by Engine::build_object
     return GuiObject::apply_param(n, v);
 }
