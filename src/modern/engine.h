@@ -138,6 +138,7 @@ public:
     // System.setEqBand / setEqPreAmp: Winamp's Core sends the change callback on every call, changed or not.
     void script_set_eq_band(int band, int value);
     void script_set_eq_preamp(int value);
+    int script_eq_preamp();
 
     // Script support.
     void log(const std::string& msg);
@@ -380,6 +381,7 @@ private:
     std::set<std::string> m_param_gaps;
     // Last EQ values seen, for onEqBandChanged / onEqPreAmpChanged / onEqChanged (bands 0..9, then preamp).
     int m_eq_seen[11] = {};
+    bool m_eq_preamp_set = false; // a script set the preamp (m_eq_seen[10] holds it before the first poll)
     int m_eq_on_seen = -1;
     int m_sa_mode_seen = 1; // Wasabi's "Spectrum analyzer mode" as the Vis objects last took it
     void poll_eq();

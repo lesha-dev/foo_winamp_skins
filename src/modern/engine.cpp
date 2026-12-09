@@ -2029,11 +2029,16 @@ void Engine::script_set_eq_band(int band, int value) {
 
 void Engine::script_set_eq_preamp(int value) {
     value = std::clamp(value, -127, 127);
-    m_eq_seen[10] = value;
+    // the preamp keeps the exact value (Core::m_lasteqpreamp), which getEqPreamp reads until the poll finds the
+    // level's value differs (Scion's getEqPreamp() - 1, then + 1: back at 1, not the level's -3 + 1)
     m_host.set_eq_preamp(value);
-    m_eq_seen[10] = m_host.eq_preamp();
+    m_eq_seen[10] = value;
+    m_eq_preamp_set = true;
     fire_system("oneqpreampchanged", {Value::of_int(value)});
 }
+
+// Core::getEQPreamp: the last value set or polled (m_lasteqpreamp), the player's before the first poll.
+int Engine::script_eq_preamp() { return m_eq_on_seen < 0 && !m_eq_preamp_set ? m_host.eq_preamp() : m_eq_seen[10]; }
 
 // As Winamp's core callbacks: one event per band / preamp that changed, and on/off on its own.
 void Engine::poll_eq() {

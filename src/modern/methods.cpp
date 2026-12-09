@@ -300,7 +300,7 @@ void register_system() {
     // As Wasabi: the band clamped to 0..9.
     register_method(cls::System, "geteqband", FN { UNUSED; return num(e.host().eq_band(std::clamp(A(0).to_int(), 0, 9))); });
     register_method(cls::System, "seteqband", FN { UNUSED; e.script_set_eq_band(A(0).to_int(), A(1).to_int()); return none(); });
-    register_method(cls::System, "geteqpreamp", FN { UNUSED; return num(e.host().eq_preamp()); });
+    register_method(cls::System, "geteqpreamp", FN { UNUSED; return num(e.script_eq_preamp()); });
     register_method(cls::System, "seteqpreamp", FN { UNUSED; e.script_set_eq_preamp(A(0).to_int()); return none(); });
     register_method(cls::System, "geteq", FN { UNUSED; return num(e.host().eq_enabled() ? 1 : 0); });
     register_method(cls::System, "seteq", FN { UNUSED; e.host().set_eq_enabled(A(0).to_bool()); return none(); });
