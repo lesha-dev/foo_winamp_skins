@@ -3242,7 +3242,10 @@ void ListWnd::paint_bar(Surface& s, const Scrollbar& sb, int a) const {
         return c;
     };
     s.push_clip(r);
-    s.draw(sb.thumb[st(sb_thumb)], right(seg(sb.thumb_pos, sb.thumb_pos + sb.thumb_len), sb.a[st(sb_up)]), a);
+    // the thumb at its bitmap's own length (ScrollBar::onPaint: c.bottom = top + thisbutton.getHeight()), not squeezed
+    // into a shorter track: the buttons drawn after it cover what overhangs (Anaheim_Player_01's colour list: a 41 px
+    // thumb in a 29 px track, its shaded end under the down button)
+    s.draw(sb.thumb[st(sb_thumb)], right(seg(sb.thumb_pos, sb.thumb_pos + len(sb.thumb[st(sb_thumb)])), sb.a[st(sb_up)]), a);
     s.draw(sb.a[st(sb_up)], right(seg(0, sb.a_len), sb.a[st(sb_up)]), a);
     s.draw(sb.b[st(sb_down)], right(seg(l - sb.b_len, l), sb.b[st(sb_down)]), a);
     s.pop_clip();
