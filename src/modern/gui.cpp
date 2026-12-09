@@ -2229,7 +2229,8 @@ void Placeholder::paint(Surface& s, int a) {
         style.font_size = 13;
         style.color = RGB(0, 0, 0);
         m_engine->skin().color(dark ? "wsz.link.light" : "wsz.link.dark", style.color); // ours, the system skin's
-        style.align = "center";
+        // centred; one too long for the box from its start (ours: the address's beginning is what tells it apart)
+        style.align = m_engine->measure_text(url, style) > int(m_rect.right - m_rect.left) - 8 ? "left" : "center";
         style.valign = "center";
         m_engine->draw_text(s, RECT{m_rect.left + 4, link.top, m_rect.right - 4, link.bottom}, url, style, a, 0);
         s.fill(RECT{link.left, link.bottom - 1, link.right, link.bottom}, premul(uint8_t(a), GetRValue(style.color), GetGValue(style.color), GetBValue(style.color)));

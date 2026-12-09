@@ -452,7 +452,9 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         // wider than the box; centred vertically on its "Mg" height (integer division).
         const bool scrolling = st.ticker && tw > rw;
         int pen = over_pen;
-        if (!scrolling && !wider) {
+        // a skin Text wider than its box keeps over_pen (its buffer, above); anything else is centred even when wider,
+        // from left of the box (textOut2: (w - width) / 2, negative too: Bubble_Tea's 31 px "AUTO" button in 29)
+        if (!scrolling && !(wider && skin_text)) {
             if (st.align == "center") pen = (rw - tw) / 2;
             else if (st.align == "right") pen = rw - tw;
         }
