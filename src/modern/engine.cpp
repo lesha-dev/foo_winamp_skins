@@ -1404,6 +1404,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         t->color = RGB(255, 255, 255);
         t->wrap = true;
         t->valign = "top";
+        t->xui_group_size = true;
         o = t;
     } else if (tag == "wasabi:titlebox" || tag == "wasabi:tabsheet") {
         o = new WasabiContainer(this, tag == "wasabi:tabsheet" ? cls::TabSheet : cls::GuiObject, parent, tag.substr(7));

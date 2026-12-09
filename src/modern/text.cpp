@@ -806,6 +806,7 @@ static std::vector<std::wstring> split_w(const std::wstring& s, wchar_t sep) {
 // As Wasabi's Text::getPreferences (the size of a text without w/h): 32 while it shows nothing; else
 // the widest line, each tab-separated part + 4 (a time: minutes, colon and seconds), and fontsize per line.
 int Text::auto_width() const {
+    if (xui_group_size) return 320;
     if (!m_engine) return 0;
     choose_font(shown_text());
     const std::wstring t = drawn_text();
@@ -833,6 +834,7 @@ int Text::auto_width() const {
 }
 
 int Text::auto_height() const {
+    if (xui_group_size) return 12;
     const std::wstring t = shown_text();
     choose_font(t);
     if (t.empty()) return 32;

@@ -624,6 +624,10 @@ public:
     void choose_font(const std::wstring& t) const;
     bool ticker = false;
     bool wrap = false;
+    // A Wasabi:Text: in Winamp the XUI group wasabi.text.group (h=12) holding a text with relatw=1. Without w/h it
+    // is the group's size: BaseWnd's suggested width 320 (the group has no default_w), its h 12 (Triton's corner mode
+    // text, cut 320 px from its x), not the text's own.
+    bool xui_group_size = false;
     int ticker_offset = 0;
     double ticker_next = 0;
     bool ticker_back = false; // scrolling back to the start
