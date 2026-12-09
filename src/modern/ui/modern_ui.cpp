@@ -2014,13 +2014,25 @@ private:
         // as gen_ff (and the harness): the title first, then the status, whose text refresh brings the song info
         // after System.onTitleChange (Prakrit hides its mono/stereo lamps there, relit by the info text's change)
         m_engine->on_title_changed();
-        m_engine->on_play_status_changed();
+        post_play_status();
     }
     void on_playback_stop(play_control::t_stop_reason reason) {
-        if (m_engine && reason != playback_control::stop_reason_starting_another) m_engine->on_play_status_changed();
+        if (m_engine && reason != playback_control::stop_reason_starting_another) post_play_status();
     }
     void on_playback_pause(bool) {
-        if (m_engine) m_engine->on_play_status_changed();
+        if (m_engine) post_play_status();
+    }
+    // As Winamp, which posts its status callback (Play.cpp: PostMessage IPC_CB_MISC_STATUS): gen_ff's onPlay /
+    // onPause / onStop / onResume come after what was already asked of the player (wTunes' paused time: a seek
+    // right after the pause is read in onPause). Once per batch; the status is read when it runs.
+    bool m_status_posted = false;
+    void post_play_status() {
+        if (m_status_posted) return;
+        m_status_posted = true;
+        fb2k::inMainThread([this] {
+            m_status_posted = false;
+            if (m_engine) m_engine->on_play_status_changed();
+        });
     }
     void on_playback_seek(double) { m_shown_pos = -1; } // System.onSeek: only the skin's own seeks (Engine::seek)
     void on_playback_dynamic_info_track(const file_info&) {
