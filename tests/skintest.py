@@ -1222,11 +1222,17 @@ def fallback_skin():
     return FALLBACK_SKIN
 
 
+# tooltips (src/common/guids.h cfg_tooltips): off in the tests. A hover state's capture would show ours (a click
+# plan's hover held 3 s: Rumbling_Amp's gallery), Winamp's capture never shows its own.
+TOOLTIPS_VAR = 'cfg_var.8106AC48-41AC-4FC0-B402-EFF7F99DD8BC'
+
+
 def no_saved_skin(template):
     """A profile template as every test run starts it: no skin remembered (the run's is passed on the command line),
-    the fallback skin set."""
+    the fallback skin set, tooltips off."""
     db = sqlite3.connect(template / 'config.sqlite')
     db.executemany('DELETE FROM configStrings WHERE name = ?', [(v,) for v in SKIN_PATH_VARS])
+    db.execute('INSERT OR REPLACE INTO configInts(name, value) VALUES(?, 0)', (TOOLTIPS_VAR,))
     db.execute('INSERT OR REPLACE INTO configStrings(name, value) VALUES(?, ?)', (FALLBACK_SKIN_VAR, winpath(fallback_skin())))
     db.commit()
     db.close()
