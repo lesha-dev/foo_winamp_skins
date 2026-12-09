@@ -82,6 +82,9 @@ public:
     mutable int m_tod_lastv = 0, m_tod_total = 0;
     mutable uint32_t m_tod_lasttc = 0;
     int unix_time() const;
+    // System.getDate*'s fields of a getDate time (Wasabi: localtime). The simulated and set clocks' getDate holds
+    // their time of day as UTC, so theirs are read in UTC (the clock's hour, not shifted by the time zone).
+    tm date_fields(int t) const;
     int tick_count() const;
     // Maki's System.random: Winamp's is the C runtime's rand() (seeded with the time at Wasabi's start); this is the
     // same generator (214013 / 2531011, 15 bits), seeded with the time, or 1 on a test clock (the simulated one, or

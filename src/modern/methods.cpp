@@ -91,6 +91,16 @@ void register_system() {
     register_noop(cls::System, "datetotime", FN { UNUSED; e.note_noop(self, "datetotime"); return str(L""); });
     register_method(cls::System, "gettimeofday", FN { UNUSED; return num(e.time_of_day_ms()); });
     register_method(cls::System, "getdate", FN { UNUSED; return num(e.unix_time()); });
+    // getDateYear .. getDateDst: localtime's tm fields of a getDate time (year since 1900, month and weekday from 0)
+    register_method(cls::System, "getdateyear", FN { UNUSED; return num(e.date_fields(A(0).to_int()).tm_year); });
+    register_method(cls::System, "getdatemonth", FN { UNUSED; return num(e.date_fields(A(0).to_int()).tm_mon); });
+    register_method(cls::System, "getdateday", FN { UNUSED; return num(e.date_fields(A(0).to_int()).tm_mday); });
+    register_method(cls::System, "getdatedow", FN { UNUSED; return num(e.date_fields(A(0).to_int()).tm_wday); });
+    register_method(cls::System, "getdatedoy", FN { UNUSED; return num(e.date_fields(A(0).to_int()).tm_yday); });
+    register_method(cls::System, "getdatehour", FN { UNUSED; return num(e.date_fields(A(0).to_int()).tm_hour); });
+    register_method(cls::System, "getdatemin", FN { UNUSED; return num(e.date_fields(A(0).to_int()).tm_min); });
+    register_method(cls::System, "getdatesec", FN { UNUSED; return num(e.date_fields(A(0).to_int()).tm_sec); });
+    register_method(cls::System, "getdatedst", FN { UNUSED; return num(e.date_fields(A(0).to_int()).tm_isdst); });
     register_method(cls::System, "gettickcount", FN { UNUSED; return num(e.tick_count()); });
     register_method(cls::System, "gettoken", FN {
         UNUSED;

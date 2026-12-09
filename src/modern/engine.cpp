@@ -79,6 +79,14 @@ int Engine::unix_time() const {
     return int(time(nullptr));
 }
 
+tm Engine::date_fields(int t) const {
+    tm r{};
+    const time_t tt = t;
+    if (m_sim_now >= 0 || m_wall_ms >= 0) gmtime_s(&r, &tt);
+    else localtime_s(&r, &tt);
+    return r;
+}
+
 int Engine::tick_count() const {
     if (m_sim_now >= 0) return int(1000000 + std::llround(clock_sim_now() * 1000));
     if (m_virt) return int(m_virt_tick0 + DWORD(now() * 1000));
