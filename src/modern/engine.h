@@ -41,7 +41,7 @@ public:
     // container's own, its layouts sharing it (Winamp's "WindowShade scale follows Normal Window Scale", on by
     // default), saved per skin, the linked one until set. Null: the linked one.
     double scale(const Layout* l) const;
-    void set_scale(Layout* l, double s);
+    void set_scale(Layout* l, double s, bool script = false);
     // Host::scale_linked changed: unlinking keeps every window at the linked scale (as Winamp's layouts keep
     // their ratio).
     void scale_link_changed();

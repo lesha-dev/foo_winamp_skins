@@ -36,6 +36,11 @@ function Keep-WorkArea {  # reapplied when it changed (a display resize resets i
     [W.S]::SystemParametersInfo(0x2F, 0, [ref]$r, 2) | Out-Null  # SPI_SETWORKAREA, SPIF_SENDCHANGE
 }
 Keep-WorkArea
+# "MS Sans Serif" (the stock ANSI_VAR_FONT of Winamp's and our edit boxes) is registered in the sandbox only as
+# SSERIFER.FON, its Cyrillic variant: GDI then answers that font's ANSI charset with Arial stretched to its 9 px width.
+# The Western one added to the session (until it ends), as a normal Windows has it.
+Add-Type -Namespace W -Name F -MemberDefinition '[DllImport("gdi32.dll", CharSet=CharSet.Unicode)] public static extern int AddFontResourceW(string f);'
+Write-Host "MS Sans Serif (sserife.fon): $([W.F]::AddFontResourceW("$env:windir\Fonts\sserife.fon")) fonts added"
 # The sandbox muted (its default output device's master mute; playback itself unchanged, so the tracks state and
 # the visualizers' data are the same) unless started with -Sound. Its audio device can come up after logon: retried.
 if (-not $Sound) {

@@ -648,7 +648,7 @@ void register_object() {
     });
     register_method(cls::Layout, "isvisible", FN { UNUSED; return num(static_cast<Layout&>(self).shown ? 1 : 0); });
     register_method(cls::Layout, "getscale", FN { UNUSED; return Value::of_double(e.scale(&static_cast<Layout&>(self))); });
-    register_method(cls::Layout, "setscale", FN { UNUSED; e.set_scale(&static_cast<Layout&>(self), A(0).to_double()); return none(); });
+    register_method(cls::Layout, "setscale", FN { UNUSED; e.set_scale(&static_cast<Layout&>(self), A(0).to_double(), true); return none(); });
     register_noop(cls::Layout, "setredrawonresize", FN { UNUSED; e.note_noop(self, "setredrawonresize"); return none(); });
     register_noop(cls::Layout, "beforeredock", FN { UNUSED; e.note_noop(self, "beforeredock"); return none(); });
     register_noop(cls::Layout, "redock", FN { UNUSED; e.note_noop(self, "redock"); return none(); });

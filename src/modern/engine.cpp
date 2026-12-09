@@ -1051,9 +1051,22 @@ double Engine::scale(const Layout* l) const {
     return it->second;
 }
 
-void Engine::set_scale(Layout* l, double s) {
+void Engine::set_scale(Layout* l, double s, bool script) {
     s = std::clamp(s, 0.1, 10.0);
     if (std::abs(s - scale(l)) < 1e-6) return;
+    // Layout.setScale: BaseWnd::setRenderRatio "snaps" a ratio within 0.02 of 1.0 to 1.0, after Layout's own
+    // same-ratio test and still with onScale given the value asked (Bubble_Tea_-_Updated's cup scale slider, 127 of
+    // 255 * 2 = 0.996 on load: Winamp's windows stay unscaled)
+    const double asked = s;
+    if (script && std::abs(s - 1.0) <= 0.02) s = 1.0;
+    if (std::abs(s - scale(l)) < 1e-6) {
+        for (const auto& c : std::vector<Ref<Container>>(m_containers)) {
+            if (l && l->container && !m_host.scale_linked() && c.get() != l->container) continue;
+            for (const auto& lay : std::vector<Ref<Layout>>(c->layouts))
+                if (lay->alive()) lay->fire("onscale", {Value::of_double(asked)});
+        }
+        return;
+    }
     Container* only = nullptr;
     if (m_host.scale_linked() || !l || !l->container) {
         m_host.set_linked_scale(s);
@@ -1072,7 +1085,7 @@ void Engine::set_scale(Layout* l, double s) {
         if (only && c.get() != only) continue;
         const std::vector<Ref<Layout>> layouts = c->layouts;
         for (const auto& lay : layouts)
-            if (lay->alive()) lay->fire("onscale", {Value::of_double(s)});
+            if (lay->alive()) lay->fire("onscale", {Value::of_double(asked)});
     }
 }
 
