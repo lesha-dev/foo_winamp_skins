@@ -1897,6 +1897,10 @@ private:
         } else if (!c && alias == "about") {
             standard_commands::main_about();
             return;
+        } else if (!c && alias == "colorthemes") {
+            // gen_ff's onCreateExternalWindowGuid: its preferences at the Color Themes tab; ours at the Themes page
+            ui_control::get()->show_preferences(guids::prefs_modern_themes_page);
+            return;
         }
         if (!c && alias == "pledit") c = open_fallback_playlist();
         if (c) {

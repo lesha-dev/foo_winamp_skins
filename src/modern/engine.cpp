@@ -641,6 +641,7 @@ std::string window_alias(std::string p) {
         {"vid", "video"}, {"video", "video"}, {"{f0816d7b-fffc-4343-80f2-e8199aa15cc3}", "video"},
         {"{b397a4ce-455a-4d62-8bf6-d0f91acb70e6}", "preferences"},
         {"{8dda9d48-b915-4320-a888-831a1d837516}", "about"},
+        {"{53de6284-7e88-4c62-9f93-22ed68e6a024}", "colorthemes"}, // gen_ff's colorthemes_guid
     };
     for (const auto& [from, to] : aliases)
         if (p == from) return to;

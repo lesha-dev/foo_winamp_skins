@@ -133,7 +133,7 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "visible") visible = parse_bool(v, true);
     // Wasabi: alpha= sets both alphas, activeAlpha= / inactiveAlpha= one each (BaseWnd::setAlpha: 254 is 255, 1 is
     // 0; a value with a comma, probably a color, is 255).
-    else if (n == "alpha") alpha = inactive_alpha = clamp255(parse_int(v, 255));
+    else if (n == "alpha") alpha = inactive_alpha = v.find(',') != std::string::npos ? 255 : clamp255(parse_int(v, 255));
     else if (n == "activealpha" || n == "inactivealpha") {
         int a = v.find(',') != std::string::npos ? 255 : clamp255(parse_int(v, 255));
         if (a == 254) a = 255;
