@@ -660,17 +660,22 @@ std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_ar
         }
         if (f.size() < 4 || f[0].size() != 2 || !isdigit((unsigned char)f[0][0]) || f[1] != "BaseWindow_RootWnd") continue;
         CapturedWindow c;
+        // the title can hold a tab (a container name with %09 and its accelerator: wTunes' "Equalizer<TAB>Alt+G"):
+        // the geometry is the first field after it that reads "x,y WxH"
+        size_t g = 3;
+        int gx = 0, gy = 0;
+        while (g < f.size() && (sscanf_s(f[g].c_str(), "%d,%d %dx%d", &gx, &gy, &c.w, &c.h) != 4)) ++g;
+        if (g == f.size()) continue;
         c.title = f[2];
-        const size_t sp = f[3].find(' ');
-        if (sp == std::string::npos || sscanf_s(f[3].c_str() + sp + 1, "%dx%d", &c.w, &c.h) != 2) continue;
+        for (size_t i = 3; i < g; ++i) c.title += "\t" + f[i];
         WIN32_FIND_DATAW fd;
         HANDLE h = FindFirstFileW((dir + L"\\" + prefix + widen(f[0]) + L"_*.png").c_str(), &fd);
         if (h != INVALID_HANDLE_VALUE) {
             c.png = dir + L"\\" + fd.cFileName;
             FindClose(h);
-        } else if (f.size() >= 6 && f[5].rfind("skipped (duplicate)", 0) == 0) {
+        } else if (const size_t s = g + 2; f.size() > s && f[s].rfind("skipped (duplicate)", 0) == 0) {
             c.duplicate = true;
-        } else if (f.size() < 6 || f[5] != "skipped") {
+        } else if (f.size() <= g + 2 || f[g + 2] != "skipped") {
             continue;
         }
         out.push_back(std::move(c)); // a skipped one (untested_window) still counts as open, for toggle buttons
