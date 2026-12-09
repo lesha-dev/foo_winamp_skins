@@ -506,6 +506,11 @@ bool WasabiContainer::apply_param(const std::string& n, const std::string& v) {
         invalidate();
         return true;
     }
+    if (kind == "titlebox" && n == "suffix") {
+        suffix = widen(v);
+        invalidate();
+        return true;
+    }
     if (n == "content" || n == "children") return true; // used by build()
     // Not parameters of Winamp's TitleBox / TabSheet (nor of GuiObjectWnd): ignored there too.
     if ((kind == "titlebox" && n == "color") || (kind == "tabsheet" && n == "border")) return true;
@@ -609,6 +614,8 @@ void WasabiContainer::select_tab(int i) {
 }
 
 void WasabiContainer::paint(Surface& s, int a) {
+    // TitleBox::setSubContent: the title with the suffix after it (a title-less box's fallback names aside)
+    const std::wstring label = title.empty() ? title : title + suffix;
     const uint8_t al = uint8_t(a);
     const RECT r = m_rect;
     Text style(m_engine, cls::Text, nullptr);
@@ -657,7 +664,7 @@ void WasabiContainer::paint(Surface& s, int a) {
         put("right", RECT{r.right - 3, r.top + 9, r.right - 3 + rt.width(), r.bottom - 3});
         put("bottom.left", RECT{r.left, r.bottom - 3, r.left + bl.width(), r.bottom - 3 + bl.height()});
         put("bottom.right", RECT{r.right - 3, r.bottom - 3, r.right - 3 + br.width(), r.bottom - 3 + br.height()});
-        const int tw = title.empty() ? 0 : m_engine->measure_text(title, style);
+        const int tw = label.empty() ? 0 : m_engine->measure_text(label, style);
         // wasabi.titlebox.center.group: 6 px in, as wide as its Text wants (the text + 4), the Text 1 px above
         // the box and 13 px tall, drawing 2 px in from its left.
         const int title_l = r.left + 6, title_r = tw > 0 ? title_l + tw + 4 : title_l;
@@ -665,7 +672,7 @@ void WasabiContainer::paint(Surface& s, int a) {
         put("top", RECT{r.left + 3, r.top + 6, r.left + 6, r.top + 6 + tp.height()});
         put("top", RECT{title_r, r.top + 6, r.right - 3, r.top + 6 + tp.height()});
         put("top.right", RECT{r.right - 3, r.top + 6, r.right - 3 + tr.width(), r.top + 6 + tr.height()});
-        if (tw > 0) m_engine->draw_text(s, RECT{title_l + 2, r.top + ly, title_r, r.top + ly + 13}, title, style, a, 0);
+        if (tw > 0) m_engine->draw_text(s, RECT{title_l + 2, r.top + ly, title_r, r.top + ly + 13}, label, style, a, 0);
     } else if (kind == "titlebox") {
         // No background behind the title, as in Winamp: the top line stops around it.
         const RECT f{r.left, r.top + title_h / 2, r.right, r.bottom};
@@ -673,11 +680,11 @@ void WasabiContainer::paint(Surface& s, int a) {
         s.fill(RECT{f.left, f.bottom - 1, f.right, f.bottom}, line);
         s.fill(RECT{f.left, f.top, f.left + 1, f.bottom}, line);
         s.fill(RECT{f.right - 1, f.top, f.right, f.bottom}, line);
-        const int tw = !title.empty() && m_engine ? m_engine->measure_text(title, style) : 0;
+        const int tw = !label.empty() && m_engine ? m_engine->measure_text(label, style) : 0;
         if (tw > 0) {
             s.fill(RECT{f.left, f.top, r.left + 6, f.top + 1}, line);
             s.fill(RECT{std::min<int>(f.right, r.left + 10 + tw), f.top, f.right, f.top + 1}, line);
-            m_engine->draw_text(s, RECT{r.left + 8, r.top + ly, r.left + 10 + tw, r.top + ly + 13}, title, style, a, 0);
+            m_engine->draw_text(s, RECT{r.left + 8, r.top + ly, r.left + 10 + tw, r.top + ly + 13}, label, style, a, 0);
         } else {
             s.fill(RECT{f.left, f.top, f.right, f.top + 1}, line);
         }

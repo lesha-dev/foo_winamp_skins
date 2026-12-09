@@ -1291,6 +1291,7 @@ public:
     WasabiContainer(Engine* e, ClassId c, Group* parent, std::string kind) : Group(e, c, parent), kind(std::move(kind)) {}
     std::string kind;
     std::wstring title;
+    std::wstring suffix; // TitleBox's suffix=: after the title (Mercury's "Glass Opacity" + ": 50%", set by script)
     std::vector<std::wstring> tab_names;
     std::vector<Group*> pages; // one per tab name, among the children
     int current_tab = 0;
