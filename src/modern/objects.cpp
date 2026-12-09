@@ -525,6 +525,14 @@ bool WasabiContainer::apply_param(const std::string& n, const std::string& v) {
     return Group::apply_param(n, v);
 }
 
+int WasabiContainer::auto_width() const {
+    return kind == "titlebox" && content_w != INT_MIN ? content_w + 16 : Group::auto_width();
+}
+
+int WasabiContainer::auto_height() const {
+    return kind == "titlebox" && content_h != INT_MIN ? content_h + 23 : Group::auto_height();
+}
+
 void WasabiContainer::build() {
     if (!m_engine) return;
     auto add_page = [&](const std::string& gid, int left, int top, int pw, int ph) -> Group* {
@@ -537,6 +545,10 @@ void WasabiContainer::build() {
         for (const auto& [k, v] : def->attrs)
             if (k != "id" && k != "xuitag") g->set_param(k, v);
         m_engine->fill_group(*g, *def);
+        if (kind == "titlebox") { // Group::getPreferences: its autoheightsource's size, else its own (groupdef) size
+            content_w = g->size_based_on(true) != INT_MIN || !g->w_set ? g->auto_width() : g->w;
+            content_h = g->size_based_on(false) != INT_MIN || !g->h_set ? g->auto_height() : g->h;
+        }
         g->set_param("x", std::to_string(left));
         g->set_param("y", std::to_string(top));
         g->set_param("w", std::to_string(pw));

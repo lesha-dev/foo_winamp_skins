@@ -1306,6 +1306,12 @@ public:
     void paint(Surface& s, int alpha) override;
     GuiObject* hit_child(POINT p) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
+    // A TitleBox without w / h: wasabi.titlebox.main.group's autowidthsource / autoheightsource, its
+    // titlebox.content (x=8 y=16 w=-16 h=-23, relative): the content's suggested size + 16 wide, + 23 high
+    // (Bubble_Tea's options boxes: 15 + 23, 55 + 23)
+    int auto_width() const override;
+    int auto_height() const override;
+    int content_w = INT_MIN, content_h = INT_MIN; // the content group's suggested size, taken as it's made
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;
