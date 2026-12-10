@@ -885,7 +885,8 @@ void register_widgets() {
         if (l.playing) l.restart_timer();
         return none();
     });
-    register_method(cls::AnimatedLayer, "setautoreplay", FN { UNUSED; static_cast<AnimatedLayer&>(self).autoreplay = A(0).to_bool(); return none(); });
+    register_method(cls::AnimatedLayer, "setautoreplay", FN { UNUSED; static_cast<AnimatedLayer&>(self).autoreplay = A(0).to_int(); return none(); });
+    register_method(cls::AnimatedLayer, "getautoreplay", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).autoreplay); });
     register_method(cls::AnimatedLayer, "getdirection", FN {
         UNUSED;
         auto& l = static_cast<AnimatedLayer&>(self);

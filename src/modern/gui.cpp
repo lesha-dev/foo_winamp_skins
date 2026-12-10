@@ -1405,7 +1405,7 @@ bool AnimatedLayer::apply_param(const std::string& n, const std::string& v) {
     if (n == "frameheight") frame_h = parse_int(v);
     else if (n == "framewidth") frame_w = parse_int(v);
     else if (n == "speed") speed = parse_int(v, 200); // <= 0: see tick
-    else if (n == "autoreplay") autoreplay = parse_bool(v, true);
+    else if (n == "autoreplay") autoreplay = parse_int(v); // WTOI
     else if (n == "autoplay") autoplay = parse_bool(v);
     else if (n == "start") { if (parse_int(v) >= 0) start_frame = parse_int(v); } // setStartFrame: < 0 ignored
     else if (n == "end") { if (parse_int(v) >= 0) end_frame = parse_int(v); }

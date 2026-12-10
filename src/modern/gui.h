@@ -430,7 +430,8 @@ public:
     // play() goes to the raw startframe, so a script's play() without one starts at -1, a step before frame 0)
     int frame = 0, start_frame = -1, end_frame = -1, speed = 200;
     int frame_w = 0, frame_h = 0;
-    bool playing = false, autoreplay = true, autoplay = false;
+    bool playing = false, autoplay = false;
+    int autoreplay = 1; // as Wasabi keeps it: WTOI of autoreplay=, setAutoReplay's int; getAutoReplay returns it
     bool paused = false; // ANIM_PAUSED: pause() again resumes it
     // Its frame timer (speed ms) on Wasabi's multiplexer: the tick of its next run (-1: (re)started at the next
     // tick()), the time of its last run and the runs lost to late ticks (TimerMultiplexer::runTimer's skip).
