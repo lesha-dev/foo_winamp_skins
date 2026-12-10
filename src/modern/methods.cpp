@@ -1114,9 +1114,13 @@ void register_utility() {
     // Timer
     register_method(cls::Timer, "setdelay", FN {
         UNUSED;
-        // STimer::setDelay: a running timer is set again with the new delay
+        // STimer::setDelay: a running timer is set again with the new delay. timer.w5s's script_setDelay takes the
+        // argument's raw idata, unconverted (the VCPU passes arguments as they are): a float's bits, a double's low
+        // 32 bits, 0 for a whole number like any product (OPCODE_MUL gives a double). Energy3's random.maki sets its
+        // shine timer to shineint * 1000: 0, so the glare replays every tick from frame -1 and never shows.
         auto& tm = static_cast<modern::Timer&>(self);
-        tm.delay = A(0).to_int();
+        const Value& d = A(0);
+        tm.delay = d.type == VType::Double || d.type == VType::Float ? d.i : d.to_int();
         if (tm.running) tm.start();
         return none();
     });
