@@ -620,7 +620,12 @@ void WasabiContainer::update_stack_label() {
 void WasabiContainer::select_tab(int i) {
     if (i < 0 || i >= int(pages.size()) || i == current_tab) return;
     current_tab = i;
-    for (int k = 0; k < int(pages.size()); ++k) pages[k]->visible = k == i;
+    // TabSheet::activateChild: the new page setVisible(TRUE), then the old ones FALSE (onSetVisible for their shown
+    // objects: Mercury's ColorThemes:List scrolls to the current theme as its page shows)
+    const std::vector<Group*> ps = pages;
+    if (ps[i]->alive()) ps[i]->set_visible(true);
+    for (int k = 0; k < int(ps.size()); ++k)
+        if (k != i && ps[k]->alive()) ps[k]->set_visible(false);
     update_stack_label();
     invalidate();
 }
