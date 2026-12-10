@@ -16,6 +16,22 @@ const Value& arg(const Value* a, int n, int i) {
 }
 
 #define FN [](Engine & e, ScriptObject & self, const Value* a, int n) -> Value
+
+static void zorder_near(GuiObject& w, GuiObject* o, int add) {
+    Group* p = w.parent();
+    if (!p || !o) return;
+    auto& c = p->children;
+    auto at = [&](GuiObject* x) { return std::find_if(c.begin(), c.end(), [&](const Ref<GuiObject>& r) { return r.get() == x; }); };
+    const auto bi = at(o), wi = at(&w);
+    if (bi == c.end() || wi == c.end()) return;
+    const int n = int(c.size()), pos = int(bi - c.begin()) + add, idx = n - pos - 1;
+    if (idx < 0 || idx > n - 1) return;
+    Ref<GuiObject> keep = *wi;
+    c.erase(wi);
+    c.insert(c.begin() + idx, keep);
+    w.invalidate();
+}
+
 #define A(i) arg(a, n, i)
 #define UNUSED (void)e, (void)self, (void)a, (void)n
 
@@ -565,6 +581,21 @@ void register_object() {
             if (it != c.end()) std::rotate(c.begin(), it, it + 1);
             g.invalidate();
         }
+        return none();
+    });
+    // bringAbove(o) / bringBelow(o): Wasabi's bringVirtualAbove / bringVirtualBelow, changeChildZorder(w, pos) with pos
+    // o's index in the parent's list (from the back, searchItem) or that + 1, while changeChildZorder counts its
+    // position from the front: w goes to list index size - pos - 1 among the others, not next to o. o not a
+    // sibling: nothing. Below the frontmost object (index size, past the end) Wasabi drops w from the list (no
+    // longer drawn or clicked); ours leaves the order as it is. Wurlitzer_v2's slideshow cross-fade.
+    register_method(cls::GuiObject, "bringabove", FN {
+        UNUSED;
+        zorder_near(gui(self), dynamic_cast<GuiObject*>(A(0).obj()), 0);
+        return none();
+    });
+    register_method(cls::GuiObject, "bringbelow", FN {
+        UNUSED;
+        zorder_near(gui(self), dynamic_cast<GuiObject*>(A(0).obj()), 1);
         return none();
     });
     register_method(cls::GuiObject, "init", FN {
