@@ -1764,7 +1764,10 @@ void Button::click() {
 // --- Slider ------------------------------------------------------------------------------------
 
 bool Slider::apply_param(const std::string& n, const std::string& v) {
-    if (n == "thumb") thumb = load_bmp(this, v);
+    if (n == "thumb") {
+        thumb = load_bmp(this, v);
+        no_thumb_name = v.empty();
+    }
     else if (n == "downthumb") thumb_down = load_bmp(this, v);
     else if (n == "hoverthumb") thumb_hover = load_bmp(this, v);
     else if (n == "barleft") bar_left = load_bmp(this, v);
@@ -1807,8 +1810,8 @@ int Slider::snap_hot(int pos) const {
 }
 
 RECT Slider::thumb_rect() const {
-    const BitmapRef& t = thumb;
-    const int tw = t ? t.width() : 0, th = t ? t.height() : 0;
+    // no thumb name: SliderWnd::thumbWidth/thumbHeight's DEFAULT_THUMBWIDTH/HEIGHT (16)
+    const int tw = thumb ? thumb.width() : no_thumb_name ? 16 : 0, th = thumb ? thumb.height() : no_thumb_name ? 16 : 0;
     int range = std::max(1, high - low);
     int pos = std::clamp(position - low, 0, range);
     if (action == "seek") { // SSeeker: limits 0..65535
@@ -1830,7 +1833,7 @@ RECT Slider::thumb_rect() const {
 }
 
 int Slider::pos_from_point(POINT p) const {
-    const int tw = thumb ? thumb.width() : 0, th = thumb ? thumb.height() : 0;
+    const int tw = thumb ? thumb.width() : no_thumb_name ? 16 : 0, th = thumb ? thumb.height() : no_thumb_name ? 16 : 0;
     double f;
     if (vertical) {
         const int span = std::max(1, height() - th);
@@ -1859,6 +1862,9 @@ void Slider::paint(Surface& s, int a) {
     if (dragging && thumb_down) t = &thumb_down;
     else if (hovered && thumb_hover) t = &thumb_hover;
     if (*t) s.draw(*t, thumb_rect(), a);
+    // Wasabi's SliderWnd::onPaint without a thumb name: a red box (fillRect RGB(255,0,0)), clipped to the
+    // slider. A skin <Slider> gets no default thumb (PSliderWnd: setNoDefaultBackground). Moonkore's configure.
+    else if (no_thumb_name) s.fill(intersect(thumb_rect(), m_rect), 0xFFFF0000u);
 }
 
 void Slider::set_position(int pos, bool from_user) {

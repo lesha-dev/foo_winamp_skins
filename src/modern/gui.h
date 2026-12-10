@@ -546,6 +546,9 @@ public:
     int auto_width() const override { return 320; }
     int auto_height() const override { return 200; }
     BitmapRef thumb, thumb_down, thumb_hover, bar_left, bar_middle, bar_right;
+    // no thumb= (or an empty one): Wasabi's AutoSkinBitmap has no name, so getBitmap() is NULL and SliderWnd uses
+    // its 16x16 default and paints it red. A named thumb that isn't found (Troy's "fake") is an empty bitmap.
+    bool no_thumb_name = true;
     bool vertical = false;
     int low = 0, high = 255;
     int position = 0;
