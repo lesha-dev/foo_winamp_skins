@@ -320,6 +320,16 @@ void register_system() {
     register_method(cls::System, "pause", FN { UNUSED; e.host().action("pause", "", nullptr); return none(); });
     register_method(cls::System, "next", FN { UNUSED; e.host().action("next", "", nullptr); return none(); });
     register_method(cls::System, "previous", FN { UNUSED; e.host().action("prev", "", nullptr); return none(); });
+    // triggerAction(guiobj, action, param): the action as a button in guiobj's layout would run it (SystemObject::
+    // vcpu_triggerAction: Layout::runAction / the action services); an object outside any layout runs nothing.
+    register_method(cls::System, "triggeraction", FN {
+        UNUSED;
+        auto* g = dynamic_cast<GuiObject*>(A(0).obj());
+        Layout* l = g ? g->layout() : nullptr;
+        if (g && !l) return none();
+        e.host().action(sa(A(1)), sa(A(2)), l);
+        return none();
+    });
     register_method(cls::System, "eject", FN { UNUSED; e.host().action("eject", "", nullptr); return none(); });
     register_method(cls::System, "getplaylistindex", FN { UNUSED; return num(e.host().playlist_index()); });
     register_method(cls::System, "getplaylistlength", FN { UNUSED; return num(e.host().playlist_length()); });
