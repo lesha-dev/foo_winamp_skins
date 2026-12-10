@@ -1005,11 +1005,17 @@ private:
                                 Surface sf;
                                 copy_layout(wp, r, std::max<int>(1, r.right - r.left), std::max<int>(1, r.bottom - r.top), sf);
                                 // ScrlBkgWnd::drawBackground: the list background bitmap tiled (Shark_by_HH's
-                                // studio.list.background); without one nothing, the skin under it shows
+                                // studio.list.background); a skin without one gets Winamp's system element, a tile of
+                                // opaque black in Display Backgrounds (StripAmp's box is black in Winamp)
                                 if (m_engine) {
                                     BitmapRef lb = m_engine->skin().bitmap("wasabi.list.background");
                                     if (!lb) lb = m_engine->skin().bitmap("studio.list.background");
-                                    if (lb) sf.tile(lb, RECT{0, 0, sf.width(), sf.height()});
+                                    if (lb) {
+                                        sf.tile(lb, RECT{0, 0, sf.width(), sf.height()});
+                                    } else {
+                                        const COLORREF k = m_engine->skin().filter_color(RGB(0, 0, 0), "display backgrounds");
+                                        sf.fill(RECT{0, 0, sf.width(), sf.height()}, premul(255, GetRValue(k), GetGValue(k), GetBValue(k)));
+                                    }
                                 }
                                 const int sw = g_ui ? g_ui->px(wp->layout, r.right) - g_ui->px(wp->layout, r.left) : sf.width();
                                 const int sh = g_ui ? g_ui->px(wp->layout, r.bottom) - g_ui->px(wp->layout, r.top) : sf.height();

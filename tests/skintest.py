@@ -1500,7 +1500,12 @@ def fb2k_skin(skin, arch, out):
         if key not in seen and is_playlist(key) and key.startswith('tracks:') in our_pl:
             continue
         if key not in seen and key.split(':')[-1] not in WINAMP_OWN:
-            score(res, skin, gate + ':winamp', key, png_area(wa[key]), m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
+            # all of it differs, but for its masks (mask.fb2k.<window>: StripAmp's Winamp-only fallback playlist)
+            px = png_area(wa[key])
+            if (rects := fb2k_masks(m, skin, key)) and wa[key] and Path(wa[key]).exists():
+                a = pngimg.load(str(wa[key]))
+                px = len(pngimg.diff_points(a, (a[0], a[1], bytearray(a[0] * a[1] * 4)), rects)[0])
+            score(res, skin, gate + ':winamp', key, px, m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
                   **missing_sheet(skin, gate + ':winamp', key, wa[key]))
 
     return res.items
