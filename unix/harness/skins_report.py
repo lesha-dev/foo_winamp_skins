@@ -184,7 +184,7 @@ for s in sorted(skins,key=str.lower):
         z=zipfile.ZipFile('skins_modern/'+s);found=set()
         for n in z.namelist():
             if n.lower().endswith('.xml'):
-                t=z.read(n).decode('latin1')
+                t=re.sub(r'<!--.*?-->','',z.read(n).decode('latin1'),flags=re.S)  # commented-out tags aren't used
                 for k,r in rx.items():
                     if r.search(t): found.add(k)
         for k in stubs:
