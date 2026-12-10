@@ -465,7 +465,15 @@ void register_object() {
             e.layout_changed(&l);
             return none();
         }
+        const bool was = g.visible;
         g.set_param(sa(A(0)), sa(A(1)));
+        if (pn == "visible" && g.visible != was && g.alive()) {
+            // GuiObjectI::setXmlParam: visible= on an object past its init is setVisible (onSetVisible for it and
+            // its shown children: Sony_Media_Tower's drawer shows its colour themes list, which scrolls to the current)
+            const bool now = g.visible;
+            g.visible = was;
+            g.set_visible(now);
+        }
         return none();
     });
     register_method(cls::GuiObject, "getxmlparam", FN { UNUSED; return str(widen(gui(self).get_param(sa(A(0))))); });
