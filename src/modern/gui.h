@@ -152,6 +152,7 @@ public:
         int speed = 4;
         long long next_tick = 0; // the multiplexer tick of its next step
         double t0 = -1;          // the first step's time (s), -1 before it
+        long long seq = 0;       // the gotoTarget's order (Engine::step_targets)
     } target;
     void goto_target();
     bool step_target(double now); // true while animating

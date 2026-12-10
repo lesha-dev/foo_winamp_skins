@@ -285,6 +285,7 @@ private:
     std::unique_ptr<XmlNode> m_generic[2]; // open_component's own containers: without, with a status bar
     void tick_object(GuiObject& o, double now);
     void tick_hidden_animations(Group& g, double now);
+    void step_targets(double now);
 
     Host& m_host;
     double m_sim_now = -1;
@@ -335,6 +336,8 @@ public:
     void use_exact_timer_ticks() { m_exact_ticks = true; }
     // The multiplexer tick whose timer callbacks run now (-1: none), for first_run_tick; set with DispatchTick.
     long long dispatch_tick() const { return m_dispatch_tick; }
+    // gotoTarget's order: its target timer joins the multiplexer's list at the end (step_targets)
+    long long next_target_seq() { return ++m_target_seq; }
     // The callbacks running are a low precision timer's (runLowPrecisionTimers, after the tick's slice ran)
     bool dispatch_low_res() const { return m_dispatch_tick >= 0 && m_dispatch_low_res; }
     // The tick a timer of slice 0 set now first runs at: from a low precision timer's callback the wheel's running
@@ -356,6 +359,7 @@ public:
         }
     };
     long long m_dispatch_tick = -1;
+    long long m_target_seq = 0;
     bool m_dispatch_low_res = false;
     // The simulated clock as a script reads it (time of day, date, tick count): on exact ticks, during a timer's
     // dispatch, that tick's own time (Winamp's handler runs then; our simulated clock may still stand before it)

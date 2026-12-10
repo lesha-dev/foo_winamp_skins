@@ -1506,7 +1506,7 @@ def fb2k_skin(skin, arch, out):
                 a = pngimg.load(str(wa[key]))
                 px = len(pngimg.diff_points(a, (a[0], a[1], bytearray(a[0] * a[1] * 4)), rects)[0])
             score(res, skin, gate + ':winamp', key, px, m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
-                  **missing_sheet(skin, gate + ':winamp', key, wa[key]))
+                  **(missing_sheet(skin, gate + ':winamp', key, wa[key]) if px else {}))  # masked away: no sheet
 
     return res.items
 

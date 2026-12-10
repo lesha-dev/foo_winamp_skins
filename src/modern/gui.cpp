@@ -360,6 +360,7 @@ void GuiObject::goto_target() {
         target.t0 = double(m_engine->dispatch_tick()) * m_engine->tick_ms() / 1000.0;
         target.next_tick = m_engine->dispatch_tick() + 1;
     }
+    target.seq = m_engine ? m_engine->next_target_seq() : 0;
     target.active = true;
 }
 
@@ -3151,15 +3152,22 @@ void ListWnd::paint(Surface& s, int a) {
         m_engine->draw_text(s, RECT{hl, text_y, cx[i] + cw[i] - 3, text_y + th}, cols[i].name, *m_style, a, 0);
     }
     m_style->font_size = m_text_size;
-    // the items
+    s.pop_clip();
+    // the items: ListWnd draws them into its whole window, under its scrollbars, which start black (the window's
+    // buffer); a bar paints its base texture over them (paint_bar), nothing where no group gives one, so the rows
+    // show through its art's clear pixels (Celica_Amp's themes list: the selected row in its vertical thumb's
+    // corners, a row's text in its horizontal thumb's)
+    for (const Scrollbar* sb : {&bs.v, &bs.h})
+        if (*sb) fill(sb->rect, RGB(0, 0, 0));
     const int sel = m_sel >= 0 ? m_sel : current();
     const int rowh = row_h();
     const int top = items_top();
-    s.push_clip(RECT{m_rect.left, hr.bottom, right, bottom});
-    for (int i = m_scroll / rowh, py = top - m_scroll % rowh; i < count && py < bottom; ++i, py += rowh) {
+    const LONG all_r = bs.v ? bs.v.rect.right : right, all_b = bs.h ? bs.h.rect.bottom : bottom;
+    s.push_clip(RECT{m_rect.left, hr.bottom, all_r, all_b});
+    for (int i = m_scroll / rowh, py = top - m_scroll % rowh; i < count && py < bottom; ++i, py += rowh) { // the rows the client shows, whole
         // Wasabi fills the selection across the columns only (getItemRect: to the columns' width + 1 from the
-        // client's left, unscrolled), clipped to the client area.
-        const RECT r{m_rect.left + list_x_shift - m_scroll_x, py, std::min<int>(int(m_rect.left) + list_x_shift + (cols_r - cx.front()) - 1, right), py + rowh};
+        // client's left, unscrolled).
+        const RECT r{m_rect.left + list_x_shift - m_scroll_x, py, std::min<int>(int(m_rect.left) + list_x_shift + (cols_r - cx.front()) - 1, all_r), py + rowh};
         const bool is_sel = row_selected(i, sel);
         if (is_sel) fill(r, sel_bg);
         m_style->color = is_sel ? sel_fg : fg;
@@ -3176,16 +3184,19 @@ void ListWnd::paint(Surface& s, int a) {
     m_style->align = "left";
     m_style->font_size = 14;
     s.pop_clip();
-    s.pop_clip();
     for (const Scrollbar* sb : {&bs.v, &bs.h})
         if (*sb) paint_bar(s, *sb, a);
     // ScrlBkgWnd::onPaint: the square between the two, the base texture
-    if (bs.v && bs.h) paint_base_texture(s, RECT{bs.v.rect.left, bs.h.rect.top, m_rect.right, m_rect.bottom}, a);
+    if (bs.v && bs.h) {
+        const RECT corner{bs.v.rect.left, bs.h.rect.top, m_rect.right, m_rect.bottom};
+        fill(corner, RGB(0, 0, 0));
+        paint_base_texture(s, corner, a);
+    }
 }
 
 // BaseWnd::renderBaseTexture: the background of the nearest group whose background gives it a shape (Group::
-// getBaseTextureWindow: a region from its opaque pixels), else the layout's, stretched over that group; a layout
-// without a background registers an empty one, drawn black
+// getBaseTextureWindow: a region from its opaque pixels), stretched over that group; none: an empty one, drawing
+// nothing (the rows under a scrollbar show through its art: paint)
 void ListWnd::paint_base_texture(Surface& s, const RECT& r, int a) const {
     const Group* base = nullptr;
     for (const Group* g = parent(); g; g = g->parent()) {
@@ -3199,8 +3210,9 @@ void ListWnd::paint_base_texture(Surface& s, const RECT& r, int a) const {
                     break;
                 }
         if (shape) break;
+        base = nullptr;
     }
-    if (!base) return;
+    if (!base) return; // none: an empty one, drawing nothing (what's under it stays: the black buffer, rows)
     // over black: a real window's buffer starts black (BaseWnd::prepareFrameBuffer), so where the texture is clear
     // it stays black, not what the layout has under the list (NewAmp's drawer art beneath its track)
     s.push_clip(r);

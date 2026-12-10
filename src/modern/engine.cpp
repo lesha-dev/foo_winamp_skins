@@ -3,6 +3,7 @@
 #include "modern/objects.h"
 
 #include <algorithm>
+#include <functional>
 #include <ctime>
 
 namespace wsz::modern {
@@ -1620,28 +1621,40 @@ void Engine::tick_hidden_animations(Group& g, double t) {
     std::vector<Ref<GuiObject>> kids = g.children;
     for (const auto& k : kids) {
         if (!k->alive()) continue;
-        // a target move too: GuiObjectI's target timer runs whatever the visibility (Eeyore-toy1's shade blink,
-        // its anishade.maki's cycle from the skin's load)
-        if (k->target.active) {
-            DispatchTick in_tick(*this, timer_tick_at(t));
-            if (!k->step_target(t)) k->fire("ontargetreached");
-        }
-        if (!k->alive()) continue;
         if (auto* a = dynamic_cast<AnimatedLayer*>(k.get())) a->tick(t);
         else if (auto* sg = dynamic_cast<Group*>(k.get())) tick_hidden_animations(*sg, t);
     }
 }
 
+// GuiObjectI::onTargetTimer runs on the multiplexer: onTargetReached in that tick (a timer its handler sets runs in it
+// too: first_run_tick, AnimatedLayer::restart_timer, goto_target). Its timers run in the order they were set, so the
+// moves step in their gotoTarget's order, not the skin's: two reaching their targets in one tick report it in that
+// order (Celica_Amp's playop.maki on pause: playopbk's handler hides the options, playopframe's would show them). A
+// move restarted by an earlier handler waits for its next tick (goto_target took this one's run). The timer runs
+// whatever the visibility (Eeyore-toy1's shade blink, its anishade.maki's cycle from the skin's load).
+void Engine::step_targets(double t) {
+    std::vector<std::pair<long long, Ref<GuiObject>>> moving;
+    std::function<void(GuiObject&)> walk = [&](GuiObject& o) {
+        if (!o.alive()) return;
+        if (o.target.active) moving.emplace_back(o.target.seq, Ref<GuiObject>(&o));
+        if (auto* g = dynamic_cast<Group*>(&o))
+            for (const auto& k : g->children) walk(*k);
+    };
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts) walk(*l);
+    if (Ref<Layout> about = m_about) walk(*about);
+    std::stable_sort(moving.begin(), moving.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [seq, o] : moving) {
+        if (!o->alive() || !o->target.active || o->target.seq != seq) continue;
+        DispatchTick in_tick(*this, timer_tick_at(t));
+        const bool more = o->step_target(t);
+        invalidate(o.get());
+        if (!more) o->fire("ontargetreached");
+    }
+}
+
 void Engine::tick_object(GuiObject& o, double t) {
     if (!o.alive()) return;
-    if (o.target.active) {
-        // GuiObjectI::onTargetTimer runs on the multiplexer: onTargetReached in that tick (a timer its handler sets
-        // runs in it too: first_run_tick, AnimatedLayer::restart_timer, goto_target)
-        DispatchTick in_tick(*this, timer_tick_at(t));
-        const bool more = o.step_target(t);
-        invalidate(&o);
-        if (!more) o.fire("ontargetreached");
-    }
     // the object's type, found once (dynamic_casts on every object every 10 ms were most of a tick)
     enum { other, animated, text, vis, eqvis, slider, bucket, playlists, songticker };
     if (o.tick_kind < 0) {
@@ -1747,6 +1760,7 @@ void Engine::tick_at(double t) {
         }
     }
     // Objects
+    step_targets(t);
     std::vector<Ref<Layout>> layouts, hidden;
     for (const auto& c : m_containers)
         for (const auto& l : c->layouts) (l->shown ? layouts : hidden).push_back(l);
