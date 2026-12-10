@@ -238,7 +238,8 @@ void WasabiObject::paint(Surface& s, int a) {
             style.color = RGB(255, 255, 255);
             style.wrap = true;
             style.valign = "top";
-            m_engine->draw_text(s, RECT{r.left + 14, r.top + 2, r.right, r.top + 16}, text, style, a, 0);
+            // the Text at 14 draws 2 px in from its left (Text::onPaint: r.left + 2)
+            m_engine->draw_text(s, RECT{r.left + 16, r.top + 2, r.right, r.top + 16}, text, style, a, 0);
         }
     } else if (kind == "checkbox") {
         const RECT box{m_rect.left, m_rect.top + 2, m_rect.left + 12, m_rect.top + 14};
