@@ -150,7 +150,7 @@ bool engine_fires(const std::string& lname) {
         "onleftbuttonup", "onleftclick", "onmousemove", "onnotify", "onpause", "onplay", "onpostedposition", "onresize",
         "onresume", "onselect", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
         "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onsnapadjustchanged", "onstartup", "onstop",
-        "onswitchtolayout", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
+        "onswitchtolayout", "onbeforeswitchtolayout", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
         "fx_ongetpixely", "fx_ongetpixela"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });

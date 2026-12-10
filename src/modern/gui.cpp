@@ -972,7 +972,15 @@ Layout* Container::get_layout(const std::string& lid) const {
 
 void Container::switch_to(Layout* l) {
     if (!l || (l == current && layout_chosen)) return;
-    const bool same = l == current; // the first choice of the layout current holds: only the event
+    const bool same = l == current; // the first choice of the layout current holds: only the events
+    if (m_engine) {
+        // Container::switchToLayout: onBeforeSwitchToLayout(oldlayout, newlayout) first, before the old layout
+        // hides; the first choice has no old one (Wasabi's currentLayout is still -1)
+        Ref<ScriptObject> keep(l);
+        const Value a[2] = {same || !current ? Value::null_object() : Value::of_object(current), Value::of_object(l)};
+        m_engine->fire(this, "onbeforeswitchtolayout", a, 2);
+        if (!alive() || !l->alive() || (l == current && layout_chosen)) return; // the event switched or closed it
+    }
     layout_chosen = true;
     Layout* old = current;
     current = l;
