@@ -3323,6 +3323,14 @@ private:
         }
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
+            // BaseWnd's WM_KEYDOWN: the layout's onKeyDown(vk) (GuiObjectWnd::onKeyDown, every repeat too; no object
+            // of ours takes the keyboard focus inside a layout), then the key goes on to the program's shortcuts
+            // (Wasabi's forwardOnKeyDown: StripAmp's player.normal seeks on Left / Right as Winamp also does)
+            if (msg == WM_KEYDOWN && l && l->alive()) {
+                Ref<ScriptObject> keep(l);
+                l->fire("onkeydown", {Value::of_int(int(wp))});
+                if (!IsWindow(wnd)) return 0;
+            }
             if (keyboard_shortcut_manager::get()->on_keydown_auto(wp)) return 0;
             break;
         case WM_CLOSE:

@@ -172,7 +172,8 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
         s->set_system(sys.get());
         // Handlers of events we never fire (scripts may still call them themselves): reported as gaps.
         for (const auto& [c, name] : s->event_handlers())
-            if (!engine_fires(name)) {
+            // onKeyDown: fired on layouts only (their window's WM_KEYDOWN), not on objects in them
+            if (!engine_fires(name) && !(name == "onkeydown" && c == cls::Layout)) {
                 const std::string key = std::string(c >= 0 ? class_info(c).name : "?") + "." + name;
                 if (declined_script(key)) continue;
                 if (m_unknown_logged.insert("event:" + key).second && m_unknown_logged.size() < 600) log("event not fired: " + key);
@@ -835,10 +836,6 @@ bool declined_feature(const std::string& s) {
 
 bool declined_script(const std::string& key) {
     static const char* const declined[] = {
-        // Keyboard: Winamp gives skins keys (System.onKeyDown) and accelerators (only from a language pack or
-        // the skin's <accelerators>, none in stock English Winamp); the test skins use them only to show or
-        // hide windows, which foobar2000's own keyboard shortcuts do.
-        "System.onkeydown", "System.onaccelerator", "Layout.onaccelerator",
         // The embedded web browser: shown as its address only, by decision.
         "System.navigateurlbrowser", "System.popmainbrowser", "System.getmainbrowser",
         // Video: foobar2000 plays none (System.isvideo is 0).
