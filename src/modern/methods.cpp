@@ -1115,7 +1115,9 @@ void register_utility() {
         UNUSED;
         const Script* s = e.current_script();
         const size_t limit = s && s->group ? s->group->bmp_limit : SIZE_MAX;
-        static_cast<MapObject&>(self).bmp = e.skin().bitmap(sa(A(0)), {}, limit);
+        auto& m = static_cast<MapObject&>(self);
+        m.bmp = e.skin().bitmap(sa(A(0)), {}, limit);
+        if (m.region) m.region->load_alpha(m.bmp); // SMap::loadMap reloads its region
         return none();
     });
     register_method(cls::Map, "getvalue", FN { UNUSED; return num(static_cast<MapObject&>(self).value(A(0).to_int(), A(1).to_int())); });
@@ -1126,7 +1128,15 @@ void register_utility() {
     register_method(cls::Map, "inregion", FN { UNUSED; return num(static_cast<MapObject&>(self).in_region(A(0).to_int(), A(1).to_int()) ? 1 : 0); });
     register_method(cls::Map, "getwidth", FN { UNUSED; return num(static_cast<MapObject&>(self).bmp.width()); });
     register_method(cls::Map, "getheight", FN { UNUSED; return num(static_cast<MapObject&>(self).bmp.height()); });
-    register_noop(cls::Map, "getregion", FN { UNUSED; e.note_noop(self, "getregion"); return Value::null_object(); });
+    register_method(cls::Map, "getregion", FN {
+        UNUSED;
+        auto& m = static_cast<MapObject&>(self);
+        if (!m.region) {
+            m.region = Ref<RegionObject>(new RegionObject(&e));
+            m.region->load_alpha(m.bmp);
+        }
+        return obj(m.region.get());
+    });
 
     // PlDir / PlEdit: Winamp's playlist editor scrolls the playing entry into view (Pledit.cpp WM_USER 666).
     register_method(cls::PlDir, "showcurrentlyplayingentry", FN { UNUSED; e.host().action("show_playing", "", nullptr); return none(); });
@@ -1149,13 +1159,7 @@ void register_utility() {
     });
     register_method(cls::Region, "loadfrombitmap", FN {
         UNUSED;
-        auto& r = static_cast<RegionObject&>(self);
-        BitmapRef b = e.skin().bitmap(sa(A(0)));
-        r.w = b.width();
-        r.h = b.height();
-        r.mask.assign(size_t(std::max(r.w, 0)) * std::max(r.h, 0), 0);
-        for (int y = 0; y < r.h; ++y)
-            for (int x = 0; x < r.w; ++x) r.mask[size_t(y) * r.w + x] = (b.pixel(x, y) >> 24) ? 1 : 0;
+        static_cast<RegionObject&>(self).load_alpha(e.skin().bitmap(sa(A(0))));
         return none();
     });
     register_method(cls::Region, "offset", FN {

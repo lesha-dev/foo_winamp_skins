@@ -63,6 +63,15 @@ bool RegionObject::contains(int x, int y) const {
     return mask[size_t(y) * w + x] != 0;
 }
 
+void RegionObject::load_alpha(const BitmapRef& b) {
+    w = b ? b.width() : 0;
+    h = b ? b.height() : 0;
+    ox = oy = 0;
+    mask.assign(size_t(std::max(w, 0)) * std::max(h, 0), 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) mask[size_t(y) * w + x] = (b.pixel(x, y) >> 24) ? 1 : 0;
+}
+
 // --- PopupMenu ---------------------------------------------------------------------------------
 
 namespace {

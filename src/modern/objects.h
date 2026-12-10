@@ -35,21 +35,23 @@ public:
     void stop();
 };
 
-// <bitmap> used as a lookup table (getValue / inRegion).
-class MapObject : public ScriptObject {
-public:
-    explicit MapObject(Engine* e) : ScriptObject(e, cls::Map) {}
-    BitmapRef bmp;
-    int value(int x, int y) const; // red-channel value 0..255, -1 outside
-    bool in_region(int x, int y) const;
-};
-
 class RegionObject : public ScriptObject {
 public:
     explicit RegionObject(Engine* e) : ScriptObject(e, cls::Region) {}
     int w = 0, h = 0, ox = 0, oy = 0;
     std::vector<uint8_t> mask; // w*h, 1 = inside
     bool contains(int x, int y) const;
+    void load_alpha(const BitmapRef& b); // the bitmap's non-transparent pixels (RegionI from a SkinBitmap)
+};
+
+// <bitmap> used as a lookup table (getValue / inRegion).
+class MapObject : public ScriptObject {
+public:
+    explicit MapObject(Engine* e) : ScriptObject(e, cls::Map) {}
+    BitmapRef bmp;
+    Ref<RegionObject> region; // getRegion: the map's own region, the same object each call (SMap's SRegion)
+    int value(int x, int y) const; // red-channel value 0..255, -1 outside
+    bool in_region(int x, int y) const;
 };
 
 class ListObject : public ScriptObject {
