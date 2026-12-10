@@ -98,6 +98,7 @@ def inert(kind,item):
         if i in ('slider.lock','slider.unlock'): return 'empty in Winamp (PSliderWnd::lock)'
     elif kind=='event':
         if i=='system.oncurrenttrackrated': return 'in std.mi, but Winamp neither exports nor fires it'
+        if i=='system.onquit': return 'nothing in Winamp 5 calls SystemObject::onQuit: never fired'
         if i=='queryList.onresetquery'.lower(): return 'no QueryList in Winamp 5'
         if i.endswith('.init'): return 'a method, never fired as an event'
     elif kind in ('config','value'):
