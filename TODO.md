@@ -16,6 +16,7 @@
 - find info on Moder Skin Plus Pack
 - install skin through preferences
 - something wrong with windows order
+- styled tooltips
 
 ## Backlog
 - [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel
