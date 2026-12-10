@@ -738,9 +738,10 @@ void Group::paint(Surface& s, int a) {
     // Group::onPaint: RenderBaseTexture, the base texture of getBaseTextureWindow, the group itself while its
     // background's region isn't empty, else the nearest parent's (a layout's: its alphabackground under desktop
     // alpha), stretched over that window and clipped to the group: MERV's drawer group, transparent, draws the
-    // layout's shadow again over its area
-    if (const BitmapRef& bg = base_texture(); bg && draw_background) {
-        if (class_id() == cls::Layout || !background_region_empty()) {
+    // layout's shadow again over its area. Without a bitmap of its own (background="": Metal_Gear_Solid_2_Skin's
+    // slidegroup, drawbackground still set) it's the parent's too.
+    if (const BitmapRef& bg = base_texture(); draw_background) {
+        if (bg && (class_id() == cls::Layout || !background_region_empty())) {
             s.draw(bg, m_rect, a);
         } else {
             for (Group* p = parent(); p; p = p->parent()) {
