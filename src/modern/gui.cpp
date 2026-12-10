@@ -2319,31 +2319,8 @@ bool GradientObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "gradient_x2") m_x2 = float(atof(v.c_str()));
     else if (n == "gradient_y2") m_y2 = float(atof(v.c_str()));
     else if (n == "gammagroup") m_gammagroup = v;
-    else if (n == "points") {
-        // Gradient::setPoints: "pos=color;...", each color as SkinParser::parseColorAlpha ("r,g,b[,a]",
-        // "#rrggbb[aa]", white, black; alpha 255 by default); an entry without one '=' skipped
-        m_points.clear();
-        size_t i = 0;
-        while (i <= v.size()) {
-            size_t e = v.find(';', i);
-            if (e == std::string::npos) e = v.size();
-            const std::string item = v.substr(i, e - i);
-            i = e + 1;
-            const size_t eq = item.find('=');
-            if (item.empty() || eq == std::string::npos || item.find('=', eq + 1) != std::string::npos) continue;
-            const std::string c = trim(item.substr(eq + 1));
-            int r = 0, g = 0, b = 0, a = 255;
-            uint32_t argb = 0;
-            if (iequals(c, "white")) argb = 0xffffffffu;
-            else if (iequals(c, "black")) argb = 0xff000000u;
-            else if (c.find(',') != std::string::npos && sscanf(c.c_str(), "%d,%d,%d,%d", &r, &g, &b, &a) >= 3)
-                argb = (uint32_t(a & 0xff) << 24) | (uint32_t(r & 0xff) << 16) | (uint32_t(g & 0xff) << 8) | uint32_t(b & 0xff);
-            else if (!c.empty() && c[0] == '#' && sscanf(c.c_str(), "#%02x%02x%02x%02x", &r, &g, &b, &a) >= 3)
-                argb = (uint32_t(a & 0xff) << 24) | (uint32_t(r & 0xff) << 16) | (uint32_t(g & 0xff) << 8) | uint32_t(b & 0xff);
-            else argb = 0xff0000ffu; // COLOR_ERRORA
-            m_points.push_back({float(atof(item.substr(0, eq).c_str())), argb});
-        }
-    } else return GuiObject::apply_param(n, v);
+    else if (n == "points") m_points = parse_gradient_points(v);
+    else return GuiObject::apply_param(n, v);
     invalidate();
     return true;
 }
@@ -2353,73 +2330,18 @@ void GradientObject::paint(Surface& s, int a) {
     const RECT& r = m_rect;
     const int w = r.right - r.left, h = r.bottom - r.top;
     if (w <= 0 || h <= 0) return;
-    std::vector<Point> pts = m_points;
-    std::stable_sort(pts.begin(), pts.end(), [](const Point& p, const Point& q) { return p.pos < q.pos; });
+    std::vector<GradientPoint> pts = m_points;
+    std::stable_sort(pts.begin(), pts.end(), [](const GradientPoint& p, const GradientPoint& q) { return p.pos < q.pos; });
     // the points' colors through the color theme (FilteredColor, the gradient's gammagroup)
-    for (Point& p : pts) {
+    for (GradientPoint& p : pts) {
         const COLORREF f = m_engine->skin().filter_color(RGB((p.argb >> 16) & 0xff, (p.argb >> 8) & 0xff, p.argb & 0xff), m_gammagroup);
         p.argb = (p.argb & 0xff000000u) | (uint32_t(GetRValue(f)) << 16) | (uint32_t(GetGValue(f)) << 8) | GetBValue(f);
     }
-    // blanked to magenta; one point: its color as it is stored (not reversed: red and blue swapped)
-    uint32_t blank = 0xffff00ffu;
-    if (pts.size() == 1) {
-        const uint32_t c = pts[0].argb;
-        blank = (c & 0xff00ff00u) | ((c >> 16) & 0xff) | ((c & 0xff) << 16);
-    }
-    std::vector<uint32_t> bits(size_t(w) * h, blank);
-    if (pts.size() > 1) {
-        const size_t n = pts.size();
-        float x1 = m_x1, x2 = m_x2;
-        if (std::fabs(x1 - x2) < 0.0005f) x2 = x1 + 0.0005f; // no vertical lines
-        const double px1 = double(x1) * w, py1 = double(m_y1) * h, px2 = double(x2) * w, py2 = double(m_y2) * h;
-        double m = (py2 - py1) / (px2 - px1);
-        m = -1.0 / m; // the scanlines' crossing: perpendicular to the gradient
-        std::vector<double> gx(n), gy(n);
-        for (size_t i = 0; i < n; ++i) {
-            gx[i] = float(px2 * pts[i].pos + px1 * (1. - pts[i].pos));
-            gy[i] = float(py2 * pts[i].pos + py1 * (1. - pts[i].pos));
-        }
-        auto lerp = [](uint32_t c1, uint32_t c2, double p) {
-            uint32_t out = 0;
-            for (int sh = 0; sh < 32; sh += 8)
-                out |= (uint32_t(double((c2 >> sh) & 0xff) * p + double((c1 >> sh) & 0xff) * (1. - p)) & 0xff) << sh;
-            return out;
-        };
-        std::vector<int> pos(n);
-        for (int y = 0; y < h; ++y) {
-            for (size_t i = 0; i < n; ++i) {
-                const double xx = (y - (gy[i] - m * gx[i])) / m;
-                const double f = std::floor(xx + 0.5f);
-                // a horizontal gradient (no slope to invert) gives no number: x86's conversion of it, INT_MIN
-                pos[i] = std::isfinite(f) && f > INT_MIN && f < INT_MAX ? int(f) : INT_MIN;
-            }
-            uint32_t* row = bits.data() + size_t(y) * w;
-            for (size_t i = 0; i + 1 < n; ++i) {
-                uint32_t c1 = pts[i].argb, c2 = pts[i + 1].argb;
-                int a1 = pos[i], a2 = pos[i + 1];
-                if (a1 == a2) continue;
-                if (a1 > a2) {
-                    std::swap(a1, a2);
-                    std::swap(c1, c2);
-                }
-                float c = 0;
-                const float len = float((int64_t(a2) - a1) + 1);
-                if (a1 < 0) {
-                    c += float(-int64_t(a1));
-                    a1 = 0;
-                }
-                for (int x = a1; x < a2 && x < w; ++x, c += 1.0f) row[x] = lerp(c1, c2, c / len);
-            }
-        }
-    }
+    // GradientWnd has no mode= (always linear)
+    const std::vector<uint32_t> bits = render_gradient(w, h, pts, m_x1, m_y1, m_x2, m_y2, "linear", false);
     Surface buf;
     buf.resize(w, h);
-    uint32_t* d = buf.data();
-    for (size_t i = 0; i < bits.size(); ++i) {
-        // premultiplyARGB32: >> 8, alpha 255 left as it is
-        const uint32_t p = bits[i], al = p >> 24;
-        d[i] = al == 255 ? p : (al << 24) | ((((p >> 16) & 0xff) * al >> 8) << 16) | ((((p >> 8) & 0xff) * al >> 8) << 8) | ((p & 0xff) * al >> 8);
-    }
+    std::copy(bits.begin(), bits.end(), buf.data());
     s.blend(buf, r.left, r.top, a);
 }
 

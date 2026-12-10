@@ -886,13 +886,9 @@ protected:
     bool apply_param(const std::string& name, const std::string& value) override;
 
 private:
-    struct Point {
-        float pos;
-        uint32_t argb; // straight (not premultiplied) 0xAARRGGBB
-    };
     float m_x1 = 0, m_y1 = 0, m_x2 = 1, m_y2 = 1;
     // Wasabi's default points until points= replaces them
-    std::vector<Point> m_points{{0.0f, 0xff00ff00u}, {0.5f, 0x00ff0000u}, {1.0f, 0xff0000ffu}};
+    std::vector<GradientPoint> m_points{{0.0f, 0xff00ff00u}, {0.5f, 0x00ff0000u}, {1.0f, 0xff0000ffu}};
     std::string m_gammagroup;
 };
 

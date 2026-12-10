@@ -138,6 +138,50 @@ void fill_convex(Bitmap& b, const std::vector<POINT>& pts, uint32_t color) {
 
 } // namespace
 
+// Wasabi's $gradient generator (imgldr/imggen/grad.cpp): w x h (0 or missing: 1) of Gradient::renderGradient with
+// gradient_x1..y2 (WTOF: missing ones 0), points=, mode= and antialias=; then, as every generated image, the
+// bitmap's gammagroup (ApplySkinFilters). Magic_Snow_Globe's "flock" snowflakes.
+std::string gradient_key(const XmlNode& c) {
+    int w = c.get_int("w", 1), h = c.get_int("h", 1);
+    if (w == 0) w = 1;
+    if (h == 0) h = 1;
+    const char sep = '\x1f';
+    return "$gradient#" + std::to_string(w) + "," + std::to_string(h) + "," + std::to_string(c.get_int("antialias")) + "#" +
+           c.get("gradient_x1") + sep + c.get("gradient_y1") + sep + c.get("gradient_x2") + sep + c.get("gradient_y2") + sep +
+           c.get("mode") + sep + c.get("points");
+}
+
+// The points' colors through the color theme without a group (GradientPoint's FilteredColor: the generator sets
+// no gammagroup on them), before the bitmap's own.
+Bitmap gradient_image(const std::string& key, const std::function<COLORREF(COLORREF)>& filter) {
+    Bitmap b;
+    const size_t sep = key.find('#', 10);
+    if (sep == std::string::npos) return b;
+    const auto p = split(key.substr(10, sep - 10), ',');
+    if (p.size() != 3) return b;
+    const int w = parse_int(p[0]), h = parse_int(p[1]);
+    if (w <= 0 || h <= 0 || int64_t(w) * h > (1 << 26)) return b;
+    std::vector<std::string> f;
+    for (size_t i = sep + 1;;) {
+        const size_t e = key.find('\x1f', i);
+        f.push_back(key.substr(i, e == std::string::npos ? std::string::npos : e - i));
+        if (e == std::string::npos || f.size() == 6) break;
+        i = e + 1;
+    }
+    if (f.size() != 6) return b;
+    std::vector<GradientPoint> pts = parse_gradient_points(f[5]);
+    std::stable_sort(pts.begin(), pts.end(), [](const GradientPoint& x, const GradientPoint& y) { return x.pos < y.pos; });
+    for (GradientPoint& pt : pts) {
+        const COLORREF c = filter(RGB((pt.argb >> 16) & 0xff, (pt.argb >> 8) & 0xff, pt.argb & 0xff));
+        pt.argb = (pt.argb & 0xff000000u) | (uint32_t(GetRValue(c)) << 16) | (uint32_t(GetGValue(c)) << 8) | GetBValue(c);
+    }
+    auto num = [](const std::string& s) { return float(atof(s.c_str())); };
+    b.w = w;
+    b.h = h;
+    b.px = render_gradient(w, h, pts, num(f[0]), num(f[1]), num(f[2]), num(f[3]), trim(f[4]), parse_int(p[2]) != 0);
+    return b;
+}
+
 Bitmap polygon_image(const std::string& key) {
     Bitmap b;
     const size_t sep = key.find('#', 9);
@@ -556,12 +600,12 @@ void SkinData::read_elements(const XmlNode& elements) {
         } else if (c.tag == "bitmap") {
             if (id.empty()) continue;
             // Wasabi's image generators (imgldr/imggen: $solid, $gradient, $polygon, ...) draw the bitmap
-            // from color=/points=/mode=... attributes; we have $solid and $polygon.
+            // from color=/points=/mode=... attributes; we have $solid, $gradient and $polygon.
             const std::string f = trim(c.get("file"));
-            const bool solid = iequals(f, "$solid"), polygon = iequals(f, "$polygon");
-            if (!f.empty() && f[0] == '$' && !solid && !polygon) m_gaps.insert("param value: bitmap.file=" + to_lower(f).substr(0, 40));
+            const bool solid = iequals(f, "$solid"), polygon = iequals(f, "$polygon"), gradient = iequals(f, "$gradient");
+            if (!f.empty() && f[0] == '$' && !solid && !polygon && !gradient) m_gaps.insert("param value: bitmap.file=" + to_lower(f).substr(0, 40));
             BitmapDef d;
-            d.file = solid ? solid_key(c) : polygon ? polygon_key(c) : resolve(c.get("file"), c.dir);
+            d.file = solid ? solid_key(c) : polygon ? polygon_key(c) : gradient ? gradient_key(c) : resolve(c.get("file"), c.dir);
             d.x = c.get_int("x", -1);
             d.y = c.get_int("y", -1);
             d.w = c.get_int("w", -1);
@@ -794,9 +838,10 @@ const Bitmap* SkinData::image(const std::string& path, const std::string& gammag
         }
     groups.push_back(gammagroup);
     std::shared_ptr<Bitmap> img;
-    if (path.rfind("$solid#", 0) == 0 || path.rfind("$polygon#", 0) == 0) {
+    if (path.rfind("$solid#", 0) == 0 || path.rfind("$polygon#", 0) == 0 || path.rfind("$gradient#", 0) == 0) {
         Bitmap b;
         if (path[1] == 's') b = solid_image(path);
+        else if (path[1] == 'g') b = gradient_image(path, [&](COLORREF c) { return filter_color(c, ""); });
         else b = polygon_image(path);
         if (!b.empty()) {
             apply_gamma(b, gamma_for(gammagroup)); // ApplySkinFilters, as for files
@@ -1105,6 +1150,123 @@ std::vector<const XmlNode*> SkinData::groupdefs_of_type(const std::string& type)
 std::string SkinData::xui_group(const std::string& tag) const {
     auto it = m_xuitags.find(to_lower(tag));
     return it == m_xuitags.end() ? std::string() : it->second;
+}
+
+std::vector<GradientPoint> parse_gradient_points(const std::string& v) {
+    // Gradient::setPoints: "pos=color;...", each color as SkinParser::parseColorAlpha ("r,g,b[,a]",
+    // "#rrggbb[aa]", white, black; alpha 255 by default); an entry without one '=' skipped
+    std::vector<GradientPoint> pts;
+    size_t i = 0;
+    while (i <= v.size()) {
+        size_t e = v.find(';', i);
+        if (e == std::string::npos) e = v.size();
+        const std::string item = v.substr(i, e - i);
+        i = e + 1;
+        const size_t eq = item.find('=');
+        if (item.empty() || eq == std::string::npos || item.find('=', eq + 1) != std::string::npos) continue;
+        const std::string c = trim(item.substr(eq + 1));
+        int r = 0, g = 0, b = 0, a = 255;
+        uint32_t argb = 0;
+        if (iequals(c, "white")) argb = 0xffffffffu;
+        else if (iequals(c, "black")) argb = 0xff000000u;
+        else if (c.find(',') != std::string::npos && sscanf_s(c.c_str(), "%d,%d,%d,%d", &r, &g, &b, &a) >= 3)
+            argb = (uint32_t(a & 0xff) << 24) | (uint32_t(r & 0xff) << 16) | (uint32_t(g & 0xff) << 8) | uint32_t(b & 0xff);
+        else if (!c.empty() && c[0] == '#' && sscanf_s(c.c_str(), "#%02x%02x%02x%02x", &r, &g, &b, &a) >= 3)
+            argb = (uint32_t(a & 0xff) << 24) | (uint32_t(r & 0xff) << 16) | (uint32_t(g & 0xff) << 8) | uint32_t(b & 0xff);
+        else argb = 0xff0000ffu; // COLOR_ERRORA
+        pts.push_back({float(atof(item.substr(0, eq).c_str())), argb});
+    }
+    return pts;
+}
+
+std::vector<uint32_t> render_gradient(int w, int h, const std::vector<GradientPoint>& pts, float x1, float y1, float x2, float y2,
+                                      const std::string& mode, bool antialias) {
+    // Our parsed colors are 0xAARRGGBB already, which is what Wasabi's reverse_colors (BGRATOARGB) turns its
+    // parseColorAlpha values into; only the one-point blank skips that swap.
+    auto rev = [](uint32_t c) { return (c & 0xff00ff00u) | ((c >> 16) & 0xff) | ((c & 0xff) << 16); };
+    // colorLerp: each channel (unsigned)(b * p + a * (1 - p))
+    auto lerp = [](uint32_t c1, uint32_t c2, double p) {
+        uint32_t out = 0;
+        for (int sh = 0; sh < 32; sh += 8)
+            out |= (uint32_t(double((c2 >> sh) & 0xff) * p + double((c1 >> sh) & 0xff) * (1. - p)) & 0xff) << sh;
+        return out;
+    };
+    // blanked to magenta; one point: its color as it is stored (not reversed)
+    const uint32_t blank = pts.size() == 1 ? rev(pts[0].argb) : 0xffff00ffu;
+    std::vector<uint32_t> bits(size_t(w) * h, blank);
+    const size_t n = pts.size();
+    if (n > 1 && iequals(mode.empty() ? std::string("linear") : mode, "linear")) {
+        if (std::fabs(x1 - x2) < 0.0005f) x2 = x1 + 0.0005f; // no vertical lines
+        const double px1 = double(x1) * w, py1 = double(y1) * h, px2 = double(x2) * w, py2 = double(y2) * h;
+        double m = (py2 - py1) / (px2 - px1);
+        m = -1.0 / m; // the scanlines' crossing: perpendicular to the gradient
+        std::vector<double> gx(n), gy(n);
+        for (size_t i = 0; i < n; ++i) {
+            gx[i] = float(px2 * pts[i].pos + px1 * (1. - pts[i].pos));
+            gy[i] = float(py2 * pts[i].pos + py1 * (1. - pts[i].pos));
+        }
+        std::vector<int> pos(n);
+        for (int y = 0; y < h; ++y) {
+            for (size_t i = 0; i < n; ++i) {
+                const double xx = (y - (gy[i] - m * gx[i])) / m;
+                const double f = std::floor(xx + 0.5f);
+                // a horizontal gradient (no slope to invert) gives no number: x86's conversion of it, INT_MIN
+                pos[i] = std::isfinite(f) && f > INT_MIN && f < INT_MAX ? int(f) : INT_MIN;
+            }
+            uint32_t* row = bits.data() + size_t(y) * w;
+            for (size_t i = 0; i + 1 < n; ++i) {
+                uint32_t c1 = pts[i].argb, c2 = pts[i + 1].argb;
+                int a1 = pos[i], a2 = pos[i + 1];
+                if (a1 == a2) continue;
+                if (a1 > a2) {
+                    std::swap(a1, a2);
+                    std::swap(c1, c2);
+                }
+                float c = 0;
+                const float len = float((int64_t(a2) - a1) + 1);
+                if (a1 < 0) {
+                    c += float(-int64_t(a1));
+                    a1 = 0;
+                }
+                for (int x = a1; x < a2 && x < w; ++x, c += 1.0f) row[x] = lerp(c1, c2, c / len);
+            }
+        }
+    } else if (n > 1 && iequals(mode, "circular")) {
+        // getPixelCirc: the distance from (x1, y1) in fractions of the size, against each point's pos times the
+        // length of (x1, y1)-(x2, y2); antialias: the four half-pixel corners averaged
+        const double tot = std::sqrt(double(x1 - x2) * (x1 - x2) + double(y1 - y2) * (y1 - y2));
+        std::vector<double> dist(n);
+        for (size_t i = 0; i < n; ++i) dist[i] = pts[i].pos * tot;
+        auto at = [&](double fx, double fy) {
+            const double d = std::sqrt((fx - x1) * (fx - x1) + (fy - y1) * (fy - y1));
+            uint32_t c = 0xff00ff00u;
+            if (d <= dist[0]) c = pts[0].argb;
+            else if (d >= dist[n - 1]) c = pts[n - 1].argb;
+            else
+                for (size_t i = 0; i + 1 < n; ++i)
+                    if (dist[i] <= d && dist[i + 1] >= d) {
+                        const double pp = (d - dist[i]) / (dist[i + 1] - dist[i]);
+                        c = pts[i].argb == pts[i + 1].argb ? pts[i].argb : lerp(pts[i].argb, pts[i + 1].argb, pp);
+                        break;
+                    }
+            return c;
+        };
+        uint32_t* d = bits.data();
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                if (antialias) {
+                    const uint32_t ul = at((x - 0.5) / w, (y - 0.5) / h), ur = at((x + 0.5) / w, (y - 0.5) / h);
+                    const uint32_t lr = at((x + 0.5) / w, (y + 0.5) / h), ll = at((x - 0.5) / w, (y + 0.5) / h);
+                    *d++ = lerp(lerp(ll, lr, 0.5), lerp(ul, ur, 0.5), 0.5);
+                } else *d++ = at(double(x) / w, double(y) / h);
+            }
+    }
+    // premultiplyARGB32: >> 8, alpha 255 left as it is
+    for (uint32_t& p : bits) {
+        const uint32_t al = p >> 24;
+        if (al != 255) p = (al << 24) | ((((p >> 16) & 0xff) * al >> 8) << 16) | ((((p >> 8) & 0xff) * al >> 8) << 8) | ((p & 0xff) * al >> 8);
+    }
+    return bits;
 }
 
 } // namespace wsz::modern

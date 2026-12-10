@@ -217,4 +217,16 @@ private:
     static std::unique_ptr<SkinData> load_archive(const std::wstring& path);
 };
 
+// Wasabi's Gradient (bfc/draw/gradient.cpp), shared by the Gradient object and the $gradient image generator.
+struct GradientPoint {
+    float pos;
+    uint32_t argb; // straight (not premultiplied) 0xAARRGGBB, as parsed
+};
+// Gradient::setPoints: "pos=color;...", each color as SkinParser::parseColorAlpha
+std::vector<GradientPoint> parse_gradient_points(const std::string& v);
+// Gradient::renderGradient (reverse_colors set, as both users do): w x h premultiplied pixels from the points
+// (already sorted and filtered), "linear" or "circular" (any other mode: only the blank fill).
+std::vector<uint32_t> render_gradient(int w, int h, const std::vector<GradientPoint>& pts, float x1, float y1, float x2, float y2,
+                                      const std::string& mode, bool antialias);
+
 } // namespace wsz::modern
