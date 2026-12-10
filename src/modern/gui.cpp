@@ -1409,6 +1409,9 @@ bool AnimatedLayer::apply_param(const std::string& n, const std::string& v) {
     else if (n == "autoplay") autoplay = parse_bool(v);
     else if (n == "start") { if (parse_int(v) >= 0) start_frame = parse_int(v); } // setStartFrame: < 0 ignored
     else if (n == "end") { if (parse_int(v) >= 0) end_frame = parse_int(v); }
+    // AnimatedLayer::onPaint with debug: the frame number written at the paint canvas's 0,0 (the window's top-left),
+    // clipped to the layer, so shown only by a layer over that corner (Herbie's isn't)
+    else if (n == "debug") return ignored(n, "its frame number is drawn at the window's top-left, clipped to the layer");
     else return Layer::apply_param(n, v);
     return true;
 }
