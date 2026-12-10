@@ -689,7 +689,19 @@ void register_object() {
         static_cast<Layout&>(self).set_snap_adjust({LONG(A(0).to_int()), LONG(A(2).to_int()), LONG(A(1).to_int()), LONG(A(3).to_int())});
         return none();
     });
-    register_noop(cls::Layout, "center", FN { UNUSED; e.note_noop(self, "center"); return none(); });
+    // Layout::center: moved to half the work area's size less half its window's (the work area's origin not added,
+    // as Wasabi: getViewport's rect, then move(x, y) with x, y from its width and height only)
+    register_method(cls::Layout, "center", FN {
+        UNUSED;
+        auto& l = static_cast<Layout&>(self);
+        const RECT vw = e.host().viewport();
+        const double s = e.scale(&l);
+        const int w = e.from_script(int(std::lround(l.width() * s))), h = e.from_script(int(std::lround(l.height() * s)));
+        l.screen_x = ((vw.right - vw.left) - w) / 2;
+        l.screen_y = ((vw.bottom - vw.top) - h) / 2;
+        e.layout_changed(&l);
+        return none();
+    });
     register_method(cls::Layout, "istransparencysafe", FN { UNUSED; return num(1); });
     register_method(cls::Layout, "getsnapadjustleft", FN { UNUSED; return num(static_cast<Layout&>(self).snap_adjust.left); });
     register_method(cls::Layout, "getsnapadjusttop", FN { UNUSED; return num(static_cast<Layout&>(self).snap_adjust.top); });
