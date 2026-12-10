@@ -1411,6 +1411,9 @@ bool AnimatedLayer::apply_param(const std::string& n, const std::string& v) {
     else if (n == "end") { if (parse_int(v) >= 0) end_frame = parse_int(v); }
     // AnimatedLayer::onPaint with debug: the frame number written at the paint canvas's 0,0 (the window's top-left),
     // clipped to the layer, so shown only by a layer over that corner (Herbie's isn't)
+    // realtime (setRealtime): Wasabi repaints each frame at once (cascadeRepaint) instead of at the next WM_PAINT;
+    // ours presents every changed window in the tick that changed it, realtime or not
+    else if (n == "realtime") return true;
     else if (n == "debug") return ignored(n, "its frame number is drawn at the window's top-left, clipped to the layer");
     else return Layer::apply_param(n, v);
     return true;
@@ -1474,6 +1477,7 @@ void AnimatedLayer::restart_timer() {
     next_tick = -1;
     if (!m_engine || m_engine->dispatch_tick() < 0) return;
     const int d = std::max(speed, 0);
+    if (d >= Engine::timer_max_delay_ms) return; // low precision: from the next tick() (AnimatedLayer::tick)
     const int k = (d / Engine::timer_resolution_ms) % Engine::timer_slices;
     // slice 0 set from a timer's callback: run again in that tick (runCurSlice's loop), stepping a frame at once
     // (Eeyore-toy1's setSpeed(0) + play() in onTargetReached)
@@ -1495,6 +1499,31 @@ bool AnimatedLayer::tick(double now) {
     // first run steps a frame; any later one is late by more than 0 ms, and lost / 0 makes MultiplexedTimer::lost
     // infinite: (int) of it is INT_MIN skips (x86), no frame stepped from then on.
     const int d = std::max(speed, 0);
+    if (d >= Engine::timer_max_delay_ms) {
+        // a low precision timer (TimerMultiplexer::addTimer: speed >= MAX_TIMER_DELAY): due speed ms after play(),
+        // looked at every slices / LOW_RES_DIV ticks (runLowPrecisionTimers, as Engine::tick_at's script timers);
+        // AquaNox_2's slideshow, a frame every 5 s (in the wheel, 5000 / 33 % 30 = 1: a frame every tick)
+        const long long cur = m_engine->timer_tick_at(now);
+        if (next_tick < 0) {
+            next_tick = cur;
+            next_ms = static_cast<long long>(now * 1000.0) + d;
+            lost = 0;
+            return false;
+        }
+        bool changed = false;
+        for (long long n = std::max(next_tick + 1, cur - 100); n <= cur && playing; ++n) {
+            if ((n % Engine::timer_slices) % (Engine::timer_slices / Engine::timer_low_res_div) != 0) continue;
+            const long long now_ms = std::min(static_cast<long long>(now * 1000.0), static_cast<long long>(std::llround(double(n) * m_engine->tick_ms())));
+            if (!(next_ms < now_ms)) continue;
+            lost += float((now_ms - next_ms) / d); // (now - nexttick) / ms: whole periods
+            const int skip = int(lost);
+            lost -= float(skip);
+            next_ms += static_cast<long long>(d) * (skip + 1);
+            changed = step_frames(skip, n, true) || changed;
+        }
+        next_tick = cur;
+        return changed;
+    }
     const int k = (d / Engine::timer_resolution_ms) % Engine::timer_slices;
     const long long tick = m_engine->timer_tick_at(now);
     if (next_tick < 0) {
@@ -1510,12 +1539,16 @@ bool AnimatedLayer::tick(double now) {
     if (spent > d) lost = d == 0 ? std::numeric_limits<float>::infinity() : lost + float(int(std::floor(spent)) - d) / float(d);
     const int skipped = std::isinf(lost) ? INT_MIN : int(lost);
     if (!std::isinf(lost)) lost -= skipped;
+    return step_frames(skipped, tick, false);
+}
+
+bool AnimatedLayer::step_frames(int skipped, long long tick, bool low_res) {
     const int n = frame_count();
     const int first = std::clamp(start_frame, 0, std::max(0, n - 1));
     const int last = end_frame < 0 ? n - 1 : std::clamp(end_frame, 0, std::max(0, n - 1));
     const int dir = first < last ? 1 : -1; // getDirection
     const int old = frame;
-    Engine::DispatchTick in_tick(*m_engine, tick); // AnimatedLayer::timerCallback: its events run in the tick
+    Engine::DispatchTick in_tick(*m_engine, tick, low_res); // AnimatedLayer::timerCallback: its events run in the tick
     for (int i = 0; i < skipped + 1; ++i) {
         if (frame == last) {
             if (!autoreplay) {

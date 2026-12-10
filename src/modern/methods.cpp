@@ -886,6 +886,7 @@ void register_widgets() {
         return none();
     });
     register_method(cls::AnimatedLayer, "setautoreplay", FN { UNUSED; static_cast<AnimatedLayer&>(self).autoreplay = A(0).to_int(); return none(); });
+    register_method(cls::AnimatedLayer, "setrealtime", FN { UNUSED; return none(); }); // see AnimatedLayer::apply_param
     register_method(cls::AnimatedLayer, "getautoreplay", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).autoreplay); });
     register_method(cls::AnimatedLayer, "getdirection", FN {
         UNUSED;

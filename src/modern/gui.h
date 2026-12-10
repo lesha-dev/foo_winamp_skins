@@ -438,6 +438,10 @@ public:
     long long next_tick = -1;
     double last_run = -1;
     float lost = 0; // a float, as MultiplexedTimer::lost (0.1f ten times is past 1: the skip comes a tick earlier than in double)
+    // a speed of MAX_TIMER_DELAY (1000) or more: a low precision timer (TimerMultiplexer::addTimer), due at
+    // next_ms (nexttick); next_tick is then the last multiplexer tick looked at
+    long long next_ms = 0;
+    bool step_frames(int skipped, long long tick, bool low_res); // AnimatedLayer::timerCallback
     void restart_timer(); // play / resume / setSpeed: its timer set again
     int frame_count() const;
     uint32_t pixel_at(POINT p) const override;
