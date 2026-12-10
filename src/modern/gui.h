@@ -1221,6 +1221,7 @@ public:
     void on_mouse_move(POINT p) override;
     bool wants_capture() const override { return true; }
     int auto_height() const override;
+    void on_init() override;
     bool down_inside = false; // pressed and the mouse still over it: drawn down
 
 protected:

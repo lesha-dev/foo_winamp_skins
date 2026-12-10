@@ -195,6 +195,12 @@ bool skin_declares_options(Engine& e) {
 
 // --- Wasabi stand-ins --------------------------------------------------------------------------
 
+// A cfgattrib= checkbox reads its config item when made (Wasabi's CheckBox: onReloadConfig at init), not only at the
+// UI's later sync: Moonkore's "Toggle Desktopalpha" is ticked from the start, in the harness too.
+void WasabiObject::on_init() {
+    if (int v = 0; !cfgattrib.empty() && m_engine && m_engine->cfg_get(cfgattrib, v)) checked = v != 0;
+}
+
 bool WasabiObject::apply_param(const std::string& n, const std::string& v) {
     if (n == "text" || n == "label") text = widen(v);
     else if (n == "action") action = to_lower(v);
