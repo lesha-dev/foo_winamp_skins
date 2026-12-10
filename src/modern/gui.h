@@ -608,6 +608,7 @@ public:
     std::wstring alternate;      // setAlternateText (wins while set, for a second)
     double alternate_until = 0;
     std::string display;         // songname, time, ...
+    std::vector<std::string> cbsources; // display="componentbucket": the buckets by id (Text::addCBSource), else its window's
     std::string font = "Arial";
     int font_size = 14;
     COLORREF color = RGB(255, 255, 255);
@@ -938,6 +939,9 @@ public:
     static std::vector<ComponentBucket*> targets(GuiObject& button);
     // A layout's bucket hover text (empty when none is hovered).
     static std::wstring hover_text_in(Layout* l);
+    // ComponentBucket2::registerText with ids: each id's first bucket, in any window (getComponentBucket); an id no
+    // bucket has: the buckets of the text's own window
+    static std::wstring hover_text_of(Engine& e, const std::vector<std::string>& ids, Layout* own);
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;

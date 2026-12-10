@@ -2793,6 +2793,21 @@ std::wstring ComponentBucket::hover_text_in(Layout* l) {
     return t;
 }
 
+std::wstring ComponentBucket::hover_text_of(Engine& e, const std::vector<std::string>& ids, Layout* own) {
+    std::wstring t;
+    for (const std::string& id : ids) {
+        ComponentBucket* found = nullptr;
+        for (const auto& c : e.containers())
+            for (const auto& l : c->layouts)
+                if (!found && l)
+                    for_each_of<ComponentBucket>(*l, [&](ComponentBucket& b) {
+                        if (!found && iequals(b.id, id)) found = &b;
+                    });
+        if (t.empty()) t = found ? found->hover_text() : hover_text_in(own);
+    }
+    return t;
+}
+
 // --- ThemesList --------------------------------------------------------------------------------
 
 ListWnd::ListWnd(Engine* e, Group* parent) : GuiObject(e, cls::GuiList, parent), m_style(new Text(e, cls::Text, nullptr)) {

@@ -683,6 +683,7 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
         if (const int s = parse_int(v, 0); s < 0 || s > 3) unsupported_value(n, v);
     }
     else if (n == "nograb") nograb = parse_bool(v);
+    else if (n == "cbsource") cbsources.push_back(v);
     else return GuiObject::apply_param(n, v);
     invalidate();
     return true;
@@ -730,7 +731,8 @@ std::wstring Text::shown_text() const {
             if (show_len && host.length_ms() > 0) t += L" (" + format_time(host.length_ms(), false) + L")";
             return t;
         }
-        if (display == "componentbucket") return ComponentBucket::hover_text_in(layout());
+        if (display == "componentbucket")
+            return cbsources.empty() ? ComponentBucket::hover_text_in(layout()) : ComponentBucket::hover_text_of(*m_engine, cbsources, layout());
         if (display == "pe_info") return host.playlist_info(); // a text feed (svc_textFeed) of Winamp's
         if (display == "vid_info") return {}; // Winamp's video window's info text feed: no such window here
         // By decision from the tags: Winamp 5 leaves both empty (only a Wasabi metadb fills them; gen_ff has none). UNSUPPORTED.txt
