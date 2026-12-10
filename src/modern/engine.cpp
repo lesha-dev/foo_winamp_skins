@@ -1601,8 +1601,10 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
             // the skin's keyboard shortcuts: not applied
             if (m_unknown_logged.insert("tag:" + c.tag).second) m_skin->warn("unsupported object <" + c.tag + ">");
         } else if (c.tag == "elements" || c.tag == "groupdef" || c.tag == "accelerator" || c.tag == "cursor" ||
-                   c.tag == "layout" || c.tag == "syscmds") {
-            // definitions, not objects (SysCmds: an id-only Winamp 3 leftover, ignored by Winamp 5 too)
+                   c.tag == "layout" || c.tag == "syscmds" || c.tag == "bitmap") {
+            // definitions, not objects (SysCmds: an id-only Winamp 3 leftover, ignored by Winamp 5 too).
+            // A <bitmap> in a layout or group (Barman_y_Ron, Moonkore) is neither: Wasabi's elements reader only
+            // takes them under <elements>, and the skin parser has no object of that name, so nothing is made.
         } else if (c.tag == "menu") {
             // Wasabi's Menu object (xuimenu.cpp): a menubar entry opening one of gen_ff's menus (menu="wa5:file"...)
             const std::string m = to_lower(c.get("menu"));
