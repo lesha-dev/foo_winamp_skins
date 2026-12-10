@@ -26,6 +26,8 @@ def table(*files):
         p=os.path.join(wa_src,p) if p.startswith('Plugins') else os.path.join(wa_src,'Wasabi',p)
         if os.path.exists(p): s|={m.lower() for m in re.findall(r'\{\s*[A-Z_0-9]+\s*,\s*L"([A-Za-z_0-9]+)"',open(p,encoding='latin1').read())}
     return s
+_tgb=os.path.join(wa_src,'Wasabi','api/skin/widgets/tgbutton.cpp')
+nstates_own={m.lower() for m in re.findall(r'\{\s*NSTATESTGBUTTON_[A-Z_0-9]+\s*,\s*L"([A-Za-z_0-9]+)"',open(_tgb,encoding='latin1').read())} if os.path.exists(_tgb) else set()
 closed={'edit':table('api/skin/widgets/edit.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'eqvis':table('api/skin/widgets/seqvis.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         # Group's own table and GuiObject's (others reach only the group's scripts: onSetXuiParam, as ours)
@@ -34,7 +36,10 @@ closed={'edit':table('api/skin/widgets/edit.cpp','api/wnd/wndclass/guiobjwnd.cpp
         'list':table('api/skin/widgets/xuilist.cpp','api/wnd/wndclass/listwnd.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         # Button's (ButtonWnd reads none) and GuiObject's; ToggleButton's own on top
         'button':table('api/skin/widgets/button.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
-        'togglebutton':table('api/skin/widgets/tgbutton.cpp','api/skin/widgets/button.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
+        # tgbutton.cpp also holds NStatesButton's own table (NSTATESTGBUTTON_*: nstates, autoElements, cfgVals): not
+        # ToggleButton's
+        'togglebutton':table('api/skin/widgets/tgbutton.cpp','api/skin/widgets/button.cpp','api/wnd/wndclass/guiobjwnd.cpp')-nstates_own,
+        'nstatesbutton':table('api/skin/widgets/tgbutton.cpp','api/skin/widgets/button.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'text':table('api/skin/widgets/text.cpp','api/skin/widgets/textbase.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'layer':table('api/skin/widgets/layer.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
         'animatedlayer':table('api/skin/widgets/animlayer.cpp','api/skin/widgets/layer.cpp','api/wnd/wndclass/guiobjwnd.cpp'),
