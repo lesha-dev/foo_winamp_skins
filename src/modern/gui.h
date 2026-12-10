@@ -69,6 +69,7 @@ public:
     bool visible = true;
     bool ghost = false;  // ignores the mouse
     bool move = false;   // dragging moves the window
+    bool no_left_click = false; // noleftclick="1": see mouse_down
     std::string cfgattrib; // Wasabi config item it shows/sets, lowercase "{guid};name"
     // notify / notify0..9 values: sent to the object's onNotify(value, "", 0, 0) at startup (Engine::start_scripts)
     std::vector<std::string> notify_list;
@@ -119,6 +120,13 @@ public:
     // Mouse (layout coordinates). Return true when the object handles the press itself (no window drag).
     virtual bool on_mouse_down(POINT p, MouseButton b);
     virtual void on_mouse_up(POINT p, MouseButton b);
+    // The press / release as a window delivers it (callers use these, not on_mouse_*): with noleftclick="1"
+    // (Wasabi's wantLeftClicks) the object still takes the left button, so nothing under it gets it and the window
+    // doesn't drag, but its handlers and script events don't run (a Vis keeps its mode).
+    bool mouse_down(POINT p, MouseButton b) { return b == MouseButton::left && no_left_click ? true : on_mouse_down(p, b); }
+    void mouse_up(POINT p, MouseButton b) {
+        if (!(b == MouseButton::left && no_left_click)) on_mouse_up(p, b);
+    }
     virtual void on_mouse_move(POINT p);
     virtual void on_mouse_enter();
     virtual void on_mouse_leave();

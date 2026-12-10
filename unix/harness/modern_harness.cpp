@@ -422,9 +422,9 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
                     printf("  hit: %s id=%s tag=%s vis=%d\n", o->class_name(), o->id.c_str(), o->tag.c_str(), o->visible);
                     if (o == l.get()) break;
                 }
-                if (GuiObject* o = l->hit_child(pt)) printf("  down handled=%d\n", o->on_mouse_down(pt, getenv("RBUTTON") ? MouseButton::right : MouseButton::left));
+                if (GuiObject* o = l->hit_child(pt)) printf("  down handled=%d\n", o->mouse_down(pt, getenv("RBUTTON") ? MouseButton::right : MouseButton::left));
                 if (getenv("CLICK")) // CLICK=1: also release (a full click); RBUTTON=1: right button
-                    if (GuiObject* o = l->hit_child(pt)) o->on_mouse_up(pt, getenv("RBUTTON") ? MouseButton::right : MouseButton::left);
+                    if (GuiObject* o = l->hit_child(pt)) o->mouse_up(pt, getenv("RBUTTON") ? MouseButton::right : MouseButton::left);
             }
             // MOVE=x,y: the layout moved there by a drag (onMove, then onEndMove); prints where scripts leave it.
             if (const char* mv = getenv("MOVE"); mv && l->shown) {
@@ -1016,8 +1016,8 @@ bool click_step(Engine& e, const PlanStep& st, bool miss_ok = false) {
     } else if (st.kind == "dblclick") {
         o->on_dblclick(st.p);
     } else {
-        o->on_mouse_down(st.p, MouseButton::left);
-        if (GuiObject* o2 = l->hit_child(st.p)) o2->on_mouse_up(st.p, MouseButton::left);
+        o->mouse_down(st.p, MouseButton::left);
+        if (GuiObject* o2 = l->hit_child(st.p)) o2->mouse_up(st.p, MouseButton::left);
     }
     return true;
 }
@@ -1363,8 +1363,8 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     if (!o) break;
                     if (st.kind == "dblclick") o->on_dblclick(st.p);
                     else {
-                        o->on_mouse_down(st.p, MouseButton::left);
-                        if (GuiObject* o2 = l->hit_child(st.p)) o2->on_mouse_up(st.p, MouseButton::left);
+                        o->mouse_down(st.p, MouseButton::left);
+                        if (GuiObject* o2 = l->hit_child(st.p)) o2->mouse_up(st.p, MouseButton::left);
                     }
                     te.tick();
                 }

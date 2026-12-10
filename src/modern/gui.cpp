@@ -156,6 +156,7 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
         move = parse_bool(v);
         no_move = !move;
     }
+    else if (n == "noleftclick") no_left_click = parse_int(v) != 0; // WTOI
     else if (n == "tooltip") tooltip = widen(v);
     else if (n == "cursor") cursor = v;
     else if (n == "rectrgn") rectrgn = parse_bool(v);

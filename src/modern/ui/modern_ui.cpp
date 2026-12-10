@@ -3075,9 +3075,9 @@ private:
             bool handled = false;
             if (o) {
                 w.captured = o;
-                handled = o->on_mouse_down(p, b);
+                handled = o->mouse_down(p, b);
             } else {
-                l->on_mouse_down(p, b);
+                l->mouse_down(p, b);
             }
             w.down_handled = m_engine && m_engine->last_fire_handled;
             // As Wasabi: only a mover drags the window (the layout itself, a layer, a title; move="1" even from
@@ -3220,7 +3220,7 @@ private:
             }
             bool script_handled = false;
             if (c && c->alive()) {
-                c->on_mouse_up(p, b);
+                c->mouse_up(p, b);
                 script_handled = m_engine && m_engine->last_fire_handled;
             }
             if (b == MouseButton::left) eq::end_edit();
