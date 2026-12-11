@@ -39,6 +39,13 @@ Value str(std::wstring s) { return Value::of_string(std::move(s)); }
 Value num(int v) { return Value::of_int(v); }
 Value obj(ScriptObject* o) { return Value::of_object(o); }
 Value none() { return Value::of_int(0); }
+// A GammaGroup object's group (looked up by set and name), null without one
+GammaGroup* gamma_of(Engine& e, ScriptObject& self) {
+    const auto& g = static_cast<GammaGroupObject&>(self);
+    return e.skin().gamma_group(g.set, g.group);
+}
+// An argument's raw idata (the VCPU passes arguments unconverted): a float's bits, a double's low 32 bits
+int raw_idata(const Value& v) { return v.type == VType::Double || v.type == VType::Float ? v.i : v.to_int(); }
 
 std::string sa(const Value& v) { return narrow(v.type == VType::String ? v.s : v.to_string()); }
 
@@ -1290,6 +1297,47 @@ void register_utility() {
     });
     register_method(cls::PopupMenu, "popatxy", FN { UNUSED; return num(static_cast<PopupMenuObject&>(self).popup(e.from_script(A(0).to_int()), e.from_script(A(1).to_int()))); });
     register_method(cls::PopupMenu, "getnumcommands", FN { UNUSED; return num(int(static_cast<PopupMenuObject&>(self).items.size())); });
+
+    // ColorMgr, GammaSet, GammaGroup (scolormgr.cpp, sgammaset.cpp, sgammagroup.cpp): the skin's color themes
+    register_method(cls::ColorMgr, "getgammaset", FN { UNUSED; return obj(new GammaSetObject(&e, sa(A(0)))); });
+    register_method(cls::ColorMgr, "newgammaset", FN { UNUSED; return obj(new GammaSetObject(&e, sa(A(0)))); });
+    register_method(cls::ColorMgr, "getnumgammasets", FN { UNUSED; return num(int(e.skin().gamma_sets().size())); });
+    register_method(cls::ColorMgr, "enumgammaset", FN {
+        UNUSED;
+        const auto& sets = e.skin().gamma_sets();
+        const int i = A(0).to_int();
+        return obj(new GammaSetObject(&e, i >= 0 && i < int(sets.size()) ? sets[i].id : std::string()));
+    });
+    register_method(cls::ColorMgr, "getcurrentgammaset", FN { UNUSED; return obj(nullptr); }); // Winamp's never makes one (gs stays NULL)
+    register_method(cls::GammaSet, "getid", FN { UNUSED; return str(widen(static_cast<GammaSetObject&>(self).id)); });
+    // SGammaset::apply: the set becomes the color theme, applied again (its groups' values may have been set)
+    register_method(cls::GammaSet, "apply", FN {
+        UNUSED;
+        const std::string& id = static_cast<GammaSetObject&>(self).id;
+        if (e.skin().has_gamma_set(id)) e.set_color_theme(id, true);
+        return none();
+    });
+    register_method(cls::GammaSet, "getgeneralgroup", FN { UNUSED; return obj(new GammaGroupObject(&e, static_cast<GammaSetObject&>(self).id, "general")); });
+    register_method(cls::GammaSet, "getgammagroup", FN { UNUSED; return obj(new GammaGroupObject(&e, static_cast<GammaSetObject&>(self).id, sa(A(0)))); });
+    register_method(cls::GammaSet, "getnumgammagroups", FN { UNUSED; return num(e.skin().gamma_group_count(static_cast<GammaSetObject&>(self).id)); });
+    // enumColorThemeGroup: the n-th group in the skin's order, any n out of range the general group (Ebonite's -1)
+    register_method(cls::GammaSet, "enumgammagroup", FN {
+        UNUSED;
+        const std::string& id = static_cast<GammaSetObject&>(self).id;
+        return obj(new GammaGroupObject(&e, id, e.skin().gamma_group_id(id, A(0).to_int())));
+    });
+    register_method(cls::GammaGroup, "getid", FN { UNUSED; return str(widen(static_cast<GammaGroupObject&>(self).group)); });
+    register_method(cls::GammaGroup, "getred", FN { UNUSED; const GammaGroup* g = gamma_of(e, self); return num(g ? g->r : 0); });
+    register_method(cls::GammaGroup, "getgreen", FN { UNUSED; const GammaGroup* g = gamma_of(e, self); return num(g ? g->g : 0); });
+    register_method(cls::GammaGroup, "getblue", FN { UNUSED; const GammaGroup* g = gamma_of(e, self); return num(g ? g->b : 0); });
+    register_method(cls::GammaGroup, "getboost", FN { UNUSED; const GammaGroup* g = gamma_of(e, self); return num(g && g->boost ? 1 : 0); });
+    register_method(cls::GammaGroup, "getgray", FN { UNUSED; const GammaGroup* g = gamma_of(e, self); return num(g ? g->gray : 0); });
+    // the setters take the argument's raw idata, as Timer.setDelay: a float's bits, a double's low 32 bits
+    register_method(cls::GammaGroup, "setred", FN { UNUSED; if (GammaGroup* g = gamma_of(e, self)) g->r = raw_idata(A(0)); return none(); });
+    register_method(cls::GammaGroup, "setgreen", FN { UNUSED; if (GammaGroup* g = gamma_of(e, self)) g->g = raw_idata(A(0)); return none(); });
+    register_method(cls::GammaGroup, "setblue", FN { UNUSED; if (GammaGroup* g = gamma_of(e, self)) g->b = raw_idata(A(0)); return none(); });
+    register_method(cls::GammaGroup, "setboost", FN { UNUSED; if (GammaGroup* g = gamma_of(e, self)) g->boost = raw_idata(A(0)) != 0; return none(); });
+    register_method(cls::GammaGroup, "setgray", FN { UNUSED; if (GammaGroup* g = gamma_of(e, self)) g->gray = std::clamp(raw_idata(A(0)), 0, 2); return none(); });
 
     // Config
     // Winamp's own config items don't exist here; hand out empty ones so scripts keep working.

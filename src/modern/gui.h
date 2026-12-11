@@ -990,6 +990,7 @@ public:
     bool own_window() const override { return true; } // a ListWnd: LabelWnd is never virtual
     bool on_mouse_down(POINT p, MouseButton b) override;
     void on_mouse_up(POINT p, MouseButton b) override;
+    void on_mouse_leave() override;
     void on_mouse_move(POINT p) override;
     bool wants_capture() const override { return true; }
     void on_dblclick(POINT p) override;
@@ -1062,6 +1063,11 @@ private:
     std::vector<int> widths(const std::vector<Column>& cols, int client_w) const;
     int m_sb_pressed = sb_none;
     bool m_sb_horizontal = false; // m_sb_pressed is on the horizontal bar
+    // ScrollBar's curmouseposition: the button or thumb under the mouse (hover art; pressed while clicked there),
+    // kept while the thumb is dragged
+    int m_sb_hover = sb_none;
+    bool m_sb_hover_horizontal = false;
+    void set_sb_hover(int part, bool horizontal);
     bool m_row_down = false;      // the left button went down on the rows (not a scrollbar)
     int m_drag_dy = 0;            // thumb drag: mouse offset in the thumb, along the bar
 };
@@ -1229,12 +1235,20 @@ public:
     std::wstring text;
     bool checked = false;
     std::string action, param;
+    // A radio button (CheckBox with radioid=: the Wasabi:RadioGroup of that id switches the others of it off);
+    // radioval=: its value in the config item (checked while the item holds it), else the item is 0 / 1.
+    std::string radioid, radioval;
+    bool use_radioval = false;
+    bool checked_by(int cfg_value) const { return use_radioval ? std::to_string(cfg_value) == trim(radioval) : cfg_value != 0; }
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
     void on_mouse_up(POINT p, MouseButton b) override;
     void on_mouse_move(POINT p) override;
     bool wants_capture() const override { return true; }
     int auto_height() const override;
+    int auto_width() const override;
+    bool skinned_checkbox() const;
+    RECT checkbox_text_style(Text& style) const;
     void on_init() override;
     bool down_inside = false; // pressed and the mouse still over it: drawn down
 

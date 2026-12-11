@@ -153,7 +153,7 @@ bool engine_fires(const std::string& lname) {
         "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onsnapadjustchanged", "onstartup", "onstop",
         "onswitchtolayout", "onbeforeswitchtolayout", "oninfochange", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
-        "fx_ongetpixely", "fx_ongetpixela"};
+        "fx_ongetpixely", "fx_ongetpixela", "onloaded"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
 }
 } // namespace
@@ -446,6 +446,8 @@ void Engine::start() {
     };
     for (const auto& c : m_containers)
         for (const auto& l : c->layouts) refilter(*l);
+    // SColorMgr::skincb_onLoaded: the skin is loaded (Ebonite's colour changer sets its colour theme groups there)
+    fire_instances(cls::ColorMgr, "onloaded");
 }
 
 void Engine::stop() {
@@ -629,14 +631,23 @@ Value Engine::fire(ScriptObject* obj, std::string_view lname, const Value* args,
     return ret;
 }
 
-void Engine::set_color_theme(const std::string& id) {
-    if (iequals(m_skin->gamma_set(), id)) return;
+void Engine::fire_instances(ClassId c, std::string_view lname, std::initializer_list<Value> args) {
+    const std::vector<Ref<ScriptObject>> objs = m_instances;
+    const std::vector<Value> a(args);
+    for (const auto& o : objs)
+        if (o->alive() && o->is_a(c)) fire(o.get(), lname, a.data(), int(a.size()));
+}
+
+void Engine::set_color_theme(const std::string& id, bool force) {
+    if (iequals(m_skin->gamma_set(), id) && !force) return;
     m_skin->set_gamma_set(id);
+    m_skin->gamma_changed();
     for (const auto& c : std::vector<Ref<Container>>(m_containers))
         for (const auto& l : std::vector<Ref<Layout>>(c->layouts)) l->reload_images();
     m_host.set_private(L"foo_winamp_skins", L"colortheme:" + m_skin->file_name(), widen(id));
     m_host.color_theme_changed();
     fire_system("oncolorthemechanged", {Value::of_string(widen(id))});
+    fire_instances(cls::ColorMgr, "oncolorthemechanged", {Value::of_string(widen(id))});
 }
 
 std::string window_alias(std::string p) {
@@ -765,8 +776,8 @@ void Engine::sync_cfg_objects() {
             int v = 0;
             if (c->cfgattrib.empty() || !cfg_get(c->cfgattrib, v)) continue;
             if (auto* b = dynamic_cast<Button*>(c.get()); b && b->toggle) b->set_cfg_value(v);
-            else if (auto* w = dynamic_cast<WasabiObject*>(c.get()); w && w->checked != (v != 0)) {
-                w->checked = v != 0;
+            else if (auto* w = dynamic_cast<WasabiObject*>(c.get()); w && w->checked != w->checked_by(v)) {
+                w->checked = w->checked_by(v);
                 w->invalidate();
             }
         }

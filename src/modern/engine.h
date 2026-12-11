@@ -159,7 +159,10 @@ public:
     // System events (onPlay, onStop, ...) to every script's System object.
     void fire_system(std::string_view lname, std::initializer_list<Value> args = {});
     // Applies a color theme (gamma set) to every window and remembers it for the skin.
-    void set_color_theme(const std::string& id);
+    // force: applied again even when it's the current one (GammaSet.apply after its groups were set)
+    void set_color_theme(const std::string& id, bool force = false);
+    // The script objects of a class (NEW'd and the scripts' predeclared ones): ColorMgr's events go to them.
+    void fire_instances(ClassId c, std::string_view lname, std::initializer_list<Value> args = {});
     // A button's action: to its action_target object when that handles it, else to the host.
     void run_action(GuiObject& from, const std::string& action, const std::string& param);
     // Wasabi's onAction at an object (GuiObject.sendAction, a button's action_target): the object's own

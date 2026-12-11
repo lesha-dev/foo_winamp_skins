@@ -755,12 +755,14 @@ void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
                 gg.b = v.size() > 2 ? std::clamp(parse_int(v[2]), -4095, 4095) : 0;
                 gg.gray = std::clamp(g->get_int("gray"), 0, 2);
                 gg.boost = g->get_int("boost") != 0;
-                set.groups[to_lower(g->get("id"))] = gg;
+                const std::string gid = to_lower(g->get("id"));
+                if (gid != "general" && std::find(set.order.begin(), set.order.end(), gid) == set.order.end()) set.order.push_back(gid);
+                set.groups[gid] = gg;
             }
             // A set whose id (no case) came before is that one, emptied and filled again in its place
             // (GammaMgr: resetGammaSet + newGammaSet): Shark_by_HH's two "XP - Sea Blue" are one theme.
             auto same = std::find_if(m_gamma_sets.begin(), m_gamma_sets.end(), [&](const GammaSet& s) { return iequals(s.id, set.id); });
-            if (same != m_gamma_sets.end()) same->groups = std::move(set.groups);
+            if (same != m_gamma_sets.end()) same->groups = std::move(set.groups), same->order = std::move(set.order);
             else m_gamma_sets.push_back(std::move(set));
         } else if (c.tag == "layout" || c.tag == "group") {
             // inside containers: definitions only matter for nested groupdefs
@@ -779,6 +781,38 @@ void SkinData::set_gamma_set(const std::string& id) {
     m_gamma = id;
     m_images.clear();
     m_image_groups.clear();
+}
+
+void SkinData::gamma_changed() {
+    m_images.clear();
+    m_image_groups.clear();
+}
+
+bool SkinData::has_gamma_set(const std::string& set) const {
+    return std::any_of(m_gamma_sets.begin(), m_gamma_sets.end(), [&](const GammaSet& s) { return iequals(s.id, set); });
+}
+
+GammaGroup* SkinData::gamma_group(const std::string& set, const std::string& group) {
+    for (auto& s : m_gamma_sets) {
+        if (!iequals(s.id, set)) continue;
+        const std::string g = to_lower(group);
+        if (g == "general") return &s.groups["general"];
+        auto it = s.groups.find(g);
+        return it == s.groups.end() ? nullptr : &it->second;
+    }
+    return nullptr;
+}
+
+std::string SkinData::gamma_group_id(const std::string& set, int n) const {
+    for (const auto& s : m_gamma_sets)
+        if (iequals(s.id, set)) return n >= 0 && n < int(s.order.size()) ? s.order[n] : "general";
+    return {};
+}
+
+int SkinData::gamma_group_count(const std::string& set) const {
+    for (const auto& s : m_gamma_sets)
+        if (iequals(s.id, set)) return int(s.order.size());
+    return 0;
 }
 
 const CursorDef* SkinData::cursor(const std::string& id) const {

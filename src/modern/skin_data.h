@@ -65,6 +65,7 @@ struct GammaGroup {
 struct GammaSet {
     std::string id;
     std::map<std::string, GammaGroup> groups; // lowercase id
+    std::vector<std::string> order;           // the groups' ids in the skin's order, "general" (the set's general group) left out
 };
 
 struct SkinInfo {
@@ -173,6 +174,14 @@ public:
     // Active color theme; empty = the first set.
     void set_gamma_set(const std::string& id);
     const std::string& gamma_set() const { return m_gamma; }
+    // For the scripts' GammaSet / GammaGroup objects (GammaManagerAPI): a set's group by name ("general": its general
+    // group, made when missing), null without the set or group; the n-th in the skin's order, the general group's id
+    // for any n out of range; the number of groups (the general one aside).
+    GammaGroup* gamma_group(const std::string& set, const std::string& group);
+    std::string gamma_group_id(const std::string& set, int n) const;
+    int gamma_group_count(const std::string& set) const;
+    bool has_gamma_set(const std::string& set) const;
+    void gamma_changed(); // a group's values set: the images filtered again
 
 private:
     SkinData() = default;

@@ -3225,8 +3225,9 @@ void ListWnd::paint_base_texture(Surface& s, const RECT& r, int a) const {
 // the buttons over it
 void ListWnd::paint_bar(Surface& s, const Scrollbar& sb, int a) const {
     const RECT& r = sb.rect;
-    const bool hb = m_sb_horizontal == !sb.vertical;
-    auto st = [&](int part) { return hb && m_sb_pressed == part ? 2 : 0; };
+    // ScrollBar::onPaint: the part under the mouse hilited, pressed while it was clicked
+    const bool hb = m_sb_hover_horizontal == !sb.vertical;
+    auto st = [&](int part) { return hb && m_sb_hover == part ? (m_sb_pressed == part && m_sb_horizontal == !sb.vertical ? 2 : 1) : 0; };
     auto seg = [&](int from, int to) { // along the bar, from its start
         return sb.vertical ? RECT{r.left, r.top + from, r.right, r.top + to} : RECT{r.left + from, r.top, r.left + to, r.bottom};
     };
@@ -3273,6 +3274,7 @@ bool ListWnd::on_mouse_down(POINT p, MouseButton b) {
         pos = std::clamp(pos, 0, sb->vertical ? max_scroll(count) : max_scroll_x());
         m_sb_pressed = part;
         m_sb_horizontal = !sb->vertical;
+        set_sb_hover(part, !sb->vertical);
         invalidate();
         return true;
     }
@@ -3283,11 +3285,37 @@ bool ListWnd::on_mouse_down(POINT p, MouseButton b) {
     return true;
 }
 
+void ListWnd::set_sb_hover(int part, bool horizontal) {
+    if (part != sb_up && part != sb_down && part != sb_thumb) part = sb_none; // the track: no art of its own
+    if (part == m_sb_hover && (part == sb_none || horizontal == m_sb_hover_horizontal)) return;
+    m_sb_hover = part;
+    m_sb_hover_horizontal = horizontal;
+    invalidate();
+}
+
+void ListWnd::on_mouse_leave() {
+    GuiObject::on_mouse_leave();
+    if (m_sb_pressed != sb_thumb) set_sb_hover(sb_none, false);
+}
+
 void ListWnd::on_mouse_move(POINT p) {
     GuiObject::on_mouse_move(p);
-    if (m_sb_pressed != sb_thumb) return;
     const int count = row_count();
     const Bars bs = bars(count);
+    if (m_sb_pressed != sb_thumb) {
+        // ScrollBar::onMouseMove: the part under the mouse (a thumb drag keeps it)
+        int part = sb_none;
+        bool horizontal = false;
+        for (const Scrollbar* sb : {&bs.v, &bs.h})
+            if (*sb)
+                if (const int q = sb_part(*sb, p); q != sb_none) {
+                    part = q;
+                    horizontal = !sb->vertical;
+                    break;
+                }
+        set_sb_hover(part, horizontal);
+        return;
+    }
     const Scrollbar& sb = m_sb_horizontal ? bs.h : bs.v;
     if (!sb || sb.travel <= 0) return;
     const int pa = (sb.vertical ? p.y - sb.rect.top : p.x - sb.rect.left) - sb.shift_a - m_drag_dy;
@@ -3305,6 +3333,7 @@ void ListWnd::on_mouse_up(POINT p, MouseButton b) {
     if (m_sb_pressed != sb_none) {
         m_sb_pressed = sb_none;
         invalidate();
+        on_mouse_move(p); // a thumb dragged off: the part now under the mouse
     } else if (b == MouseButton::left && m_row_down) {
         row_up(item_at(p));
     }

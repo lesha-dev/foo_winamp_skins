@@ -121,6 +121,21 @@ public:
     GenericObject(Engine* e, ClassId c) : ScriptObject(e, c) {}
 };
 
+// ColorMgr.getGammaSet's GammaSet and its GammaGroups (SGammaset, SGammagroup): a color theme and one of its groups by
+// name, looked up when used (a set that doesn't exist gives groups that do nothing, as Winamp's null group).
+class GammaSetObject : public ScriptObject {
+public:
+    GammaSetObject(Engine* e, std::string id) : ScriptObject(e, cls::GammaSet), id(std::move(id)) {}
+    std::string id;
+};
+
+class GammaGroupObject : public ScriptObject {
+public:
+    GammaGroupObject(Engine* e, std::string set, std::string group)
+        : ScriptObject(e, cls::GammaGroup), set(std::move(set)), group(std::move(group)) {}
+    std::string set, group;
+};
+
 // Registry of ConfigItems shared by all scripts of the skin.
 // By name or GUID (Config.getItem, getItemByGuid); newItem passes its GUID too, matched when the name isn't.
 ConfigItemObject* config_item(Engine& e, const std::wstring& name_or_guid, bool create, const std::wstring& guid = {});

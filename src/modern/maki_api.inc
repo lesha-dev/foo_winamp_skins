@@ -105,6 +105,23 @@
     X(3, "remove", Void, 0) \
     X(3, "rename", Void, 1) \
     X(3, "update", Void, 0) \
+    X(3, "delete", Void, 0) \
+    X(3, "getgeneralgroup", Object, 0) \
+    X(3, "getgammagroup", Object, 1) \
+    X(3, "getnumgammagroups", Int, 0) \
+    X(3, "enumgammagroup", Object, 1) \
+    X(4, "getred", Int, 0) \
+    X(4, "getgreen", Int, 0) \
+    X(4, "getblue", Int, 0) \
+    X(4, "getboost", Int, 0) \
+    X(4, "getgray", Int, 0) \
+    X(4, "setred", Void, 1) \
+    X(4, "setgreen", Void, 1) \
+    X(4, "setblue", Void, 1) \
+    X(4, "setboost", Void, 1) \
+    X(4, "setgray", Void, 1) \
+    X(4, "getid", String, 0) \
+    X(4, "setid", Void, 1) \
     X(5, "getitem", Object, 1) \
     X(5, "getitembyguid", Object, 1) \
     X(5, "newitem", Object, 2) \

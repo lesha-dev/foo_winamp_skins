@@ -207,7 +207,7 @@ bool skin_declares_options(Engine& e) {
 // A cfgattrib= checkbox reads its config item when made (Wasabi's CheckBox: onReloadConfig at init), not only at the
 // UI's later sync: Moonkore's "Toggle Desktopalpha" is ticked from the start, in the harness too.
 void WasabiObject::on_init() {
-    if (int v = 0; !cfgattrib.empty() && m_engine && m_engine->cfg_get(cfgattrib, v)) checked = v != 0;
+    if (int v = 0; !cfgattrib.empty() && m_engine && m_engine->cfg_get(cfgattrib, v)) checked = checked_by(v);
 }
 
 bool WasabiObject::apply_param(const std::string& n, const std::string& v) {
@@ -216,12 +216,57 @@ bool WasabiObject::apply_param(const std::string& n, const std::string& v) {
     else if (n == "param") param = v;
     else if (n == "action_target") return true; // read when clicked (Engine::run_action)
     else if (n == "checked") checked = parse_bool(v);
+    else if (kind == "checkbox" && n == "radioid") radioid = trim(v);
+    else if (kind == "checkbox" && n == "radioval") radioval = v, use_radioval = true;
     else return GuiObject::apply_param(n, v);
     invalidate();
     return true;
 }
 
 int WasabiObject::auto_height() const { return 16; }
+
+// A check box or radio button drawn as Winamp's wasabi.checkbox.group / wasabi.radiobutton.group (the skin has the
+// check art; Winamp's system skin always does). Without it ours, the flat look.
+bool WasabiObject::skinned_checkbox() const {
+    return kind == "checkbox" && m_engine && m_engine->skin().bitmap(radioid.empty() ? "wasabi.button.checkbox" : "wasabi.button.radio");
+}
+
+// The group's checkbox.text: a Wasabi:Text, Tahoma 14 white, wrapped, from 14,2, 14 tall, w="-14" relatw="1"; the
+// skin's redefinition of the group (inherit_content="1") can move and restyle it with sendparams. Returns its
+// x, y, w, h (in left, top, right, bottom).
+RECT WasabiObject::checkbox_text_style(Text& style) const {
+    style.font = "Tahoma";
+    style.font_size = 14;
+    style.color = RGB(255, 255, 255);
+    style.wrap = true;
+    style.valign = "top";
+    RECT t{14, 2, -14, 14};
+    const std::string gid = radioid.empty() ? "wasabi.checkbox.group" : "wasabi.radiobutton.group";
+    for (const auto& [k, v] : m_engine->groupdef_object_params(gid, "checkbox.text")) {
+        if (k == "x") t.left = parse_int(v);
+        else if (k == "y") t.top = parse_int(v);
+        else if (k == "w") t.right = parse_int(v);
+        else if (k == "h") t.bottom = parse_int(v);
+        else if (k != "id" && k != "relatx" && k != "relaty" && k != "relatw" && k != "relath" && k != "default") style.set_param(k, v);
+    }
+    return t;
+}
+
+// No w given: the group's autowidthsource="checkbox.text" (Wasabi's Group::getWidthBasedOn): the text's own width
+// less its relative w (-14), so 14 more (Ebonite's colour changer check boxes, none with a width). Ours: box and gap.
+int WasabiObject::auto_width() const {
+    if (kind != "checkbox" || !m_engine) return 0;
+    Text style(m_engine, cls::Text, nullptr);
+    if (skinned_checkbox()) {
+        const RECT t = checkbox_text_style(style);
+        style.text = text;
+        return style.auto_width() - t.right;
+    }
+    style.font = "Arial";
+    style.font_size = 13;
+    style.text = text;
+    return 16 + style.auto_width();
+}
 
 void WasabiObject::paint(Surface& s, int a) {
     // Plain flat look: only interactive kinds draw anything; frames and titlebars stay transparent.
@@ -234,27 +279,53 @@ void WasabiObject::paint(Surface& s, int a) {
         return c;
     };
     auto pm = [](int opacity, COLORREF c) { return premul(uint8_t(opacity), GetRValue(c), GetGValue(c), GetBValue(c)); };
-    if (kind == "checkbox" && m_engine && m_engine->skin().bitmap("wasabi.button.checkbox")) {
-        // Winamp's wasabi.checkbox.group: an 11x11 object frame at 2,4, the check button at 4,6 and a
-        // Wasabi:Text (Tahoma 14, white) from 14,2.
+    const bool radio = kind == "checkbox" && !radioid.empty();
+    if (skinned_checkbox()) {
+        // Winamp's wasabi.checkbox.group: an 11x11 object frame at 2,4, the check button (checkbox.toggle) at 4,6
+        // and a Wasabi:Text (checkbox.text: Tahoma 14, white) from 14,2, 14 tall. A radio button's
+        // wasabi.radiobutton.group: the radio.background layer at 2,4 and radio.background.display at 3,5 instead
+        // of the frame, the same toggle and text. The skin's redefinition of the group (inherit_content="1") can
+        // move them and restyle the text with sendparams (EMP's black radio texts).
         const SkinData& skin = m_engine->skin();
         const RECT r = m_rect;
-        static const char* const parts[9] = {"top.left", "top", "top.right", "left", "center", "right", "bottom.left", "bottom", "bottom.right"};
-        BitmapRef frame[9];
-        for (int i = 0; i < 9; ++i) frame[i] = skin.bitmap(std::string("wasabi.objectframe.") + parts[i]);
-        paint_grid(s, RECT{r.left + 2, r.top + 4, r.left + 13, r.top + 15}, frame, a);
-        BitmapRef b = checked ? skin.bitmap("wasabi.button.checkbox.pressed") : BitmapRef{};
-        if (!b) b = skin.bitmap("wasabi.button.checkbox");
-        s.draw(b, RECT{r.left + 4, r.top + 6, r.left + 4 + b.width(), r.top + 6 + b.height()}, a);
+        const std::string gid = radio ? "wasabi.radiobutton.group" : "wasabi.checkbox.group";
+        auto place = [&](const std::string& oid, int x, int y, int w, int h) {
+            RECT p{x, y, w, h};
+            for (const auto& [k, v] : m_engine->groupdef_object_params(gid, oid)) {
+                if (k == "x") p.left = parse_int(v);
+                else if (k == "y") p.top = parse_int(v);
+                else if (k == "w") p.right = parse_int(v);
+                else if (k == "h") p.bottom = parse_int(v);
+            }
+            return p;
+        };
+        if (radio) {
+            for (const auto& [oid, img, x, y] : {std::tuple{"radio.background", "wasabi.button.radio.background", 2, 4},
+                                                 std::tuple{"radio.background.display", "wasabi.button.radio.background.display", 3, 5}}) {
+                const RECT p = place(oid, x, y, 0, 0);
+                if (BitmapRef b = skin.bitmap(img)) s.draw(b, RECT{r.left + p.left, r.top + p.top, r.left + p.left + b.width(), r.top + p.top + b.height()}, a);
+            }
+        } else {
+            static const char* const parts[9] = {"top.left", "top", "top.right", "left", "center", "right", "bottom.left", "bottom", "bottom.right"};
+            BitmapRef frame[9];
+            for (int i = 0; i < 9; ++i) frame[i] = skin.bitmap(std::string("wasabi.objectframe.") + parts[i]);
+            const RECT p = place("wasabi.objectframe.group", 2, 4, 11, 11);
+            paint_grid(s, RECT{r.left + p.left, r.top + p.top, r.left + p.left + p.right, r.top + p.top + p.bottom}, frame, a);
+        }
+        const std::string img = radio ? "wasabi.button.radio" : "wasabi.button.checkbox";
+        BitmapRef b = checked ? skin.bitmap(img + ".pressed") : BitmapRef{};
+        if (!b) b = skin.bitmap(img);
+        const RECT tp = place("checkbox.toggle", 4, 6, 0, 0);
+        s.draw(b, RECT{r.left + tp.left, r.top + tp.top, r.left + tp.left + b.width(), r.top + tp.top + b.height()}, a);
         if (!text.empty()) {
             Text style(m_engine, cls::Text, nullptr);
-            style.font = "Tahoma";
-            style.font_size = 14;
-            style.color = RGB(255, 255, 255);
-            style.wrap = true;
-            style.valign = "top";
-            // the Text at 14 draws 2 px in from its left (Text::onPaint: r.left + 2)
-            m_engine->draw_text(s, RECT{r.left + 16, r.top + 2, r.right, r.top + 16}, text, style, a, 0);
+            const RECT t = checkbox_text_style(style); // w relative to the box (relatw="1")
+            // through the color theme as a Text paints (Text::paint): a skin color by its own gamma group (Ebonite's
+            // color="lcdtext", lcdstuff: its colour changer's "Change Text"), else filtered as "Text"
+            if (COLORREF c = style.color; !style.color_param.empty() && m_engine->skin().themed_color(style.color_param, c, "")) style.color = c;
+            else style.color = m_engine->skin().filter_color(style.color, "Text");
+            // the Text draws 2 px in from its left (Text::onPaint: r.left + 2)
+            m_engine->draw_text(s, RECT{r.left + t.left + 2, r.top + t.top, r.right + t.right + t.left, r.top + t.top + t.bottom}, text, style, a, 0);
         }
     } else if (kind == "checkbox") {
         const RECT box{m_rect.left, m_rect.top + 2, m_rect.left + 12, m_rect.top + 14};
@@ -307,9 +378,20 @@ void WasabiObject::on_mouse_up(POINT p, MouseButton b) {
     if (kind == "checkbox") {
         // Linked to a config item we don't have: stays as it is.
         if (!cfgattrib.empty() && (!m_engine || !m_engine->cfg_known(cfgattrib) || cfgattrib == cfg_desktop_alpha)) return;
+        // CheckBox::toggle: a checked radio button stays checked
+        if (!radioid.empty() && checked) return;
         checked = !checked;
         invalidate();
-        if (!cfgattrib.empty()) m_engine->cfg_set(cfgattrib, checked ? 1 : 0);
+        if (!cfgattrib.empty() && (checked || radioid.empty()))
+            m_engine->cfg_set(cfgattrib, use_radioval ? parse_int(radioval) : checked ? 1 : 0);
+        // its RadioGroup (TOGGLE): the group's other radio buttons off
+        if (!radioid.empty() && parent())
+            for (const auto& c : parent()->children)
+                if (auto* w = dynamic_cast<WasabiObject*>(c.get()); w && w != this && w->kind == "checkbox" && iequals(w->radioid, radioid) && w->checked) {
+                    w->checked = false;
+                    w->invalidate();
+                    w->fire("ontoggle", {Value::of_int(0)});
+                }
         fire("ontoggle", {Value::of_int(checked ? 1 : 0)});
     }
 }
@@ -735,6 +817,8 @@ void WasabiContainer::paint(Surface& s, int a) {
         const COLORREF text_sel = m_engine ? m_engine->skin().filter_color(scheme({"wasabi.text.color"}, RGB(255, 255, 255)), "text") : RGB(255, 255, 255);
         const COLORREF text_off = m_engine ? m_engine->skin().filter_color(RGB(200, 200, 200), "text") : RGB(200, 200, 200);
         const int bar = r.top + tab_h; // the page's top line
+        const auto sel_params = m_engine ? m_engine->groupdef_object_params("wasabi.tabsheet.button.selected.group", "text") : decltype(m_engine->groupdef_object_params("", "")){};
+        const auto off_params = m_engine ? m_engine->groupdef_object_params("wasabi.tabsheet.button.unselected.group", "text") : decltype(sel_params){};
         int sel_l = 0, sel_r = 0;
         // Neighbours share their 1 px edge; the selected tab is drawn last, over its neighbours' edges.
         std::vector<int> lefts;
@@ -758,7 +842,23 @@ void WasabiContainer::paint(Surface& s, int a) {
             if (sel) sel_l = t.left + 1, sel_r = t.right - 1;
             style.align = "center";
             style.color = sel ? text_sel : text_off;
-            m_engine->draw_text(s, RECT{t.left, t.top + (sel ? 0 : 1), t.right, bar + (sel ? 0 : 1)}, tab_names[i], style, a, 0);
+            // the skin's redefinition of the tab's group restyling its text (sendparams: team_mclaren_mercedes_2004's)
+            Text ts(m_engine, cls::Text, nullptr);
+            ts.font = style.font;
+            ts.font_size = style.font_size;
+            ts.align = style.align;
+            ts.valign = style.valign;
+            ts.color = style.color;
+            for (const auto& [k, v] : sel ? sel_params : off_params) {
+                if (k == "color") {
+                    COLORREF c = 0;
+                    if (m_engine->skin().themed_color(v, c, "text")) ts.color = c;
+                    else if (m_engine->skin().color(v, c)) ts.color = m_engine->skin().filter_color(c, "text");
+                } else if (k == "font" || k == "fontsize" || k == "shadowcolor" || k == "shadowx" || k == "shadowy" || k == "bold" || k == "italic") {
+                    ts.set_param(k, v);
+                }
+            }
+            m_engine->draw_text(s, RECT{t.left, t.top + (sel ? 0 : 1), t.right, bar + (sel ? 0 : 1)}, tab_names[i], ts, a, 0);
         }
         // The page: its top line stops under the selected tab.
         const RECT f{r.left, bar, r.right, r.bottom};
