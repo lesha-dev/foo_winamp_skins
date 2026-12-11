@@ -537,6 +537,21 @@ def png_area(path):
     return int.from_bytes(h[16:20], 'big') * int.from_bytes(h[20:24], 'big')
 
 
+def unmasked_area(path, rects):
+    """png_area less the pixels its masks cover: a window the other side lacks, masked whole, is left out
+    (Ebonite's Notifier, shown on a track change: the harness never opens it)."""
+    n = png_area(path)
+    if not n or not rects:
+        return n
+    h = Path(path).open('rb').read(24)
+    w, hh = int.from_bytes(h[16:20], 'big'), int.from_bytes(h[20:24], 'big')
+    covered = set()
+    for x, y, rw, rh in rects:
+        for yy in range(max(0, y), min(hh, y + rh)):
+            covered.update((xx, yy) for xx in range(max(0, x), min(w, x + rw)))
+    return n - len(covered)
+
+
 def score(res, skin, gate, key, px, accepted, tol=0, **extra):
     """A window against Winamp passes only when no pixel differs (masks aside; tol: the window's own run-to-run
     variation, in pixels). Anything else fails, whatever was accepted before: the accepted value (skins.txt, in
@@ -678,8 +693,9 @@ def harness_skin(skin, rows, out):
         if key.startswith('#nomatch:'):
             key = key[len('#nomatch:'):]
             seen[skin].add(key)
-            score(res, skin, 'winamp', key, png_area(winamp_png), m.get(skin, 'winamp.' + key), detail='no matching window or layout in the skin',
-                  winamp=str(winamp_png), **missing_sheet(skin, 'winamp', key, winamp_png))
+            left = unmasked_area(winamp_png, m.masks(skin, 'winamp', key))
+            score(res, skin, 'winamp', key, left, m.get(skin, 'winamp.' + key), detail='no matching window or layout in the skin',
+                  winamp=str(winamp_png), **(missing_sheet(skin, 'winamp', key, winamp_png) if left else {}))
             continue
         if key.startswith('fb2k.harness.'):  # our stand-in frame for a Winamp window (library, playlist editor)
             key = key[len('fb2k.harness.'):] + '-frame'
