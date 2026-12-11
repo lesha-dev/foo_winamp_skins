@@ -1613,10 +1613,11 @@ static void button_label_style(Text& style, Engine& e) {
 
 int Button::auto_width() const {
     if (image || text.empty() || !m_engine) return image.width();
-    // ButtonWnd::getWidth without a bitmap: "j<text>j" + 10 %, at least 8
+    // ButtonWnd::getWidth without a bitmap: "j<text>j" + 10 %, at least 8; the Win32 renderer's width has its 2 px
+    // padding (Ebonite's Reset)
     Text style(m_engine, cls::Text, nullptr);
     button_label_style(style, *m_engine);
-    return std::max(m_engine->measure_text(L"j" + text + L"j", style) * 11 / 10, 8);
+    return std::max((m_engine->measure_text(L"j" + text + L"j", style) + m_engine->wasabi_width_pad(style)) * 11 / 10, 8);
 }
 
 int Button::auto_height() const {
@@ -1639,19 +1640,34 @@ void Button::paint(Surface& s, int a) {
     if (pressed && hovered && down) b = &down;
     else if (activated && active) b = &active;
     else if (hovered && hover) b = &hover;
-    if (!*b) {
-        // ButtonWnd::onPaint draws its text over whatever it has (a plain Button with text and no image: Cyborg_Amp's)
-        if (!image && !text.empty() && m_engine && !dynamic_cast<const WasabiButton*>(this)) {
-            Text style(m_engine, cls::Text, nullptr);
-            button_label_style(style, *m_engine);
+    // ButtonWnd::onPaint draws its text (centred, the skin's align ignored) over whatever it has, after the bitmap:
+    // Cyborg_Amp's plain Button with no image, Ebonite's config tabs over image="blank"
+    auto label = [&] {
+        if (text.empty() || !m_engine || dynamic_cast<const WasabiButton*>(this)) return;
+        Text style(m_engine, cls::Text, nullptr);
+        button_label_style(style, *m_engine);
+        if (m_engine->uses_freetype(style)) { // the FreeType renderer: centred in the button (Cyborg_Amp, Bubble_Tea)
             RECT tr{m_rect.left, m_rect.top, m_rect.right - 1, m_rect.bottom};
             if (pressed && hovered) OffsetRect(&tr, 1, 1);
             m_engine->draw_text(s, tr, text, style, a, 0);
+            return;
         }
+        // Win32: in a rect the text extent's height (getTextExtent: + 2), down half what the button has more (none
+        // if less: Ebonite's 14 px tabs draw it in 16); textOutCentered: at that rect's top, 1 px down
+        const int th = m_engine->text_height(style);
+        const int top = m_rect.top + std::max(0, (height() - th) / 2) + 1;
+        style.valign = "top";
+        RECT tr{m_rect.left, top, m_rect.right, top + th};
+        if (pressed && hovered) OffsetRect(&tr, 1, 1);
+        m_engine->draw_text(s, tr, text, style, a, 0, true); // Win32 renderer's blit, as a skin Text
+    };
+    if (!*b) {
+        label();
         return;
     }
     if (!center_image) {
         s.draw(*b, m_rect, a);
+        label();
         return;
     }
     // ButtonWnd::onPaint with center_bitmap: every state at the normal image's size (getWidth/getHeight), centred,
@@ -1662,6 +1678,7 @@ void Button::paint(Surface& s, int a) {
     s.push_clip(m_rect);
     s.draw(*b, RECT{ix, iy, ix + iw, iy + ih}, a);
     s.pop_clip();
+    label();
 }
 
 bool WasabiButton::apply_param(const std::string& n, const std::string& v) {
