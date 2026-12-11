@@ -894,6 +894,7 @@ const char* ignored_script(const std::string& key) {
         _stricmp(key.c_str(), "AlbumArtLayer.onalbumartloaded") == 0)
         return art;
     if (_stricmp(key.c_str(), "System.getalbumart") == 0) return "Winamp's online cover lookup, disabled in Winamp since 2012";
+    if (_stricmp(key.c_str(), "System.getlanguageid") == 0) return "Winamp's language pack; foobar2000 has none";
     return nullptr;
 }
 
