@@ -15,6 +15,7 @@ struct Image {
 };
 
 // Decodes BMP (any variant WIC understands; also PNG/GIF masquerading as .bmp). Throws on failure.
-Image decode_image(const void* data, size_t size);
+// alpha: BGRA pixels with the image's own (straight) alpha instead of BGRX.
+Image decode_image(const void* data, size_t size, bool alpha = false);
 
 } // namespace wsz

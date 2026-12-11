@@ -14,6 +14,7 @@
 #include "common/hosted_element.h"
 #include "common/version.h"
 #include "classic/visualizer.h"
+#include "classic/taskbar_buttons.h"
 
 #include "modern/engine.h"
 #include "modern/objects.h"
@@ -340,6 +341,9 @@ public:
             const BOOL on = TRUE;
             DwmSetWindowAttribute(m_app, DWMWA_FORCE_ICONIC_REPRESENTATION, &on, sizeof(on));
             DwmSetWindowAttribute(m_app, DWMWA_HAS_ICONIC_BITMAP, &on, sizeof(on));
+            // the preview's Previous, Play, Pause, Stop, Next: neutral glyphs (as the Default UI's), not the skin's
+            m_thumb_buttons.attach(m_app);
+            m_thumb_buttons.set_neutral(true);
         }
         SetTimer(m_app, tick_timer, tick_ms, nullptr);
         titleformat_compiler::get()->compile_safe(m_title_script, config::format_main.get());
@@ -363,6 +367,7 @@ public:
         if (m_pl_font) DeleteObject(m_pl_font);
         m_pl_font = nullptr;
         m_store.save();
+        m_thumb_buttons.detach();
         if (m_app) DestroyWindow(m_app);
         m_app = nullptr;
         m_sa.release();
@@ -762,7 +767,12 @@ private:
             const int pw = r.right - r.left, ph = r.bottom - r.top;
             if (pw <= 0 || ph <= 0) continue;
             BITMAPINFO bi{};
-            bi.bmiHeader = {sizeof(BITMAPINFOHEADER), pw, -ph, 1, 32, BI_RGB};
+            bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bi.bmiHeader.biWidth = pw;
+            bi.bmiHeader.biHeight = -ph;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = BI_RGB;
             void* bits = nullptr;
             HDC dc = CreateCompatibleDC(nullptr);
             HBITMAP dib = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
@@ -800,7 +810,12 @@ private:
     // A 32-bit top-down DIB of a surface (premultiplied alpha, as DWM's iconic bitmaps take it).
     static HBITMAP dib_of(const Surface& s) {
         BITMAPINFO bi{};
-        bi.bmiHeader = {sizeof(BITMAPINFOHEADER), s.width(), -s.height(), 1, 32, BI_RGB};
+        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bi.bmiHeader.biWidth = s.width();
+        bi.bmiHeader.biHeight = -s.height();
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB;
         void* bits = nullptr;
         HBITMAP b = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
         if (b && bits) std::copy(s.data(), s.data() + size_t(s.width()) * s.height(), static_cast<uint32_t*>(bits));
@@ -3147,7 +3162,25 @@ private:
 
     // The app window as the skin windows' owner with the taskbar button (update_owners).
     bool app_window_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp, LRESULT& r) {
+        if (m_thumb_buttons.on_message(msg)) { // TaskbarButtonCreated: its buttons added
+            r = 0;
+            return true;
+        }
         switch (msg) {
+        case WM_COMMAND:
+            switch (m_thumb_buttons.on_command(wp)) {
+            case Control::prev: player::prev_button(); break;
+            case Control::play: player::play(); break;
+            case Control::pause: player::pause(); break;
+            case Control::stop: player::stop_button(); break;
+            case Control::next: player::next_button(); break;
+            default: return false;
+            }
+            r = 0;
+            return true;
+        case WM_SETTINGCHANGE: // the taskbar's light or dark theme: the glyphs' colour
+            if (lp && wcscmp(reinterpret_cast<const wchar_t*>(lp), L"ImmersiveColorSet") == 0) m_thumb_buttons.theme_changed();
+            return false;
         case WM_ACTIVATE: // from the taskbar or Alt+Tab: on to the skin window last active (it has no size)
             if (LOWORD(wp) != WA_INACTIVE && !m_unloading) PostMessageW(wnd, app_activate_msg, 0, 0);
             return false;
@@ -3619,6 +3652,7 @@ private:
     std::unique_ptr<PlaylistsCallback> m_playlists_cb;
     HWND m_app = nullptr;
     HWND m_last_active = nullptr;
+    TaskbarButtons m_thumb_buttons; // the app window's thumbnail toolbar
     ULONGLONG m_thumb_invalidated = 0; // present: DwmInvalidateIconicBitmaps of the app window, throttled // the skin window last active (app_proc: the app window's activation goes there)
     HWND m_placeholder = nullptr;
     std::unique_ptr<Engine> m_engine;

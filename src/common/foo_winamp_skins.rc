@@ -191,3 +191,12 @@ BEGIN
         VALUE "Translation", 0x409, 1200
     END
 END
+
+// the modern UI's taskbar preview buttons (scripts/make_thumbbar_png.py)
+IDR_THUMBBAR_16 RCDATA "res/thumbbar_16.png"
+IDR_THUMBBAR_20 RCDATA "res/thumbbar_20.png"
+IDR_THUMBBAR_24 RCDATA "res/thumbbar_24.png"
+IDR_THUMBBAR_28 RCDATA "res/thumbbar_28.png"
+IDR_THUMBBAR_32 RCDATA "res/thumbbar_32.png"
+IDR_THUMBBAR_40 RCDATA "res/thumbbar_40.png"
+IDR_THUMBBAR_48 RCDATA "res/thumbbar_48.png"

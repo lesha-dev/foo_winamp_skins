@@ -11,7 +11,8 @@ namespace wsz {
 class Skin;
 
 // Thumbnail toolbar under the taskbar preview: Winamp's Previous, Play, Pause, Stop, Next drawn from the skin's
-// cbuttons.bmp. Hidden while no skin is loaded.
+// cbuttons.bmp (the classic UI), or neutral glyphs of our own (set_neutral: the modern UI, as foobar2000's Default
+// UI has). Hidden while neither.
 class TaskbarButtons {
 public:
     TaskbarButtons();
@@ -22,6 +23,9 @@ public:
     void attach(HWND wnd);
     void detach();
     void set_skin(const Skin* skin);
+    // Neutral glyphs instead of a skin's, in the taskbar theme's colour (theme_changed: drawn again).
+    void set_neutral(bool on);
+    void theme_changed();
 
     // Returns true for the "TaskbarButtonCreated" message (Explorer started or restarted).
     bool on_message(UINT msg);
@@ -39,6 +43,7 @@ private:
     ITaskbarList3* m_taskbar = nullptr;
     bool m_added = false;
     const Skin* m_skin = nullptr;
+    bool m_neutral = false;
     std::array<HICON, count> m_icons{};
 };
 

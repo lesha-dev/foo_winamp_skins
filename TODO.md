@@ -6,10 +6,9 @@
 - take next skin with lowest unsupported index
 
 ## Next
-- Default modern + easter egg visualization with lamas
+- Default modern (+ easter egg visualization with lamas)
 - Bento
 - Quinto
-- playback buttons in window thumbnail
 - paddings in About window
 - [ ] When there are too many skins, there's no way to fit them into menu
 - fix pink selection and header separator

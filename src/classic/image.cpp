@@ -25,7 +25,7 @@ IWICImagingFactory* factory() {
 // with biSizeImage 0 or larger than the data in the file, more palette colours than the bit depth allows, 32 bpp
 // with a V4 header - where Winamp falls back to its built-in
 // bitmap. Showing the skin's art instead is a decision (see Skin::load_from).
-Image decode_image(const void* data, size_t size) {
+Image decode_image(const void* data, size_t size, bool alpha) {
     if (size == 0 || size > 64u * 1024 * 1024) throw std::runtime_error("image decode: bad size");
 
     // As Windows' LoadImage (Winamp): a palette shorter than the header promises (biClrUsed 0 or 2^bpp, but only
@@ -62,7 +62,7 @@ Image decode_image(const void* data, size_t size) {
     // DC's text/background colours instead; not reproduced by decision, see Skin::load_from).
     ComPtr<IWICFormatConverter> conv;
     check(factory()->CreateFormatConverter(&conv), "CreateFormatConverter");
-    check(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGR, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom), "FormatConverter::Initialize");
+    check(conv->Initialize(frame.Get(), alpha ? GUID_WICPixelFormat32bppBGRA : GUID_WICPixelFormat32bppBGR, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom), "FormatConverter::Initialize");
 
     UINT w = 0, h = 0;
     check(conv->GetSize(&w, &h), "GetSize");
