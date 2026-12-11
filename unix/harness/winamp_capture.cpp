@@ -164,6 +164,34 @@ static bool wait_for_no_winamp() {
     return false;
 }
 
+// Winamp gives the skin's main window its own title ("Winamp <version>", "<song> - Winamp") only when Explorer's
+// taskbar registers a button for it (RegisterThumbnailTab, then on every status change): in the sandbox, run without
+// Explorer (its "Activate Windows" watermark lands in the captures), that window keeps its container's name ("Main
+// Window"). Done here as the taskbar would have it: the dialog box parent gen_ff sets (IPC_GETDIALOGBOXPARENT: the
+// main layout, a new window after a layout switch) gets the title of Winamp's own main window. Called before each
+// look at Winamp's windows; with Explorer there it changes nothing.
+static void sync_main_title(DWORD pid) {
+    struct Ctx { DWORD pid; HWND main; } c{pid, nullptr};
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto& c = *reinterpret_cast<Ctx*>(lp);
+        DWORD p = 0;
+        GetWindowThreadProcessId(h, &p);
+        wchar_t cls[64] = {};
+        GetClassNameW(h, cls, 64);
+        if (p == c.pid && (wcscmp(cls, L"Winamp v1.x") == 0 || wcscmp(cls, L"WinampPortable") == 0)) { c.main = h; return FALSE; }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&c));
+    if (!c.main) return;
+    DWORD_PTR r = 0;
+    if (!SendMessageTimeoutW(c.main, WM_USER, 0, 365, SMTO_ABORTIFHUNG, 500, &r)) return; // IPC_GETDIALOGBOXPARENT
+    const HWND parent = reinterpret_cast<HWND>(r);
+    if (!parent || parent == c.main || !IsWindow(parent)) return;
+    const std::wstring title = window_text(c.main);
+    if (title.empty() || window_text(parent) == title) return;
+    DWORD_PTR ignored = 0;
+    SendMessageTimeoutW(parent, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(title.c_str()), SMTO_ABORTIFHUNG, 500, &ignored);
+}
+
 static BOOL CALLBACK enum_proc(HWND h, LPARAM lp) {
     auto* p = reinterpret_cast<std::pair<DWORD, std::vector<Found>*>*>(lp);
     DWORD pid = 0;
@@ -321,6 +349,7 @@ static void prepare_settings(const fs::path& settings, const fs::path& skin_src,
 static void dismiss_prompts(DWORD pid) {
     std::vector<Found> wins;
     std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
+    sync_main_title(ctx.first);
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
     bool dismissed = false;
     for (const auto& f : wins) {
@@ -346,6 +375,7 @@ static HWND find_window(DWORD pid, const std::wstring& id, const std::wstring& n
 static std::wstring error_dialog(DWORD pid) {
     std::vector<Found> wins;
     std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
+    sync_main_title(ctx.first);
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
     for (const auto& f : wins) {
         wchar_t cls[64] = {};
@@ -436,6 +466,7 @@ static std::string clock_time_of_day() {
 
 // The skin's main window shown, faded in or not (with the virtual clock held, Wasabi's fade-in doesn't run).
 static bool main_window_up(DWORD pid) {
+    sync_main_title(pid);
     struct Ctx { DWORD pid; bool found; } c{pid, false};
     EnumWindows([](HWND h, LPARAM lp) -> BOOL {
         auto& c = *reinterpret_cast<Ctx*>(lp);
@@ -620,6 +651,7 @@ static void quit(PROCESS_INFORMATION& pi) {
 static HWND find_window(DWORD pid, const std::wstring& id, const std::wstring& name) {
     std::vector<Found> wins;
     std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
+    sync_main_title(ctx.first);
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
     for (const auto& f : wins) {
         wchar_t cls[64] = {};
@@ -977,6 +1009,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     }
     tickers_off();
     wins.clear();
+    sync_main_title(ctx.first);
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
     // classic skins: the main window first, while its time display is shown (a second only; activating each other
     // window first can take longer), as fb2k_capture does
@@ -1137,6 +1170,7 @@ static void capture_about(DWORD pid, const fs::path& out) {
         Sleep(100);
         std::vector<Found> wins;
         std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
+        sync_main_title(ctx.first);
         EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
         for (const auto& f : wins) {
             if (class_of(f.hwnd) != L"#32770") continue; // the Preferences dialog, not the library's tree
@@ -1244,6 +1278,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
 
     std::vector<Found> wins;
     std::pair<DWORD, std::vector<Found>*> ctx{pi.dwProcessId, &wins};
+    sync_main_title(ctx.first);
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
 
     if (wins.empty()) { // another Winamp took the start-up (single instance): keep the earlier capture
