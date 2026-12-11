@@ -23,6 +23,8 @@
 #include "common/ui_host.h"
 
 #include <shellapi.h>
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
 
 #include <cmath>
 #include <filesystem>
@@ -45,6 +47,7 @@ constexpr wchar_t layout_class[] = L"foo_winamp_skins_modern_layout";
 // Posted to a layout window when it or a window it owns (the playlist's list, an edit) was activated or
 // deactivated: repainted once the active window is settled (objects' inactiveAlpha=).
 constexpr UINT active_changed_msg = WM_APP + 0x51;
+constexpr UINT app_activate_msg = WM_APP + 0x52; // app_window_proc: its activation passed on
 // For the skin tests (fb2k_capture), to a layout window: where our stand-in frame texture shows (layout_proc).
 inline UINT fallback_area_msg() {
     static const UINT m = RegisterWindowMessageW(L"foo_winamp_skins.fallback_area");
@@ -327,8 +330,17 @@ public:
         });
         m_store.load();
         register_classes();
-        m_app = CreateWindowExW(0, app_class, L"foobar2000", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr,
-                                core_api::get_my_instance(), this);
+        // the skin windows' owner with the taskbar button (update_owners): shown with a skin, of no size, transparent
+        m_app = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT, app_class, L"foobar2000", WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX, 0, 0, 0,
+                                0, nullptr, nullptr, core_api::get_my_instance(), this);
+        if (m_app) {
+            SetLayeredWindowAttributes(m_app, 0, 0, LWA_ALPHA);
+            // its taskbar thumbnail, peek and Alt+Tab image ours: the main window's (DWM would take one of its
+            // owned windows, the bottom one); app_window_proc
+            const BOOL on = TRUE;
+            DwmSetWindowAttribute(m_app, DWMWA_FORCE_ICONIC_REPRESENTATION, &on, sizeof(on));
+            DwmSetWindowAttribute(m_app, DWMWA_HAS_ICONIC_BITMAP, &on, sizeof(on));
+        }
         SetTimer(m_app, tick_timer, tick_ms, nullptr);
         titleformat_compiler::get()->compile_safe(m_title_script, config::format_main.get());
         // Options applied: title formats and the playlist font, live.
@@ -362,17 +374,21 @@ public:
     }
 
     void activate() {
+        if (m_app && IsIconic(m_app)) ShowWindow(m_app, SW_RESTORE);
         for (auto& [l, w] : m_windows) {
             if (IsIconic(w->wnd)) ShowWindow(w->wnd, SW_RESTORE);
         }
         if (HWND m = main_window()) SetForegroundWindow(m);
     }
-    void hide() {
-        if (HWND m = main_window()) ShowWindow(m, SW_MINIMIZE);
-    }
+    void hide() { minimize(); }
     bool is_visible() {
         HWND m = main_window();
-        return m && IsWindowVisible(m) && !IsIconic(m);
+        return m && IsWindowVisible(m) && !IsIconic(m) && !(m_app && IsIconic(m_app));
+    }
+    // The app window minimized (its taskbar button): the skin windows it owns hidden with it; else the placeholder.
+    void minimize() {
+        if (m_app && IsWindowVisible(m_app)) ShowWindow(m_app, SW_MINIMIZE);
+        else if (HWND m = main_window()) ShowWindow(m, SW_MINIMIZE);
     }
 
 private:
@@ -398,6 +414,11 @@ private:
                 if (m_store.get(open_key(fallback_playlist_id), L"") == L"1")
                     if (Container* c = open_fallback_playlist()) c->show();
                 remember_skin(m_engine->skin().file_name());
+                // the main window in front of the skin's others once loaded, as in Winamp (they open after it:
+                // OrbFace's playlist and Thinger over its buttons)
+                for (const auto& [l, w] : m_windows)
+                    if (l->shown && w->wnd && l->container && iequals(l->container->id, "main"))
+                        SetWindowPos(w->wnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 // loaded and shown at virtual time 0: on to the test's time from here
                 if (m_engine->virtual_time()) m_engine->advance_virtual_time(g_test_time >= 0 ? g_test_time / 1000.0 : -1);
             } catch (const std::exception& e) {
@@ -406,6 +427,7 @@ private:
             }
         }
         if (!m_engine || !main_window()) show_placeholder();
+        else show_app_window(true);
     }
 
     // Wasabi's SkinParser::centerSkin: every shown window moves by (work area size - size of the box
@@ -441,6 +463,8 @@ private:
         if (!m_engine) return;
         save_open_windows();
         m_unloading = true;
+        show_app_window(false); // hidden first: destroying the active skin window activates no other one
+        m_last_active = nullptr;
         for (auto& [l, w] : m_windows) destroy_embedded(*w);
         m_engine->stop();
         for (auto& [l, w] : m_windows)
@@ -656,12 +680,11 @@ private:
             l->screen_x = x;
             l->screen_y = y;
             l->placed_by_switch = false;
-            w->wnd = CreateWindowExW(WS_EX_LAYERED | (is_main ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW), layout_class,
+            w->wnd = CreateWindowExW(WS_EX_LAYERED | (is_main ? 0 : WS_EX_TOOLWINDOW), layout_class,
                                      l->container ? l->container->name.c_str() : L"", WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
                                      x, y, std::max(1, px(l, l->width())), std::max(1, px(l, l->height())),
-                                     // The main window is unowned so it's the process's main window (taskbar,
-                                     // WM_CLOSE from tools); the others stay owned by the hidden app window.
-                                     is_main ? nullptr : m_app, nullptr,
+                                     // owned by the app window, which has the taskbar button (update_owners)
+                                     l->no_parent ? nullptr : m_app, nullptr,
                                      core_api::get_my_instance(), w.get());
             docking::add(w->wnd);
             set_snap_points(*w);
@@ -676,19 +699,128 @@ private:
         sync_toggle_buttons();
     }
 
-    // Skin windows other than the main one are owned by the shown main window, so they minimize,
-    // restore and come to front with it (Windows does that for owned windows), like Winamp's.
+    // As Winamp's: every skin window is owned by one window, the app window, which has the taskbar button (a
+    // visible window of no size, see show_app_window). Siblings, a click brings just that one to the front, the
+    // main one too (owned by the main window, the others always covered it: OrbFace's buttons under its playlist
+    // and Thinger); the taskbar button stays active with any of them; minimizing the app window from the taskbar or
+    // the skin hides them all, restoring shows them again; activated from another app they come up together.
     void update_owners() {
-        HWND main = nullptr;
-        for (const auto& [l, w] : m_windows)
-            if (l->shown && l->container && iequals(l->container->id, "main") && w->wnd) main = w->wnd;
         for (const auto& [l, w] : m_windows) {
-            if (!w->wnd || w->wnd == main) continue;
-            const bool is_main_container = l->container && iequals(l->container->id, "main");
-            HWND owner = is_main_container || l->no_parent ? nullptr : (main ? main : m_app);
+            if (!w->wnd) continue;
+            HWND owner = l->no_parent ? nullptr : m_app;
             if (reinterpret_cast<HWND>(GetWindowLongPtrW(w->wnd, GWLP_HWNDPARENT)) != owner)
                 SetWindowLongPtrW(w->wnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
         }
+    }
+
+    // The app window with the taskbar button while a skin is shown: titled as the main window, at its place and
+    // size (the minimize animation; the taskbar's thumbnail takes its shape from it: fit_app_window), transparent
+    // and click-through; hidden while no skin is (the placeholder has its own button).
+    void show_app_window(bool show) {
+        if (!m_app) return;
+        if (!show) {
+            ShowWindow(m_app, SW_HIDE);
+            return;
+        }
+        for (const auto& [l, w] : m_windows)
+            if (l->shown && w->wnd && l->container && iequals(l->container->id, "main")) {
+                wchar_t title[256] = {};
+                GetWindowTextW(w->wnd, title, 256);
+                SetWindowTextW(m_app, title[0] ? title : L"foobar2000");
+                RECT r{};
+                GetWindowRect(w->wnd, &r);
+                SetWindowPos(m_app, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                break;
+            }
+        ShowWindow(m_app, SW_SHOWNA);
+    }
+
+    // The main window as shown (its window pixels, premultiplied) with its popups (an embedded playlist, element,
+    // their bars, edits: PrintWindow, opaque) and its screen position: the app window's thumbnail and peek.
+    bool main_image(Surface& out, POINT& at) {
+        LayoutWindow* mw = nullptr;
+        for (auto& [l, w] : m_windows)
+            if (l->shown && w->wnd && l->container && iequals(l->container->id, "main")) mw = w.get();
+        if (!mw || !mw->surface.width()) return false;
+        const Surface& src = mw->scaled.width() ? mw->scaled : mw->surface;
+        RECT wr{};
+        GetWindowRect(mw->wnd, &wr);
+        at = {wr.left, wr.top};
+        out.resize(src.width(), src.height());
+        std::copy(src.data(), src.data() + size_t(src.width()) * src.height(), out.data());
+        std::vector<HWND> popups;
+        for (auto& e : mw->embedded) {
+            if (e.wnd && e.shown) popups.push_back(e.wnd);
+            if (e.bar && e.bar_shown) popups.push_back(e.bar);
+            if (e.sb && e.sb_shown) popups.push_back(e.sb);
+        }
+        for (auto& e : mw->edits)
+            if (e->host && e->shown) popups.push_back(e->host);
+        for (HWND h : popups) {
+            RECT r{};
+            if (!IsWindowVisible(h) || !GetWindowRect(h, &r)) continue;
+            const int pw = r.right - r.left, ph = r.bottom - r.top;
+            if (pw <= 0 || ph <= 0) continue;
+            BITMAPINFO bi{};
+            bi.bmiHeader = {sizeof(BITMAPINFOHEADER), pw, -ph, 1, 32, BI_RGB};
+            void* bits = nullptr;
+            HDC dc = CreateCompatibleDC(nullptr);
+            HBITMAP dib = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+            if (dib && bits) {
+                HGDIOBJ old = SelectObject(dc, dib);
+                PrintWindow(h, dc, PW_RENDERFULLCONTENT);
+                GdiFlush();
+                const uint32_t* px = static_cast<const uint32_t*>(bits);
+                for (int y = 0; y < ph; ++y) {
+                    const int oy = r.top - wr.top + y;
+                    if (oy < 0 || oy >= out.height()) continue;
+                    for (int x = 0; x < pw; ++x) {
+                        const int ox = r.left - wr.left + x;
+                        if (ox >= 0 && ox < out.width()) out.data()[size_t(oy) * out.width() + ox] = px[size_t(y) * pw + x] | 0xFF000000u;
+                    }
+                }
+                SelectObject(dc, old);
+            }
+            if (dib) DeleteObject(dib);
+            DeleteDC(dc);
+        }
+        return true;
+    }
+
+    // The app window at the main window's size (the taskbar thumbnail's shape), when that changes.
+    void fit_app_window(LayoutWindow& main) {
+        if (!m_app || !IsWindowVisible(m_app) || IsIconic(m_app) || !main.wnd) return;
+        RECT a{}, m{};
+        GetWindowRect(m_app, &a);
+        GetWindowRect(main.wnd, &m);
+        if (a.right - a.left != m.right - m.left || a.bottom - a.top != m.bottom - m.top)
+            SetWindowPos(m_app, nullptr, m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    // A 32-bit top-down DIB of a surface (premultiplied alpha, as DWM's iconic bitmaps take it).
+    static HBITMAP dib_of(const Surface& s) {
+        BITMAPINFO bi{};
+        bi.bmiHeader = {sizeof(BITMAPINFOHEADER), s.width(), -s.height(), 1, 32, BI_RGB};
+        void* bits = nullptr;
+        HBITMAP b = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (b && bits) std::copy(s.data(), s.data() + size_t(s.width()) * s.height(), static_cast<uint32_t*>(bits));
+        return b;
+    }
+
+    // A window's popups (its playlists' and elements' hosts, bars, scrollbars, edits) hidden, so sync_embedded
+    // places and shows them again with it (Windows hides them with their window when the app is minimized, behind
+    // our back: shown still set, never shown again).
+    void hide_popups(LayoutWindow& w) {
+        auto hide = [](HWND h, bool& shown) {
+            if (h) ShowWindow(h, SW_HIDE);
+            shown = false;
+        };
+        for (auto& e : w.embedded) {
+            hide(e.wnd, e.shown);
+            hide(e.bar, e.bar_shown);
+            hide(e.sb, e.sb_shown);
+        }
+        for (auto& e : w.edits) hide(e->host, e->shown);
     }
 
     void hide_layout(Layout* l) override {
@@ -1202,6 +1334,15 @@ private:
                 if (e.list && e.list->paint_backdrop && e.shown && art_changed(w.surface, e.list_layout, e.list_art)) InvalidateRect(e.list->hwnd(), nullptr, FALSE);
             }
             UpdateLayeredWindow(w.wnd, screen, &dst, &size, mem, &src, 0, &bf, ULW_ALPHA);
+            // the app window's thumbnail is the main window's (main_image): asked again, at most once a second
+            if (m_app && l->container && iequals(l->container->id, "main")) {
+                fit_app_window(w);
+                const ULONGLONG now = GetTickCount64();
+                if (now - m_thumb_invalidated >= 1000) {
+                    m_thumb_invalidated = now;
+                    DwmInvalidateIconicBitmaps(m_app);
+                }
+            }
             SelectObject(mem, old);
             DeleteObject(dib);
         }
@@ -1437,6 +1578,7 @@ private:
     bool autoscroll_title() override { return config::autoscroll.get(); }
     int balance_snap() override { return balance::enabled() ? int(config::balance_snap.get()) : 0; }
     bool is_minimized() override {
+        if (m_app && IsIconic(m_app)) return true;
         HWND m = main_window();
         return m && IsIconic(m);
     }
@@ -1801,7 +1943,7 @@ private:
             if (!from || !from->container || iequals(from->container->id, "main")) standard_commands::main_exit();
             else from->container->hide();
         } else if (a == "minimize") {
-            if (HWND m = main_window()) ShowWindow(m, SW_MINIMIZE);
+            minimize();
         } else if (a == "toggle") toggle_container(p);
         else if (a == "switch") {
             if (from && from->container) from->container->switch_to(from->container->get_layout(param));
@@ -2998,8 +3140,70 @@ private:
                 self->tick();
                 return 0;
             }
+            if (LRESULT r2 = 0; self->app_window_proc(wnd, msg, wp, lp, r2)) return r2;
         }
         return DefWindowProcW(wnd, msg, wp, lp);
+    }
+
+    // The app window as the skin windows' owner with the taskbar button (update_owners).
+    bool app_window_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp, LRESULT& r) {
+        switch (msg) {
+        case WM_ACTIVATE: // from the taskbar or Alt+Tab: on to the skin window last active (it has no size)
+            if (LOWORD(wp) != WA_INACTIVE && !m_unloading) PostMessageW(wnd, app_activate_msg, 0, 0);
+            return false;
+        case app_activate_msg: {
+            HWND to = m_last_active && IsWindow(m_last_active) && IsWindowVisible(m_last_active) ? m_last_active : main_window();
+            if (to && GetForegroundWindow() == wnd) SetForegroundWindow(to);
+            r = 0;
+            return true;
+        }
+        case WM_SIZE:
+            if (wp == SIZE_MINIMIZED) { // Windows hides the owned windows; their popups placed again on restore
+                for (auto& [l, w] : m_windows) hide_popups(*w);
+            } else if (wp == SIZE_RESTORED) {
+                for (auto& [l, w] : m_windows) w->dirty = true;
+                m_sync_pending = true;
+            }
+            return false;
+        case WM_CLOSE: // the taskbar button's Close
+            standard_commands::main_exit();
+            r = 0;
+            return true;
+        case WM_DWMSENDICONICTHUMBNAIL: { // the taskbar thumbnail, Alt+Tab: the main window fitted in the size asked
+            Surface img;
+            POINT at{};
+            if (main_image(img, at) && img.width() > 0 && img.height() > 0) {
+                // fitted in the size asked, its own shape (no margins: Alt+Tab stretches the bitmap to the window's
+                // shape, which is the main window's: fit_app_window)
+                const int bw = std::max(1, int(HIWORD(lp))), bh = std::max(1, int(LOWORD(lp)));
+                const double k = std::min(1.0, std::min(double(bw) / img.width(), double(bh) / img.height()));
+                Surface fit;
+                fit.scaled_from(img, std::max(1, int(img.width() * k)), std::max(1, int(img.height() * k)));
+                if (HBITMAP b = dib_of(fit)) {
+                    DwmSetIconicThumbnail(wnd, b, 0);
+                    DeleteObject(b);
+                }
+            }
+            r = 0;
+            return true;
+        }
+        case WM_DWMSENDICONICLIVEPREVIEWBITMAP: { // the taskbar's peek: the main window where it is
+            Surface img;
+            POINT at{};
+            RECT ar{};
+            GetWindowRect(wnd, &ar);
+            if (main_image(img, at) && img.width() > 0 && img.height() > 0)
+                if (HBITMAP b = dib_of(img)) {
+                    POINT off{at.x - ar.left, at.y - ar.top};
+                    DwmSetIconicLivePreviewBitmap(wnd, b, &off, 0);
+                    DeleteObject(b);
+                }
+            r = 0;
+            return true;
+        }
+        }
+        (void)lp;
+        return false;
     }
 
     void tick() {
@@ -3018,6 +3222,16 @@ private:
         if (g_ui) {
             LRESULT r = 0;
             if (g_ui->m_hook && g_ui->m_hook(wnd, msg, wp, lp, &r)) return r;
+            // The window's own cleanup, apart from layout_proc: that converts the mouse position for every message
+            // first, through the layout, and while a skin unloads its layouts go before their windows
+            if (w && msg == WM_DESTROY) {
+                w->tip.destroy();
+                docking::remove(wnd);
+                w->wnd = nullptr;
+                return 0;
+            }
+            // unloading: nothing else (destroying the active window activates another, whose layout may be gone)
+            if (w && g_ui->m_unloading) return DefWindowProcW(wnd, msg, wp, lp);
             if (w) return g_ui->layout_proc(wnd, *w, msg, wp, lp);
             if (wnd == g_ui->m_placeholder) return g_ui->placeholder_proc(wnd, msg, wp, lp);
         }
@@ -3369,6 +3583,7 @@ private:
         }
         case WM_ACTIVATE: // during it the active window isn't settled yet: repainted after it
             PostMessageW(wnd, active_changed_msg, 0, 0);
+            if (LOWORD(wp) != WA_INACTIVE) m_last_active = wnd; // the app window passes its activation on to it
             break;
         default:
             if (msg == fallback_area_msg()) {
@@ -3395,11 +3610,6 @@ private:
                 present(w);
             }
             return 0;
-        case WM_DESTROY:
-            w.tip.destroy();
-            docking::remove(wnd);
-            w.wnd = nullptr;
-            return 0;
         }
         return DefWindowProcW(wnd, msg, wp, lp);
     }
@@ -3408,6 +3618,8 @@ private:
     std::unique_ptr<Callbacks> m_callbacks;
     std::unique_ptr<PlaylistsCallback> m_playlists_cb;
     HWND m_app = nullptr;
+    HWND m_last_active = nullptr;
+    ULONGLONG m_thumb_invalidated = 0; // present: DwmInvalidateIconicBitmaps of the app window, throttled // the skin window last active (app_proc: the app window's activation goes there)
     HWND m_placeholder = nullptr;
     std::unique_ptr<Engine> m_engine;
     std::map<Layout*, std::unique_ptr<LayoutWindow>> m_windows;

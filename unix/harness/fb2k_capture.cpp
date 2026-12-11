@@ -370,7 +370,9 @@ void cancel_progress(DWORD pid) {
 
 bool is_main(HWND h) {
     const std::wstring cls = class_of(h);
-    return cls == L"foo_winamp_skins_main" || (cls == L"foo_winamp_skins_modern_layout" && (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_APPWINDOW));
+    // modern: the main container's windows are the skin windows that aren't tool windows (the taskbar button is
+    // the app window's, which owns them all)
+    return cls == L"foo_winamp_skins_main" || (cls == L"foo_winamp_skins_modern_layout" && !(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW));
 }
 
 // The window of a container: "main" is the main window, the others are titled with their name.

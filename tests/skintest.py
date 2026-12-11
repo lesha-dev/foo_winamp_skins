@@ -903,7 +903,9 @@ def window_key(cls, title, ex):
         return 'pledit'
     if cls == 'BaseWindow_RootWnd' and (re.match(r'Winamp \d', title) or re.search(r' - Winamp( \[\w+\])?$', title)):
         return 'main'  # titled with Winamp's version, or "<song> - Winamp [Paused]"
-    if cls == 'foo_winamp_skins_modern_layout' and ex & 0x40000:  # WS_EX_APPWINDOW: the main window
+    # the main window: not a tool window (WS_EX_TOOLWINDOW 0x80; before the app window took the taskbar button, the
+    # main window had it: WS_EX_APPWINDOW 0x40000)
+    if cls == 'foo_winamp_skins_modern_layout' and (ex & 0x40000 or not ex & 0x80):
         return 'main'
     return re.sub(r'[^A-Za-z0-9_-]', '_', title) or cls
 

@@ -13,9 +13,8 @@
 - paddings in About window
 - [ ] When there are too many skins, there's no way to fit them into menu
 - fix pink selection and header separator
-- find info on Moder Skin Plus Pack
-- install skin through preferences
-- something wrong with windows order
+- find info on Modern Skin Plus Pack
+- install skin through preferences (install button + drag-n-drop)
 - styled tooltips
 
 ## Backlog
