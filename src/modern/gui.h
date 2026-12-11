@@ -491,6 +491,8 @@ constexpr char cfg_sa_mode[] = "{9149c445-3c30-4e04-8433-5a518ed0fdde};spectrum 
 // Wasabi's UIOptions "Enable desktop alpha": always on by decision (reads 1; writes are ignored and the controls
 // linked to it stay as they are).
 constexpr char cfg_desktop_alpha[] = "{9149c445-3c30-4e04-8433-5a518ed0fdde};enable desktop alpha";
+// Wasabi's UIOptions "Enable tooltips": ours, Winamp Skins > Tooltips (config::tooltips)
+constexpr char cfg_tooltips[] = "{9149c445-3c30-4e04-8433-5a518ed0fdde};enable tooltips";
 
 // Button actions whose lit state follows their own setting (EQ on/auto, repeat, shuffle), not a window.
 inline bool own_state_action(const std::string& a) {

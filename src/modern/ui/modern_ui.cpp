@@ -1781,6 +1781,7 @@ private:
         if (key == cfg_always_on_top) value = always_on_top() ? 1 : 0;
         else if (key == cfg_sa_mode) value = _wtoi(m_store.get(L"sa_mode", L"1").c_str()); // Wasabi's default 1
         else if (key == cfg_shuffle) value = player::order_state().shuffle ? 1 : 0;
+        else if (key == cfg_tooltips) value = config::tooltips.get() ? 1 : 0;
         else if (key == cfg_repeat) {
             const pfc::string8 o = player::active_order();
             value = !player::order_state().repeat ? 0 : strstr(o.c_str(), "track") ? -1 : 1;
@@ -1799,6 +1800,7 @@ private:
             if (m_engine) m_engine->sync_cfg_objects();
         }
         else if (key == cfg_shuffle) player::set_order(value ? "Shuffle (tracks)" : "Default");
+        else if (key == cfg_tooltips) config::tooltips = value != 0; // read when a tooltip is shown
         else if (key == cfg_repeat) player::set_order(value == 0 ? "Default" : value < 0 ? "Repeat (track)" : "Repeat (playlist)");
     }
     static bool always_on_top() {

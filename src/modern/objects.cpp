@@ -145,9 +145,18 @@ std::wstring ConfigAttributeObject::get() const {
     return data;
 }
 
+// The name as given, else without the spaces around it: cfgattrib keys come trimmed (cfg_key), and a skin's
+// attribute may end in a space (Ebonite's notifier "Alpha Fade ", its fade-out options; "Alpha Fade" fades in).
 ConfigAttributeObject* ConfigItemObject::find(const std::wstring& n) const {
     for (const auto& a : attrs)
         if (_wcsicmp(a->name.c_str(), n.c_str()) == 0) return a.get();
+    auto trimmed = [](const std::wstring& s) {
+        const size_t b = s.find_first_not_of(L" \t"), en = s.find_last_not_of(L" \t");
+        return b == std::wstring::npos ? std::wstring() : s.substr(b, en - b + 1);
+    };
+    const std::wstring tn = trimmed(n);
+    for (const auto& a : attrs)
+        if (_wcsicmp(trimmed(a->name).c_str(), tn.c_str()) == 0) return a.get();
     return nullptr;
 }
 
