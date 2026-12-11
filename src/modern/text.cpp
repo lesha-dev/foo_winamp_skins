@@ -983,9 +983,9 @@ void Text::paint_passes(Surface& s, int a) {
         };
         auto part = [&](const std::wstring& p, int px) {
             if (!force_fixed) return one(p, px);
-            for (wchar_t ch : p) { // Text::textOut with a width char: centred in its cell (dw / 2)
+            for (wchar_t ch : p) { // Text::textOut with a width char: centred in its cell (dw / 2), both widths padded
                 const std::wstring c(1, ch);
-                one(c, px + (fixw - m_engine->measure_text(c, *this)) / 2);
+                one(c, px + (fixw - width_of(c)) / 2);
                 px += fixw;
             }
         };
