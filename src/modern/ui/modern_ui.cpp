@@ -955,10 +955,18 @@ private:
         w.art_synced = false;
     }
 
+    // fb2k::inMainThread for this UI: skipped once it's gone (a skin switch or the UI's stop between the post and the
+    // run freed it: a playback status posted then crashed on it)
+    std::shared_ptr<char> m_alive = std::make_shared<char>();
+    template <class F> void in_main_thread(F f) {
+        fb2k::inMainThread([alive = std::weak_ptr<char>(m_alive), f = std::move(f)] {
+            if (!alive.expired()) f();
+        });
+    }
     void create_elements_later() {
         if (m_create_posted) return;
         m_create_posted = true;
-        fb2k::inMainThread([this] {
+        in_main_thread([this] {
             if (g_ui != this) return;
             m_create_posted = false;
             m_create_elements = true;
@@ -1680,7 +1688,7 @@ private:
         else if (id == "library" || id == "vis" || id == "video") {
             const GUID g = bucket_element(id.c_str()).guid;
             if (g == pfc::guid_null) return;
-            fb2k::inMainThread([this, g] { // opens windows: not from inside a mouse handler
+            in_main_thread([this, g] { // opens windows: not from inside a mouse handler
                 toggle_element(g);
                 sync_toggle_buttons(); // e.g. a skin's TOGGLE guid:ml button
             });
@@ -2309,7 +2317,7 @@ private:
     void post_play_status() {
         if (m_status_posted) return;
         m_status_posted = true;
-        fb2k::inMainThread([this] {
+        in_main_thread([this] {
             m_status_posted = false;
             if (m_engine) m_engine->on_play_status_changed();
         });
@@ -2616,11 +2624,11 @@ private:
         } else if (cmd == id_autoscroll) {
             config::autoscroll = !config::autoscroll.get(); // shared with the classic skins
         } else if (cmd == id_reload) {
-            fb2k::inMainThread([this] { load_skin(m_skin_path); });
+            in_main_thread([this] { load_skin(m_skin_path); });
         } else if (cmd >= id_view_first && cmd <= id_view_last && cmd - id_view_first < views.size()) {
             const GUID g = views[cmd - id_view_first].guid;
-            if (views[cmd - id_view_first].playlist) fb2k::inMainThread([this, g] { toggle_view(g); });
-            else fb2k::inMainThread([this, g] { toggle_element(g); });
+            if (views[cmd - id_view_first].playlist) in_main_thread([this, g] { toggle_view(g); });
+            else in_main_thread([this, g] { toggle_element(g); });
         } else if (cmd == id_close) {
             // looked up again: the menu ran a message loop
             Container* c = m_engine ? m_engine->find_container(own_id) : nullptr;
