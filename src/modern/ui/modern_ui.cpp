@@ -1694,6 +1694,15 @@ private:
     }
     bool autoscroll_title() override { return config::autoscroll.get(); }
     int balance_snap() override { return balance::enabled() ? int(config::balance_snap.get()) : 0; }
+    // Ebonite's notifier, clicked: the player back from minimized, then in front with focus
+    void restore_application() override {
+        if (m_app && IsIconic(m_app)) ShowWindow(m_app, SW_RESTORE);
+        for (auto& [l, w] : m_windows)
+            if (IsIconic(w->wnd)) ShowWindow(w->wnd, SW_RESTORE);
+    }
+    void activate_application() override {
+        if (HWND m = main_window()) SetForegroundWindow(m);
+    }
     bool is_minimized() override {
         if (m_app && IsIconic(m_app)) return true;
         HWND m = main_window();

@@ -367,7 +367,8 @@ void register_system() {
     register_method(cls::System, "setpublicint", FN { UNUSED; e.host().set_private(L"public", A(0).s, std::to_wstring(A(1).to_int())); return none(); });
     register_method(cls::System, "windowmenu", FN { UNUSED; e.host().action("menu", "", nullptr); return none(); });
     register_method(cls::System, "systemmenu", FN { UNUSED; e.host().action("menu", "", nullptr); return none(); });
-    register_noop(cls::System, "restoreapplication", FN { UNUSED; e.note_noop(self, "restoreapplication"); return none(); });
+    register_method(cls::System, "restoreapplication", FN { UNUSED; e.host().restore_application(); return none(); });
+    register_method(cls::System, "activateapplication", FN { UNUSED; e.host().activate_application(); return none(); });
     register_method(cls::System, "switchskin", FN { UNUSED; e.log("switchSkin() ignored"); return none(); });
 }
 

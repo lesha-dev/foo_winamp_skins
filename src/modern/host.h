@@ -135,6 +135,9 @@ public:
     virtual void play_skin_file(const std::string& /*rel_path*/, const std::vector<uint8_t>& /*data*/) {}
     virtual void message_box(const std::wstring& /*text*/, const std::wstring& /*title*/) {}
     virtual bool is_minimized() { return false; }
+    // System.restoreApplication / activateApplication (Winamp: SW_RESTORE / SetForegroundWindow on its main window)
+    virtual void restore_application() {}
+    virtual void activate_application() {}
 
     // ComponentBucket (Winamp's Thinger): the windows it offers. id names the icon (the skin's
     // winamp.thinger.<id>[.hilited/.selected] bitmaps, else our own); name is the hover text;
