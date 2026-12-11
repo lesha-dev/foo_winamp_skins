@@ -57,6 +57,9 @@ bool skin_has_options();
 // element or Columns UI panel chosen in Options (config::modern_window_*), else guid_null for none.
 GUID window_element(const char* which);
 // The "default" choice: Album List / Spectrum (else the first library viewer / visualization); none for video.
+// "albumart": what the skin's <albumart> objects show, by default Default UI's Album Art.
 GUID window_default(const char* which);
+// The album art choice changed: the shown <albumart> objects take it.
+void album_art_changed();
 
 } // namespace wsz::modern_ui

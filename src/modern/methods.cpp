@@ -1170,6 +1170,7 @@ void register_utility() {
         const size_t limit = s && s->group ? s->group->bmp_limit : SIZE_MAX;
         auto& m = static_cast<MapObject&>(self);
         m.bmp = e.skin().bitmap(sa(A(0)), {}, limit);
+        m.loaded = true;
         if (m.region) m.region->load_alpha(m.bmp); // SMap::loadMap reloads its region
         return none();
     });
@@ -1179,8 +1180,18 @@ void register_utility() {
         return num(int(static_cast<MapObject&>(self).bmp.pixel(A(0).to_int(), A(1).to_int())));
     });
     register_method(cls::Map, "inregion", FN { UNUSED; return num(static_cast<MapObject&>(self).in_region(A(0).to_int(), A(1).to_int()) ? 1 : 0); });
-    register_method(cls::Map, "getwidth", FN { UNUSED; return num(static_cast<MapObject&>(self).bmp.width()); });
-    register_method(cls::Map, "getheight", FN { UNUSED; return num(static_cast<MapObject&>(self).bmp.height()); });
+    // SMap::getWidth/getHeight: a file that doesn't load (Ebonite's SC-Cover loads the playing MP3 to size its
+    // cover) is SkinBitmap's "bitmap not found" image, 64x64 (SkinData::bitmap_missing); never loaded: 0
+    register_method(cls::Map, "getwidth", FN {
+        UNUSED;
+        auto& m = static_cast<MapObject&>(self);
+        return num(m.bmp ? m.bmp.width() : m.loaded ? 64 : 0);
+    });
+    register_method(cls::Map, "getheight", FN {
+        UNUSED;
+        auto& m = static_cast<MapObject&>(self);
+        return num(m.bmp ? m.bmp.height() : m.loaded ? 64 : 0);
+    });
     register_method(cls::Map, "getregion", FN {
         UNUSED;
         auto& m = static_cast<MapObject&>(self);

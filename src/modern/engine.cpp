@@ -195,6 +195,10 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
             if (!engine_fires(name) && !(name == "onkeydown" && c == cls::Layout)) {
                 const std::string key = std::string(c >= 0 ? class_info(c).name : "?") + "." + name;
                 if (declined_script(key)) continue;
+                if (const char* why = ignored_script(key)) {
+                    if (m_unknown_logged.insert("ignored:" + key).second) log("ignored: " + key + " (" + why + ")");
+                    continue;
+                }
                 if (m_unknown_logged.insert("event:" + key).second && m_unknown_logged.size() < 600) log("event not fired: " + key);
             }
         // Functions we don't have that code of it which can run calls (a call reports the same key); events
@@ -202,8 +206,11 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
         for (const auto& [c, name] : s->called_methods())
             if (name.compare(0, 2, "on") != 0 && name.compare(0, 5, "fx_on") != 0 && !method_implemented(c, name)) {
                 const std::string key = std::string(class_info(c).name) + "." + name;
-                if (!declined_script(key) && m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600)
+                if (const char* why = ignored_script(key)) {
+                    if (m_unknown_logged.insert("ignored:" + key).second) log("ignored: " + key + " (" + why + ")");
+                } else if (!declined_script(key) && m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600) {
                     log("not implemented: " + key);
+                }
             }
         // No-ops its code calls, run or not (note_noop reports those that run, by the object's class).
         for (const auto& [c, name] : s->called_methods())
@@ -876,6 +883,16 @@ bool declined_script(const std::string& key) {
     return std::any_of(std::begin(declined), std::end(declined), [&](const char* d) { return _stricmp(key.c_str(), d) == 0; });
 }
 
+const char* ignored_script(const std::string& key) {
+    // The skin's album art shows the element chosen in Preferences (Default UI's Album Art), which loads the art itself.
+    static const char* const art = "the Album Art element loads the art";
+    if (_stricmp(key.c_str(), "AlbumArtLayer.refresh") == 0 || _stricmp(key.c_str(), "AlbumArtLayer.isloading") == 0 ||
+        _stricmp(key.c_str(), "AlbumArtLayer.onalbumartloaded") == 0)
+        return art;
+    if (_stricmp(key.c_str(), "System.getalbumart") == 0) return "Winamp's online cover lookup, disabled in Winamp since 2012";
+    return nullptr;
+}
+
 bool cfg_attrib_supported(const std::string& key) {
     return key == cfg_always_on_top || key == cfg_repeat || key == cfg_shuffle || key == cfg_sa_mode || key == cfg_tooltips;
 }
@@ -980,8 +997,11 @@ Value Engine::call(Script* s, ScriptObject* self, ClassId declared, const std::s
     }
     if (!fn) {
         const std::string key = std::string(self->class_name()) + "." + lname;
-        if (!declined_script(key) && m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600)
+        if (const char* why = ignored_script(key)) {
+            if (m_unknown_logged.insert("ignored:" + key).second) log("ignored: " + key + " (" + why + ")");
+        } else if (!declined_script(key) && m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600) {
             log("not implemented: " + key);
+        }
         Value d = default_value(sig ? sig : find_signature(self->class_id(), lname));
         d.null_ours = d.type == VType::Object;
         return d;

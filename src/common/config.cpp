@@ -12,6 +12,7 @@ cfg_bool modern_engine(guids::cfg_modern_engine, false);
 cfg_string modern_window_library(guids::cfg_modern_window_library, "default");
 cfg_string modern_window_video(guids::cfg_modern_window_video, "");
 cfg_string modern_window_vis(guids::cfg_modern_window_vis, "default");
+cfg_string modern_window_albumart(guids::cfg_modern_window_albumart, "default");
 cfg_bool modern_scale_link(guids::cfg_modern_scale_link, true);
 cfg_bool modern_alt_fonts(guids::cfg_modern_alt_fonts, false);
 cfg_bool modern_alt_fonts_keep_7bit(guids::cfg_modern_alt_fonts_keep_7bit, true);

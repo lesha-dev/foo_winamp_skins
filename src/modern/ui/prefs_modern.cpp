@@ -294,7 +294,8 @@ private:
 };
 
 // Modern (IDD_PREFS_MODERN_GENERAL): Default windows, what opens for Winamp's own Media Library, Video
-// and AVS windows (config::modern_window_*): any Default UI element or Columns UI panel, or nothing; Scale
+// and AVS windows and what the skin's album art shows (config::modern_window_*): any Default UI element or
+// Columns UI panel, or nothing; Scale
 // (ScaleControls).
 class OptionsInstance : public preferences_page_instance {
 public:
@@ -310,7 +311,13 @@ public:
     }
     fb2k::hwnd_t get_wnd() override { return m_wnd; }
     void apply() override {
-        for (const auto& slot : slots()) *slot.cfg = chosen(slot).c_str();
+        bool art = false;
+        for (const auto& slot : slots()) {
+            const pfc::string8 v = chosen(slot);
+            if (v != slot.cfg->get().c_str() && slot.cfg == &config::modern_window_albumart) art = true;
+            *slot.cfg = v.c_str();
+        }
+        if (art) modern_ui::album_art_changed();
         m_cb->on_state_changed();
     }
     void reset() override {
@@ -331,7 +338,8 @@ private:
     static const std::vector<Slot>& slots() {
         static const std::vector<Slot> s = {{IDC_WINDOW_LIBRARY, "library", &config::modern_window_library, "default"},
                                             {IDC_WINDOW_VIDEO, "video", &config::modern_window_video, ""},
-                                            {IDC_WINDOW_VIS, "vis", &config::modern_window_vis, "default"}};
+                                            {IDC_WINDOW_VIS, "vis", &config::modern_window_vis, "default"},
+                                            {IDC_WINDOW_ALBUMART, "albumart", &config::modern_window_albumart, "default"}};
         return s;
     }
     struct Item {

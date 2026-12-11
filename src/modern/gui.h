@@ -488,6 +488,8 @@ std::string cfg_key(const std::string& item, const std::string& attr);
 bool declined_feature(const std::string& lower_text);
 // Script events and functions left out by decision ("Class.name"): not reported as gaps.
 bool declined_script(const std::string& key);
+// Script events and functions skipped by decision ("Class.name"): the reason, reported as "ignored"; else null.
+const char* ignored_script(const std::string& key);
 constexpr char cfg_always_on_top[] = "{280876cf-48c0-40bc-8e86-73ce6bb462e5};always on top";
 constexpr char cfg_repeat[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};repeat";   // 0 off, 1 all, -1 track
 constexpr char cfg_shuffle[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};shuffle"; // 0/1

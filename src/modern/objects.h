@@ -49,6 +49,7 @@ class MapObject : public ScriptObject {
 public:
     explicit MapObject(Engine* e) : ScriptObject(e, cls::Map) {}
     BitmapRef bmp;
+    bool loaded = false;      // loadMap was called (bmp empty: Winamp's 64x64 "bitmap not found")
     Ref<RegionObject> region; // getRegion: the map's own region, the same object each call (SMap's SRegion)
     int value(int x, int y) const; // red-channel value 0..255, -1 outside
     bool in_region(int x, int y) const;

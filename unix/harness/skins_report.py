@@ -136,7 +136,7 @@ def split_entry(e):
     # a report line as (kind, item), the kinds of UNSUPPORTED.txt
     m=re.match(r'param (unknown|value|ignored|config): (.*)$',e)
     if m: return ('typo' if m.group(1)=='unknown' and typo(m.group(2)) else m.group(1),m.group(2))
-    for p,k in (('warn: unsupported object ','object'),('not implemented: ','method'),('no-op: ','noop'),
+    for p,k in (('ignored: ','ignored'),('warn: unsupported object ','object'),('not implemented: ','method'),('no-op: ','noop'),
                 ('event not fired: ','event'),('plugin: ','plugin'),('feature: ','feature')):
         if e.startswith(p): return (k,e[len(p):])
     # the engine marks the nulls Winamp gives too ("(Winamp's too)"): a lookup that finds nothing, an unset variable
@@ -153,7 +153,8 @@ for l in open(sys.argv[1],encoding='utf-8',errors='replace'):
         if m.group(2)=='FAILED': skins[cur].append('load failed')
         continue
     if cur and l.startswith('  '): skins[cur].append(l.strip())
-stubs={'albumart':'albumart','tree':'tree','frame':r'wasabi:frame|frame|groupxfade','mouseredir':'mouseredir'}
+# objects drawn as empty placeholders (albumart: no longer, it hosts the Album Art element)
+stubs={'tree':'tree','frame':r'wasabi:frame|frame|groupxfade','mouseredir':'mouseredir'}
 rx={k:re.compile(r'<\s*(?:'+v+r')[\s/>]',re.I) for k,v in stubs.items()}
 # keep the Manual/Shot marks of an existing SKINS.txt (columns located by its header line)
 manual=set();shot=set()
@@ -256,7 +257,7 @@ f"From modern_harness --batch over the {len(skins)} skins in skins_modern/ (rege
 "config     Winamp config item a script reads or sets ({guid};name): kept for the skin, not applied",
 "attribute  XML attribute not implemented (set in XML or by setXmlParam)",
 "value      attribute known, this value not handled (cfgattrib=: the control stays as it is)",
-"ignored    attribute skipped by decision (reason in parentheses)",
+"ignored    attribute, script function or event skipped by decision (reason in parentheses)",
 "inert      Winamp 5 does nothing with it either (reason in parentheses; not counted in SKINS.txt)",
 "typo       attribute Winamp doesn't know either (a skin's mistake; not counted in SKINS.txt): Wasabi",
 "           ignores it (XmlObjectI::setXmlParam); a group or layout hands it to its scripts'",

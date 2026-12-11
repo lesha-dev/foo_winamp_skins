@@ -1039,6 +1039,10 @@ void Container::hide() {
 // --- Layer -------------------------------------------------------------------------------------
 
 bool Layer::apply_param(const std::string& n, const std::string& v) {
+    // <albumart>: the element chosen in Preferences (Default UI's Album Art) draws the art
+    if (is_a(cls::AlbumArtLayer) &&
+        (n == "notfoundimage" || n == "stretched" || n == "noautorefresh" || n == "source" || n == "align"))
+        return ignored(n, "the Album Art element draws the art");
     if (n == "default") return true; // a Text parameter; Winamp's Layer doesn't read it either
     if (n == "image") {
         set_image(v);

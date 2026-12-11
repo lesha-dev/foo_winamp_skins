@@ -232,6 +232,7 @@ struct LayoutWindow {
         std::unique_ptr<PlaylistList> list;
         // Not the playlist: a UI element in its own generic window (element_container), no bar or scrollbar.
         bool playlist = true;
+        bool art = false;    // over an <albumart> object (sync_album_art), not the window's content
         bool no_bar = false; // gen_ff's <PlaylistEditor>: the list alone, no command bar
         GUID guid{};
         RECT placed{};        // screen rect last applied
@@ -260,6 +261,7 @@ struct LayoutWindow {
         int sb_last_pos = -1, sb_last_range = -1;
     };
     std::vector<Embedded> embedded;
+    bool art_synced = false; // its <albumart> objects got their elements (sync_album_art)
     std::vector<RECT> fallback_area; // fallback_area_msg's answer, counted at its first rect
     // The skin's Edit boxes: a Win32 EDIT each (Wasabi's EditWnd), in an owned popup over the box.
     struct EditHost {
@@ -289,6 +291,14 @@ GuiObject* find_window_holder(Group& g) {
             if (GuiObject* o = find_window_holder(*sub)) return o;
     }
     return nullptr;
+}
+
+// A layout's <albumart> objects.
+void find_album_art(Group& g, std::vector<GuiObject*>& out) {
+    for (const auto& c : g.children) {
+        if (c->is_a(cls::AlbumArtLayer)) out.push_back(c.get());
+        if (auto* sub = dynamic_cast<Group*>(c.get())) find_album_art(*sub, out);
+    }
 }
 
 // Containers of UI element windows: "fb2k.element.<guid>".
@@ -566,6 +576,8 @@ public:
     // Preferences: the skin to use from now on (empty = none).
     void select_skin(const std::wstring& path) { switch_skin(path); }
     Engine* engine() const { return m_engine.get(); }
+    // Preferences: another element for the album art.
+    void art_element_changed() { album_art_changed(); }
 
 private:
     void switch_skin(const std::wstring& path) {
@@ -940,6 +952,61 @@ private:
             if (e.wnd) DestroyWindow(e.wnd);
         }
         w.embedded.clear();
+        w.art_synced = false;
+    }
+
+    void create_elements_later() {
+        if (m_create_posted) return;
+        m_create_posted = true;
+        fb2k::inMainThread([this] {
+            if (g_ui != this) return;
+            m_create_posted = false;
+            m_create_elements = true;
+            for (auto& [l, w] : m_windows) sync_embedded(*w);
+            m_create_elements = false;
+        });
+    }
+
+    // Prefs: another element for the album art; the shown windows' <albumart> objects take it.
+    void album_art_changed() {
+        for (auto& [l, w] : m_windows) {
+            auto& v = w->embedded;
+            for (auto& e : v)
+                if (e.art) {
+                    if (e.element) {
+                        m_store.set(element_key(e.guid), hex(e.element->config()));
+                        e.element->release();
+                    }
+                    if (e.wnd) DestroyWindow(e.wnd);
+                }
+            v.erase(std::remove_if(v.begin(), v.end(), [](const LayoutWindow::Embedded& e) { return e.art; }), v.end());
+            w->art_synced = false;
+            sync_embedded(*w);
+        }
+    }
+
+    // The skin's album art (Wasabi's AlbumArt, <albumart>): the element chosen in Options (Default UI's Album
+    // Art by default) over each object, as an element window's content. Not in skintest's foobar2000 captures
+    // (g_test_clock), compared with Winamp's.
+    void sync_album_art(LayoutWindow& w) {
+        Layout* l = w.layout;
+        if (w.art_synced || !l->shown || m_unloading || g_test_clock >= 0) return;
+        w.art_synced = true;
+        const GUID g = window_element("albumart");
+        if (g == pfc::guid_null) return;
+        std::vector<GuiObject*> arts;
+        find_album_art(*l, arts);
+        for (GuiObject* h : arts) {
+            LayoutWindow::Embedded e;
+            e.holder = h;
+            e.playlist = false;
+            e.art = true;
+            e.guid = g;
+            e.wnd = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, w.wnd, nullptr,
+                                    core_api::get_my_instance(), nullptr);
+            e.element = std::make_unique<HostedElement>(g, unhex(m_store.get(element_key(g), L"")));
+            w.embedded.push_back(std::move(e));
+        }
     }
 
     static std::wstring hex(const std::vector<uint8_t>& v) {
@@ -1129,7 +1196,11 @@ private:
     void sync_embedded(LayoutWindow& w) {
         Layout* l = w.layout;
         sync_edits(w);
-        if (w.embedded.empty() && l->shown && !m_unloading)
+        // the window's content (an element, playlists), made once: not counting the album art's
+        const auto no_content = [&w] {
+            return std::none_of(w.embedded.begin(), w.embedded.end(), [](const LayoutWindow::Embedded& e) { return !e.art; });
+        };
+        if (no_content() && l->shown && !m_unloading)
             if (const GUID g = element_of(l->container); g != pfc::guid_null)
                 if (GuiObject* h = find_window_holder(*l)) {
                     LayoutWindow::Embedded e;
@@ -1143,7 +1214,7 @@ private:
                     e.element = std::make_unique<HostedElement>(g, unhex(m_store.get(element_key(g), L"")));
                     w.embedded.push_back(std::move(e));
                 }
-        if (w.embedded.empty() && l->shown && !m_unloading) {
+        if (no_content() && l->shown && !m_unloading) {
             std::vector<GuiObject*> holders;
             find_playlist_holders(*l, holders);
             const GUID view = hosted_view();
@@ -1218,11 +1289,19 @@ private:
                 SetWindowLongPtrW(e.sb, GWLP_USERDATA, LONG_PTR(&w));
             }
         }
+        sync_album_art(w);
         const SbArt art = sb_art();
         for (auto& e : w.embedded) {
             GuiObject* h = e.holder.get();
-            const bool show = l->shown && IsWindowVisible(w.wnd) && !IsIconic(w.wnd) && h->alive() && h->is_visible() &&
-                              h->width() > 0 && h->height() > 0;
+            bool show = l->shown && IsWindowVisible(w.wnd) && !IsIconic(w.wnd) && h->alive() && h->is_visible() &&
+                        h->width() > 0 && h->height() > 0;
+            // album art faded out by the skin (Ebonite's SC-Cover fades between two): the element can't fade, it hides
+            if (e.art && show)
+                for (const GuiObject* o = h; o; o = o->parent())
+                    if (o->alpha <= 0) {
+                        show = false;
+                        break;
+                    }
             RECT list = h->rect();
             // Only real changes: repositioning on every skin redraw made the list blink.
             auto place = [&](HWND wnd, const RECT& r, RECT& placed, bool& shown, bool want) {
@@ -1246,8 +1325,12 @@ private:
                 if (e.shown) clip_popup(w, e.wnd, list, e.clip);
                 bool created = false;
                 if (e.element && e.shown && !e.element->hwnd()) {
-                    created = e.element->create(e.wnd);
-                    if (!created) e.element.reset();
+                    if (m_create_elements) {
+                        created = e.element->create(e.wnd);
+                        if (!created) e.element.reset();
+                    } else {
+                        create_elements_later();
+                    }
                 }
                 if ((resized || created) && e.element) {
                     e.element->set_rect(RECT{0, 0, px(w.layout, list.right) - px(w.layout, list.left), px(w.layout, list.bottom) - px(w.layout, list.top)});
@@ -3700,6 +3783,10 @@ private:
     std::map<std::string, HCURSOR> m_cursors; // skin_cursor(), lowercase id
     bool m_sync_pending = false;
     bool m_unloading = false;
+    // Elements are made from a pass of their own (create_elements_later), never inside sync_embedded's caller: it
+    // may be a playback callback, where an element registering its play_callback is a bug check (Album Art at a
+    // new track).
+    bool m_create_elements = false, m_create_posted = false;
 };
 
 std::unique_ptr<ModernUI> g_engine; // while it runs (start, stop)
@@ -3772,12 +3859,23 @@ GUID window_default(const char* which) {
     const std::string w = which;
     if (w == "library") return find_element_of(ui_element_subclass_media_library_viewers, "Album List");
     if (w == "vis") return find_element_of(ui_element_subclass_playback_visualisation, "Spectrum");
+    if (w == "albumart") {
+        const GUID g = find_element("Album Art");
+        return g != pfc::guid_null ? g : find_element_of(ui_element_subclass_selection_information, "Album Art");
+    }
     return pfc::guid_null;
+}
+
+void album_art_changed() {
+    if (g_ui) g_ui->art_element_changed();
 }
 
 GUID window_element(const char* which) {
     const std::string w = which;
-    cfg_string& cfg = w == "library" ? config::modern_window_library : w == "vis" ? config::modern_window_vis : config::modern_window_video;
+    cfg_string& cfg = w == "library" ? config::modern_window_library
+                      : w == "vis"   ? config::modern_window_vis
+                      : w == "albumart" ? config::modern_window_albumart
+                                        : config::modern_window_video;
     const pfc::string8 v = cfg.get();
     if (v.is_empty()) return pfc::guid_null;
     if (v == "default") return window_default(which);

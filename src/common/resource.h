@@ -84,6 +84,7 @@
 #define IDC_SCALE_MAX       1142
 #define IDC_ALT_FONTS       1143
 #define IDC_ALT_FONTS_7BIT  1144
+#define IDC_WINDOW_ALBUMART 1145
 
 // the modern UI's taskbar preview buttons (scripts/make_thumbbar_png.py): a PNG strip per icon size
 #define IDR_THUMBBAR_16     2016
