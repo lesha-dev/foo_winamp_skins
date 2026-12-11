@@ -3313,7 +3313,9 @@ private:
         }
         case WM_SIZE:
             if (wp == SIZE_MINIMIZED) { // Windows hides the owned windows; their popups placed again on restore
-                for (auto& [l, w] : m_windows) hide_popups(*w);
+                // (a noparent= layout isn't owned and stays: Ebonite's notifier keeps its album art)
+                for (auto& [l, w] : m_windows)
+                    if (!l->no_parent) hide_popups(*w);
             } else if (wp == SIZE_RESTORED) {
                 for (auto& [l, w] : m_windows) w->dirty = true;
                 m_sync_pending = true;
