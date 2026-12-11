@@ -217,13 +217,20 @@ public:
             v = tooltips;
             return true;
         }
+        if (key == cfg_shuffle || key == cfg_repeat) { // the test Winamp's and foobar2000's: off
+            v = key == cfg_shuffle ? shuffle : repeat;
+            return true;
+        }
         if (key != cfg_sa_mode) return false;
         v = sa_mode;
         return true;
     }
     int tooltips = 1; // Winamp's default, foobar2000's (config::tooltips)
+    int shuffle = 0, repeat = 0;
     void set_cfg_attrib(const std::string& key, int v) override {
         if (key == cfg_tooltips) tooltips = v;
+        if (key == cfg_shuffle) shuffle = v;
+        if (key == cfg_repeat) repeat = v;
         if (key != cfg_sa_mode || sa_mode == v) return;
         sa_mode = v;
         if (engine) engine->sync_cfg_objects(); // every Vis follows, as in the real UI

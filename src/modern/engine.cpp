@@ -473,6 +473,10 @@ void Engine::start() {
         for (const auto& l : c->layouts) refilter(*l);
     // SColorMgr::skincb_onLoaded: the skin is loaded (Ebonite's colour changer sets its colour theme groups there)
     fire_instances(cls::ColorMgr, "onloaded");
+    // Winamp reloads cfgattrib= buttons from their config items once the skin is up (its items' change callbacks,
+    // ToggleButton::onReloadConfig), not at later layout shows: Ebonite's SHUF, lit by its main layout's onSetVisible
+    // from its own "shuffle" attribute (1 by default), is off at start but lit after a switch to compact or stick.
+    sync_cfg_objects();
 }
 
 void Engine::stop() {
