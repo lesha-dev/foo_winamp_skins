@@ -3801,6 +3801,30 @@ public:
 };
 FB2K_SERVICE_FACTORY(always_on_top_notify);
 
+// Winamp's "Show notification" global hotkey (IPC_SHOW_NOTIFICATION): a View command foobar2000 can bind to a
+// (global) key; skins with a notifier (System.onShowNotification) show it. Listed while a modern skin runs.
+class show_notification_command : public mainmenu_commands {
+public:
+    t_uint32 get_command_count() override { return 1; }
+    GUID get_command(t_uint32) override { return guids::cmd_show_notification; }
+    void get_name(t_uint32, pfc::string_base& out) override { out = "Show notification"; }
+    bool get_description(t_uint32, pfc::string_base& out) override {
+        out = "Shows the Winamp skin's notifier, as Winamp's Show notification hotkey.";
+        return true;
+    }
+    GUID get_parent() override { return mainmenu_groups::view; }
+    bool get_display(t_uint32 i, pfc::string_base& text, t_uint32& flags) override {
+        if (!g_ui || !g_ui->engine()) return false;
+        flags = 0;
+        get_name(i, text);
+        return true;
+    }
+    void execute(t_uint32, service_ptr_t<service_base>) override {
+        if (g_ui && g_ui->engine()) g_ui->engine()->show_notification();
+    }
+};
+FB2K_SERVICE_FACTORY(show_notification_command);
+
 } // namespace
 
 void start(user_interface::HookProc_t hook) {

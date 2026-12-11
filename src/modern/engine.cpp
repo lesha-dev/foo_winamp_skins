@@ -171,7 +171,7 @@ bool engine_fires(const std::string& lname) {
         "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onuserresize", "onsnapadjustchanged", "onstartup", "onstop",
         "onswitchtolayout", "onbeforeswitchtolayout", "oninfochange", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
-        "fx_ongetpixely", "fx_ongetpixela", "onloaded"};
+        "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
 }
 } // namespace
@@ -2162,6 +2162,21 @@ void Engine::on_play_status_changed() {
     else if (st == -1) fire_system("onpause");
     else fire_system("onstop");
     notify_texts();
+}
+
+bool Engine::show_notification() {
+    // SystemObject::onShowNotification: the scripts from the last loaded, until one runs "complete" or returns a value
+    std::vector<Script*> scripts(m_live_scripts.rbegin(), m_live_scripts.rend());
+    for (Script* s : scripts) {
+        if (!m_live_scripts.count(s) || s->disabled) continue;
+        bool handled = false;
+        Script* prev = m_current;
+        m_current = s;
+        const Value r = s->fire(s->system(), "onshownotification", nullptr, 0, &handled);
+        m_current = prev;
+        if (handled && (s->completed() || r.to_int() != 0)) return true;
+    }
+    return false;
 }
 
 void Engine::on_title_changed() {

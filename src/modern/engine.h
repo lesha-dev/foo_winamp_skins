@@ -135,6 +135,8 @@ public:
     // Player notifications from the host.
     void on_play_status_changed();
     void on_title_changed();
+    // System.onShowNotification (Winamp's "Show notification" global hotkey): true if a script took it
+    bool show_notification();
     void on_info_changed(); // System.onInfoChange when the bit rate, sample rate or channels changed
     void on_volume_changed();
     // A seek the skin makes (seeker, System.seekTo): as gen_ff's Core::setPosition, the only seeks that send
