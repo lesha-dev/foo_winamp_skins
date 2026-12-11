@@ -334,7 +334,7 @@ void WasabiObject::paint(Surface& s, int a) {
             if (COLORREF c = style.color; !style.color_param.empty() && m_engine->skin().themed_color(style.color_param, c, "")) style.color = c;
             else style.color = m_engine->skin().filter_color(style.color, "Text");
             // the Text draws 2 px in from its left (Text::onPaint: r.left + 2)
-            m_engine->draw_text(s, RECT{r.left + t.left + 2, r.top + t.top, r.right + t.right + t.left, r.top + t.top + t.bottom}, text, style, a, 0);
+            m_engine->draw_text(s, RECT{r.left + t.left + 2, r.top + t.top, r.right + t.right + t.left, r.top + t.top + t.bottom}, text, style, a, 0, true);
         }
     } else if (kind == "checkbox") {
         const RECT box{m_rect.left, m_rect.top + 2, m_rect.left + 12, m_rect.top + 14};

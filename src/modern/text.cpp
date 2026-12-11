@@ -46,6 +46,36 @@ std::wstring ttf_family(const std::vector<uint8_t>& d) {
     return {};
 }
 
+// The face Winamp's Win32 font renderer gives a font file it loads (TrueTypeFont_Win32::filenameToFontFace): the
+// last Macintosh-platform full name (platform 1, name 4) in its name table, or none. Windows' own font files no
+// longer have Macintosh names, so it creates them by an empty face name: GDI's default, Arial's metrics.
+std::wstring ttf_winamp_face(const std::vector<uint8_t>& d) {
+    auto u16 = [&](size_t o) -> unsigned { return o + 2 <= d.size() ? (d[o] << 8) | d[o + 1] : 0; };
+    auto u32 = [&](size_t o) -> uint32_t { return o + 4 <= d.size() ? (uint32_t(u16(o)) << 16) | u16(o + 2) : 0; };
+    if (d.size() < 12) return {};
+    const unsigned ntables = std::min(u16(4), 40u);
+    for (unsigned i = 0; i < ntables; ++i) {
+        const size_t rec = 12 + size_t(i) * 16;
+        if (rec + 16 > d.size()) break;
+        if (std::memcmp(&d[rec], "name", 4) != 0) continue;
+        const size_t tab = u32(rec + 8);
+        const unsigned count = u16(tab + 2);
+        const size_t strings = tab + u16(tab + 4);
+        std::wstring name;
+        for (unsigned k = 0; k < count; ++k) {
+            const size_t r = tab + 6 + size_t(k) * 12;
+            if (u16(r) != 1 || u16(r + 6) != 4) continue;
+            const unsigned len = std::min(u16(r + 8), 255u), off = u16(r + 10);
+            const size_t s = strings + off;
+            if (s + len > d.size()) continue;
+            name.clear();
+            for (unsigned j = 0; j < len; ++j) name += wchar_t(d[s + j]); // code page 1252 there
+        }
+        return name;
+    }
+    return {};
+}
+
 // Glyph cell in a bitmap font (Winamp text.bmp layout): column, row.
 bool bitmap_glyph(wchar_t ch, int& col, int& row) {
     switch (ch) {
@@ -138,8 +168,30 @@ std::wstring face_for(Engine& e, Engine::FontCache& fc, const std::string& font,
                 fc.resources.push_back(h);
         }
     }
-    // Unknown ids (e.g. Winamp's own "wasabi.font.*") fall back to Arial.
-    if (face.empty()) face = widen(font.empty() || font.find('.') != std::string::npos ? std::string("Arial") : font);
+    // Unknown ids (e.g. Winamp's own "wasabi.font.*") fall back to Arial. A name is a Windows font only when
+    // Windows' Fonts folder has <name>.ttf (Font::requestSkinFont), else Winamp's default font, Arial at 100%
+    // (options.cpp "Default font", "Default font scale"): Ebonite's "Trebuchet MS" (trebuc.ttf) is drawn in Arial.
+    if (face.empty()) {
+        face = L"Arial";
+        if (!font.empty() && font.find('.') == std::string::npos) {
+            wchar_t win[MAX_PATH] = {};
+            GetWindowsDirectoryW(win, MAX_PATH);
+            // the file found: the face its name table gives Winamp (ttf_winamp_face), none: Arial's (GDI's default)
+            const std::wstring path = std::wstring(win) + L"\\Fonts\\" + widen(font) + L".ttf";
+            const DWORD a = GetFileAttributesW(path.c_str());
+            if (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) {
+                std::vector<uint8_t> data;
+                if (HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); h != INVALID_HANDLE_VALUE) {
+                    data.resize(GetFileSize(h, nullptr));
+                    DWORD got = 0;
+                    if (data.empty() || !ReadFile(h, data.data(), DWORD(data.size()), &got, nullptr)) data.clear();
+                    data.resize(got);
+                    CloseHandle(h);
+                }
+                if (const std::wstring f = ttf_winamp_face(data); !f.empty()) face = f;
+            }
+        }
+    }
     fc.faces[to_lower(font)] = face;
     return face;
 }
@@ -561,6 +613,8 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         int ty = r.top + st.offset_y;
         if (st.valign != "top") ty += (rh - (th + 2)) / 2;
         y = ty + 1;
+    } else if (skin_text && st.wrap && st.valign == "top") {
+        y = r.top + st.offset_y + 1; // textOutWrapped: the same blit 1 px down (a check box's label)
     }
     if (def && def->cap > 0 && !st.wrap) { // ours: a bitmap font's cell, its capitals at the top (as drawn above)
         const int cell = def->cap + 1;
