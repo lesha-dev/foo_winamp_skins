@@ -530,6 +530,22 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
     TEXTMETRICW tm{};
     GetTextMetricsW(fc.dc, &tm);
     const int th = tm.tmHeight;
+    // textOut2's DrawTextW aligns the line on its own layout width (DT_CALCRECT's), 1 px under GetTextExtentPoint32's
+    // (Arial bold 13 px "PLAYLIST EDITOR": 114, not 115), so centred and right-aligned lines go where Winamp has them
+    // (Fc_Vaslui's playlist title)
+    if (!st.wrap && !(def && def->charwidth > 0) && (centred || (st.align == "right" && !wider && !(st.ticker && tw > rw)))) {
+        // only DrawText's own difference, measured without the font's spacing (DT_CALCRECT leaves the DC's character
+        // extra out): the measured width keeps the spacing
+        const int extra = GetTextCharacterExtra(fc.dc);
+        SetTextCharacterExtra(fc.dc, 0);
+        RECT cr{};
+        DrawTextW(fc.dc, text.c_str(), int(text.size()), &cr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        SIZE ext{};
+        GetTextExtentPoint32W(fc.dc, text.c_str(), int(text.size()), &ext);
+        SetTextCharacterExtra(fc.dc, extra);
+        const int dtw = tw - std::max(0, int(ext.cx - cr.right));
+        x = (centred ? r.left + (rw - dtw) / 2 : r.right - dtw) + st.offset_x;
+    }
     // Wrapped text: Winamp's Text draws it into a buffer as wide as its longest line (+4) when that's wider than
     // the box, so only explicit line breaks break it and the rest of a long line is cut off at the box's edge
     // (ClipUp_101's colour customizer loses most of its first sentence). Ours: drawn in the box's width, so a
@@ -576,7 +592,10 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
             TextOutW(fc.dc, int(i) * cw + (cw - int(gs.cx)) / 2, 0, &text[i], 1);
         }
     } else {
-        TextOutW(fc.dc, 0, 0, text.c_str(), int(text.size()));
+        // TrueTypeFont_Win32::textOut2, Text's draw: DrawTextW, not TextOutW - it places words after a space 1 px
+        // closer (Arial 12 px: "Album Art", Ebonite's Album Art frame). Ours on one line, as we measure it.
+        RECT tr{0, 0, bw, bh};
+        DrawTextW(fc.dc, text.c_str(), int(text.size()), &tr, DT_LEFT | DT_NOPREFIX | DT_NOCLIP | DT_SINGLELINE);
     }
     GdiFlush();
     std::vector<uint8_t> cov(size_t(bw) * bh);
