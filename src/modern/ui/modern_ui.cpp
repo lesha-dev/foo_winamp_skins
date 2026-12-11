@@ -849,6 +849,21 @@ private:
         sync_toggle_buttons();
     }
 
+    void focus_layout(Layout& l) override {
+        auto it = m_windows.find(&l);
+        if (it != m_windows.end() && it->second->wnd && IsWindowVisible(it->second->wnd)) SetFocus(it->second->wnd);
+    }
+
+    void forget_layout(Layout* l) override {
+        auto it = m_windows.find(l);
+        if (it == m_windows.end()) return;
+        if (m_last_active == it->second->wnd) m_last_active = nullptr;
+        destroy_embedded(*it->second);
+        if (it->second->wnd) DestroyWindow(it->second->wnd);
+        m_windows.erase(it);
+        update_owners();
+    }
+
     // Its window active, or a window it owns (our playlist's list and edits sit in owned popups: clicking
     // the list is clicking the window in Winamp).
     bool layout_active(const Layout& l) override {
@@ -890,8 +905,12 @@ private:
             w.shown().width() == std::max(1, px(l, l->width()))) {
             RECT r;
             GetWindowRect(w.wnd, &r);
-            if (r.left != l->screen_x || r.top != l->screen_y)
+            if (r.left != l->screen_x || r.top != l->screen_y) {
+                // its hosted windows too (WM_WINDOWPOSCHANGED finds the layout there already: Ebonite's frame moving
+                // its playlist), first as present() does
+                sync_embedded(w);
                 SetWindowPos(w.wnd, nullptr, l->screen_x, l->screen_y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
             return;
         }
         w.dirty = true;
@@ -3448,7 +3467,7 @@ private:
         case WM_LBUTTONUP:
         case WM_RBUTTONUP: {
             const MouseButton b = msg == WM_LBUTTONUP ? MouseButton::left : MouseButton::right;
-            const bool was_drag = w.drag != LayoutWindow::Drag::none;
+            const bool was_drag = w.drag != LayoutWindow::Drag::none, was_resize = w.drag == LayoutWindow::Drag::resize;
             w.drag = LayoutWindow::Drag::none;
             Ref<GuiObject> c(w.captured);
             w.captured = nullptr;
@@ -3467,7 +3486,14 @@ private:
                             if (fk->alive()) fw->layout->fire("onendmove");
                         }
             }
-            if (was_drag) {
+            // Layout::endResize: onUserResize(the window's screen position, its size), once, when the resize ends (not at
+            // each step: Ebonite's frames refocus both windows and, below 258 px, move the frame 1 px each time)
+            if (was_resize && m_engine && l->alive()) {
+                Ref<GuiObject> keep(l);
+                l->fire("onuserresize", {Value::of_int(m_engine->to_script(l->screen_x)), Value::of_int(m_engine->to_script(l->screen_y)),
+                                         Value::of_int(l->width()), Value::of_int(l->height())});
+            }
+            if (was_drag && l->alive()) {
                 save_pos(w);
                 for (HWND f : followers)
                     for (auto& [fl, fw] : m_windows)

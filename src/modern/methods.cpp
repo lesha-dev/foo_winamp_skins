@@ -436,7 +436,10 @@ void register_object() {
             auto& l = static_cast<Layout&>(g);
             l.screen_x = e.from_script(A(0).to_int());
             l.screen_y = e.from_script(A(1).to_int());
-            l.set_size(A(2).to_int(), A(3).to_int());
+            // BaseWnd::resize: a shown window held to the layout's limits only with min/max enforcers (Ebonite's frame
+            // resizing Album Art, minimum 300x300, to 258x258); a hidden one shows within them (Moon_Groove's
+            // shade, resized to 0x23 while hidden: 210, its minimum, in Winamp)
+            l.set_size(A(2).to_int(), A(3).to_int(), !l.shown || l.has_size_enforcers());
             e.layout_changed(&l);
         } else if (e.unplaced(g)) {
             // not inited yet (its group's scripts starting): Wasabi's resize moves only the window
@@ -565,8 +568,23 @@ void register_object() {
     register_method(cls::GuiObject, "clienttoscreenh", FN { UNUSED; return num(int(std::lround(A(0).to_int() * e.scale(gui(self).layout())))); });
     register_method(cls::GuiObject, "getautowidth", FN { UNUSED; return num(gui(self).auto_width()); });
     register_method(cls::GuiObject, "getautoheight", FN { UNUSED; return num(gui(self).auto_height()); });
-    register_noop(cls::GuiObject, "isactive", FN { UNUSED; e.note_noop(self, "isactive"); return num(1); });
-    register_noop(cls::GuiObject, "setfocus", FN { UNUSED; e.note_noop(self, "setfocus"); return none(); });
+    // BaseWnd::isActive: its window (an object's: its layout's) the active one
+    register_method(cls::GuiObject, "isactive", FN {
+        UNUSED;
+        const Layout* l = gui(self).class_id() == cls::Layout ? static_cast<const Layout*>(&gui(self)) : gui(self).layout();
+        return num(l && l->shown && e.host().layout_active(*l) ? 1 : 0);
+    });
+    // a layout's: its window activated and raised (Ebonite's standardframe.m: its frame, then the window in it, so the
+    // window stays right above its frame); an object's: ours has no keyboard focus to give
+    register_noop(cls::GuiObject, "setfocus", FN {
+        UNUSED;
+        if (gui(self).class_id() == cls::Layout) {
+            if (static_cast<Layout&>(gui(self)).shown) e.host().focus_layout(static_cast<Layout&>(gui(self)));
+        } else {
+            e.note_noop(self, "setfocus");
+        }
+        return none();
+    });
     register_method(cls::GuiObject, "ismouseover", FN { UNUSED; return num(gui(self).hovered ? 1 : 0); });
     // GuiObject::isMouseOverRect: the cursor in the object's window rect on screen, its right and bottom edges included
     register_method(cls::GuiObject, "ismouseoverrect", FN {
@@ -737,7 +755,13 @@ void register_object() {
     register_method(cls::Container, "getlayout", FN { UNUSED; return obj(static_cast<Container&>(self).get_layout(sa(A(0)))); });
     register_method(cls::Container, "show", FN { UNUSED; static_cast<Container&>(self).show(); return none(); });
     register_method(cls::Container, "hide", FN { UNUSED; static_cast<Container&>(self).hide(); return none(); });
-    register_method(cls::Container, "close", FN { UNUSED; static_cast<Container&>(self).hide(); return none(); });
+    register_method(cls::Container, "close", FN {
+        UNUSED;
+        auto& c = static_cast<Container&>(self);
+        if (c.script_made) e.destroy_container(&c); // Container::close: a dynamic one destroyed (not a windowholder's: ours reopens it)
+        else c.hide();
+        return none();
+    });
     register_method(cls::Container, "toggle", FN {
         UNUSED;
         auto& c = static_cast<Container&>(self);

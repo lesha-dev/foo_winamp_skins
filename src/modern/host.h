@@ -96,6 +96,8 @@ public:
     // Windows: one per visible layout.
     virtual void show_layout(Layout*) {}
     virtual void hide_layout(Layout*) {}
+    // The layout's container is destroyed (Engine::destroy_container): its window goes for good.
+    virtual void forget_layout(Layout*) {}
     // Whether a container opens when the skin starts: its saved state, else the skin's default_visible.
     virtual bool initial_visible(const std::string& /*container_id*/, bool def) { return def; }
     // The layout a window showed last time (Wasabi keeps it per container); empty: the first one.
@@ -104,6 +106,8 @@ public:
     // Whether the layout's window is the active one (Wasabi's BaseWnd::isActive): its objects then paint with
     // their active alpha, else with their inactive one (inactiveAlpha=).
     virtual bool layout_active(const Layout&) { return true; }
+    // A script's setFocus on a layout (BaseWnd::setFocus: SetFocus on its window, which activates and raises it).
+    virtual void focus_layout(Layout&) {}
     virtual void layout_geometry_changed(Layout*) {} // position or size changed by the skin
     virtual void color_theme_changed() {} // after the skin's windows were recolored
     virtual bool autoscroll_title() { return true; } // the song title scrolls by itself

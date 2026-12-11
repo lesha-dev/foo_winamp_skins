@@ -135,11 +135,29 @@ Container* Engine::find_container(const std::string& id) const {
 }
 
 Container* Engine::new_container(const std::string& id) {
-    Ref<Container> c(new Container(this));
-    c->id = id;
+    // SkinParser::newDynamicContainer: a new instance of the skin's last <container> with that id (any case), its
+    // layouts and scripts, hidden until shown (Ebonite's sc.alphaframe: a desktop-alpha frame per component
+    // window, standardframe.m); none without one
+    const XmlNode* tmpl = nullptr;
+    const auto& all = m_skin->containers();
+    for (auto it = all.rbegin(); it != all.rend() && !tmpl; ++it)
+        if (iequals((*it)->get("id"), id)) tmpl = *it;
+    if (!tmpl) return nullptr;
+    Ref<Container> c = build_container(*tmpl);
     c->dynamic = true;
+    c->script_made = true;
+    c->default_visible = false;
     m_containers.push_back(c);
+    for (const auto& l : c->layouts) l->layout_now();
+    const std::vector<Ref<Layout>> layouts = c->layouts;
+    for (const auto& l : layouts) start_scripts(*l);
     return c.get();
+}
+
+void Engine::destroy_container(Container* c) {
+    if (!c || !c->alive()) return;
+    c->hide();
+    if (std::none_of(m_doomed.begin(), m_doomed.end(), [&](const Ref<Container>& d) { return d.get() == c; })) m_doomed.emplace_back(c);
 }
 
 namespace {
@@ -150,7 +168,7 @@ bool engine_fires(const std::string& lname) {
         "oneqpreampchanged", "onframe", "onhidelayout", "onleavearea", "onleftbuttondblclk", "onleftbuttondown",
         "onleftbuttonup", "onleftclick", "onmousemove", "onnotify", "onpause", "onplay", "onpostedposition", "onresize",
         "onresume", "onselect", "onrightbuttondown", "onrightbuttonup", "onrightclick", "onscriptloaded", "onscriptunloading",
-        "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onsnapadjustchanged", "onstartup", "onstop",
+        "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onuserresize", "onsnapadjustchanged", "onstartup", "onstop",
         "onswitchtolayout", "onbeforeswitchtolayout", "oninfochange", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
         "fx_ongetpixely", "fx_ongetpixela", "onloaded"};
@@ -1811,6 +1829,17 @@ void Engine::tick() {
 }
 
 void Engine::tick_at(double t) {
+    // destroy_container's (Ebonite's standardframe.m closes its frame each time its window hides, makes a new one
+    // each time it shows)
+    for (const auto& c : std::exchange(m_doomed, {})) {
+        for (const auto& l : c->layouts) {
+            m_host.forget_layout(l.get());
+            l->kill();
+        }
+        c->kill();
+        m_containers.erase(std::remove_if(m_containers.begin(), m_containers.end(), [&](const Ref<Container>& x) { return x.get() == c.get(); }),
+                           m_containers.end());
+    }
     poll_eq();
     // Timers, as Wasabi's multiplexer runs them (TimerMultiplexer::onServerTimer): each tick its slice's timers,
     // each rescheduled delay / resolution slices on (the next one when that is its own slice); every

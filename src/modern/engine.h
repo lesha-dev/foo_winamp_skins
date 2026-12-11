@@ -58,6 +58,9 @@ public:
     const std::vector<Ref<Container>>& containers() const { return m_containers; }
     Container* find_container(const std::string& id) const;
     Container* new_container(const std::string& id);
+    // Container::close of a dynamic container (SkinEmbedder::destroyContainer, deferred): hidden now, its windows
+    // and objects gone at the next tick
+    void destroy_container(Container* c);
     // A groupdef as the object being built sees it: while a static container's layout is built, as Wasabi had it
     // at that </layout> (SkinData::groupdef_before), else its latest definition.
     const XmlNode* groupdef(const std::string& id) const;
@@ -318,6 +321,7 @@ private:
     double wall_now() const { return m_virt ? now() : real_now(); } // what set_wall_clock's time runs on
     std::unique_ptr<SkinData> m_skin;
     std::vector<Ref<Container>> m_containers;
+    std::vector<Ref<Container>> m_doomed; // destroy_container's, until the next tick
     Ref<Layout> m_about; // open_about
     std::vector<std::unique_ptr<Script>> m_skin_scripts;
     // The running scripts in the order they started (Script::live_seq): an event reaches them in that order, as

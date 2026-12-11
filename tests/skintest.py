@@ -831,6 +831,10 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
     ids = container_ids(skin)
     shared = shared_titles(skin)
     paired = harness_keys(skin) if shared and Path(folder) == CAPTURES / skin else {}
+    # a script's container instances (newDynamicContainer: Ebonite's sc.alphaframe frames) share an id; the harness
+    # keys them "<id>_<w>x<h>": Winamp's untitled windows as it paired them, ours by title and size
+    hk = {n: re.sub(r'[^A-Za-z0-9_-]', '_', k[len('tracks:'):] if k.startswith('tracks:') else k)
+          for n, k in harness_keys(skin).items() if re.search(r'_\d+x\d+$', k)}
     out = []
     pngs = {f.name[len(prefix):len(prefix) + 2]: f for f in folder.glob(prefix + '[0-9][0-9]_*.png')}
     for line in p.read_text(encoding='utf-8', errors='replace').splitlines():
@@ -851,6 +855,11 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
         if key in shared and pngs.get(idx) and pngs[idx].name in paired:  # Winamp's: as the harness paired it
             key = paired[pngs[idx].name]
             key = key[len('tracks:'):] if key.startswith('tracks:') else key
+        if Path(folder) == CAPTURES / skin:
+            if key == 'BaseWindow_RootWnd' and pngs.get(idx) and pngs[idx].name in hk:
+                key = hk[pngs[idx].name]
+        elif (m := re.search(r' (\d+x\d+)$', rect)) and f'{key}_{m.group(1)}' in hk.values():
+            key = f'{key}_{m.group(1)}'
         out.append(('tracks:' * bool(prefix) + key, cls, title, pngs.get(idx), state.split()[0]))
     return out
 

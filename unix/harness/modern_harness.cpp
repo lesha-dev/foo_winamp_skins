@@ -751,7 +751,31 @@ double compare_images(const Surface& wa, const Surface& ours, const std::wstring
 // would give one window's container to another of the same size, Winamp's 320x200 playlist More_Blogz's colorwnd).
 Container* match_container(Engine& e, const CapturedWindow& c, const std::vector<Container*>& used, bool by_size) {
     // (not one without a layout: no window shows it, Mogyoro's "Playlist Editor" container)
-    auto free = [&](Container* x) { return std::find(used.begin(), used.end(), x) == used.end() && !x->dynamic && !x->layouts.empty(); };
+    // (a script's newDynamicContainer instance counts: Ebonite's sc.alphaframe frames)
+    auto free = [&](Container* x) {
+        return std::find(used.begin(), used.end(), x) == used.end() && (!x->dynamic || x->script_made) && !x->layouts.empty();
+    };
+    // of several candidates of the window's size, the one whose render is closest to the capture (both trimmed:
+    // trimmed_size)
+    auto closest = [&](const std::vector<std::pair<Container*, Layout*>>& sized) {
+        Surface wa;
+        if (c.png.empty() || !read_png(c.png, wa)) return sized[0].first;
+        Container* best = sized[0].first;
+        long long best_diff = -1;
+        for (auto& [x, l] : sized) {
+            Surface ours;
+            e.render(*l, ours);
+            int aw, ah, bw, bh;
+            trimmed_size(wa.data(), wa.width(), wa.width(), wa.height(), aw, ah);
+            trimmed_size(ours.data(), ours.width(), ours.width(), ours.height(), bw, bh);
+            if (aw != bw || ah != bh) continue;
+            long long d = 0;
+            for (int y = 0; y < ah; ++y)
+                for (int x2 = 0; x2 < aw; ++x2) d += wa.data()[size_t(y) * wa.width() + x2] != ours.data()[size_t(y) * ours.width() + x2];
+            if (best_diff < 0 || d < best_diff) best_diff = d, best = x;
+        }
+        return best;
+    };
     // Several free containers with that name (Kaskus_v_1's eq and spider1..4, all "Equalizer"): one with a layout of
     // the window's size, the current one first; of several such, the one whose render is closest to the capture.
     std::vector<std::pair<Container*, Layout*>> named;
@@ -768,24 +792,7 @@ Container* match_container(Engine& e, const CapturedWindow& c, const std::vector
         }
         if (sized.size() == 1) return sized[0].first;
         if (sized.empty()) return named[0].first;
-        Surface wa;
-        if (c.png.empty() || !read_png(c.png, wa)) return sized[0].first;
-        Container* best = sized[0].first;
-        long long best_diff = -1;
-        for (auto& [x, l] : sized) {
-            Surface ours;
-            e.render(*l, ours);
-            // (both trimmed: trimmed_size)
-            int aw, ah, bw, bh;
-            trimmed_size(wa.data(), wa.width(), wa.width(), wa.height(), aw, ah);
-            trimmed_size(ours.data(), ours.width(), ours.width(), ours.height(), bw, bh);
-            if (aw != bw || ah != bh) continue;
-            long long d = 0;
-            for (int y = 0; y < ah; ++y)
-                for (int x = 0; x < aw; ++x) d += wa.data()[size_t(y) * wa.width() + x] != ours.data()[size_t(y) * ours.width() + x];
-            if (best_diff < 0 || d < best_diff) best_diff = d, best = x;
-        }
-        return best;
+        return closest(sized);
     }
     // the song: "<song> - Winamp", "<song> - Winamp [Paused]" (skintest.py window_key; WeeAmp_2's tracks main window,
     // whose width differs from ours)
@@ -793,6 +800,19 @@ Container* match_container(Engine& e, const CapturedWindow& c, const std::vector
     if (c.title.rfind("Winamp", 0) == 0 || std::regex_search(c.title, song_title))
         if (Container* m = e.find_container("main"); m && free(m)) return m;
     if (!by_size) return nullptr;
+    // an untitled window (an unnamed container's: Winamp titles a window by its container's name only): an unnamed
+    // container of its size first (Ebonite's frames: not its Video container, 250x250 too)
+    if (c.title.empty()) {
+        std::vector<std::pair<Container*, Layout*>> sized;
+        for (const auto& x : e.containers())
+            if (free(x.get()) && !x->named)
+                for (const auto& l : x->layouts)
+                    if (l->width() == c.w && l->height() == c.h) {
+                        sized.push_back({x.get(), l.get()});
+                        break;
+                    }
+        if (!sized.empty()) return closest(sized);
+    }
     for (const auto& x : e.containers())
         if (free(x.get()))
             for (const auto& l : x->layouts)
@@ -1159,11 +1179,13 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 if (!read_png(c->png, wa) || !m->current) continue;
                 e.render(*m->current, ours);
                 paint_playlist_standin(*m->current, e, ours);
-                const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(m->id) + L".png");
+                // a script's container instances share their id: keyed with the window's size (skintest.py too)
+                const std::string key = m->script_made ? m->id + "_" + std::to_string(c->w) + "x" + std::to_string(c->h) : m->id;
+                const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(key) + L".png");
                 // A stand-in frame: Winamp's playlist or library content isn't drawn here (the UI hosts
                 // foobar2000's), so it's listed for its frame and title but kept out of the totals.
                 const bool frame_only = m->id.rfind("fb2k.harness.", 0) == 0;
-                record(m->id, c->png, ours, frame_only, share);
+                record(key, c->png, ours, frame_only, share);
                 rendered.insert(m->id + ":" + m->current->id);
                 if (!frame_only) {
                     worst = std::max(worst, share);
@@ -1412,7 +1434,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     te.tick();
                     te.render(*m->current, ours);
                     paint_playlist_standin(*m->current, te, ours);
-                    const std::string key = "tracks:" + m->id;
+                    const std::string key = "tracks:" + (m->script_made ? m->id + "_" + std::to_string(c->w) + "x" + std::to_string(c->h) : m->id);
                     const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(key) + L".png");
                     record(key, c->png, ours, false, share);
                     worst = std::max(worst, share);

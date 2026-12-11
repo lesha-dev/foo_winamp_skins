@@ -927,8 +927,22 @@ std::string Layout::user_resize_mode(const std::string& mode) const {
     return m;
 }
 
-void Layout::set_size(int nw, int nh) {
-    clamp_size(nw, nh);
+bool Layout::has_size_enforcers() const {
+    std::function<bool(const Group&)> walk = [&](const Group& g) {
+        for (const auto& c : g.children)
+            if (auto* sg = dynamic_cast<const Group*>(c.get())) {
+                if (sg->lock_minmax || (sg->min_w | sg->min_h | sg->max_w | sg->max_h)) return true;
+                if (walk(*sg)) return true;
+            }
+        return false;
+    };
+    return walk(*this);
+}
+
+void Layout::set_size(int nw, int nh, bool clamp) {
+    if (clamp) clamp_size(nw, nh);
+    nw = std::max(nw, 1);
+    nh = std::max(nh, 1);
     if (nw == w && nh == h && w_set && h_set) return;
     w = nw;
     h = nh;

@@ -330,7 +330,11 @@ public:
     bool shown_once = false; // Engine::show: its first show resizes it (onResize)
     void* window = nullptr; // platform window, owned by the host
 
-    void set_size(int nw, int nh);
+    // clamp: to the layout's own minimum/maximum (not for a script's resize without enforcers: has_size_enforcers)
+    void set_size(int nw, int nh, bool clamp = true);
+    // Inner groups with size limits (Wasabi's min/max enforcers, propagatesize groups): only then does BaseWnd::resize,
+    // a script's resize, hold the window to the limits
+    bool has_size_enforcers() const;
     // minimum/maximum size limits; user: also the inner groups' limits (plus what's around them), as
     // Wasabi's min/max enforcers, for resizing by the user
     void clamp_size(int& nw, int& nh, bool user = false) const;
@@ -352,6 +356,7 @@ public:
     bool default_visible = true;
     int default_x = -1, default_y = -1;
     bool dynamic = false;
+    bool script_made = false; // System.newDynamicContainer's: destroyed when closed (Engine::destroy_container)
     // The skin's Video window (id video/vid, or the video component): never shown, foobar2000 plays no video (its
     // toggles open the Video element chosen in prefs Modern > Default windows instead).
     bool video = false;
