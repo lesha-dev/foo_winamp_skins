@@ -146,6 +146,8 @@ public:
     const XmlNode* groupdef_before(const std::string& id, size_t pos) const;
     // The skin's previous groupdef of def's id (Wasabi's GuiTree::getGroupDefAncestor), or null.
     const XmlNode* groupdef_ancestor(const XmlNode& def) const;
+    // def is one of the skin's groupdefs (not the system skin's, not made by the engine).
+    bool owns_groupdef(const XmlNode& def) const;
     // Our system skin (parts/skin.xml in the repository; parts.h parts_path()), loaded once: what Winamp's own
     // system skin defines (its colors, fonts, the frame texture) and our own art (wsz.thinger.*), for skins that lack them.
     // bitmap(), font() and the colors fall back to it; defines_bitmap() and bitmap_def() are the skin's alone. Null without it.

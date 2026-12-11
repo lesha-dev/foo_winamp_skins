@@ -253,6 +253,18 @@
     <layer id="titlebar.center.inactive" x="9" y="1" w="-16" relatw="1" image="wasabi.titlebar.center.inactive" activeAlpha="0"/>
     <layer id="titlebar.right.inactive" x="-7" y="1" relatx="1" image="wasabi.titlebar.right.inactive" activeAlpha="0"/>
   </groupdef>
+  <!-- Winamp's groups behind its XUI objects (xui/text, xui/button, titlebox), without their xuitag: the engine draws
+       those objects itself. They are here as the definitions a skin's own groupdef of the id inherits from
+       (inherit_content="1" with sendparams to the objects inside: 666HIM666's text colours), the engine reading
+       the objects' params from them (Wasabi:Text, the TitleBox's label). -->
+  <groupdef id="wasabi.text.group" embed_xui="wasabi.text" h="12">
+    <text id="wasabi.text" x="0" y="0" w="0" h="0" relatw="1" relath="1" font="Tahoma" color="255,255,255" fontsize="14" wrap="1" valign="top"/>
+  </groupdef>
+  <groupdef id="wasabi.titlebox.center.group" h="13" autowidthsource="titlebox.text">
+    <text id="titlebox.text" x="0" y="-1" w="0" h="0" relatw="1" relath="1" font="Tahoma" fontsize="14" color="wasabi.text.color"/>
+  </groupdef>
+  <groupdef id="wasabi.button.group" embed_xui="wasabi.button" h="21" autowidthsource="wasabi.button"/>
+  <groupdef id="wasabi.togglebutton.group" embed_xui="wasabi.button" h="21" autowidthsource="wasabi.button"/>
   <!-- Winamp's sidecar bar (Wasabi:TabSheet type="2") for skins that don't define it: the skin's label frame
        (wasabi.label.*) across it, the shown page's name, a down arrow at its right. Object ids as Winamp's: the
        engine writes the page's name into buttonbar.text. -->

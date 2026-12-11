@@ -584,7 +584,7 @@ void WasabiContainer::build() {
         RECT pr{2, tab_h + 2, -4, -tab_h - 2};
         if (type == 2) {
             const XmlNode* def = m_engine->groupdef("wasabi.buttonbar.stack");
-            stack_h = def ? std::max(0, parse_int(def->get("default_h", "18"))) : 0;
+            stack_h = def ? std::max(0, parse_int(m_engine->groupdef_param(*def, "default_h", "18"))) : 0;
             if (def) {
                 stack_bar = add_page("wasabi.buttonbar.stack", 0, 0, 0, 0);
                 // TabSheet::onResize: the bar 1 px taller than its height, its last row under the pages (drawn
@@ -663,15 +663,13 @@ void WasabiContainer::paint(Surface& s, int a) {
     if (kind == "titlebox" && m_engine) {
         std::string lfont = "Tahoma", lcolor = "wasabi.text.color";
         int lsize = 14;
-        if (const XmlNode* g = m_engine->groupdef("wasabi.titlebox.center.group"))
-            for (const auto& c : g->children)
-                if (c->tag == "text" && to_lower(c->get("id")) == "titlebox.text") {
-                    lfont = c->get("font", lfont);
-                    lsize = c->get_int("fontsize", lsize);
-                    lcolor = c->get("color", lcolor);
-                    ly = c->get_int("y", ly);
-                    break;
-                }
+        // its content as Winamp builds it (inherit_content="1" redefinitions passing sendparams to it: 666HIM666's)
+        for (const auto& [k, v] : m_engine->groupdef_object_params("wasabi.titlebox.center.group", "titlebox.text")) {
+            if (k == "font") lfont = v;
+            else if (k == "fontsize") lsize = parse_int(v);
+            else if (k == "color") lcolor = v;
+            else if (k == "y") ly = parse_int(v);
+        }
         style.font = lfont;
         style.font_size = lsize;
         COLORREF tc = RGB(0, 0, 0);

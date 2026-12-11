@@ -1236,18 +1236,6 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
             return id == "wasabi.standardframe.statusbar" || id == "wasabi.standardframe.nostatusbar" || id == "wasabi.standardframe.modal" ||
                    id == "wasabi.standardframe.static";
         };
-        auto flags_of = [](const std::string& ic) { // parseGroupInheritance: 1 xui, 2 scripts, 4 params
-            if (ic == "1") return 7;
-            if (ic == "0") return 0;
-            int v = 0;
-            for (const auto& t : split(to_lower(ic), ';')) {
-                const std::string s = trim(t);
-                if (s == "xui") v |= 1;
-                if (s == "scripts") v |= 2;
-                if (s == "params") v |= 4;
-            }
-            return v;
-        };
         // Winamp's built-in standard frames (freeform/xml/wasabi/xml/xui/standardframe/standardframe.xml):
         // statusbar and nostatusbar with background="wasabi.frame.basetexture" sysregion="1"; modal and static
         // with sysregion="1", inheriting nostatusbar.
@@ -1256,16 +1244,17 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
             if (depth > 16 || std::find(seen.begin(), seen.end(), &d) != seen.end()) return;
             seen.push_back(&d);
             const std::string id = to_lower(d.get("id"));
-            std::string og = to_lower(d.get("inherit_group"));
-            const std::string ic = d.get("inherit_content"), ip = d.get("inherit_params");
-            int flags = flags_of(ic);
-            if (!og.empty() && ic.empty()) flags = 3;
-            if (ip.empty() || parse_int(ip) != 0) flags |= 4;
-            if (og == id) og.clear();
+            int flags = 0;
+            bool by_group = false;
+            const XmlNode* prior = groupdef_prior(d, flags, &by_group);
+            // Winamp's own frames and title bar as the previous definition of their id: their params as Winamp has
+            // them (builtin), not our system skin's stand-ins
+            const SkinData* sys = SkinData::system();
+            const bool own_frame = !by_group && (is_frame(id) || id == "wasabi.titlebar") && (!prior || (sys && !m_skin->owns_groupdef(*prior)));
             if (flags) {
-                const XmlNode* prior = !og.empty() ? groupdef(og) : m_skin->groupdef_ancestor(d);
-                if (prior) collect(*prior, (flags & 4) != 0, depth + 1);
-                else if (const std::string b = og.empty() ? id : og; is_frame(b) || b == "wasabi.titlebar") builtin(b, (flags & 4) != 0, depth + 1);
+                if (own_frame) builtin(id, (flags & 4) != 0, depth + 1);
+                else if (prior) collect(*prior, (flags & 4) != 0, depth + 1);
+                else if (const std::string og = to_lower(d.get("inherit_group")); is_frame(og) || og == "wasabi.titlebar") builtin(og, (flags & 4) != 0, depth + 1);
             }
             if (take_params) steps.push_back({&d, false});
         };
@@ -1443,6 +1432,11 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         t->wrap = true;
         t->valign = "top";
         t->xui_group_size = true;
+        // what the group Winamp makes for the tag gives its text (wasabi.text.group's wasabi.text: the skin's own
+        // definition, or its inherit_content="1" one's sendparams), before the tag's own params (embedded XUI)
+        for (const auto& [k, v] : groupdef_object_params("wasabi.text.group", "wasabi.text"))
+            if (k != "x" && k != "y" && k != "w" && k != "h" && k != "relatx" && k != "relaty" && k != "relatw" && k != "relath")
+                t->set_param(k, v);
         o = t;
     } else if (tag == "wasabi:titlebox" || tag == "wasabi:tabsheet") {
         o = new WasabiContainer(this, tag == "wasabi:tabsheet" ? cls::TabSheet : cls::GuiObject, parent, tag.substr(7));
@@ -1557,13 +1551,96 @@ void Engine::setup_standard_frame(Group& frame, const char* margins, const std::
     }
 }
 
-void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
-    // inherit_group: the named group's content comes first.
-    const std::string base = def.get("inherit_group");
-    if (!base.empty() && depth < 8) {
-        if (const XmlNode* b = groupdef(base); b && b != &def) fill_group(g, *b, depth + 1);
+const XmlNode* Engine::groupdef_prior(const XmlNode& def, int& flags, bool* by_inherit_group) const {
+    flags = 0;
+    if (by_inherit_group) *by_inherit_group = false;
+    if (def.tag != "groupdef") return nullptr; // a layout's or an inline group's content: its own only
+    const std::string id = to_lower(def.get("id"));
+    std::string og = to_lower(def.get("inherit_group"));
+    const std::string ic = to_lower(trim(def.get("inherit_content"))), ip = def.get("inherit_params");
+    // parseGroupInheritance
+    if (ic == "1") flags = 7;
+    else if (ic != "0")
+        for (const auto& t : split(ic, ';')) {
+            const std::string s = trim(t);
+            if (s == "xui") flags |= 1;
+            if (s == "scripts") flags |= 2;
+            if (s == "params") flags |= 4;
+        }
+    if (!og.empty() && ic.empty()) flags = 3;
+    if (ip.empty() || parse_int(ip) != 0) flags |= 4;
+    if (og == id) og.clear();
+    if (!flags) return nullptr;
+    const XmlNode* prior = nullptr;
+    if (!og.empty()) {
+        prior = groupdef(og);
+        if (by_inherit_group) *by_inherit_group = true;
+    } else if (m_skin->owns_groupdef(def)) {
+        prior = m_skin->groupdef_ancestor(def);
+        if (!prior)
+            if (const SkinData* sys = SkinData::system()) prior = sys->groupdef(id); // Winamp's own, read before the skin
+    } else if (const SkinData* sys = SkinData::system()) {
+        prior = sys->groupdef_ancestor(def);
     }
-    for (const auto& cp : def.children) {
+    return prior == &def ? nullptr : prior;
+}
+
+void Engine::groupdef_content(const XmlNode& def, std::vector<const XmlNode*>& out, int flags, int depth) const {
+    if (depth > 16) return;
+    int inherit = 0;
+    if (const XmlNode* prior = groupdef_prior(def, inherit)) groupdef_content(*prior, out, inherit, depth + 1);
+    for (const auto& cp : def.children)
+        if (flags & (cp->tag == "script" ? 2 : 1)) out.push_back(cp.get());
+}
+
+std::vector<std::pair<std::string, std::string>> Engine::groupdef_object_params(const std::string& group_id, const std::string& object_id) const {
+    std::vector<std::pair<std::string, std::string>> out;
+    const XmlNode* def = groupdef(group_id);
+    if (!def) return out;
+    std::vector<const XmlNode*> items;
+    groupdef_content(*def, items);
+    bool made = false; // sendparams reach objects made before them
+    for (const XmlNode* c : items) {
+        if (c->tag == "script") continue;
+        if (c->tag == "sendparams") {
+            if (!made) continue;
+            for (const auto& t : split(c->get("target"), ';'))
+                if (iequals(trim(t), object_id)) {
+                    for (const auto& [k, v] : c->attrs)
+                        if (k != "target") out.emplace_back(k, v);
+                    break;
+                }
+        } else if (!made && iequals(c->get("id"), object_id)) {
+            made = true;
+            for (const auto& [k, v] : c->attrs)
+                if (k != "id") out.emplace_back(k, v);
+        }
+    }
+    return out;
+}
+
+std::string Engine::groupdef_param(const XmlNode& def, const std::string& key, const std::string& dflt) const {
+    std::string v = dflt;
+    bool found = false;
+    std::function<void(const XmlNode&, bool, int)> walk = [&](const XmlNode& d, bool take, int depth) {
+        if (depth > 16) return;
+        int flags = 0;
+        if (const XmlNode* p = groupdef_prior(d, flags)) walk(*p, (flags & 4) != 0, depth + 1);
+        if (take && !found && d.has(key)) {
+            v = d.get(key);
+            found = true;
+        }
+    };
+    walk(def, true, 0);
+    return v;
+}
+
+void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
+    // the content Winamp's parseGroup gives it: inherited objects and scripts first (inherit_group, inherit_content)
+    (void)depth;
+    std::vector<const XmlNode*> items;
+    groupdef_content(def, items);
+    for (const XmlNode* cp : items) {
         const XmlNode& c = *cp;
         if (c.tag == "script") {
             if (auto s = load_script(c, &g)) g.scripts.push_back(std::move(s));
@@ -1735,6 +1812,11 @@ void Engine::tick_at(double t) {
         // would find a low precision timer due ticks early (Nebular's 1000 ms drawer timer: at 990 ms, not 1221)
         const long long now_ms = std::min(static_cast<long long>(t * 1000.0), static_cast<long long>(std::llround(double(n) * tick_ms())));
         const bool low_res = (n % timer_slices) % (timer_slices / timer_low_res_div) == 0;
+        // A move's target timer runs before the tick's script timers: a timer restarting a gotoTarget every tick
+        // still lets it take one step a tick (measured on Winamp: OrbFace's eyes, a 25 ms timer's gotoTarget, creep
+        // 1 px a tick towards smaller coordinates, the truncated step of one tick's ease; it would never move if
+        // the restart came first). Which part of the multiplexer orders them so isn't found in its source.
+        step_targets((double(n) + 0.5) * tick_ms() / 1000.0);
         std::vector<Ref<ScriptObject>> due;
         for (Timer* tm : m_timers) {
             if (!tm->running || !tm->alive()) continue;

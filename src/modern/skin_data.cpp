@@ -1105,6 +1105,14 @@ const XmlNode* SkinData::groupdef_ancestor(const XmlNode& def) const {
     return nullptr;
 }
 
+bool SkinData::owns_groupdef(const XmlNode& def) const {
+    auto it = m_groupdef_history.find(to_lower(def.get("id")));
+    if (it == m_groupdef_history.end()) return false;
+    for (const auto& [start, d] : it->second)
+        if (d == &def) return true;
+    return false;
+}
+
 size_t SkinData::doc_end(const XmlNode& n) const {
     auto it = m_doc_pos.find(&n);
     return it == m_doc_pos.end() ? SIZE_MAX : it->second.second;

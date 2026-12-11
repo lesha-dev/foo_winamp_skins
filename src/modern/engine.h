@@ -204,6 +204,18 @@ public:
     GuiObject* create_object(const XmlNode& node, Group* parent);
     // Fills a group from a groupdef (children + scripts). Scripts are loaded but not started.
     void fill_group(Group& g, const XmlNode& def, int depth = 0);
+    // Winamp's group inheritance (SkinParser::parseGroup): the definition a groupdef inherits from (its inherit_group,
+    // else the previous groupdef of its id: the skin's earlier one, else the system skin's, as Winamp reads its own
+    // first) and in flags what it takes from it (GROUP_INHERIT_*: 1 objects, 2 scripts, 4 params). Null: none.
+    const XmlNode* groupdef_prior(const XmlNode& def, int& flags, bool* by_inherit_group = nullptr) const;
+    // The objects and scripts a groupdef's group gets, in order: its ancestors' first (each filtered by the flags of
+    // the definition inheriting it), then its own (filtered by `flags`).
+    void groupdef_content(const XmlNode& def, std::vector<const XmlNode*>& out, int flags = 7, int depth = 0) const;
+    // The params the group of that id gives its object `object_id` (the object's attributes, then the sendparams that
+    // reach it), for native XUI objects that stand for Winamp's group (Wasabi:Text's wasabi.text.group).
+    std::vector<std::pair<std::string, std::string>> groupdef_object_params(const std::string& group_id, const std::string& object_id) const;
+    // A groupdef's param as fillGroup applies it: the farthest ancestor's that has it wins.
+    std::string groupdef_param(const XmlNode& def, const std::string& key, const std::string& dflt = {}) const;
     // A groupdef instantiated as a child group of parent (as System.newGroup, attached): its attributes, content
     // and scripts (started with the layout's).
     Group* add_group(const XmlNode& def, Group& parent);

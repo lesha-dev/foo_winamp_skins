@@ -1649,7 +1649,12 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
             args.append('--clock')
     print(f'capturing {len(skins)} skin(s) in Winamp...', file=sys.stderr)
     started = time.time() - 5
-    r = run_tool('winamp_capture', args + [winpath(skin_path(m, s)) for s in skins], timeout=120 + 60 * len(skins))
+    paths = [winpath(skin_path(m, s)) for s in skins]
+    if len(skins) > 20:  # a long command line fails to start (the sandbox agent: "The filename or extension is too long")
+        skin_list = plan.with_name('skins_list.txt')
+        skin_list.write_text('\r\n'.join(paths) + '\r\n', encoding='utf-8', newline='')
+        paths = ['--list', winpath(skin_list)]
+    r = run_tool('winamp_capture', args + paths, timeout=120 + 60 * len(skins))
     if r is None or r.returncode != 0:
         raise SetupError(f'winamp_capture failed (exit {None if r is None else r.returncode}): {"timeout" if r is None else (r.stdout[-1500:] + "\n--stderr--\n" + r.stderr[-800:])}')
     if (WINAMP / 'Settings.before-capture').exists():  # winamp_capture couldn't put the user's Settings back
