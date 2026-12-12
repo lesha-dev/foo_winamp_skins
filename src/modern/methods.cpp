@@ -577,13 +577,15 @@ void register_object() {
     });
     // a layout's: its window activated and raised (Ebonite's standardframe.m: its frame, then the window in it, so the
     // window stays right above its frame); an object's: ours has no keyboard focus to give
+    register_method(cls::Layout, "setfocus", FN {
+        UNUSED;
+        if (gui(self).class_id() == cls::Layout && static_cast<Layout&>(gui(self)).shown)
+            e.host().focus_layout(static_cast<Layout&>(gui(self)));
+        return none();
+    });
     register_noop(cls::GuiObject, "setfocus", FN {
         UNUSED;
-        if (gui(self).class_id() == cls::Layout) {
-            if (static_cast<Layout&>(gui(self)).shown) e.host().focus_layout(static_cast<Layout&>(gui(self)));
-        } else {
-            e.note_noop(self, "setfocus");
-        }
+        e.note_noop(self, "setfocus");
         return none();
     });
     register_method(cls::GuiObject, "ismouseover", FN { UNUSED; return num(gui(self).hovered ? 1 : 0); });
