@@ -50,6 +50,10 @@ void set_scale_link(bool on);
 // Prefs Modern > Fonts: Winamp's alternate font options (config::modern_alt_fonts*), applied to the running skin at once.
 void set_alt_fonts(bool on, bool keep_7bit);
 void set_linked_scale(double s);
+// Prefs Modern > Opacity: whether every window shares one opacity (config::modern_opacity_link) and that opacity
+// (percent, config::modern_opacity), applied to the running skin at once.
+void set_opacity_link(bool on);
+void set_linked_opacity(int pct);
 // The running skin declares its own options (Winamp's skin options menu).
 bool skin_has_options();
 // Prefs Modern > Current Skin > Options: the skin's options as Winamp's menu has them (gen_ff's

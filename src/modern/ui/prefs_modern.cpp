@@ -16,7 +16,7 @@
 #include <cmath>
 #include <functional>
 
-// Display > Winamp Skins > Modern (Default windows, Scale); > Current Skin: the skin's own about page (as
+// Display > Winamp Skins > Modern (Default windows, Scale, Opacity); > Current Skin: the skin's own about page (as
 // Winamp's), > Themes: its color themes (as Winamp's Color Themes tab), > Options: the skin's own options (Winamp's
 // skin options menu) as a tree, as foobar2000's Advanced page.
 namespace wsz {
@@ -399,10 +399,71 @@ private:
     HWND m_wnd = nullptr;
 };
 
+// Modern's Opacity: as Scale, whether the skin's windows share one opacity (config::modern_opacity_link, Winamp's
+// "Link all windows in all skins") and that opacity, 10% to 100% (the window menu's steps, which a drag snaps to).
+class OpacityControls {
+public:
+    void init(HWND wnd) {
+        m_wnd = wnd;
+        HWND s = GetDlgItem(m_wnd, IDC_OPACITY_SLIDER);
+        SendMessageW(s, TBM_SETRANGE, FALSE, MAKELPARAM(min_pct, max_pct));
+        SendMessageW(s, TBM_SETLINESIZE, 0, 1);
+        SendMessageW(s, TBM_SETPAGESIZE, 0, 10);
+        for (int st = min_pct; st <= max_pct; st += 10) SendMessageW(s, TBM_SETTIC, 0, st);
+        refresh();
+    }
+    void reset() {
+        modern_ui::set_opacity_link(true);
+        modern_ui::set_linked_opacity(100);
+        refresh();
+    }
+    bool handle(UINT msg, WPARAM wp, LPARAM lp) {
+        if (!m_wnd) return false;
+        if (msg == WM_COMMAND && LOWORD(wp) == IDC_OPACITY_LINK && HIWORD(wp) == BN_CLICKED) {
+            modern_ui::set_opacity_link(IsDlgButtonChecked(m_wnd, IDC_OPACITY_LINK) == BST_CHECKED);
+            refresh();
+            return true;
+        }
+        if (msg == WM_HSCROLL && reinterpret_cast<HWND>(lp) == GetDlgItem(m_wnd, IDC_OPACITY_SLIDER)) {
+            on_slide(LOWORD(wp));
+            return true;
+        }
+        return false;
+    }
+
+private:
+    static constexpr int min_pct = 10, max_pct = 100, snap = 2;
+
+    void refresh() {
+        const bool linked = config::modern_opacity_link.get();
+        CheckDlgButton(m_wnd, IDC_OPACITY_LINK, linked ? BST_CHECKED : BST_UNCHECKED);
+        const int pct = std::clamp(int(config::modern_opacity.get()), min_pct, max_pct);
+        SendDlgItemMessageW(m_wnd, IDC_OPACITY_SLIDER, TBM_SETPOS, TRUE, pct);
+        show_value(pct);
+        for (int id : {IDC_OPACITY_SLIDER, IDC_OPACITY_MIN, IDC_OPACITY_MAX, IDC_OPACITY_VALUE}) EnableWindow(GetDlgItem(m_wnd, id), linked);
+    }
+
+    void show_value(int pct) { SetDlgItemTextW(m_wnd, IDC_OPACITY_VALUE, (std::to_wstring(pct) + L"%").c_str()); }
+
+    void on_slide(WORD code) {
+        HWND s = GetDlgItem(m_wnd, IDC_OPACITY_SLIDER);
+        int pct = int(SendMessageW(s, TBM_GETPOS, 0, 0));
+        if (code == TB_THUMBTRACK || code == TB_THUMBPOSITION) {
+            const int st = (pct + 5) / 10 * 10;
+            if (std::abs(pct - st) <= snap) pct = st;
+            SendMessageW(s, TBM_SETPOS, TRUE, pct);
+        }
+        show_value(pct);
+        if (pct != config::modern_opacity.get()) modern_ui::set_linked_opacity(pct);
+    }
+
+    HWND m_wnd = nullptr;
+};
+
 // Modern (IDD_PREFS_MODERN_GENERAL): Default windows, what opens for Winamp's own Media Library, Video
 // and AVS windows and what the skin's album art shows (config::modern_window_*): any Default UI element or
 // Columns UI panel, or nothing; Scale
-// (ScaleControls).
+// (ScaleControls), Opacity (OpacityControls).
 class OptionsInstance : public preferences_page_instance {
 public:
     explicit OptionsInstance(preferences_page_callback::ptr cb) : m_cb(std::move(cb)) {}
@@ -429,6 +490,7 @@ public:
     void reset() override {
         for (const auto& slot : slots()) select(slot, slot.def);
         m_scale.reset();
+        m_opacity.reset();
         modern_ui::set_alt_fonts(false, true);
         show_alt_fonts();
         config::modern_tooltip_style = 0;
@@ -466,6 +528,7 @@ private:
         auto* self = reinterpret_cast<OptionsInstance*>(GetWindowLongPtrW(wnd, DWLP_USER));
         if (!self) return FALSE;
         if (self->m_scale.handle(msg, wp, lp)) return TRUE;
+        if (self->m_opacity.handle(msg, wp, lp)) return TRUE;
         if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED && (LOWORD(wp) == IDC_ALT_FONTS || LOWORD(wp) == IDC_ALT_FONTS_7BIT)) {
             self->apply_alt_fonts();
             return TRUE;
@@ -502,6 +565,7 @@ private:
             select(slot, slot.cfg->get().c_str());
         }
         m_scale.init(m_wnd);
+        m_opacity.init(m_wnd);
         show_alt_fonts();
         // Tooltips style: applied at once, as the alternate fonts (Preferences > Display > Winamp Skins' "Show
         // tooltips" still turns them all off)
@@ -557,6 +621,7 @@ private:
     HWND m_wnd = nullptr;
     std::vector<Item> m_items;
     ScaleControls m_scale;
+    OpacityControls m_opacity;
     fb2k::CCoreDarkModeHooks m_dark;
 };
 

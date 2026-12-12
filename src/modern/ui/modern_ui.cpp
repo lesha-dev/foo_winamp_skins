@@ -1468,7 +1468,7 @@ private:
             HGDIOBJ old = SelectObject(mem, dib);
             POINT src{0, 0}, dst{l->screen_x, l->screen_y};
             SIZE size{sw, sh};
-            BLENDFUNCTION bf{AC_SRC_OVER, 0, BYTE(std::clamp(l->shown_alpha(), 0, 255)), AC_SRC_ALPHA};
+            BLENDFUNCTION bf{AC_SRC_OVER, 0, BYTE(std::clamp(m_engine->opacity(l), 0, 255)), AC_SRC_ALPHA};
             // The hosted windows first: Windows shows a layered window's update at once and moved
             // windows a frame later, so placing them after the skin left them a frame behind.
             sync_embedded(w);
@@ -1590,6 +1590,13 @@ private:
     bool alt_fonts() override { return config::modern_alt_fonts.get(); }
     bool alt_fonts_keep_7bit() override { return config::modern_alt_fonts_keep_7bit.get(); }
     double linked_scale() override { return config::modern_scale.get() / 1000.0; }
+    bool opacity_linked() override { return config::modern_opacity_link.get(); }
+    int linked_opacity() override { return int(config::modern_opacity.get()); }
+    void set_linked_opacity(int v) override { config::modern_opacity = v; }
+    void opacity_changed() override {
+        for (auto& [l, w] : m_windows)
+            if (w->wnd && l->shown) present(*w);
+    }
     void set_linked_scale(double s) override { config::modern_scale = int(std::lround(s * 1000)); }
     // A window's pixels per layout pixel: its scale (Engine::scale; null: the linked one) times Windows' display scaling.
     double factor(const Layout* l) { return (m_engine ? m_engine->scale(l) : 1.0) * dpi_scale(); }
@@ -2518,9 +2525,20 @@ private:
     }
 
     // gen_ff's control menu (button action CONTROLMENU; "Window settings" in the right-click menu) for a window: its
-    // Scaling, Winamp's steps (Engine::set_scale: every window when linked). Not Winamp's Opacity and Docked Toolbar.
+    // Opacity and Scaling, Winamp's steps (Engine::set_opacity / set_scale: every window when linked). Not Winamp's
+    // custom opacity, its auto-opacity on hover / focus and Docked Toolbar. Ids: first + the opacity steps, then the
+    // scale steps.
+    static constexpr int opacity_steps[] = {100, 90, 80, 70, 60, 50, 40, 30, 20, 10};
     static constexpr int scale_steps[] = {50, 75, 100, 125, 150, 200, 250, 300};
+    static constexpr UINT window_menu_ids = UINT(std::size(opacity_steps) + std::size(scale_steps));
     HMENU window_menu(const Layout* l, UINT first) {
+        HMENU opacity = CreatePopupMenu();
+        const int v = m_engine ? m_engine->opacity_pct(l) : 100;
+        for (size_t i = 0; i < std::size(opacity_steps); ++i) {
+            const std::wstring label = std::to_wstring(opacity_steps[i]) + L"%";
+            AppendMenuW(opacity, MF_STRING | (v == opacity_steps[i] ? MF_CHECKED : 0) | (m_engine ? 0 : MF_GRAYED), first + UINT(i), label.c_str());
+        }
+        first += UINT(std::size(opacity_steps));
         HMENU scaling = CreatePopupMenu();
         const int u = int(std::lround((m_engine ? m_engine->scale(l) : 1.0) * 100));
         bool step = false;
@@ -2534,13 +2552,17 @@ private:
             AppendMenuW(scaling, MF_STRING | MF_CHECKED | MF_GRAYED, 0, (L"Custom (" + std::to_wstring(u) + L"%)").c_str());
         }
         HMENU menu = CreatePopupMenu();
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(opacity), L"&Opacity");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(scaling), L"&Scaling");
         return menu;
     }
     // A window menu command (first: window_menu's); false when it's none of them.
     bool window_menu_command(const Ref<Layout>& l, UINT cmd, UINT first) {
-        if (cmd < first || cmd >= first + std::size(scale_steps)) return false;
-        if (m_engine && (!l || l->alive())) m_engine->set_scale(l.get(), scale_steps[cmd - first] / 100.0);
+        if (cmd < first || cmd >= first + window_menu_ids) return false;
+        if (!m_engine || (l && !l->alive())) return true;
+        const UINT i = cmd - first;
+        if (i < std::size(opacity_steps)) m_engine->set_opacity(l.get(), opacity_steps[i]);
+        else m_engine->set_scale(l.get(), scale_steps[i - std::size(opacity_steps)] / 100.0);
         return true;
     }
     void show_window_menu(POINT pt, Layout* from) {
@@ -2558,7 +2580,7 @@ private:
         enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF,
                       id_open_folder = 0x800, id_reload, id_autoscroll,
                       id_view_first = 0x900, id_view_last = 0xFFF, id_close = 0x1000, id_lock_ui, id_toggle_eq,
-                      id_toggle_pl, id_window_settings /* + scale steps */, id_exit = 0x100F, id_window_first = 0x1010, id_window_last = 0x10FF, id_playlist_first = 0x1100, id_playlist_last = 0x1FFF };
+                      id_toggle_pl, id_window_settings = 0x400 /* + window_menu_ids */, id_exit = 0x100F, id_window_first = 0x1010, id_window_last = 0x10FF, id_playlist_first = 0x1100, id_playlist_last = 0x1FFF };
         constexpr UINT stride = 0x1000; // foobar2000's menus from 2 * stride
         static const std::pair<const GUID*, const wchar_t*> roots[] = {
             {&mainmenu_groups::file, L"&File"},         {&mainmenu_groups::edit, L"&Edit"},
@@ -4050,6 +4072,17 @@ void set_scale_link(bool on) {
     if (on == config::modern_scale_link.get()) return;
     config::modern_scale_link = on;
     if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->scale_link_changed();
+}
+
+void set_opacity_link(bool on) {
+    if (on == config::modern_opacity_link.get()) return;
+    config::modern_opacity_link = on;
+    if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->opacity_link_changed();
+}
+
+void set_linked_opacity(int pct) {
+    if (Engine* e = g_ui ? g_ui->engine() : nullptr; e && config::modern_opacity_link.get()) e->set_opacity(nullptr, pct);
+    else config::modern_opacity = std::clamp(pct, 10, 100);
 }
 
 void set_linked_scale(double s) {

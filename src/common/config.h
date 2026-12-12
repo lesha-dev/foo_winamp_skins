@@ -26,6 +26,10 @@ extern cfg_bool modern_scale_link;
 extern cfg_bool modern_alt_fonts;            // Winamp's "Use the alternate fonts if the skin defines them" (altfont=)
 extern cfg_bool modern_alt_fonts_keep_7bit;  // ..."Keep primary font in strings that contain only 7-bit characters"
 extern cfg_int modern_scale;
+// Modern skins' window opacity (prefs Modern > Opacity, the window menu's Opacity): one for every window (Winamp's
+// "Link all windows in all skins"), in percent (10..100), else each window's own (Engine::opacity).
+extern cfg_bool modern_opacity_link;
+extern cfg_int modern_opacity;
 // Modern skins' tooltips (prefs Modern > Tooltips style): 0 the skin's (wasabi.tooltip.group, Winamp's GroupTips; Windows'
 // for skins without one), 1 Windows' (system). Shown at all only with the "tooltips" option.
 extern cfg_int modern_tooltip_style;

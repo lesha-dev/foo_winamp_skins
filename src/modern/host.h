@@ -124,6 +124,13 @@ public:
     virtual bool scale_linked() { return true; }
     virtual double linked_scale() { return 1.0; }
     virtual void set_linked_scale(double) {}
+    // Window opacity (Engine::opacity): whether all windows share one (prefs Modern > Opacity, "Link all windows"), and
+    // that one in percent (10..100, saved for every skin).
+    virtual bool opacity_linked() { return true; }
+    virtual int linked_opacity() { return 100; }
+    virtual void set_linked_opacity(int) {}
+    // An opacity changed (Engine::set_opacity): the shown windows presented again.
+    virtual void opacity_changed() {}
     // A scale changed (Engine::set_scale): redraw and resize the windows of `c`, or every window (null).
     virtual void scale_changed(Container* /*c*/) {}
     virtual void navigate_url(const std::wstring&) {}

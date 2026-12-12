@@ -303,10 +303,8 @@ public:
     bool no_activation = false; // noactivation=: a click doesn't activate its window (Wasabi's wantActivation)
     bool no_dock = false;       // nodock=: other windows don't snap or dock to it
     bool owner_resize = false;
-    // The window's opacity: Winamp links all layouts' opacity by default ("Link All layouts alpha" on, the linked
-    // value 255: Wasabi's AlphaMgr::getAlpha), so a layout's own alpha= or a script's setAlpha shows only on a
-    // noparent=1 window (Pebble's glass alpha="175" and shade alpha="100" show opaque).
-    int shown_alpha() const { return no_parent ? alpha : 255; }
+    // The window's opacity is Engine::opacity: a layout's own alpha= or a script's setAlpha shows only on a
+    // noparent=1 window (Pebble's glass alpha="175" and shade alpha="100" show at the user's opacity).
 
     // Screen position (window) and size; the window code syncs these.
     int screen_x = 0, screen_y = 0;

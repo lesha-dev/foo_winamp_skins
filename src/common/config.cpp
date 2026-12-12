@@ -17,6 +17,8 @@ cfg_bool modern_scale_link(guids::cfg_modern_scale_link, true);
 cfg_bool modern_alt_fonts(guids::cfg_modern_alt_fonts, false);
 cfg_bool modern_alt_fonts_keep_7bit(guids::cfg_modern_alt_fonts_keep_7bit, true);
 cfg_int modern_scale(guids::cfg_modern_scale, 1000);
+cfg_bool modern_opacity_link(guids::cfg_modern_opacity_link, true);
+cfg_int modern_opacity(guids::cfg_modern_opacity, 100);
 cfg_int modern_tooltip_style(guids::cfg_modern_tooltip_style, 0);
 cfg_bool random_skin(guids::cfg_random_skin, false);
 cfg_bool random_skin_on_play(guids::cfg_random_skin_on_play, false);

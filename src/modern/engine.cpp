@@ -768,10 +768,9 @@ void Engine::note_toggle_gaps() {
             auto* b = dynamic_cast<Button*>(c.get());
             if (!b) continue;
             // gen_ff's menu actions (menuactions.cpp): SYSMENU is the right-click menu (appContextMenu's
-            // triggerPopupMenu), as ours; CONTROLMENU only the window options: their Scaling as ours, not their
-            // Opacity (Docked Toolbar only for layouts with appbar=, a gap of its own); MENU/presets the EQ presets menu.
-            if (b->action == "controlmenu") note_param_gap("value", *b, "action", "controlmenu (opacity)");
-            else if (b->action == "menu" && !iequals(trim(b->param), "presets"))
+            // triggerPopupMenu), as ours; CONTROLMENU the window options: their Opacity and Scaling as ours (Docked
+            // Toolbar only for layouts with appbar=, a gap of its own); MENU/presets the EQ presets menu.
+            if (b->action == "menu" && !iequals(trim(b->param), "presets"))
                 note_param_gap("value", *b, "param", "menu:" + to_lower(b->param));
             if (b->action != "toggle") continue;
             const std::string alias = window_alias(b->param);
@@ -1197,6 +1196,54 @@ void Engine::set_scale(Layout* l, double s, bool script) {
         for (const auto& lay : layouts)
             if (lay->alive()) lay->fire("onscale", {Value::of_double(asked)});
     }
+}
+
+static std::string opacity_id(const Layout& l) { return to_lower(l.container->id) + "/" + to_lower(l.id); }
+static std::wstring opacity_key(const SkinData& skin, const std::string& id) { return L"opacity:" + skin.file_name() + L":" + widen(id); }
+
+int Engine::opacity_pct(const Layout* l) const {
+    const int linked = std::clamp(m_host.linked_opacity(), 10, 100);
+    if (!l || !l->container || m_host.opacity_linked()) return linked;
+    const std::string id = opacity_id(*l);
+    auto it = m_opacities.find(id);
+    if (it == m_opacities.end()) {
+        const std::wstring v = m_host.get_private(L"foo_winamp_skins", opacity_key(*m_skin, id), L"");
+        it = m_opacities.emplace(id, v.empty() ? linked : std::clamp(_wtoi(v.c_str()), 10, 100)).first;
+    }
+    return it->second;
+}
+
+int Engine::opacity(const Layout* l) const {
+    if (l && l->no_parent) return std::clamp(l->alpha, 0, 255);
+    return (opacity_pct(l) * 255 + 50) / 100; // gen_ff's controlOpacity: v / 100 * 255 + 0.5
+}
+
+void Engine::set_opacity(Layout* l, int pct) {
+    pct = std::clamp(pct, 10, 100);
+    if (pct == opacity_pct(l)) return;
+    if (m_host.opacity_linked() || !l || !l->container) {
+        m_host.set_linked_opacity(pct);
+    } else {
+        const std::string id = opacity_id(*l);
+        m_opacities[id] = pct;
+        m_host.set_private(L"foo_winamp_skins", opacity_key(*m_skin, id), std::to_wstring(pct));
+    }
+    m_host.opacity_changed();
+}
+
+void Engine::opacity_link_changed() {
+    if (m_host.opacity_linked()) {
+        m_opacities.clear(); // read again when unlinked
+    } else {
+        const int linked = std::clamp(m_host.linked_opacity(), 10, 100);
+        for (const auto& c : m_containers)
+            for (const auto& l : c->layouts) {
+                const std::string id = opacity_id(*l);
+                m_opacities[id] = linked;
+                m_host.set_private(L"foo_winamp_skins", opacity_key(*m_skin, id), std::to_wstring(linked));
+            }
+    }
+    m_host.opacity_changed();
 }
 
 void Engine::fonts_changed() {

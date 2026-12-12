@@ -45,6 +45,15 @@ public:
     // Host::scale_linked changed: unlinking keeps every window at the linked scale (as Winamp's layouts keep
     // their ratio).
     void scale_link_changed();
+    // A window's opacity, as Wasabi's AlphaMgr: a noparent=1 window its own alpha (alpha=, a script's setAlpha: the
+    // notifier's fade); any other the user's opacity (0..255), linked (Host::opacity_linked: one for every window,
+    // the host's) or the layout's own (Winamp's Layout setAlpha from the window menu, saved per skin, container and
+    // layout; the linked one until set). opacity_pct: that user opacity in percent (10..100). Null: the linked one.
+    int opacity(const Layout* l) const;
+    int opacity_pct(const Layout* l) const;
+    void set_opacity(Layout* l, int pct);
+    // Host::opacity_linked changed: unlinking keeps every window at the linked opacity (as Scale's).
+    void opacity_link_changed();
     // Host::alt_fonts* changed: texts sized and drawn again.
     void fonts_changed();
     // Screen coordinates between the screen's pixels and the scripts' (divided by Windows' display scaling).
@@ -427,6 +436,7 @@ private:
     void poll_eq();
     bool m_started = false;
     mutable std::map<std::string, double> m_scales; // unlinked: by lowercase container id (loaded on use)
+    mutable std::map<std::string, int> m_opacities; // unlinked: by lowercase "container/layout" id (loaded on use)
     int m_last_status = 0;
     int m_last_info[3] = {}; // bit rate, sample rate, channels as onInfoChange last reported them
 

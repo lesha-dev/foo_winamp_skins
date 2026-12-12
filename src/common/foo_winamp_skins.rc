@@ -113,7 +113,7 @@ BEGIN
     CONTROL         "", IDC_SKIN_OPTIONS_TREE, "SysTreeView32", TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP | WS_VSCROLL | NOT WS_VISIBLE, 0, 0, 332, 264
 END
 
-IDD_PREFS_MODERN_GENERAL DIALOGEX 0, 0, 332, 264
+IDD_PREFS_MODERN_GENERAL DIALOGEX 0, 0, 332, 280
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
@@ -127,19 +127,25 @@ BEGIN
     COMBOBOX        IDC_WINDOW_VIS, 70, 62, 255, 200, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Album Art:", IDC_STATIC, 7, 80, 60, 8
     COMBOBOX        IDC_WINDOW_ALBUMART, 70, 78, 255, 200, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX        "Scale", IDC_STATIC, 0, 102, 332, 50
-    CONTROL         "Link all windows", IDC_SCALE_LINK, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 7, 115, 200, 10
-    LTEXT           "50%", IDC_SCALE_MIN, 7, 135, 20, 8
-    CONTROL         "", IDC_SCALE_SLIDER, "msctls_trackbar32", TBS_BOTTOM | WS_TABSTOP, 27, 131, 240, 16
-    LTEXT           "300%", IDC_SCALE_MAX, 269, 135, 22, 8
-    RTEXT           "100%", IDC_SCALE_VALUE, 295, 135, 30, 8
+    GROUPBOX        "Scale", IDC_STATIC, 0, 102, 332, 44
+    CONTROL         "Link all windows", IDC_SCALE_LINK, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 7, 113, 200, 10
+    LTEXT           "50%", IDC_SCALE_MIN, 7, 130, 20, 8
+    CONTROL         "", IDC_SCALE_SLIDER, "msctls_trackbar32", TBS_BOTTOM | WS_TABSTOP, 27, 126, 240, 16
+    LTEXT           "300%", IDC_SCALE_MAX, 269, 130, 22, 8
+    RTEXT           "100%", IDC_SCALE_VALUE, 295, 130, 30, 8
+    GROUPBOX        "Opacity", IDC_STATIC, 0, 152, 332, 44
+    CONTROL         "Link all windows", IDC_OPACITY_LINK, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 7, 163, 200, 10
+    LTEXT           "10%", IDC_OPACITY_MIN, 7, 180, 20, 8
+    CONTROL         "", IDC_OPACITY_SLIDER, "msctls_trackbar32", TBS_BOTTOM | WS_TABSTOP, 27, 176, 240, 16
+    LTEXT           "100%", IDC_OPACITY_MAX, 269, 180, 22, 8
+    RTEXT           "100%", IDC_OPACITY_VALUE, 295, 180, 30, 8
     // As Winamp's Fonts tab (gen_ff IDD_PREFS_FONTS), Alternate Fonts
-    GROUPBOX        "Alternate fonts", IDC_STATIC, 0, 158, 332, 40
-    CONTROL         "Use the alternate fonts if the skin defines them", IDC_ALT_FONTS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 7, 171, 300, 10
-    CONTROL         "Keep primary font in strings that contain only 7-bit characters", IDC_ALT_FONTS_7BIT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 184, 300, 10
-    GROUPBOX        "Tooltips", IDC_STATIC, 0, 204, 332, 30
-    LTEXT           "Tooltips style:", IDC_STATIC, 7, 218, 60, 8
-    COMBOBOX        IDC_TOOLTIP_STYLE, 70, 216, 100, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX        "Alternate fonts", IDC_STATIC, 0, 202, 332, 40
+    CONTROL         "Use the alternate fonts if the skin defines them", IDC_ALT_FONTS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 7, 215, 300, 10
+    CONTROL         "Keep primary font in strings that contain only 7-bit characters", IDC_ALT_FONTS_7BIT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 17, 228, 300, 10
+    GROUPBOX        "Tooltips", IDC_STATIC, 0, 248, 332, 30
+    LTEXT           "Tooltips style:", IDC_STATIC, 7, 262, 60, 8
+    COMBOBOX        IDC_TOOLTIP_STYLE, 70, 260, 100, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
 END
 
 IDD_PREFS_VIS DIALOGEX 0, 0, 332, 193

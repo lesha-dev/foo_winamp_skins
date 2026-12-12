@@ -87,6 +87,11 @@
 #define IDC_WINDOW_ALBUMART 1145
 #define IDC_SKIN_OPTIONS_TREE 1146
 #define IDC_TOOLTIP_STYLE   1147
+#define IDC_OPACITY_LINK    1148
+#define IDC_OPACITY_SLIDER  1149
+#define IDC_OPACITY_VALUE   1150
+#define IDC_OPACITY_MIN     1151
+#define IDC_OPACITY_MAX     1152
 
 // the modern UI's taskbar preview buttons (scripts/make_thumbbar_png.py): a PNG strip per icon size
 #define IDR_THUMBBAR_16     2016
