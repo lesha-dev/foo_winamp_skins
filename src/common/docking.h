@@ -40,6 +40,8 @@ void end_group_move();
 // begin_move captures the mouse; with `group`, windows docked to `wnd` follow it.
 void begin_move(HWND wnd, bool group);
 bool moving(HWND wnd);
+// `wnd` follows a window being moved (docked to it).
+bool following(HWND wnd);
 void move_to_cursor(HWND wnd);
 // Returns true if `wnd` was being moved.
 bool end_move(HWND wnd);

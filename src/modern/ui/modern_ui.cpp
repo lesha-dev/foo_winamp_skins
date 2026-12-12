@@ -3786,8 +3786,9 @@ private:
                     l->screen_x = r.left;
                     l->screen_y = r.top;
                     sync_embedded(w);
-                    // A user drag: the layout's onMove at each step (Wasabi's GuiObject drag).
-                    if (docking::moving(wnd) && !w.in_onmove) {
+                    // A user drag: the layout's onMove at each step (Wasabi's GuiObject drag), also in the windows docked
+                    // to it (WindowTracker's cooperative move: Ebonite's playlist frame brings its content along)
+                    if ((docking::moving(wnd) || docking::following(wnd)) && !w.in_onmove) {
                         w.in_onmove = true;
                         Ref<GuiObject> keep(l);
                         l->fire("onmove");

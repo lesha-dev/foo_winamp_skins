@@ -322,6 +322,8 @@ void begin_move(HWND wnd, bool group) {
 
 bool moving(HWND wnd) { return wnd && g_move_wnd == wnd; }
 
+bool following(HWND wnd) { return wnd && g_leader && std::find(g_group.begin(), g_group.end(), wnd) != g_group.end(); }
+
 void move_to_cursor(HWND wnd) {
     if (!moving(wnd)) return;
     POINT pt{};
