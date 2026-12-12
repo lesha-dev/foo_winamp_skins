@@ -2139,6 +2139,9 @@ private:
         else if (a == "ffwd_5s") standard_commands::run_main(standard_commands::guid_seek_ahead_5s);
         else if (a == "close" || a == "close_window") {
             if (!from || !from->container || iequals(from->container->id, "main")) standard_commands::main_exit();
+            // Container::close: a dynamic one (System.newDynamicContainer) destroyed, as a script's close(), so the
+            // script's isObjectValid on it reads false (-Graviton-'s file selector opens again)
+            else if (from->container->script_made && m_engine) m_engine->destroy_container(from->container);
             else from->container->hide();
         } else if (a == "minimize") {
             minimize();

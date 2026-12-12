@@ -220,6 +220,13 @@ void register_system() {
     // Skin / windows
     register_method(cls::System, "getcontainer", FN { UNUSED; return obj(e.find_container(sa(A(0)))); });
     register_method(cls::System, "newdynamiccontainer", FN { UNUSED; return obj(e.new_container(sa(A(0)))); });
+    // SystemObject::isObjectValid: the object is still in Wasabi's live script objects (a closed dynamic container
+    // isn't: -Graviton-'s file selector reopens after its own close button)
+    register_method(cls::System, "isobjectvalid", FN {
+        UNUSED;
+        const ScriptObject* o = A(0).obj();
+        return Value::of_bool(o && o->alive());
+    });
     register_method(cls::System, "getruntimeversion", FN { UNUSED; return str(L"5.666"); });
     register_method(cls::System, "getskinname", FN { UNUSED; return str(e.skin().file_name()); });
     register_method(cls::System, "getmonitorwidth", FN { UNUSED; return num(e.to_script(GetSystemMetrics(SM_CXSCREEN))); });
