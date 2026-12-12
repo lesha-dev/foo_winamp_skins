@@ -300,6 +300,8 @@ public:
     // noparent=1: not owned by the main window; only such windows take ontop=1 (as Wasabi's
     // Layout::updateOnTop) instead of following Always on top.
     bool no_parent = false, on_top = false;
+    bool no_activation = false; // noactivation=: a click doesn't activate its window (Wasabi's wantActivation)
+    bool no_dock = false;       // nodock=: other windows don't snap or dock to it
     bool owner_resize = false;
     // The window's opacity: Winamp links all layouts' opacity by default ("Link All layouts alpha" on, the linked
     // value 255: Wasabi's AlphaMgr::getAlpha), so a layout's own alpha= or a script's setAlpha shows only on a

@@ -831,6 +831,8 @@ bool Layout::desktop_alpha_on() const {
 bool Layout::apply_param(const std::string& n, const std::string& v) {
     if (n == "resizable") resizable = parse_bool(v, true);
     else if (n == "noparent") no_parent = parse_bool(v);
+    else if (n == "noactivation") no_activation = parse_int(v) != 0; // Wasabi: WTOI
+    else if (n == "nodock") no_dock = parse_int(v) != 0;
     else if (n == "ontop") on_top = parse_bool(v);
     // Wasabi's docked toolbars (AppBarWnd: the window docked to a screen edge as a Windows app bar): declined,
     // superseded by Windows 7's Aero Snap

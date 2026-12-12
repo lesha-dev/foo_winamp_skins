@@ -703,7 +703,9 @@ private:
                                      // owned by the app window, which has the taskbar button (update_owners)
                                      l->no_parent ? nullptr : m_app, nullptr,
                                      core_api::get_my_instance(), w.get());
-            docking::add(w->wnd);
+            // nodock=: not one of the windows others snap and dock to (Wasabi's WindowTracker skips it); it still
+            // snaps to them and to the screen when moved itself
+            if (!l->no_dock) docking::add(w->wnd);
             set_snap_points(*w);
             w->tip.attach(w->wnd);
         }
@@ -3442,7 +3444,7 @@ private:
         const POINT p = to_layout(raw, w.layout);
         Layout* l = w.layout;
         switch (msg) {
-        case WM_MOUSEACTIVATE: return MA_ACTIVATE;
+        case WM_MOUSEACTIVATE: return l->no_activation ? MA_NOACTIVATE : MA_ACTIVATE; // Wasabi's BaseWnd
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN: {
             SetCapture(w.wnd);
