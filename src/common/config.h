@@ -26,6 +26,9 @@ extern cfg_bool modern_scale_link;
 extern cfg_bool modern_alt_fonts;            // Winamp's "Use the alternate fonts if the skin defines them" (altfont=)
 extern cfg_bool modern_alt_fonts_keep_7bit;  // ..."Keep primary font in strings that contain only 7-bit characters"
 extern cfg_int modern_scale;
+// Modern skins' tooltips (prefs Modern > Tooltips style): 0 the skin's (wasabi.tooltip.group, Winamp's GroupTips; Windows'
+// for skins without one), 1 Windows' (system). Shown at all only with the "tooltips" option.
+extern cfg_int modern_tooltip_style;
 extern cfg_bool time_remaining;
 extern cfg_bool autoscroll;           // main window song title scrolls by itself
 extern cfg_bool double_size;

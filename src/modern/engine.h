@@ -58,6 +58,12 @@ public:
     const std::vector<Ref<Container>>& containers() const { return m_containers; }
     Container* find_container(const std::string& id) const;
     Container* new_container(const std::string& id);
+    // Wasabi's GroupTips (the skinned tooltip): the skin's wasabi.tooltip.group as a window of its own above the mouse
+    // (screen point), its tooltip.text set to the text; false when the skin has no such group (then Windows' tooltip).
+    bool has_tooltip_group() const;
+    bool open_tooltip(const std::wstring& text, POINT mouse);
+    void close_tooltip();
+    Layout* tooltip_layout() const { return m_tooltip && !m_tooltip->layouts.empty() ? m_tooltip->layouts.front().get() : nullptr; }
     // Container::close of a dynamic container (SkinEmbedder::destroyContainer, deferred): hidden now, its windows
     // and objects gone at the next tick
     void destroy_container(Container* c);
@@ -404,6 +410,7 @@ public:
         return (m_exact_ticks && n <= 0 ? 0 : n + 1) + k;
     }
 private:
+    Ref<Container> m_tooltip; // open_tooltip's window
     std::vector<Ref<ScriptObject>> m_instances; // NEW'd objects
     Script* m_current = nullptr;
     LARGE_INTEGER m_freq{}, m_t0{};

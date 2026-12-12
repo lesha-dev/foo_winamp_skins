@@ -35,6 +35,13 @@ static void zorder_near(GuiObject& w, GuiObject* o, int add) {
 #define A(i) arg(a, n, i)
 #define UNUSED (void)e, (void)self, (void)a, (void)n
 
+namespace {
+// System.getViewport*FromPoint(x, y)
+RECT viewport_at(Engine& e, const Value* a, int n) {
+    return e.host().viewport_at(POINT{e.from_script(arg(a, n, 0).to_int()), e.from_script(arg(a, n, 1).to_int())});
+}
+} // namespace
+
 Value str(std::wstring s) { return Value::of_string(std::move(s)); }
 Value num(int v) { return Value::of_int(v); }
 Value obj(ScriptObject* o) { return Value::of_object(o); }
@@ -261,6 +268,12 @@ void register_system() {
     register_method(cls::System, "getviewportheight", FN { UNUSED; const RECT r = e.host().viewport(); return num(e.to_script(r.bottom) - e.to_script(r.top)); });
     register_method(cls::System, "getviewportleft", FN { UNUSED; return num(e.to_script(e.host().viewport().left)); });
     register_method(cls::System, "getviewporttop", FN { UNUSED; return num(e.to_script(e.host().viewport().top)); });
+    // Wasabi::Std::getViewport(r, point): the work area of the monitor there (Winamp's tooltip script places its tip
+    // with them)
+    register_method(cls::System, "getviewportleftfrompoint", FN { UNUSED; return num(e.to_script(viewport_at(e, a, n).left)); });
+    register_method(cls::System, "getviewporttopfrompoint", FN { UNUSED; return num(e.to_script(viewport_at(e, a, n).top)); });
+    register_method(cls::System, "getviewportwidthfrompoint", FN { UNUSED; const RECT r = viewport_at(e, a, n); return num(e.to_script(r.right) - e.to_script(r.left)); });
+    register_method(cls::System, "getviewportheightfrompoint", FN { UNUSED; const RECT r = viewport_at(e, a, n); return num(e.to_script(r.bottom) - e.to_script(r.top)); });
     register_method(cls::System, "getviewportwidthfromguiobject", FN { UNUSED; const RECT r = e.host().viewport(); return num(e.to_script(r.right) - e.to_script(r.left)); });
     register_method(cls::System, "getviewportheightfromguiobject", FN { UNUSED; const RECT r = e.host().viewport(); return num(e.to_script(r.bottom) - e.to_script(r.top)); });
     register_method(cls::System, "getviewportleftfromguiobject", FN { UNUSED; return num(e.to_script(e.host().viewport().left)); });

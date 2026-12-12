@@ -850,11 +850,13 @@ void Text::choose_font(const std::wstring& t) const {
     if (want != alt_on) const_cast<Text*>(this)->swap_alt_font();
 }
 
+// Wasabi's Text::getTextWidth: the canvas's width (with the Win32 renderer's 2 px, wasabi_width_pad) + 4 (Ebonite's
+// tooltip, sized as it + 20, as wide as in Winamp)
 int Text::text_width() const {
     if (!m_engine) return 0;
     const std::wstring t = shown_text();
     choose_font(t);
-    return m_engine->measure_text(t, *this);
+    return m_engine->measure_text(t, *this) + m_engine->wasabi_width_pad(*this) + 4;
 }
 
 int Text::drawn_width() const {

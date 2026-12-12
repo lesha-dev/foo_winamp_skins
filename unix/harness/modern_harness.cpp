@@ -495,6 +495,33 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
 
 std::wstring find_skin(const std::wstring& dir, const std::wstring& name);
 
+// --tooltip <skin> <text> <out.png>: the skin's tooltip (Engine::open_tooltip, the mouse at 800,600) drawn, with its
+// size and its tooltip.text's place and text width printed.
+int tooltip(const std::wstring& path, const std::wstring& text, const std::wstring& out) {
+    FakeHost host;
+    Engine e(host, SkinData::load(path));
+    e.start();
+    if (!e.open_tooltip(text, POINT{800, 600})) {
+        printf("no tooltip group\n");
+        return 1;
+    }
+    Layout* l = e.tooltip_layout();
+    if (!l) return 1;
+    l->layout_now();
+    printf("layout %d,%d %dx%d\n", l->screen_x, l->screen_y, l->width(), l->height());
+    if (auto* t = dynamic_cast<Text*>(l->find_object("tooltip.text"))) {
+        const RECT r = t->rect();
+        printf("text rect %ld,%ld-%ld,%ld text_width %d drawn_width %d\n", r.left, r.top, r.right, r.bottom, t->text_width(), t->drawn_width());
+    }
+    if (GuiObject* g = l->find_object("tooltip.grid")) {
+        const RECT r = g->rect();
+        printf("grid rect %ld,%ld-%ld,%ld\n", r.left, r.top, r.right, r.bottom);
+    }
+    Surface s;
+    e.render(*l, s);
+    return write_png(s, out, true) ? 0 : 1;
+}
+
 // --scan <skin>: every script of a skin, loaded or not at startup (windows opened later, groups made by scripts):
 // the gaps the engine logs when it loads each (unfired events, missing methods, no-ops called), one line per gap.
 // With --dead: then each script no XML loads ("dead script: <file>") and the gaps only those add.
@@ -2683,6 +2710,7 @@ int wmain(int argc, wchar_t** argv) {
     });
     SetUnhandledExceptionFilter(crash_filter);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (argc >= 5 && std::wstring(argv[1]) == L"--tooltip") return tooltip(argv[2], argv[3], argv[4]);
     if (argc >= 4 && std::wstring(argv[1]) == L"--batch") return batch(argv[2], argv[3], std::vector<std::wstring>(argv + 4, argv + argc));
     if (argc >= 3 && std::wstring(argv[1]) == L"--scan") {
         const bool dead = argc >= 4 && std::wstring(argv[2]) == L"--dead";

@@ -431,6 +431,8 @@ public:
         m_scale.reset();
         modern_ui::set_alt_fonts(false, true);
         show_alt_fonts();
+        config::modern_tooltip_style = 0;
+        show_tooltip_style();
         m_cb->on_state_changed();
     }
 
@@ -468,6 +470,10 @@ private:
             self->apply_alt_fonts();
             return TRUE;
         }
+        if (msg == WM_COMMAND && HIWORD(wp) == CBN_SELCHANGE && LOWORD(wp) == IDC_TOOLTIP_STYLE) {
+            config::modern_tooltip_style = int(SendDlgItemMessageW(wnd, IDC_TOOLTIP_STYLE, CB_GETCURSEL, 0, 0)) == 1 ? 1 : 0;
+            return TRUE;
+        }
         if (msg == WM_COMMAND && HIWORD(wp) == CBN_SELCHANGE) {
             self->m_cb->on_state_changed();
             return TRUE;
@@ -497,8 +503,14 @@ private:
         }
         m_scale.init(m_wnd);
         show_alt_fonts();
+        // Tooltips style: applied at once, as the alternate fonts (Preferences > Display > Winamp Skins' "Show
+        // tooltips" still turns them all off)
+        for (const wchar_t* s : {L"Skin", L"System"}) SendDlgItemMessageW(m_wnd, IDC_TOOLTIP_STYLE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s));
+        show_tooltip_style();
         m_dark.AddDialogWithControls(m_wnd);
     }
+
+    void show_tooltip_style() { SendDlgItemMessageW(m_wnd, IDC_TOOLTIP_STYLE, CB_SETCURSEL, config::modern_tooltip_style.get() == 1 ? 1 : 0, 0); }
 
     // Alternate fonts: applied at once, as Winamp's Fonts tab.
     void show_alt_fonts() {

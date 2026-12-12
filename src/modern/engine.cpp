@@ -154,6 +154,65 @@ Container* Engine::new_container(const std::string& id) {
     return c.get();
 }
 
+bool Engine::has_tooltip_group() const { return m_skin->groupdef("wasabi.tooltip.group") != nullptr; }
+
+bool Engine::open_tooltip(const std::wstring& text, POINT mouse) {
+    close_tooltip();
+    const XmlNode* def = m_skin->groupdef("wasabi.tooltip.group"); // the skin's own only (Winamp's art otherwise)
+    if (!def) return false;
+    Ref<Container> c(new Container(this));
+    c->id = "wasabi.tooltip";
+    c->dynamic = true;
+    c->script_made = true;
+    c->default_visible = false;
+    Ref<Layout> l(new Layout(this, c.get()));
+    l->tag = "layout";
+    l->id = "tooltip";
+    for (const auto& [k, v] : def->attrs)
+        if (k != "id" && k != "xuitag" && k != "embed_xui") l->set_param(k, v);
+    // a tooltip: always on top, never activated, docked or in the taskbar (GroupTips: setTopmost; the group's
+    // noactivation="1")
+    for (const char* k : {"noparent", "ontop", "noactivation", "nodock"}) l->set_param(k, "1");
+    l->set_param("move", "0");
+    const size_t saved_limit = std::exchange(m_groupdef_limit, SIZE_MAX);
+    fill_group(*l, *def);
+    m_groupdef_limit = saved_limit;
+    l->on_init();
+    // GroupTips::spawnTooltip: the group's own size (Group::getPreferences), above the mouse, kept in its viewport
+    if (!l->w_set) l->w = l->default_w > 0 ? l->default_w : 100;
+    if (!l->h_set) l->h = l->default_h > 0 ? l->default_h : 17;
+    l->w_set = l->h_set = true;
+    const RECT vp = m_host.viewport_at(mouse);
+    const int w = from_script(l->w), h = from_script(l->h);
+    int x = mouse.x, y = mouse.y - h;
+    if (x + w > vp.right) x = vp.right - w;
+    if (x < vp.left) x = vp.left;
+    if (y + h > vp.bottom) y = vp.bottom - h;
+    if (y < vp.top) y = vp.top;
+    l->screen_x = x;
+    l->screen_y = y;
+    c->layouts.push_back(l);
+    m_containers.push_back(c);
+    m_tooltip = c;
+    l->layout_now();
+    start_scripts(*l);
+    if (!m_tooltip || !m_tooltip->alive() || !l->alive()) return false;
+    // its text (C_Text::setText: the script's onTextChanged sizes and places it, Winamp's own tooltips.m)
+    if (auto* t = dynamic_cast<Text*>(l->find_object("tooltip.text"))) {
+        t->text = text;
+        t->invalidate();
+        t->notify_text_changed();
+    }
+    if (!m_tooltip || !m_tooltip->alive()) return false;
+    l->placed_by_switch = true; // shown where placed (not at a saved or default position, 0,0)
+    m_tooltip->show();
+    return true;
+}
+
+void Engine::close_tooltip() {
+    if (Ref<Container> c = std::exchange(m_tooltip, Ref<Container>())) destroy_container(c.get());
+}
+
 void Engine::destroy_container(Container* c) {
     if (!c || !c->alive()) return;
     c->hide();
@@ -1524,8 +1583,18 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         // instance: Simplistic_Vision_2's wasabi.titlebar font= and color=).
         if (const std::string embed = !g->embed_xui.empty() ? g->embed_xui : content ? content->get("embed_xui") : std::string(); !embed.empty())
             if (g->embed_xui = embed; GuiObject* inner = g->find_object(embed)) {
+                // (EmbeddedXuiObject::onUnknownXuiParam: only what the group itself doesn't know, GuiObjectWnd's
+                // own staying on it: Ebonite's SC:WindowModeButton keeps its inner button's tooltip)
                 static const char* const own[] = {"id", "x", "y", "w", "h", "relatx", "relaty", "relatw", "relath",
-                                                  "visible", "alpha", "ghost", "move", "sysregion", "xuitag"};
+                                                  "visible", "alpha", "activealpha", "inactivealpha", "ghost", "move",
+                                                  "sysregion", "xuitag", "tooltip", "cursor", "droptarget", "enabled",
+                                                  "fitparent", "focusonclick", "nocontextmenu", "nodblclick",
+                                                  "noleftclick", "nomousemove", "norightclick", "notify", "notify0",
+                                                  "notify1", "notify2", "notify3", "notify4", "notify5", "notify6",
+                                                  "notify7", "notify8", "notify9", "rectrgn", "regionop",
+                                                  "renderbasetexture", "sysmetricsx", "sysmetricsy", "sysmetricsw",
+                                                  "sysmetricsh", "taborder", "translate", "userdata", "wantfocus",
+                                                  "x1", "x2", "y1", "y2"};
                 for (const auto& [k, v] : n.attrs)
                     if (std::none_of(std::begin(own), std::end(own), [&](const char* n) { return iequals(k, n); }))
                         inner->set_param(k, v);

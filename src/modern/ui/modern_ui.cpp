@@ -1656,6 +1656,11 @@ private:
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0);
         return r;
     }
+    RECT viewport_at(POINT p) override {
+        MONITORINFO mi{sizeof(mi)};
+        if (GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi)) return mi.rcWork;
+        return viewport();
+    }
     void navigate_url(const std::wstring& url) override {
         if (url.rfind(L"http://", 0) == 0 || url.rfind(L"https://", 0) == 0)
             ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -3431,6 +3436,7 @@ private:
             // The window's own cleanup, apart from layout_proc: that converts the mouse position for every message
             // first, through the layout, and while a skin unloads its layouts go before their windows
             if (w && msg == WM_DESTROY) {
+                if (g_ui->m_tip_owner == wnd) g_ui->close_skin_tooltip();
                 w->tip.destroy();
                 docking::remove(wnd);
                 w->wnd = nullptr;
@@ -3473,6 +3479,22 @@ private:
         return o == w.layout ? nullptr : o;
     }
 
+    // Tooltips style Skin (config::modern_tooltip_style 0): when Windows' tooltip (its delays) would show, the skin's
+    // wasabi.tooltip.group shows instead (Wasabi's GroupTips), Windows' kept off screen; skins without one keep Windows'.
+    HWND m_tip_owner = nullptr; // the window whose tooltip the skin's shows
+    bool show_skin_tooltip(LayoutWindow& w) {
+        if (!m_engine || config::modern_tooltip_style.get() != 0 || w.tip.text().empty() || !m_engine->has_tooltip_group()) return false;
+        POINT at{};
+        GetCursorPos(&at);
+        if (!m_engine->open_tooltip(w.tip.text(), at)) return false;
+        m_tip_owner = w.wnd;
+        return true;
+    }
+    void close_skin_tooltip() {
+        m_tip_owner = nullptr;
+        if (m_engine) m_engine->close_tooltip();
+    }
+
     // The hovered object's own tooltip, if any (as Winamp).
     static void update_tooltip(LayoutWindow& w) {
         w.tip.set(w.hover && !w.hover->tooltip.empty() ? w.hover->tooltip.c_str() : nullptr);
@@ -3493,6 +3515,16 @@ private:
         Layout* l = w.layout;
         switch (msg) {
         case WM_MOUSEACTIVATE: return l->no_activation ? MA_NOACTIVATE : MA_ACTIVATE; // Wasabi's BaseWnd
+        case WM_NOTIFY: {
+            const auto* nm = reinterpret_cast<const NMHDR*>(lp);
+            if (!nm || !w.tip.window() || nm->hwndFrom != w.tip.window()) break;
+            if (nm->code == TTN_SHOW && show_skin_tooltip(w)) {
+                SetWindowPos(nm->hwndFrom, nullptr, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                return TRUE;
+            }
+            if (nm->code == TTN_POP && m_tip_owner == w.wnd) close_skin_tooltip();
+            break;
+        }
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN: {
             SetCapture(w.wnd);

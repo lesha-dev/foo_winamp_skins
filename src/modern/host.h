@@ -115,6 +115,7 @@ public:
     virtual int balance_snap() { return 0; }         // % around center a dragged balance snaps to it
     virtual POINT cursor_pos() { return {0, 0}; }
     virtual RECT viewport() { return {0, 0, 1920, 1080}; }
+    virtual RECT viewport_at(POINT) { return viewport(); } // the work area of the monitor at (nearest to) a point
     // Windows' display scaling (1.0 at 100%, 1.5 at 150%): the windows are drawn that much larger, and the
     // scripts see screen coordinates divided by it, as Winamp sees them when Windows enlarges it.
     virtual double dpi_scale() { return 1.0; }

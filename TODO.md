@@ -14,7 +14,8 @@
 - fix pink selection and header separator
 - find info on Modern Skin Plus Pack
 - install skin through preferences (install button + drag-n-drop)
-- styled tooltips
+- add Lock UI to preferences
+- write help to items in preferences
 
 ## Backlog
 - [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel
