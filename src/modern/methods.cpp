@@ -1334,9 +1334,14 @@ void register_utility() {
     register_method(cls::PopupMenu, "popatmouse", FN {
         UNUSED;
         const POINT p = e.host().cursor_pos();
+        ++e.script_menus;
         return num(static_cast<PopupMenuObject&>(self).popup(p.x, p.y));
     });
-    register_method(cls::PopupMenu, "popatxy", FN { UNUSED; return num(static_cast<PopupMenuObject&>(self).popup(e.from_script(A(0).to_int()), e.from_script(A(1).to_int()))); });
+    register_method(cls::PopupMenu, "popatxy", FN {
+        UNUSED;
+        ++e.script_menus;
+        return num(static_cast<PopupMenuObject&>(self).popup(e.from_script(A(0).to_int()), e.from_script(A(1).to_int())));
+    });
     register_method(cls::PopupMenu, "getnumcommands", FN { UNUSED; return num(int(static_cast<PopupMenuObject&>(self).items.size())); });
 
     // ColorMgr, GammaSet, GammaGroup (scolormgr.cpp, sgammaset.cpp, sgammagroup.cpp): the skin's color themes

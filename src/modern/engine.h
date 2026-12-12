@@ -160,6 +160,8 @@ public:
     bool handles(ScriptObject* obj, std::string_view lname) const;
     // Whether the last fire() ran at least one handler.
     bool last_fire_handled = false;
+    bool last_fire_complete = false; // a handler of the last fire() ran "complete" (Wasabi's VCPU::getComplete)
+    int script_menus = 0;            // PopupMenus a script has shown (counted)
     bool fx_inited = false; // Layer::fx_setEnabled's static: fx_onInit fired once
     // System events (onPlay, onStop, ...) to every script's System object.
     void fire_system(std::string_view lname, std::initializer_list<Value> args = {});

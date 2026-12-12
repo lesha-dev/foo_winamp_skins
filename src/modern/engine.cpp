@@ -636,7 +636,7 @@ bool Engine::handles(ScriptObject* obj, std::string_view lname) const {
 
 Value Engine::fire(ScriptObject* obj, std::string_view lname, const Value* args, int nargs) {
     Value ret = Value::of_int(0);
-    last_fire_handled = false;
+    last_fire_handled = last_fire_complete = false;
     if (!obj) return ret;
     Ref<ScriptObject> keep(obj);
     bool any = false;
@@ -654,6 +654,7 @@ Value Engine::fire(ScriptObject* obj, std::string_view lname, const Value* args,
         if (handled) {
             ret = std::move(r);
             any = true;
+            if (s->completed()) last_fire_complete = true;
         }
     }
     last_fire_handled = any;
@@ -1459,6 +1460,10 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o->set_param("param", "guid:pl");
     } else if (tag == "componentbucket") {
         o = new ComponentBucket(this, parent);
+    } else if (tag == "guiobject") {
+        // Wasabi's plain GuiObject (guiobj.cpp's xml tag): nothing drawn, but clicks (move=, a script's events) and a
+        // place scripts find (Ebonite's standardframe mousetrap, tabsheet content)
+        o = new GuiObject(this, cls::GuiObject, parent);
     } else if (tag == "rect") {
         o = new RectObject(this, cls::GuiObject, parent);
     } else if (tag == "gradient") {

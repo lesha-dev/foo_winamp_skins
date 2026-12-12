@@ -202,6 +202,7 @@ ModernUI* g_ui = nullptr;
 
 struct LayoutWindow {
     HWND wnd = nullptr;
+    int menus_at_down = 0; // the engine's script_menus when a button went down
     Tooltip tip; // the skin's tooltip="" of the object under the mouse (Options: tooltips)
     Layout* layout = nullptr;
     Surface surface;   // the layout as drawn, in its own pixels
@@ -221,7 +222,6 @@ struct LayoutWindow {
     RECT drag_rect{};  // the window's at the press (screen pixels)
     SIZE drag_size{};  // the layout's size at the press
     std::string resize_mode;
-    bool down_handled = false; // a script handled the button press
     bool user_sized = false;   // resized by the user: its size is saved
     // The playlist in the skin's playlist component (an owned popup: layered windows can't show child
     // windows): Winamp's own list, or a playlist view element chosen in the menu.
@@ -3496,6 +3496,7 @@ private:
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN: {
             SetCapture(w.wnd);
+            if (m_engine) w.menus_at_down = m_engine->script_menus;
             GuiObject* o = hit(w, p);
             const MouseButton b = msg == WM_LBUTTONDOWN ? MouseButton::left : MouseButton::right;
             bool handled = false;
@@ -3505,7 +3506,6 @@ private:
             } else {
                 l->mouse_down(p, b);
             }
-            w.down_handled = m_engine && m_engine->last_fire_handled;
             // As Wasabi: only a mover drags the window (the layout itself, a layer, a title; move="1" even from
             // objects that take clicks, e.g. an invisible titlebar button), and never a layout with move="0".
             const bool mover = o ? (o->move || (!handled && o->is_mover())) : !l->no_move;
@@ -3651,10 +3651,12 @@ private:
                     for (auto& [fl, fw] : m_windows)
                         if (fw->wnd == f) save_pos(*fw);
             }
-            bool script_handled = false;
+            // As Wasabi's GuiObjectI::guiobject_onRightButtonUp: the menu follows the script's onRightButtonUp unless
+            // it ran "complete" (handlers alone don't stop it: Ebonite's frame mousetrap syncs its window, then the menu)
+            bool script_complete = false;
             if (c && c->alive()) {
                 c->mouse_up(p, b);
-                script_handled = m_engine && m_engine->last_fire_handled;
+                script_complete = m_engine && m_engine->last_fire_complete;
             }
             if (b == MouseButton::left) eq::end_edit();
             if (b == MouseButton::right && c && c->alive() && dynamic_cast<Vis*>(c.get())) {
@@ -3662,7 +3664,8 @@ private:
                 POINT s = raw;
                 ClientToScreen(w.wnd, &s);
                 show_vis_menu(w.wnd, *static_cast<Vis*>(c.get()), s);
-            } else if (b == MouseButton::right && !script_handled && !w.down_handled) {
+            } else if (b == MouseButton::right && !script_complete && !(m_engine && m_engine->script_menus != w.menus_at_down)) {
+                // (a script's own menu at the press, e.g. Ebonite's on its buttons: in Winamp that menu takes the release)
                 POINT s = raw;
                 ClientToScreen(w.wnd, &s);
                 // As the classic main window: the song title (and a text with rightclickaction=trackmenu) gets the
