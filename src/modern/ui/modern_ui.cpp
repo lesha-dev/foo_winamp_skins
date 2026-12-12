@@ -697,7 +697,9 @@ private:
             l->screen_x = x;
             l->screen_y = y;
             l->placed_by_switch = false;
-            w->wnd = CreateWindowExW(WS_EX_LAYERED | (is_main ? 0 : WS_EX_TOOLWINDOW), layout_class,
+            // topmost from the start when it's to be: set later only (apply_always_on_top), a user's Ebonite notifier
+            // shown while foobar2000 was minimized stayed under other windows
+            w->wnd = CreateWindowExW(WS_EX_LAYERED | (is_main ? 0 : WS_EX_TOOLWINDOW) | (wants_top(*l) ? WS_EX_TOPMOST : 0), layout_class,
                                      l->container ? l->container->name.c_str() : L"", WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
                                      x, y, std::max(1, px(l, l->width())), std::max(1, px(l, l->height())),
                                      // owned by the app window, which has the taskbar button (update_owners)
@@ -1928,11 +1930,12 @@ private:
         return config_object::g_get_data_bool_simple(standard_config_objects::bool_ui_always_on_top, false);
     }
     // The skin's windows follow View > Always on top (applied on show and on change).
+    // noparent= layouts: their own ontop= (Ebonite's notifier); the others View > Always on top
+    static bool wants_top(const Layout& l) { return l.no_parent ? l.on_top : always_on_top(); }
     void apply_always_on_top() {
-        const bool aot = always_on_top();
         for (const auto& [l, w] : m_windows)
             if (w->wnd)
-                SetWindowPos(w->wnd, (l->no_parent ? l->on_top : aot) ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                SetWindowPos(w->wnd, wants_top(*l) ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                              SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 public:
