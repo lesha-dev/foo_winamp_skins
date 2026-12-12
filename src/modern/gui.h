@@ -745,6 +745,9 @@ class Vis : public GuiObject {
 public:
     Vis(Engine* e, ClassId c, Group* parent);
     int mode = 1; // Wasabi's config_sa: 0 off, 2 oscilloscope, anything else the spectrum analyser
+    // setRealtime / getRealtime (SAWnd sets 1 at init): Wasabi repaints each frame at once (cascadeRepaint) instead of
+    // at the next WM_PAINT; ours presents every changed window in the tick that changed it, so it's only kept
+    int realtime = 1;
     // Wasabi's palette, bottom band first. Its defaults are packed from signed chars, which drops 1 from
     // a component followed by one >= 128; colors from the skin are exact.
     COLORREF bands[16] = {RGB(23, 132, 8),  RGB(40, 148, 0),   RGB(48, 156, 8),   RGB(56, 181, 16),

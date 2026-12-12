@@ -1046,6 +1046,8 @@ void register_widgets() {
         v.invalidate();
         return none();
     });
+    register_method(cls::Vis, "setrealtime", FN { UNUSED; static_cast<Vis&>(self).realtime = A(0).to_int(); return none(); });
+    register_method(cls::Vis, "getrealtime", FN { UNUSED; return num(static_cast<Vis&>(self).realtime); });
     register_method(cls::Vis, "getmode", FN { UNUSED; return num(static_cast<Vis&>(self).mode); });
     register_method(cls::Vis, "nextmode", FN {
         UNUSED;
