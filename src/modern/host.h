@@ -59,6 +59,7 @@ public:
     virtual int playlist_length() { return 0; }
     virtual std::wstring playlist_item_title(int) { return {}; }
     virtual int playlist_item_length_ms(int) { return -1; }
+    virtual std::wstring playlist_item_file(int) { return {}; } // the entry's path (a file system path for local files)
     // The player's playlists (gen_ff's PlDir lists Winamp's): name, item count, total length in seconds.
     struct PlaylistEntry {
         std::wstring name;

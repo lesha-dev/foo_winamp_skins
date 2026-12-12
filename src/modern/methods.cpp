@@ -1207,6 +1207,9 @@ void register_utility() {
 
     // PlDir / PlEdit: Winamp's playlist editor scrolls the playing entry into view (Pledit.cpp WM_USER 666).
     register_method(cls::PlDir, "showcurrentlyplayingentry", FN { UNUSED; e.host().action("show_playing", "", nullptr); return none(); });
+    // gen_ff's SPlaylist: Winamp's playlist position (IPC_GETLISTPOS, as System.getPlaylistIndex) and an entry's file
+    register_method(cls::PlEdit, "getcurrentindex", FN { UNUSED; return num(e.host().playlist_index()); });
+    register_method(cls::PlEdit, "getfilename", FN { UNUSED; return str(e.host().playlist_item_file(A(0).to_int())); });
     register_method(cls::PlEdit, "showcurrentlyplayingtrack", FN { UNUSED; e.host().action("show_playing", "", nullptr); return none(); });
 
     // Region

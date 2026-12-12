@@ -1982,16 +1982,40 @@ private:
         begin_eq_drag();
         eq::set(v);
     }
+    // the playing entry's position; on a new track the playlist manager's playing location may not be updated yet
+    // (Ebonite's notifier read 1/N for every track): then the now-playing track found in the playing playlist
     int playlist_index() override {
         auto pm = playlist_manager::get();
+        metadb_handle_ptr now, at;
+        const bool playing = playback_control::get()->get_now_playing(now);
         size_t pl, item;
-        if (pm->get_playing_item_location(&pl, &item)) return int(item);
+        if (pm->get_playing_item_location(&pl, &item) &&
+            (!playing || (pm->playlist_get_item_handle(at, pl, item) && at == now)))
+            return int(item);
+        if (!playing) return 0;
+        pl = pm->get_playing_playlist();
+        if (pl == SIZE_MAX) pl = pm->get_active_playlist();
+        if (pl != SIZE_MAX)
+            if (size_t i; pm->playlist_find_item(pl, now, i)) return int(i);
         return 0;
     }
     int playlist_length() override {
         auto pm = playlist_manager::get();
         const size_t pl = pm->get_playing_playlist();
         return int(pm->playlist_get_item_count(pl == SIZE_MAX ? pm->get_active_playlist() : pl));
+    }
+    // the playing playlist's entry (else the active one's, as playlist_length): Winamp's file name, a local
+    // file's plain path
+    std::wstring playlist_item_file(int i) override {
+        auto pm = playlist_manager::get();
+        size_t pl = pm->get_playing_playlist();
+        if (pl == SIZE_MAX) pl = pm->get_active_playlist();
+        metadb_handle_ptr h;
+        if (i < 0 || pl == SIZE_MAX || !pm->playlist_get_item_handle(h, pl, size_t(i))) return {};
+        const char* path = h->get_path();
+        pfc::string8 native;
+        if (filesystem::g_get_native_path(path, native)) path = native.get_ptr();
+        return wide(path);
     }
     // foobar2000's playlists for PlDir lists (Winamp's Media Library playlists there)
     std::vector<PlaylistEntry> playlists() override {
