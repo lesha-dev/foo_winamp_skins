@@ -997,6 +997,23 @@ private:
         }
     }
 
+    // A hosted window's opacity: its layout's alpha, layered only while below 255 (redrawn when it stops being)
+    static void set_host_alpha(HWND h, BYTE a) {
+        if (!h) return;
+        const LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        if (a == 255) {
+            if (!(ex & WS_EX_LAYERED)) return;
+            SetWindowLongPtrW(h, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+            RedrawWindow(h, nullptr, nullptr, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+            return;
+        }
+        if (!(ex & WS_EX_LAYERED)) SetWindowLongPtrW(h, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        BYTE cur = 0;
+        DWORD flags = 0;
+        if ((ex & WS_EX_LAYERED) && GetLayeredWindowAttributes(h, nullptr, &cur, &flags) && (flags & LWA_ALPHA) && cur == a) return;
+        SetLayeredWindowAttributes(h, 0, a, LWA_ALPHA);
+    }
+
     // The skin's album art (Wasabi's AlbumArt, <albumart>): the element chosen in Options (Default UI's Album
     // Art by default) over each object, as an element window's content. Not in skintest's foobar2000 captures
     // (g_test_clock), compared with Winamp's.
@@ -1455,6 +1472,10 @@ private:
             // The hosted windows first: Windows shows a layered window's update at once and moved
             // windows a frame later, so placing them after the skin left them a frame behind.
             sync_embedded(w);
+            // ...and faded with the layout (Ebonite's notifier fading out with its cover)
+            for (auto& e : w.embedded)
+                for (HWND h : {e.wnd, e.bar, e.sb}) set_host_alpha(h, bf.SourceConstantAlpha);
+            for (auto& e : w.edits) set_host_alpha(e->host, bf.SourceConstantAlpha);
             // The bar and scrollbar copy the skin under them: repainted when it changed (a status bar's
             // background drawn anew once the playlist's buttons are in it, a script's change).
             for (auto& e : w.embedded) {
