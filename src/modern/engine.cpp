@@ -844,7 +844,7 @@ void Engine::note_cfg_gaps() {
         if (_wcsicmp(item->ident().c_str(), options_menu_item) == 0) continue;
         for (const auto& a : item->attrs) {
             const std::string key = a->key();
-            if (a->declared || key == cfg_desktop_alpha || cfg_attrib_supported(key) || declined_feature(key)) continue;
+            if (a->declared || key == cfg_desktop_alpha || key == cfg_text_ticker_speed || cfg_attrib_supported(key) || declined_feature(key)) continue;
             // Wasabi's skinned popup menu (its alpha) isn't built into Winamp 5: its menus are Win32 ones.
             if (key == "{9149c445-3c30-4e04-8433-5a518ed0fdde};popup menu alpha") m_param_gaps.insert("param ignored: config " + key + " (no effect in Winamp 5)");
             else m_param_gaps.insert("param config: " + key.substr(0, 80));

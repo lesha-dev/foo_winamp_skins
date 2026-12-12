@@ -118,7 +118,7 @@ ConfigAttributeObject::ConfigAttributeObject(Engine* e, ConfigItemObject* i, std
 std::string ConfigAttributeObject::key() const { return cfg_key(narrow(item->ident()), narrow(name)); }
 
 void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
-    if (key() == cfg_desktop_alpha) return; // always on
+    if (key() == cfg_desktop_alpha || key() == cfg_text_ticker_speed) return; // fixed
     // foobar2000's own (Repeat, Shuffle, Always on top): set there, not stored with the skin's.
     if (m_engine && cfg_attrib_supported(key())) {
         int cur = 0;
@@ -140,6 +140,7 @@ void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
 
 std::wstring ConfigAttributeObject::get() const {
     if (key() == cfg_desktop_alpha) return L"1";
+    if (key() == cfg_text_ticker_speed) return L"0.333333";
     int v = 0;
     if (m_engine && cfg_attrib_supported(key()) && m_engine->host().cfg_attrib(key(), v)) return std::to_wstring(v);
     return data;

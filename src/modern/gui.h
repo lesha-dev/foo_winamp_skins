@@ -500,6 +500,9 @@ constexpr char cfg_sa_mode[] = "{9149c445-3c30-4e04-8433-5a518ed0fdde};spectrum 
 // Wasabi's UIOptions "Enable desktop alpha": always on by decision (reads 1; writes are ignored and the controls
 // linked to it stay as they are).
 constexpr char cfg_desktop_alpha[] = "{9149c445-3c30-4e04-8433-5a518ed0fdde};enable desktop alpha";
+// Winamp's text scroll speed (Modern Skins prefs slider): read by skins' own tickers (Ebonite's OneDirectionText:
+// 20 / speed ms a step); its default, 1/3, as Wasabi's _float stores it ("%f"). foobar2000 has none: fixed.
+constexpr char cfg_text_ticker_speed[] = "{9149c445-3c30-4e04-8433-5a518ed0fdde};text ticker speed";
 // Wasabi's UIOptions "Enable tooltips": ours, Winamp Skins > Tooltips (config::tooltips)
 constexpr char cfg_tooltips[] = "{9149c445-3c30-4e04-8433-5a518ed0fdde};enable tooltips";
 
