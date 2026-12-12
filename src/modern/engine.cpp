@@ -838,8 +838,6 @@ void Engine::note_cfg_gaps() {
     };
     for (const auto& c : m_containers)
         for (const auto& l : c->layouts) walk(*l);
-    // Winamp lists these in its Options menu and the Current skin options page; we show them nowhere yet.
-    if (skin_declares_options(*this)) m_param_gaps.insert("feature: skin options menu");
     // Script config attributes read from Winamp's items (not declared by the skin, not ours).
     for (const auto& [k, o] : config_items) {
         auto* item = static_cast<ConfigItemObject*>(o.get());

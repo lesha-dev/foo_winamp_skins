@@ -14,10 +14,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 // Display > Winamp Skins > Modern (Default windows, Scale); > Current Skin: the skin's own about page (as
-// Winamp's), > Themes: its color themes (as Winamp's Color Themes tab), > Options: the skin's own options
-// (not supported yet).
+// Winamp's), > Themes: its color themes (as Winamp's Color Themes tab), > Options: the skin's own options (Winamp's
+// skin options menu) as a tree, as foobar2000's Advanced page.
 namespace wsz {
 namespace {
 
@@ -76,6 +77,36 @@ private:
             else return FALSE;
             return TRUE;
         }
+        case WM_NOTIFY: {
+            const auto* nm = reinterpret_cast<const NMHDR*>(lp);
+            if (nm->idFrom == IDC_SKIN_OPTIONS_TREE && nm->code == NM_DBLCLK) { // a command option, double-clicked
+                HWND tree = nm->hwndFrom;
+                TVHITTESTINFO hit{};
+                GetCursorPos(&hit.pt);
+                ScreenToClient(tree, &hit.pt);
+                HTREEITEM h = TreeView_HitTest(tree, &hit);
+                if (!h || !(hit.flags & TVHT_ONITEMLABEL)) return FALSE;
+                TVITEMW it{};
+                it.mask = TVIF_PARAM | TVIF_STATE | TVIF_HANDLE;
+                it.hItem = h;
+                it.stateMask = TVIS_STATEIMAGEMASK;
+                TreeView_GetItem(tree, &it);
+                if (int(it.lParam) < 0 || (it.state & TVIS_STATEIMAGEMASK)) return FALSE; // a page, or a check box
+                modern_ui::toggle_skin_option(int(it.lParam));
+                PostMessageW(m_wnd, kRefreshOptions, 0, 0);
+                SetWindowLongPtrW(m_wnd, DWLP_MSGRESULT, TRUE);
+                return TRUE;
+            }
+            if (nm->idFrom != IDC_SKIN_OPTIONS_TREE || nm->code != TVN_ITEMCHANGEDW || m_filling) return FALSE;
+            const auto* ch = reinterpret_cast<const NMTVITEMCHANGE*>(lp);
+            if (!((ch->uStateNew ^ ch->uStateOld) & TVIS_STATEIMAGEMASK) || int(ch->lParam) < 0) return FALSE;
+            modern_ui::toggle_skin_option(int(ch->lParam));
+            PostMessageW(m_wnd, kRefreshOptions, 0, 0); // the skin may have changed others (its radio groups)
+            return TRUE;
+        }
+        case kRefreshOptions:
+            refresh_options();
+            return TRUE;
         case WM_COMMAND: {
             const UINT id = LOWORD(wp), code = HIWORD(wp);
             if ((id == IDC_THEME_LIST && code == LBN_DBLCLK) || (id == IDC_SET_THEME && code == BN_CLICKED)) {
@@ -100,12 +131,85 @@ private:
             SetTimer(m_wnd, kAboutTimer, 30, nullptr);
         }
         if (GetDlgItem(m_wnd, IDC_THEME_LIST)) fill_themes();
-        if (GetDlgItem(m_wnd, IDC_SKIN_OPTIONS_TEXT)) {
-            const wchar_t* text = !modern_ui::active() ? L"No modern skin is running."
-                                : modern_ui::skin_has_options() ? L"WIP"
-                                : L"No options available for this skin.";
-            SetDlgItemTextW(m_wnd, IDC_SKIN_OPTIONS_TEXT, text);
+        if (GetDlgItem(m_wnd, IDC_SKIN_OPTIONS_TEXT)) fill_options();
+    }
+
+    // Options: the skin's option pages and options, all expanded; a label instead when there are none.
+    void fill_options() {
+        HWND tree = GetDlgItem(m_wnd, IDC_SKIN_OPTIONS_TREE);
+        const auto options = modern_ui::active() ? modern_ui::skin_options() : std::vector<modern_ui::SkinOption>();
+        if (options.empty()) {
+            SetDlgItemTextW(m_wnd, IDC_SKIN_OPTIONS_TEXT, modern_ui::active() ? L"Skin has no options." : L"No modern skin is running.");
+            ShowWindow(tree, SW_HIDE);
+            return;
         }
+        ShowWindow(GetDlgItem(m_wnd, IDC_SKIN_OPTIONS_TEXT), SW_HIDE);
+        m_filling = true;
+        // check boxes set after creation, before any item (as the tree view's docs ask: from the template they can
+        // come up unchecked)
+        if (const LONG_PTR style = GetWindowLongPtrW(tree, GWL_STYLE); !(style & TVS_CHECKBOXES))
+            SetWindowLongPtrW(tree, GWL_STYLE, style | TVS_CHECKBOXES);
+        SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
+        TreeView_DeleteAllItems(tree);
+        std::function<void(const std::vector<modern_ui::SkinOption>&, HTREEITEM)> add = [&](const auto& list, HTREEITEM parent) {
+            for (const auto& o : list) {
+                TVINSERTSTRUCTW ins{};
+                ins.hParent = parent;
+                ins.hInsertAfter = TVI_LAST;
+                ins.item.mask = TVIF_TEXT | TVIF_PARAM | TVIF_STATE;
+                ins.item.pszText = const_cast<wchar_t*>(o.name.c_str());
+                ins.item.lParam = o.id;
+                ins.item.stateMask = TVIS_STATEIMAGEMASK;
+                // a page and a command option: no check box
+                ins.item.state = INDEXTOSTATEIMAGEMASK(o.folder || o.command ? 0 : o.checked ? 2 : 1);
+                HTREEITEM h = reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&ins)));
+                if (!h) continue;
+                // with TVS_CHECKBOXES an inserted item gets an unticked box whatever state it asked for: set after
+                TreeView_SetItemState(tree, h, ins.item.state, TVIS_STATEIMAGEMASK);
+                if (o.folder) {
+                    add(o.children, h);
+                    TreeView_Expand(tree, h, TVE_EXPAND);
+                }
+            }
+        };
+        add(options, TVI_ROOT);
+        TreeView_SelectSetFirstVisible(tree, TreeView_GetRoot(tree));
+        SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
+        ShowWindow(tree, SW_SHOW);
+        m_filling = false;
+    }
+
+    // The check boxes as the skin has them now (after a toggle its scripts may have changed others)
+    void refresh_options() {
+        HWND tree = GetDlgItem(m_wnd, IDC_SKIN_OPTIONS_TREE);
+        if (!tree || !IsWindowVisible(tree)) return;
+        std::vector<int> state; // by id
+        std::function<void(const std::vector<modern_ui::SkinOption>&)> collect = [&](const auto& list) {
+            for (const auto& o : list) {
+                if (o.folder) collect(o.children);
+                else if (o.id >= 0) {
+                    if (int(state.size()) <= o.id) state.resize(o.id + 1, 0);
+                    state[o.id] = o.checked ? 2 : 1;
+                }
+            }
+        };
+        collect(modern_ui::skin_options());
+        m_filling = true;
+        std::function<void(HTREEITEM)> walk = [&](HTREEITEM h) {
+            for (; h; h = TreeView_GetNextSibling(tree, h)) {
+                TVITEMW it{};
+                it.mask = TVIF_PARAM | TVIF_HANDLE;
+                it.hItem = h;
+                TreeView_GetItem(tree, &it);
+                const int id = int(it.lParam);
+                const bool box = (TreeView_GetItemState(tree, h, TVIS_STATEIMAGEMASK) & TVIS_STATEIMAGEMASK) != 0;
+                if (box && id >= 0 && id < int(state.size()) && state[id])
+                    TreeView_SetItemState(tree, h, INDEXTOSTATEIMAGEMASK(state[id]), TVIS_STATEIMAGEMASK);
+                walk(TreeView_GetChild(tree, h));
+            }
+        };
+        walk(TreeView_GetRoot(tree));
+        m_filling = false;
     }
 
     // Winamp's Color Themes tab: the skin's themes, sorted; the active one selected and in bold.
@@ -225,6 +329,8 @@ private:
     std::wstring m_current_theme;
     HFONT m_bold = nullptr;
     static constexpr UINT_PTR kAboutTimer = 1; // repaints the live about page
+    static constexpr UINT kRefreshOptions = WM_APP + 1;
+    bool m_filling = false; // Options: our own check box changes
     fb2k::CCoreDarkModeHooks m_dark;
 };
 

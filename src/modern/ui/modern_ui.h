@@ -52,6 +52,19 @@ void set_alt_fonts(bool on, bool keep_7bit);
 void set_linked_scale(double s);
 // The running skin declares its own options (Winamp's skin options menu).
 bool skin_has_options();
+// Prefs Modern > Current Skin > Options: the skin's options as Winamp's menu has them (gen_ff's
+// MenuActions::installSkinOptions): pages (submenus) and on/off options, separators left out.
+struct SkinOption {
+    std::wstring name;
+    bool folder = false;  // a page: its children
+    bool checked = false; // an option: on
+    bool command = false; // an option whose value isn't 0 or 1: run (flipped, as Winamp's click) rather than ticked
+    int id = -1;          // an option: for toggle_skin_option
+    std::vector<SkinOption> children;
+};
+std::vector<SkinOption> skin_options();
+// Flips an option, as a click on its menu item in Winamp (the skin's onDataChanged then runs).
+void toggle_skin_option(int id);
 
 // What opens for Winamp's own "library", "video" or "vis" window (skin TOGGLE buttons, the Thinger): the UI
 // element or Columns UI panel chosen in Options (config::modern_window_*), else guid_null for none.

@@ -3978,6 +3978,68 @@ bool skin_has_options() {
     return e && modern::skin_declares_options(*e);
 }
 
+namespace {
+// The menu's text without its mnemonics and shortcut ("&Clock\tAlt+K": "Clock")
+std::wstring option_text(const std::wstring& s) {
+    std::wstring out;
+    for (size_t i = 0; i < s.size() && s[i] != L'\t'; ++i) {
+        if (s[i] == L'&') {
+            if (i + 1 < s.size() && s[i + 1] == L'&') out += L'&', ++i;
+            continue;
+        }
+        out += s[i];
+    }
+    const size_t b = out.find_first_not_of(L' '), en = out.find_last_not_of(L' ');
+    return b == std::wstring::npos ? std::wstring() : out.substr(b, en - b + 1);
+}
+// gen_ff's makeSkinOptionsSubMenu: an item's attributes in order; "-" a separator, a GUID naming another item a
+// submenu with its attributes, the rest options checked when not 0. Options numbered in order (by_id).
+void walk_options(Engine& e, const modern::ConfigItemObject& item, int depth, std::vector<SkinOption>& out,
+                  std::vector<modern::ConfigAttributeObject*>& by_id) {
+    const auto attrs = item.attrs; // as they are now
+    for (const auto& a : attrs) {
+        if (!a->declared || a->name.empty()) continue;
+        const std::wstring v = a->get();
+        if (v == L"-") continue;
+        SkinOption o;
+        o.name = option_text(a->name);
+        modern::ConfigItemObject* sub = depth < 8 && !v.empty() && v.front() == L'{' ? modern::config_item(e, v, false) : nullptr;
+        if (sub && sub != &item) {
+            o.folder = true;
+            walk_options(e, *sub, depth + 1, o.children, by_id);
+        } else {
+            o.checked = _wtoi(v.c_str()) != 0;
+            o.command = v != L"0" && v != L"1";
+            o.id = int(by_id.size());
+            by_id.push_back(a.get());
+        }
+        out.push_back(std::move(o));
+    }
+}
+std::vector<SkinOption> skin_options(Engine& e, std::vector<modern::ConfigAttributeObject*>& by_id) {
+    std::vector<SkinOption> out;
+    if (const auto* item = modern::config_item(e, L"{1828d28f-78dd-4647-8532-eba504b8fc04}", false))
+        walk_options(e, *item, 0, out, by_id);
+    return out;
+}
+} // namespace
+
+std::vector<SkinOption> skin_options() {
+    Engine* e = g_ui ? g_ui->engine() : nullptr;
+    std::vector<modern::ConfigAttributeObject*> by_id;
+    return e ? skin_options(*e, by_id) : std::vector<SkinOption>();
+}
+
+void toggle_skin_option(int id) {
+    Engine* e = g_ui ? g_ui->engine() : nullptr;
+    if (!e) return;
+    std::vector<modern::ConfigAttributeObject*> by_id;
+    skin_options(*e, by_id);
+    if (id < 0 || id >= int(by_id.size())) return;
+    Ref<modern::ConfigAttributeObject> a(by_id[id]);
+    a->set(_wtoi(a->get().c_str()) ? L"0" : L"1", true); // MenuActions::toggleOption: setDataAsInt
+}
+
 std::wstring skin_info_text() {
     Engine* e = g_ui ? g_ui->engine() : nullptr;
     return e ? wide(e->skin().info().text().c_str()) : std::wstring();
