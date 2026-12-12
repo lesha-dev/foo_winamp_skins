@@ -591,7 +591,8 @@ public:
     int hot_pos = 0, hot_range = -1;
     int snap_hot(int pos) const;
     bool dragging = false;
-    void set_position(int pos, bool from_user);
+    // from_user: also sets the player (or the cfgattrib); snap: the pan snaps near the center (a drag, not a script)
+    void set_position(int pos, bool from_user, bool snap = true);
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
     void on_mouse_up(POINT p, MouseButton b) override;

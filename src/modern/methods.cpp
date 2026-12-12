@@ -1001,10 +1001,13 @@ void register_widgets() {
     register_method(cls::Slider, "setposition", FN {
         UNUSED;
         // PSliderWnd::script_setPosition: SliderWnd::setPosition with its callback, so onSetPosition fires even when
-        // the value doesn't change (Qwest_Amp's seek.setPosition(0) at load sets its seek arc's region from a map)
+        // the value doesn't change (Qwest_Amp's seek.setPosition(0) at load sets its seek arc's region from a map).
+        // That callback sets the player too (SVolBar / SPanBar / SEQBand / SEQPreamp::onSetPosition, the cfgattrib
+        // in PSliderWnd's): EMP's script sets its balance to 128 at load, which Winamp keeps as pan 1. The seeker
+        // seeks only on release (SSeeker::onSetFinalPosition).
         auto& s = static_cast<Slider&>(self);
         const int before = s.position;
-        s.set_position(A(0).to_int(), false);
+        s.set_position(A(0).to_int(), s.action != "seek", false);
         if (s.alive() && s.position == before) s.fire("onsetposition", {Value::of_int(s.position)});
         return none();
     });

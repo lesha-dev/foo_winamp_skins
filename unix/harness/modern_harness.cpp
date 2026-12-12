@@ -188,6 +188,9 @@ public:
         vol = std::clamp(v, 0, 255);
         if (!quiet) printf("set_volume %d\n", v);
     }
+    int pan = 0; // Winamp's config_pan: a script's balance setPosition sticks (EMP's 128 at load)
+    int balance() override { return pan; }
+    void set_balance(int v) override { pan = std::clamp(v, -127, 127); }
     int eq[11] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}; // bands 0..9, preamp; Winamp's 0 dB (level 31) reads 1
     int eq_band(int b) override { return b >= 0 && b < 10 ? eq[b] : 0; }
     void set_eq_band(int b, int v) override { if (b >= 0 && b < 10) eq[b] = v; }

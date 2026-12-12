@@ -1952,7 +1952,7 @@ void Slider::paint(Surface& s, int a) {
     else if (no_thumb_name) s.fill(intersect(thumb_rect(), m_rect), 0xFFFF0000u);
 }
 
-void Slider::set_position(int pos, bool from_user) {
+void Slider::set_position(int pos, bool from_user, bool snap) {
     pos = std::clamp(pos, std::min(low, high), std::max(low, high));
     if (pos == position) return;
     position = pos;
@@ -1968,7 +1968,7 @@ void Slider::set_position(int pos, bool from_user) {
     if (action == "volume") host.set_volume(pos);
     else if (action == "pan") {
         // As the classic sliders: near the center snaps to it (Shift: no snap).
-        if (GetKeyState(VK_SHIFT) >= 0 && std::abs(pos - 127) * 100 < host.balance_snap() * 127) {
+        if (snap && GetKeyState(VK_SHIFT) >= 0 && std::abs(pos - 127) * 100 < host.balance_snap() * 127) {
             pos = position = 127;
             invalidate();
         }
