@@ -1626,6 +1626,52 @@ def find_skin_file(name):
 
 
 @capture_lock
+def plan_seconds(stem, lines, wait):
+    """About how long winamp_capture takes over a skin, from its plan: every entry a fresh Winamp (about 3 s) given
+    the skin's settle time (#settle) and then its clicks' waits, plus the start and the tracks state."""
+    settle = {'#settle': wait * 1000, '#settle_tracks': wait * 1000}
+    for ln in lines:
+        f = ln.split('\t')
+        if f[0] in settle and f[1:2] == [stem] and len(f) > 2 and f[2].strip().isdigit():
+            settle[f[0]] = int(f[2])
+    secs = 10 + 3 + settle['#settle'] / 1000 + 3 + settle['#settle_tracks'] / 1000
+    for ln in lines:
+        f = ln.split('\t')
+        if ln.startswith('#') or f[0] != stem or len(f) < 5:
+            continue
+        secs += 3 + settle['#settle'] / 1000
+        for step in f[4].split(';'):
+            last = step.split('|')[-1]
+            secs += int(last) / 1000 if last.isdigit() else 0.1
+    return secs
+
+
+def save_plans(m, skins, lines, started):
+    """Each skin's part of the plan beside its capture: foobar2000 runs replay the same clicks. For every skin
+    captured in this run (windows.txt written since it started) and not broken in Winamp, also when the run
+    failed or timed out: its captures are kept then, and without a plan they'd have no states to compare."""
+    for s in skins:
+        d = CAPTURES / s
+        fresh = (d / 'windows.txt').exists() and (d / 'windows.txt').stat().st_mtime >= started
+        broken = (d / 'broken.txt').exists() and (d / 'broken.txt').stat().st_mtime >= started
+        if not fresh or broken:
+            continue
+        stem = Path(m.get(s, 'file')).stem
+        mine = [ln for ln in lines if ln.split('\t')[0] == stem or (ln.startswith('#') and ln.split('\t')[1:2] == [s])]
+        (d / 'plan.txt').write_text('\r\n'.join(mine) + '\r\n', encoding='utf-8', newline='')
+
+
+def report_script_failures(skins, started):
+    """The skins whose MAKI script stopped in Winamp in this run (winamp_capture's script_failures.txt, Wasabi's Guru
+    Meditation), also when the run failed: to be fixed as <name>_patched."""
+    for s in skins:
+        sf = CAPTURES / s / 'script_failures.txt'
+        if sf.exists() and sf.stat().st_mtime >= started:
+            states = [ln.split('\t')[0] for ln in sf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip()]
+            print(f'{s}: Winamp Script Failure in {len(states)} state(s) ({", ".join(states[:5])}{", ..." if len(states) > 5 else ""}):'
+                  f' code and script in {winpath(CAPTURES / s / "script_failure.png")}', file=sys.stderr)
+
+
 def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
     """Winamp captures (+ the other layouts of modern skins) into skintest/winamp_captures/<skin>. Modern skins
     replay the plan stored with their last capture; it's made again (modern_harness --modes, about 10 s a skin) only
@@ -1681,7 +1727,14 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
         skin_list = plan.with_name('skins_list.txt')
         skin_list.write_text('\r\n'.join(paths) + '\r\n', encoding='utf-8', newline='')
         paths = ['--list', winpath(skin_list)]
-    r = run_tool('winamp_capture', args + paths, timeout=120 + 60 * len(skins))
+    # the time limit from the plans, twice their estimate (Winamp in the sandbox runs behind it): a fixed 60 s a skin
+    # timed out 48 hiddenskins.com skins, 15 s of settle per entry, about 80 s each
+    budget = 120 + 2 * sum(plan_seconds(Path(m.get(s, 'file')).stem, lines, wait) for s in skins)
+    try:
+        r = run_tool('winamp_capture', args + paths, timeout=budget)
+    finally:  # the plans of the skins captured, also when the run fails or times out
+        save_plans(m, skins, lines, started)
+        report_script_failures(skins, started)
     if r is None or r.returncode != 0:
         raise SetupError(f'winamp_capture failed (exit {None if r is None else r.returncode}): {"timeout" if r is None else (r.stdout[-1500:] + "\n--stderr--\n" + r.stderr[-800:])}')
     if (WINAMP / 'Settings.before-capture').exists():  # winamp_capture couldn't put the user's Settings back
@@ -1695,9 +1748,6 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
             continue
         if not (CAPTURES / s / 'windows.txt').exists():
             raise SetupError(f'{s}: Winamp capture produced nothing ({(r.stdout + r.stderr)[-300:]})')
-        # the plan stays with the capture: foobar2000 runs replay the same clicks
-        mine = [ln for ln in lines if ln.split('\t')[0] == Path(m.get(s, 'file')).stem or (ln.startswith('#') and ln.split('\t')[1:2] == [s])]
-        (CAPTURES / s / 'plan.txt').write_text('\r\n'.join(mine) + '\r\n', encoding='utf-8', newline='')
     errs = [ln for ln in (r.stdout + r.stderr).splitlines() if "didn't open" in ln or 'no window' in ln or 'gen_skintest' in ln]
     for ln in errs:
         print('winamp_capture: ' + ln, file=sys.stderr)

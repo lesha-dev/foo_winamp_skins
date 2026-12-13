@@ -345,6 +345,39 @@ static void prepare_settings(const fs::path& settings, const fs::path& skin_src,
     set_winamp_value(settings / L"Winamp.ini", "sa", tracks ? "0" : "1");
 }
 
+// Wasabi's script failure (Guru::spawn: a skin's MAKI script stopped, "Winamp Script Failure" with its Guru Meditation
+// code and the script's file, only painted): a window of Winamp's 640 px wide holding its thread's mouse capture,
+// Winamp's message loop serving nothing else until it's clicked. Its picture kept as script_failure.png (the
+// first one) and each one listed in script_failures.txt ("state<TAB>png") in the skin's capture folder, so skintest
+// reports the skin (to be fixed as <name>_patched); then clicked away. The skin's capture ends there (its script
+// is dead, what follows isn't the skin): broken.txt says so (end_on_script_failure), as for a skin Winamp can't show.
+static fs::path g_skin_out;   // the skin's capture folder
+static std::wstring g_state;  // what's being captured: "start", "<id>:<layout>" (a plan entry), "tracks"
+static std::wstring g_script_failed; // why, once a script failure showed: "Winamp Script Failure in <state> (...)"
+static void script_failure(const std::vector<Found>& wins) {
+    for (const auto& f : wins) {
+        if (f.rect.right - f.rect.left != 640) continue;
+        GUITHREADINFO gi{}; gi.cbSize = sizeof(gi);
+        if (!GetGUIThreadInfo(GetWindowThreadProcessId(f.hwnd, nullptr), &gi) || gi.hwndCapture != f.hwnd) continue;
+        Sleep(3500); // its text blinks for 3.2 s (Guru::timerCallback), then stays
+        std::error_code ec;
+        const fs::path png = g_skin_out / L"script_failure.png";
+        if (!g_skin_out.empty() && !fs::exists(png, ec)) {
+            bool from_screen = false;
+            const std::vector<BYTE> px = grab(f.hwnd, f.rect, from_screen);
+            if (!px.empty()) write_png(px, f.rect.right - f.rect.left, f.rect.bottom - f.rect.top, png.wstring());
+        }
+        if (!g_skin_out.empty())
+            std::ofstream(g_skin_out / L"script_failures.txt", std::ios::binary | std::ios::app) << utf8(g_state) << "\tscript_failure.png\r\n";
+        fwprintf(stderr, L"%ls: %ls: Winamp Script Failure (script_failure.png)\n", g_skin_out.filename().c_str(), g_state.c_str());
+        if (g_script_failed.empty()) g_script_failed = L"Winamp Script Failure in " + g_state + L" (script_failure.png)";
+        const LPARAM at = MAKELPARAM(320, 10);
+        PostMessageW(f.hwnd, WM_LBUTTONDOWN, MK_LBUTTON, at);
+        PostMessageW(f.hwnd, WM_LBUTTONUP, 0, at);
+        Sleep(300);
+    }
+}
+
 // Winamp's start-up prompts that would block it (e.g. ml_pmp asking whether a removable drive is a portable
 // player): answered No. Internet Explorer's "Script Error" dialogs (a skin's browser object showing a page whose
 // scripts fail, Shark_by_HH's): closed, as they'd cover the skin's windows in the captures. Called before every capture.
@@ -353,6 +386,7 @@ static void dismiss_prompts(DWORD pid) {
     std::pair<DWORD, std::vector<Found>*> ctx{pid, &wins};
     sync_main_title(ctx.first);
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
+    script_failure(wins);
     bool dismissed = false;
     for (const auto& f : wins) {
         wchar_t cls[64] = {};
@@ -521,6 +555,7 @@ static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_s
         }
         if (i >= 300) return L"no skin window in 15 s";
         dismiss_prompts(pi.dwProcessId);
+        if (!g_script_failed.empty()) return g_script_failed;
         const std::wstring err = error_dialog(pi.dwProcessId);
         dialog_for = err.empty() ? 0 : dialog_for + 1;
         if (dialog_for >= 20) return L"error dialog: " + err;
@@ -788,7 +823,9 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
     // so the capture comes at the same virtual time, and time of day, in every run (a skin's clock in its goldens)
     const bool clock = g_clock && !g_plugin.empty() && _wcsicmp(skin_src.extension().c_str(), L".wal") == 0;
     for (const auto& m : it->second) {
+        if (!g_script_failed.empty()) return; // the skin's capture ended (run_skin: broken.txt)
         PROCESS_INFORMATION pi;
+        g_state = m.id + L":" + m.layout;
         if (!launch(winamp, skin_src, wait_ms, pi, false, clock)) return;
         int t = clock ? g_clock_held : -1; // the virtual time the entry's clicks have reached (ms; -1: real time)
         // "<layout>@<name>": a panel the clicks show in a window that keeps its layout and size (modern_harness --modes)
@@ -906,6 +943,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     // held there, then on to a fixed time after it (the tracks settle wait) and held for the captures
     const bool clock = g_clock && !g_plugin.empty() && !classic;
     PROCESS_INFORMATION pi;
+    g_state = L"tracks";
     if (!launch(winamp, skin_src, wait_ms, pi, vo == g_vis_off.end(), clock)) return;
     const int t_start = clock ? g_clock_held : -1;
     HWND main = winamp_main(pi.dwProcessId);
@@ -1245,6 +1283,14 @@ static void capture_about(DWORD pid, const fs::path& out) {
     PostMessageW(prefs, WM_CLOSE, 0, 0);
 }
 
+// A script failure ended the skin's capture: broken.txt (skintest reports the skin; its earlier capture is kept).
+static bool end_on_script_failure(const fs::path& skin_src, const fs::path& out) {
+    if (g_script_failed.empty()) return false;
+    printf("%s: broken in Winamp: %s\n", utf8(skin_src.filename().wstring()).c_str(), utf8(g_script_failed).c_str());
+    std::ofstream(out / L"broken.txt", std::ios::binary | std::ios::trunc) << utf8(g_script_failed) << "\r\n";
+    return true;
+}
+
 static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs::path& out_root, int wait_ms) {
     if (!wait_for_no_winamp()) return false;
     const fs::path settings = winamp / L"Settings", clean = winamp / L"Settings.clean";
@@ -1265,7 +1311,12 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     fs::create_directories(out, ec);
     fs::remove(out / L"crash.log", ec);
     fs::remove(out / L"crash.dmp", ec);
+    fs::remove(out / L"script_failures.txt", ec); // an earlier capture's
+    fs::remove(out / L"script_failure.png", ec);
     g_crash_out = out;
+    g_skin_out = out;
+    g_state = L"start";
+    g_script_failed.clear();
 
     std::wstring cmd = L"\"" + (winamp / L"winamp.exe").wstring() + L"\"";
     park_cursor();
@@ -1291,6 +1342,10 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     }
     fs::remove(out / L"broken.txt", ec);
     dismiss_prompts(pi.dwProcessId);
+    if (end_on_script_failure(skin_src, out)) {
+        kill(pi);
+        return true;
+    }
     if (HWND main = find_window(pi.dwProcessId, L"main", L"")) bring_to_front(main); // drawn active, as in fb2k_capture
 
     std::vector<Found> wins;
@@ -1367,9 +1422,12 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     mark("closed");
+    if (end_on_script_failure(skin_src, out)) return true;
     run_modes(winamp, skin_src, out, wait_ms);
     mark("modes done");
+    if (end_on_script_failure(skin_src, out)) return true;
     run_tracks(winamp, skin_src, out, wait_ms);
+    if (end_on_script_failure(skin_src, out)) return true;
     keep_crash(winamp); // a crash in the tracks state: its log, before the next start resets Settings
     mark("tracks done");
     keep_crash(winamp);
