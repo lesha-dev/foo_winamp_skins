@@ -24,6 +24,7 @@
 #include "capture_util.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -31,6 +32,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -908,6 +910,19 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     const int t_start = clock ? g_clock_held : -1;
     HWND main = winamp_main(pi.dwProcessId);
     if (!main) { quit(pi); return; }
+    // a skin that hangs Winamp in this state (Type-A: no reply once tracks are loaded) would block the sent messages
+    // below for good, and the whole run with them: Winamp ended after 3 minutes, so they return and the next skin runs
+    std::atomic<bool> tracks_done{false};
+    HANDLE wd_proc = nullptr;
+    DuplicateHandle(GetCurrentProcess(), pi.hProcess, GetCurrentProcess(), &wd_proc, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    std::thread watchdog([&tracks_done, wd_proc, name = skin_src.filename().wstring()] {
+        for (int i = 0; i < 1800 && !tracks_done; ++i) Sleep(100);
+        if (!tracks_done && wd_proc) {
+            fwprintf(stderr, L"%ls: tracks: Winamp not responding, ended after 180 s (no tracks captures)\n", name.c_str());
+            TerminateProcess(wd_proc, 0);
+        }
+        if (wd_proc) CloseHandle(wd_proc);
+    });
     if (vo != g_vis_off.end()) Sleep(static_cast<DWORD>(vis_off_extra_ms(start_wait(skin_src, wait_ms))));
     if (vo == g_vis_off.end() && !classic && !g_plugin.empty()) {
         Sleep(static_cast<DWORD>(vis_off_extra_ms(start_wait(skin_src, wait_ms))));
@@ -1131,6 +1146,8 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
         }
         if (k) printf("  tracks: %d shade window(s)\n", k);
     }
+    tracks_done = true;
+    watchdog.join();
     quit(pi);
 }
 
