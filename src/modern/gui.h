@@ -296,7 +296,13 @@ private:
     mutable unsigned long long m_alpha_checked = ~0ull;
     mutable bool m_alpha_safe = true;
 public:
-    bool lock_to_main = false;
+    // lockto="<container>,<layout>": kept at its x/y inside that layout, moved and scaled with it (Wasabi's
+    // Layout::lockTo / updateLockedLayouts); owner="<container>,<layout>": that layout's window owns this one (stays
+    // above it, minimized with it; Layout::getCustomOwner). Engine::locked_to / owner_of resolve them.
+    std::string lock_to, owner;
+    // its x=/y= (-1: none, Wasabi's AUTOWH): used only where it's locked (a window otherwise opens at the container's
+    // or the saved position)
+    int lock_x = -1, lock_y = -1;
     // noparent=1: not owned by the main window; only such windows take ontop=1 (as Wasabi's
     // Layout::updateOnTop) instead of following Always on top.
     bool no_parent = false, on_top = false;

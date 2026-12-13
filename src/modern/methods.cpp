@@ -219,6 +219,7 @@ void register_system() {
 
     // Skin / windows
     register_method(cls::System, "getcontainer", FN { UNUSED; return obj(e.find_container(sa(A(0)))); });
+    register_method(cls::System, "newgroupaslayout", FN { UNUSED; return obj(e.new_group_layout(sa(A(0)))); });
     register_method(cls::System, "newdynamiccontainer", FN { UNUSED; return obj(e.new_container(sa(A(0)))); });
     // SystemObject::isObjectValid: the object is still in Wasabi's live script objects (a closed dynamic container
     // isn't: -Graviton-'s file selector reopens after its own close button)

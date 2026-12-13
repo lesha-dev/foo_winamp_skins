@@ -154,6 +154,55 @@ Container* Engine::new_container(const std::string& id) {
     return c.get();
 }
 
+Layout* Engine::new_group_layout(const std::string& group) {
+    // SystemObject::newGroupAsLayout: GroupMgr::instantiate(GROUP_LAYOUTGROUP), started hidden, its instance the
+    // script's (deletable). Ours: in a container of its own, as the tooltip's.
+    const XmlNode* def = m_skin->groupdef(group);
+    if (!def) return nullptr;
+    Ref<Container> c(new Container(this));
+    c->id = group;
+    c->dynamic = true;
+    c->script_made = true;
+    c->default_visible = false;
+    Ref<Layout> l(new Layout(this, c.get()));
+    l->tag = "layout";
+    l->id = group;
+    for (const auto& [k, v] : def->attrs)
+        if (k != "id" && k != "xuitag" && k != "embed_xui") l->set_param(k, v);
+    const size_t saved_limit = std::exchange(m_groupdef_limit, SIZE_MAX);
+    fill_group(*l, *def);
+    m_groupdef_limit = saved_limit;
+    l->on_init();
+    if (!l->w_set && l->default_w > 0) l->w = l->default_w;
+    if (!l->h_set && l->default_h > 0) l->h = l->default_h;
+    l->w_set = l->h_set = true;
+    c->layouts.push_back(l);
+    m_containers.push_back(c);
+    m_instances.emplace_back(l.get());
+    l->layout_now();
+    start_scripts(*l);
+    return l->alive() ? l.get() : nullptr;
+}
+
+static Layout* layout_by_ref(const Engine& e, const std::string& ref) {
+    const size_t comma = ref.find(',');
+    if (comma == std::string::npos) return nullptr;
+    Container* c = e.find_container(trim(ref.substr(0, comma)));
+    return c ? c->get_layout(trim(ref.substr(comma + 1))) : nullptr;
+}
+
+Layout* Engine::locked_to(const Layout& l) const {
+    if (l.lock_to.empty()) return nullptr;
+    Layout* t = layout_by_ref(*this, l.lock_to);
+    return t != &l ? t : nullptr;
+}
+
+Layout* Engine::owner_of(const Layout& l) const {
+    if (l.owner.empty() || l.no_parent) return nullptr;
+    Layout* t = layout_by_ref(*this, l.owner);
+    return t != &l ? t : nullptr;
+}
+
 bool Engine::has_tooltip_group() const { return m_skin->groupdef("wasabi.tooltip.group") != nullptr; }
 
 bool Engine::open_tooltip(const std::wstring& text, POINT mouse) {
@@ -1127,6 +1176,11 @@ void Engine::destroy_instance(ScriptObject* o) {
     if (it == m_instances.end()) return; // only NEW'd objects can be deleted
     Ref<ScriptObject> keep = *it;
     m_instances.erase(it);
+    // a newGroupAsLayout layout: its window goes with it (its container of its own)
+    if (auto* l = dynamic_cast<Layout*>(o); l && l->container && l->container->script_made && l->container->layouts.size() == 1) {
+        destroy_container(l->container); // killed with it at the next tick
+        return;
+    }
     if (auto* g = dynamic_cast<GuiObject*>(o); g && g->parent()) {
         g->invalidate();
         auto& c = g->parent()->children;
@@ -1149,6 +1203,7 @@ void Engine::invalidate(GuiObject* o) {
 static std::wstring scale_key(const SkinData& skin, const std::string& id) { return L"scale:" + skin.file_name() + L":" + widen(id); }
 
 double Engine::scale(const Layout* l) const {
+    if (const Layout* t = l ? locked_to(*l) : nullptr; t && !locked_to(*t)) return scale(t); // updateLockedLayouts: its ratio
     const double linked = std::clamp(m_host.linked_scale(), 0.1, 10.0);
     if (!l || !l->container || m_host.scale_linked()) return linked;
     const std::string id = to_lower(l->container->id);

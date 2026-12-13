@@ -313,6 +313,19 @@ GUID element_of(const Container* c) {
 // component frame.
 constexpr char fallback_playlist_id[] = "fb2k.playlist";
 
+// The element a layout's WindowHolder shows: an element window's own, else for a script's layout
+// (newGroupAsLayout, newDynamicContainer) the one chosen in Options for the Winamp window it names (Official_Mad_
+// Magazine_Skin's video panel, a component of guid:{F0816D7B...}).
+GUID holder_element(const Layout& l, const GuiObject& h) {
+    if (const GUID g = element_of(l.container); g != pfc::guid_null) return g;
+    if (!l.container || !l.container->script_made) return pfc::guid_null;
+    for (const char* p : {"param", "hold", "component"}) {
+        const std::string alias = window_alias(h.get_param(p));
+        if (alias == "library" || alias == "vis" || alias == "video") return window_element(alias.c_str());
+    }
+    return pfc::guid_null;
+}
+
 // Component placeholders that ask for the playlist editor.
 void find_playlist_holders(Group& g, std::vector<GuiObject*>& out) {
     for (const auto& c : g.children) {
@@ -694,6 +707,12 @@ private:
                     }
                 }
             }
+            // lockto=: at its x/y inside the layout it's locked to (Layout::updateLockedLayouts)
+            if (const Layout* t = m_engine->locked_to(*l); t && t->shown) {
+                const POINT p = locked_pos(*l, *t);
+                x = p.x;
+                y = p.y;
+            }
             l->screen_x = x;
             l->screen_y = y;
             l->placed_by_switch = false;
@@ -703,11 +722,11 @@ private:
                                      l->container ? l->container->name.c_str() : L"", WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
                                      x, y, std::max(1, px(l, l->width())), std::max(1, px(l, l->height())),
                                      // owned by the app window, which has the taskbar button (update_owners)
-                                     l->no_parent ? nullptr : m_app, nullptr,
+                                     owner_wnd(*l), nullptr,
                                      core_api::get_my_instance(), w.get());
             // nodock=: not one of the windows others snap and dock to (Wasabi's WindowTracker skips it); it still
             // snaps to them and to the screen when moved itself
-            if (!l->no_dock) docking::add(w->wnd);
+            if (!l->no_dock && l->lock_to.empty()) docking::add(w->wnd); // a locked one moves only with its target
             set_snap_points(*w);
             w->tip.attach(w->wnd);
         }
@@ -725,10 +744,32 @@ private:
     // main one too (owned by the main window, the others always covered it: OrbFace's buttons under its playlist
     // and Thinger); the taskbar button stays active with any of them; minimizing the app window from the taskbar or
     // the skin hides them all, restoring shows them again; activated from another app they come up together.
+    // A layout window's owner: none for noparent=1, the window of its owner= layout (Layout::getCustomOwner), else the
+    // app window.
+    HWND owner_wnd(const Layout& l) {
+        if (l.no_parent) return nullptr;
+        if (const Layout* o = m_engine ? m_engine->owner_of(l) : nullptr)
+            if (const auto it = m_windows.find(const_cast<Layout*>(o)); it != m_windows.end() && it->second->wnd) return it->second->wnd;
+        return m_app;
+    }
+    // lockto=: a layout's screen position at its x/y inside its target (Layout::updateLockedLayouts), and the
+    // layouts locked to `t` moved there
+    POINT locked_pos(const Layout& l, const Layout& t) {
+        return {l.lock_x == -1 ? l.screen_x : t.screen_x + px(&t, l.lock_x), l.lock_y == -1 ? l.screen_y : t.screen_y + px(&t, l.lock_y)};
+    }
+    void move_locked(const Layout& t) {
+        if (!m_engine) return;
+        for (auto& [l, w] : m_windows) {
+            if (!w->wnd || !l->shown || m_engine->locked_to(*l) != &t) continue;
+            const POINT p = locked_pos(*l, t);
+            if (p.x != l->screen_x || p.y != l->screen_y)
+                SetWindowPos(w->wnd, nullptr, p.x, p.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
     void update_owners() {
         for (const auto& [l, w] : m_windows) {
             if (!w->wnd) continue;
-            HWND owner = l->no_parent ? nullptr : m_app;
+            HWND owner = owner_wnd(*l);
             if (reinterpret_cast<HWND>(GetWindowLongPtrW(w->wnd, GWLP_HWNDPARENT)) != owner)
                 SetWindowLongPtrW(w->wnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
         }
@@ -1230,8 +1271,8 @@ private:
             return std::none_of(w.embedded.begin(), w.embedded.end(), [](const LayoutWindow::Embedded& e) { return !e.art; });
         };
         if (no_content() && l->shown && !m_unloading)
-            if (const GUID g = element_of(l->container); g != pfc::guid_null)
-                if (GuiObject* h = find_window_holder(*l)) {
+            if (GuiObject* h = find_window_holder(*l))
+                if (const GUID g = holder_element(*l, *h); g != pfc::guid_null) {
                     LayoutWindow::Embedded e;
                     e.holder = h;
                     e.playlist = false;
@@ -3843,6 +3884,7 @@ private:
                     l->screen_x = r.left;
                     l->screen_y = r.top;
                     sync_embedded(w);
+                    move_locked(*l);
                     // A user drag: the layout's onMove at each step (Wasabi's GuiObject drag), also in the windows docked
                     // to it (WindowTracker's cooperative move: Ebonite's playlist frame brings its content along)
                     if ((docking::moving(wnd) || docking::following(wnd)) && !w.in_onmove) {

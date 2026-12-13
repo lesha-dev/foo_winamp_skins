@@ -849,7 +849,8 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
         draw_background = true; // Wasabi: setDrawBackground(1)
         invalidate();
     }
-    else if (n == "lockto") lock_to_main = true;
+    else if (n == "lockto") lock_to = v;
+    else if (n == "owner") owner = v;
     else if (n == "snapadjustleft" || n == "snapadjusttop" || n == "snapadjustright" || n == "snapadjustbottom") {
         RECT r = snap_adjust;
         (n == "snapadjustleft" ? r.left : n == "snapadjusttop" ? r.top : n == "snapadjustright" ? r.right : r.bottom) = parse_int(v);
@@ -860,7 +861,10 @@ bool Layout::apply_param(const std::string& n, const std::string& v) {
     else if (n == "linkheight") link_height = v;
     else if (n == "w") { w = default_w = parse_int(v); w_set = true; }
     else if (n == "h") { h = default_h = parse_int(v); h_set = true; }
-    else if (n == "x" || n == "y") return ignored(n, "windows open at the container's or the saved position");
+    else if (n == "x" || n == "y") {
+        (n == "x" ? lock_x : lock_y) = parse_int(v); // for lockto= (Layout::updateLockedLayouts)
+        return ignored(n, "windows open at the container's or the saved position");
+    }
     else return Group::apply_param(n, v);
     return true;
 }

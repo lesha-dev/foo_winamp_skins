@@ -70,6 +70,12 @@ public:
     // Wasabi's GroupTips (the skinned tooltip): the skin's wasabi.tooltip.group as a window of its own above the mouse
     // (screen point), its tooltip.text set to the text; false when the skin has no such group (then Windows' tooltip).
     bool has_tooltip_group() const;
+    // System.newGroupAsLayout: a groupdef made a layout of its own (in a container of its own), hidden until shown;
+    // the script may delete it. Null without that groupdef.
+    Layout* new_group_layout(const std::string& group);
+    // A layout's lockto= / owner= target ("<container>,<layout>"), if it exists (and isn't the layout itself).
+    Layout* locked_to(const Layout& l) const;
+    Layout* owner_of(const Layout& l) const;
     bool open_tooltip(const std::wstring& text, POINT mouse);
     void close_tooltip();
     Layout* tooltip_layout() const { return m_tooltip && !m_tooltip->layouts.empty() ? m_tooltip->layouts.front().get() : nullptr; }
