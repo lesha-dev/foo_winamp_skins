@@ -17,6 +17,9 @@ The component doesn't include any skins. You can download them from:
 - [The Unofficial Winamp Web Site](https://www.mywinamp.com/category/skins/)
 - [Winamp Heritage](https://winampheritage.com/skins)
 - [Archived copy of the winamp.com site](https://web.archive.org/web/20050106022936/http://www.winamp.com/skins/index.php)
+- [A collection of skins in the Internet Archive](https://archive.org/details/winampskins)
+- [A collection of modern skins in the Internet Archive](https://archive.org/details/winampskinsmodern)
+- [WinCustomize WinAmp Gallery](https://www.wincustomize.com/explore/winamp)
 
 Put them into the skins folder (*Preferences → Display → Winamp Skins*; `<profile>\winamp-skins` by default).
 
