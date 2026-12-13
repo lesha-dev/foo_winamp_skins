@@ -279,7 +279,7 @@ bool engine_fires(const std::string& lname) {
         "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onuserresize", "onsnapadjustchanged", "onstartup", "onstop",
         "onswitchtolayout", "onbeforeswitchtolayout", "oninfochange", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
-        "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification"};
+        "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification", "ongetcancelcomponent", "onlookforcomponent"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
 }
 } // namespace
@@ -808,6 +808,74 @@ std::string window_alias(std::string p) {
     for (const auto& [from, to] : aliases)
         if (p == from) return to;
     return {};
+}
+
+std::string component_guid(const std::string& alias) {
+    if (alias == "pledit") return "{45F3F7C1-A6F3-4EE6-A15E-125E92FC3F8D}";
+    if (alias == "library") return "{6B0EDF80-C9A5-11D3-9F26-00C04F39FFC6}";
+    if (alias == "vis") return "{0000000A-000C-0010-FF7B-01014263450C}";
+    if (alias == "video") return "{F0816D7B-FFFC-4343-80F2-E8199AA15CC3}";
+    return {};
+}
+
+std::string Engine::claimed_alias(const GuiObject* holder) const {
+    for (const auto& [alias, h] : m_component_holders)
+        if (h.get() == holder && h->alive()) return alias;
+    return {};
+}
+
+Engine::ComponentHook Engine::hook_component_toggle(const std::string& alias, bool is_open) {
+    const std::string guid = component_guid(alias);
+    if (guid.empty()) return ComponentHook::none;
+    // a holder a script gave it, still shown: the window open there
+    GuiObject* held = nullptr;
+    if (const auto it = m_component_holders.find(alias); it != m_component_holders.end()) {
+        Layout* l = it->second->alive() ? it->second->layout() : nullptr;
+        if (l && l->shown) held = it->second.get();
+        else m_component_holders.erase(it);
+    }
+    const bool open = is_open || held;
+    // the first script returning true cancels (checkAbortShowHideWindow)
+    const Value cancel_args[] = {Value::of_string(widen(guid)), Value::of_bool(!open)};
+    std::vector<Script*> scripts(m_live_scripts.begin(), m_live_scripts.end());
+    for (Script* s : scripts) {
+        if (!m_live_scripts.count(s) || s->disabled) continue;
+        Script* prev = m_current;
+        m_current = s;
+        bool handled = false;
+        const Value r = s->fire(s->system(), "ongetcancelcomponent", cancel_args, 2, &handled);
+        m_current = prev;
+        if (handled && r.type != VType::Object && r.to_bool()) return ComponentHook::cancelled;
+    }
+    if (held) {
+        // SkinEmbedder::destroy: the window taken out, its container closed unless it's the main one
+        m_component_holders.erase(alias);
+        Layout* l = held->layout();
+        if (l && l->container && !iequals(l->container->id, "main")) l->container->hide();
+        return ComponentHook::closed;
+    }
+    if (open) return ComponentHook::none;
+    // the first script returning a WindowHolder hosts it
+    const Value look_args[] = {Value::of_string(widen(guid))};
+    scripts.assign(m_live_scripts.begin(), m_live_scripts.end());
+    for (Script* s : scripts) {
+        if (!m_live_scripts.count(s) || s->disabled) continue;
+        Script* prev = m_current;
+        m_current = s;
+        bool handled = false;
+        const Value r = s->fire(s->system(), "onlookforcomponent", look_args, 1, &handled);
+        m_current = prev;
+        auto* h = handled && r.type == VType::Object ? dynamic_cast<GuiObject*>(r.obj()) : nullptr;
+        if (!h || !h->alive() || !h->is_a(cls::WindowHolder)) continue;
+        Layout* l = h->layout();
+        if (!l || !l->container) continue;
+        m_component_holders[alias] = h;
+        h->set_param("param", "guid:" + guid); // what it shows (find_playlist_holders, holder_element)
+        if (l->container->current != l) l->container->switch_to(l);
+        if (!l->container->visible) l->container->show();
+        return ComponentHook::hosted;
+    }
+    return ComponentHook::none;
 }
 
 void Engine::note_toggle_gaps() {

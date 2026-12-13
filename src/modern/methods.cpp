@@ -344,6 +344,13 @@ void register_system() {
     register_method(cls::System, "getleftvumeter", FN { UNUSED; return num(e.host().vu_meter(false)); });
     register_method(cls::System, "getrightvumeter", FN { UNUSED; return num(e.host().vu_meter(true)); });
     register_method(cls::System, "play", FN { UNUSED; e.host().action("play", "", nullptr); return none(); });
+    // Winamp3's Core (a script's static Core variable): in Winamp 5 gen_ff's wa2core, every core the main player
+    // (core_create gives 0). setVolume sets its volume (TRICK_VOLUME off), getStatus is the player's (1, -1, 0), and
+    // playFile only presses Play: core_setNextFile and core_registerSequencer do nothing, so the file isn't played
+    // (Official_Mad_Magazine_Skin's sound effects, its option on, press Play while stopped).
+    register_method(cls::Core, "setvolume", FN { UNUSED; e.host().set_volume(std::clamp(A(0).to_int(), 0, 255)); return none(); });
+    register_method(cls::Core, "getstatus", FN { UNUSED; return num(e.host().play_status()); });
+    register_method(cls::Core, "playfile", FN { UNUSED; e.host().action("play", "", nullptr); return none(); });
     register_method(cls::System, "stop", FN { UNUSED; e.host().action("stop", "", nullptr); return none(); });
     register_method(cls::System, "pause", FN { UNUSED; e.host().action("pause", "", nullptr); return none(); });
     register_method(cls::System, "next", FN { UNUSED; e.host().action("next", "", nullptr); return none(); });

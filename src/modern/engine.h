@@ -26,6 +26,9 @@ class Timer;
 // Winamp's own windows as TOGGLE parameters ("pl", "guid:ml", "{6B0EDF80-...}", ...): "pledit", "eq",
 // "library", "vis", "video", "preferences" or "about"; empty for anything else (a container id).
 std::string window_alias(std::string param);
+// gen_ff's GUID of one of Winamp's own windows (window_alias "pledit", "library", "vis", "video") as Wasabi passes it to
+// scripts (nsGUID::toChar, "{F0816D7B-...}"); empty for any other.
+std::string component_guid(const std::string& alias);
 
 class Engine {
 public:
@@ -75,6 +78,15 @@ public:
     Layout* new_group_layout(const std::string& group);
     // A layout's lockto= / owner= target ("<container>,<layout>"), if it exists (and isn't the layout itself).
     Layout* locked_to(const Layout& l) const;
+    // The scripts' say when one of Winamp's own windows (component_guid) is toggled (SkinEmbedder::toggle): a script
+    // cancels the show or the hide (System.onGetCancelComponent, ScriptObjectManager::checkAbortShowHideWindow), or
+    // names the WindowHolder to show it in (System.onLookForComponent, getSuitableWindowHolderFromScript: its layout
+    // shown, the holder then showing that window, claimed_alias). is_open: the window is open now (one a script took
+    // counts as open too, and its hide closes that holder's container, not the main one).
+    enum class ComponentHook { none, cancelled, hosted, closed };
+    ComponentHook hook_component_toggle(const std::string& alias, bool is_open);
+    // The window a script's onLookForComponent gave this holder (an alias), else empty.
+    std::string claimed_alias(const GuiObject* holder) const;
     Layout* owner_of(const Layout& l) const;
     bool open_tooltip(const std::wstring& text, POINT mouse);
     void close_tooltip();
@@ -346,6 +358,7 @@ private:
     double wall_now() const { return m_virt ? now() : real_now(); } // what set_wall_clock's time runs on
     std::unique_ptr<SkinData> m_skin;
     std::vector<Ref<Container>> m_containers;
+    std::map<std::string, Ref<GuiObject>> m_component_holders; // hook_component_toggle's, by alias
     std::vector<Ref<Container>> m_doomed; // destroy_container's, until the next tick
     Ref<Layout> m_about; // open_about
     std::vector<std::unique_ptr<Script>> m_skin_scripts;

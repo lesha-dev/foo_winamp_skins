@@ -1602,7 +1602,10 @@ void FakeHost::action(const std::string& action, const std::string& param, Layou
     if (a == "switch" && from && from->container) {
         if (Layout* l = from->container->get_layout(param)) from->container->switch_to(l);
     } else if (a == "toggle" && engine) {
-        if (Container* c = toggle_target(*engine, param)) c->visible ? c->hide() : c->show();
+        Container* c = toggle_target(*engine, param);
+        // the scripts' say first, as the UI's (Engine::hook_component_toggle)
+        if (engine->hook_component_toggle(window_alias(param), c && c->visible) != Engine::ComponentHook::none) return;
+        if (c) c->visible ? c->hide() : c->show();
     }
 }
 

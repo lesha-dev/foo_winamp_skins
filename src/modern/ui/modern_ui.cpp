@@ -314,11 +314,12 @@ GUID element_of(const Container* c) {
 constexpr char fallback_playlist_id[] = "fb2k.playlist";
 
 // The element a layout's WindowHolder shows: an element window's own, else for a script's layout
-// (newGroupAsLayout, newDynamicContainer) the one chosen in Options for the Winamp window it names (Official_Mad_
-// Magazine_Skin's video panel, a component of guid:{F0816D7B...}).
-GUID holder_element(const Layout& l, const GuiObject& h) {
+// (newGroupAsLayout, newDynamicContainer) or a holder a script's onLookForComponent gave (Engine::claimed_alias) the
+// one chosen in Options for the Winamp window it names (Official_Mad_Magazine_Skin's video panel, a component of
+// guid:{F0816D7B...}).
+GUID holder_element(const Engine* e, const Layout& l, const GuiObject& h) {
     if (const GUID g = element_of(l.container); g != pfc::guid_null) return g;
-    if (!l.container || !l.container->script_made) return pfc::guid_null;
+    if (!l.container || (!l.container->script_made && !(e && !e->claimed_alias(&h).empty()))) return pfc::guid_null;
     for (const char* p : {"param", "hold", "component"}) {
         const std::string alias = window_alias(h.get_param(p));
         if (alias == "library" || alias == "vis" || alias == "video") return window_element(alias.c_str());
@@ -1272,7 +1273,7 @@ private:
         };
         if (no_content() && l->shown && !m_unloading)
             if (GuiObject* h = find_window_holder(*l))
-                if (const GUID g = holder_element(*l, *h); g != pfc::guid_null) {
+                if (const GUID g = holder_element(m_engine.get(), *l, *h); g != pfc::guid_null) {
                     LayoutWindow::Embedded e;
                     e.holder = h;
                     e.playlist = false;
@@ -1764,6 +1765,13 @@ private:
     void bucket_click(const std::string& id) override {
         if (id == "pledit") toggle_container("pl");
         else if (id == "library" || id == "vis" || id == "video") {
+            if (scripts_took_toggle(id, element_open(bucket_element(id.c_str()).guid))) return;
+            open_bucket(id);
+        }
+    }
+    // The element chosen in Options for one of Winamp's windows, toggled in its generic window.
+    void open_bucket(const std::string& id) {
+        {
             const GUID g = bucket_element(id.c_str()).guid;
             if (g == pfc::guid_null) return;
             in_main_thread([this, g] { // opens windows: not from inside a mouse handler
@@ -2272,13 +2280,23 @@ private:
         return c;
     }
 
+    // Engine::hook_component_toggle: true when a script cancelled the toggle of one of Winamp's windows or took it
+    // (shown in a WindowHolder of its own, or that one closed).
+    bool scripts_took_toggle(const std::string& alias, bool open) {
+        if (!m_engine || m_engine->hook_component_toggle(alias, open) == Engine::ComponentHook::none) return false;
+        for (auto& [l, w] : m_windows) sync_embedded(*w);
+        sync_toggle_buttons();
+        return true;
+    }
+
     void toggle_container(const std::string& p) {
         const std::string alias = window_alias(p);
         Container* c = find_toggle_target(p);
+        if (scripts_took_toggle(alias, c && c->visible)) return;
         if (alias == "library" || alias == "vis" || alias == "video") {
             // no window of the skin's: the element chosen in Options in a generic window
             if (!c || element_of(c) != pfc::guid_null || c->video) {
-                bucket_click(alias);
+                open_bucket(alias);
                 return;
             }
         } else if (!c && alias == "preferences") {
