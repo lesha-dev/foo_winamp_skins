@@ -2145,7 +2145,8 @@ struct Probe {
 // A panel shown, hidden or slid between two states of one layout (Probe::shown): a group with panel content whose
 // visibility, place or size changed (-Flo-'s drawer slides: gotoTarget), a one-shot animation of 1000 square px left on
 // another frame (-Flo-'s equalizer reveal), or other objects of 1000 square px together shown or hidden; animations
-// and buttons alone are an effect switched on or off, not a panel (Motorcycle's smoke and exhaust); the
+// and buttons alone are an effect switched on or off, not a panel (Motorcycle's smoke and exhaust), unless one of
+// 1000 square px slides (Official_Mad_Magazine_Skin's scalp and jaw); the
 // signature of what the layout shows then (to tell panel states apart).
 bool panel_change(const std::vector<Probe::Shown>& a, const std::vector<Probe::Shown>& b, const std::vector<bool>& blink = {}) {
     if (a.size() != b.size()) return true; // groups instantiated or removed
@@ -2158,6 +2159,10 @@ bool panel_change(const std::vector<Probe::Shown>& a, const std::vector<Probe::S
     for (size_t i = 0; i < a.size(); ++i) {
         if (i < blink.size() && blink[i]) continue; // changes on its own
         if (a[i].group && a[i].on && b[i].on && !EqualRect(&a[i].r, &b[i].r)) return true;
+        // an effect's object of 1000 square px slid while shown (Official_Mad_Magazine_Skin's scalp, a group of one button,
+        // and its jaw, a button: their scripts move them to open the head and the mouth); shown or hidden it's still an effect
+        if (a[i].effect && a[i].on && b[i].on && !EqualRect(&a[i].r, &b[i].r) &&
+            (long long)(b[i].r.right - b[i].r.left) * (b[i].r.bottom - b[i].r.top) >= 1000) return true;
         // a one-shot animation played to another frame and left there (-Flo-'s "EQ and Systems" button)
         if (a[i].on && b[i].on && a[i].frame != b[i].frame &&
             (long long)(a[i].r.right - a[i].r.left) * (a[i].r.bottom - a[i].r.top) >= 1000) return true;
@@ -2361,7 +2366,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             m.resize(v.size());
                             for (size_t i = 0; i < v.size(); ++i) {
                                 const auto& x = b0->second[i];
-                                if (x.on != v[i].on || (x.on && x.frame != v[i].frame) || (x.group && x.on && !EqualRect(&x.r, &v[i].r))) m[i] = true;
+                                if (x.on != v[i].on || (x.on && x.frame != v[i].frame) || ((x.group || x.effect) && x.on && !EqualRect(&x.r, &v[i].r))) m[i] = true;
                             }
                         }
                     }
