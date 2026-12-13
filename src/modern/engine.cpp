@@ -324,7 +324,9 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
         for (const auto& [c, name] : s->called_methods())
             if (method_noop(c, name)) {
                 const std::string key = std::string(class_info(c).name) + "." + name;
-                if (!declined_script(key) && m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 600)
+                if (const char* why = ignored_script(key)) {
+                    if (m_unknown_logged.insert("ignored:" + key).second) log("ignored: " + key + " (" + why + ")");
+                } else if (!declined_script(key) && m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 600)
                     log("no-op: " + key);
             }
         return s;
@@ -1009,7 +1011,14 @@ void Engine::note_cfg_gaps() {
     std::function<void(Group&)> walk = [&](Group& g) {
         for (const auto& c : g.children) {
             if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
-            if (!c->cfgattrib.empty() && !cfg_known(c->cfgattrib)) note_param_gap("value", *c, "cfgattrib", c->cfgattrib);
+            if (c->cfgattrib.empty() || cfg_known(c->cfgattrib)) continue;
+            // Winamp3's playlist option: gen_ff's "Playlist Editor" item has only Shuffle and Repeat (wa2cfgitems.cpp);
+            // no ";attribute" (shark5's "guid:{...}"): GuiObjectI::setCfgAttr links nothing.
+            if (c->cfgattrib == "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};show numbers in playlist" ||
+                c->cfgattrib.find(';') == std::string::npos)
+                m_param_gaps.insert("param ignored: " + to_lower(c->tag.empty() ? std::string(c->class_name()) : c->tag) + ".cfgattrib=" +
+                                    c->cfgattrib.substr(0, 60) + " (no effect in Winamp 5)");
+            else note_param_gap("value", *c, "cfgattrib", c->cfgattrib);
         }
     };
     for (const auto& c : m_containers)
@@ -1030,7 +1039,9 @@ void Engine::note_cfg_gaps() {
 
 void Engine::note_noop(const ScriptObject& self, const char* lname) {
     const std::string key = std::string(self.class_name()) + "." + lname;
-    if (!declined_script(key) && m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 400)
+    if (const char* why = ignored_script(key)) {
+        if (m_unknown_logged.insert("ignored:" + key).second) log("ignored: " + key + " (" + why + ")");
+    } else if (!declined_script(key) && m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 400)
         log("no-op: " + key);
 }
 
@@ -1069,6 +1080,8 @@ const char* ignored_script(const std::string& key) {
         return art;
     if (_stricmp(key.c_str(), "System.getalbumart") == 0) return "Winamp's online cover lookup, disabled in Winamp since 2012";
     if (_stricmp(key.c_str(), "System.getlanguageid") == 0) return "Winamp's language pack; foobar2000 has none";
+    // BaseWnd::setFocus: the keyboard focus to the vis's window; SAWnd takes no keys
+    if (_stricmp(key.c_str(), "Vis.setfocus") == 0) return "no effect in Winamp 5";
     return nullptr;
 }
 

@@ -697,6 +697,9 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
         // track's menu, which song titles get anyway)
         rclick_action = to_lower(trim(v));
         if (winamp_knows_action(rclick_action) && rclick_action != "trackmenu") unsupported_value(n, v);
+    } else if (n == "translate") {
+        // Winamp: @VARS@ replaced (we always do) and the Winamp3 locale lookup, which returns the text as it is
+        return ignored(n, "no effect in Winamp 5");
     } else if (n == "leftpadding") lpadding = parse_int(v);
     else if (n == "rightpadding") rpadding = parse_int(v);
     else if (n == "font") font = alt_set.font = v;
