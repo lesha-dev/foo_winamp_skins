@@ -662,7 +662,8 @@ void SkinData::read_elements(const XmlNode& elements) {
             const std::string value = c.get("value");
             if (value.find(',') == std::string::npos) {
                 // As Wasabi: value= naming another color element copies its color as defined so far (the system
-                // skin's too), else a color it parses (#rrggbb); neither: magenta (PaletteManager::getColorElement).
+                // skin's too), else a color it parses (#rrggbb, white, black: SkinParser::parseColor; opensource_notifier's
+                // value="black" is black in Winamp); neither: magenta (PaletteManager::getColorElement).
                 std::string key = to_lower(trim(value));
                 for (int guard = 0; guard < 8; ++guard) {
                     auto a = m_aliases.find(key);
@@ -671,6 +672,8 @@ void SkinData::read_elements(const XmlNode& elements) {
                 }
                 const ColorDef* ref = color_def(key);
                 if (ref) d.color = ref->color;
+                else if (iequals(trim(value), "white")) d.color = RGB(255, 255, 255);
+                else if (iequals(trim(value), "black")) d.color = RGB(0, 0, 0);
                 else if (!parse_rgb(value, d.color)) d.color = RGB(255, 0, 255);
             } else if (!parse_rgb(value, d.color)) continue;
             d.gammagroup = to_lower(c.get("gammagroup"));
