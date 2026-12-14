@@ -334,8 +334,18 @@ void WasabiObject::paint(Surface& s, int a) {
             // color="lcdtext", lcdstuff: its colour changer's "Change Text"), else filtered as "Text"
             if (COLORREF c = style.color; !style.color_param.empty() && m_engine->skin().themed_color(style.color_param, c, "")) style.color = c;
             else style.color = m_engine->skin().filter_color(style.color, "Text");
+            // One line: the group takes the text's own width when it is set, whatever w= says (Group::autoResize on
+            // AUTOWHCHANGED, autowidthsource="checkbox.text"), so wrap="1" never breaks it. Winamp then cuts it at the
+            // box's edge (Abducted's 80 px wide "Enable Desktop Alpha": "Enable Deskt"); ours shows it whole, by
+            // decision.
+            style.wrap = false;
             // the Text draws 2 px in from its left (Text::onPaint: r.left + 2)
-            m_engine->draw_text(s, RECT{r.left + t.left + 2, r.top + t.top, r.right + t.right + t.left, r.top + t.top + t.bottom}, text, style, a, 0, true);
+            style.text = text;
+            const LONG tl = r.left + t.left + 2, tr = std::max<LONG>(r.right + t.right + t.left, tl + style.auto_width());
+            const RECT own_clip = s.clip();
+            s.set_clip(s.outer_clip()); // past the object's own rect, within its parent's
+            m_engine->draw_text(s, RECT{tl, r.top + t.top, tr, r.top + t.top + t.bottom}, text, style, a, 0, true);
+            s.set_clip(own_clip);
         }
     } else if (kind == "checkbox") {
         const RECT box{m_rect.left, m_rect.top + 2, m_rect.left + 12, m_rect.top + 14};
