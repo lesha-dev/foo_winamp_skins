@@ -26,6 +26,7 @@ constexpr int kPlayedMs = 300; // how much of the track plays before the pause (
 std::atomic<Step> g_step{Step::idle};
 int g_seek_ms = 5000; // "/skintest_pos:<ms>"
 t_size g_playlist = ~t_size(0);
+metadb_handle_list g_items; // the four tracks, added once their info is in
 
 // Progress, for fb2k_capture to show when the state doesn't come up: <profile>\skintest.log.
 void step_log(const char* msg) {
@@ -117,13 +118,23 @@ class load_done : public completion_notify {
 public:
     void on_completion(unsigned) override {
         step_log("info loaded");
+        // As winamp_capture gives Winamp: the tracks added with their titles (the first focused: Winamp's current
+        // entry), then the third made current, then played; a skin's System.onTitleChange for each (Baroque's cover)
         auto pm = playlist_manager::get();
         pm->set_active_playlist(g_playlist);
         pm->set_playing_playlist(g_playlist);
-        pm->playlist_set_selection(g_playlist, bit_array_true(), bit_array_false());
-        pm->playlist_set_focus_item(g_playlist, 2);
-        g_step = Step::starting;
-        playback_control::get()->start(playback_control::track_command_play, false); // the focused track: played briefly
+        pm->playlist_add_items(g_playlist, g_items, bit_array_false());
+        pm->playlist_set_focus_item(g_playlist, 0);
+        step_log("added");
+        fb2k::inMainThread([] { // after the UI's title check for the first
+            auto pm = playlist_manager::get();
+            pm->playlist_set_selection(g_playlist, bit_array_true(), bit_array_false());
+            pm->playlist_set_focus_item(g_playlist, 2);
+            fb2k::inMainThread([] { // after the UI's title check for the third
+                g_step = Step::starting;
+                playback_control::get()->start(playback_control::track_command_play, false); // the focused track: played briefly
+            });
+        });
     }
 };
 
@@ -153,8 +164,7 @@ void setup(const char* folder) {
         filesystem::g_get_canonical_path(f.c_str(), canonical);
         items.add_item(metadb::get()->handle_create(canonical, 0));
     }
-    pm->playlist_add_items(g_playlist, items, bit_array_false());
-    step_log("added");
+    g_items = items;
     metadb_io_v2::get()->load_info_async(items, metadb_io::load_info_default, core_api::get_main_window(),
                                          metadb_io_v2::op_flag_no_errors | metadb_io_v2::op_flag_silent | metadb_io_v2::op_flag_delay_ui,
                                          fb2k::service_new<load_done>());

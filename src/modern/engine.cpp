@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <functional>
 #include <ctime>
+#include <cwctype>
 
 namespace wsz::modern {
 
@@ -543,6 +544,7 @@ Container* Engine::open_component(const std::string& id, const std::wstring& nam
 void Engine::start() {
     if (m_started) return;
     m_started = true;
+    m_last_title = m_host.title(); // gen_ff's Core takes it before the scripts (its constructor's gotCallback)
     for (const auto& g : m_skin->gaps()) m_param_gaps.insert(g); // definitions we don't apply
     // The color theme chosen for this skin last time.
     const std::wstring theme = m_host.get_private(L"foo_winamp_skins", L"colortheme:" + m_skin->file_name(), L"");
@@ -2137,7 +2139,7 @@ void Engine::tick_at(double t) {
         // song_text_shown's title, on the tick it is due in (gen_skintest runs Winamp's timer 40 on the test clock)
         if (m_title_back_ms >= 0 && std::llround(double(n) * tick_ms()) >= m_title_back_ms) {
             m_title_back_ms = -1;
-            if (!m_title_sent) on_title_changed();
+            if (!m_title_sent) on_title_changed(true);
         }
         // the tick's own time (onServerTimer's GetTickCount), not the time caught up to: ticks run late in a row
         // would find a low precision timer due ticks early (Nebular's 1000 ms drawer timer: at 990 ms, not 1221)
@@ -2446,9 +2448,18 @@ bool Engine::show_notification() {
     return false;
 }
 
-void Engine::on_title_changed() {
-    m_title_sent = true;
-    fire_system("ontitlechange", {Value::of_string(m_host.title())});
+void Engine::on_title_changed(bool force) {
+    // as gen_ff's Core (wa2core.cpp gotCallback): onTitleChange only when the title differs from the last (Baroque's
+    // cover pictures step on each: a new track with the stopped list's title sends none)
+    const std::wstring t = m_host.title();
+    const auto same = [&](const std::wstring& a) {
+        return a.size() == t.size() && std::equal(a.begin(), a.end(), t.begin(), [](wchar_t x, wchar_t y) { return towlower(x) == towlower(y); });
+    };
+    if (force || !m_last_title || !same(*m_last_title)) {
+        m_title_sent = true;
+        m_last_title = t;
+        fire_system("ontitlechange", {Value::of_string(t)});
+    }
     on_info_changed(); // Winamp's info callback follows the title's
     notify_texts();
 }

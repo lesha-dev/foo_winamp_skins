@@ -1831,7 +1831,11 @@ private:
     // As gen_ff (Winamp2FrontEnd::getLength): Wasabi gets whole seconds (IPC_GETOUTPUTTIME 1, GetLength() / 1000)
     // and multiplies them by 1000, for the seek bar, getPlayItemLength, time remaining...
     int length_ms() override {
-        const double len = playback_control::get()->playback_get_length();
+        auto pc = playback_control::get();
+        // stopped: the current entry's, as Winamp's (LG_Free's stopped System.onTitleChange shows it)
+        double len = pc->is_playing() ? pc->playback_get_length() : -1;
+        if (!pc->is_playing())
+            if (const metadb_handle_ptr h = current_item(); h.is_valid()) len = h->get_length();
         return len > 0 ? int(len) * 1000 : -1;
     }
     std::wstring format(const char* script) {
@@ -1860,8 +1864,8 @@ private:
         }
         return wide(out);
     }
-    // the playing track's path, else (stopped) the playlist's focused item's, as title() picks it
-    std::wstring play_item_string() override {
+    // the playing track, else (stopped) the playlist's focused item, as title() picks it (Winamp's current entry)
+    metadb_handle_ptr current_item() {
         metadb_handle_ptr h;
         if (!playback_control::get()->get_now_playing(h)) {
             auto pm = playlist_manager::get();
@@ -1869,6 +1873,10 @@ private:
             if (focus < pm->activeplaylist_get_item_count()) h = pm->activeplaylist_get_item_handle(focus);
             else h = m_last_played;
         }
+        return h;
+    }
+    std::wstring play_item_string() override {
+        const metadb_handle_ptr h = current_item();
         if (!h.is_valid()) return {};
         pfc::string8 path;
         filesystem::g_get_display_path(h->get_path(), path);
@@ -1946,8 +1954,9 @@ private:
     std::wstring m_pl_info;
 
     std::wstring metadata(const std::wstring& field) override {
-        metadb_handle_ptr h;
-        if (!playback_control::get()->get_now_playing(h) || !h.is_valid()) return {};
+        // stopped too: gen_ff reads the current entry's file (Wurlitzer's tags in its stopped System.onTitleChange)
+        const metadb_handle_ptr h = current_item();
+        if (!h.is_valid()) return {};
         std::string f = pfc::stringcvt::string_utf8_from_wide(field.c_str()).get_ptr();
         for (char& c : f) {
             if (!(isalnum((unsigned char)c) || c == '_' || c == ' ')) c = '_';
@@ -2371,19 +2380,22 @@ private:
             : play_callback_impl_base(flag_on_playback_all | flag_on_volume_change),
               playlist_callback_single_impl_base(flag_on_playback_order_changed | flag_on_items_added | flag_on_items_removed |
                                                  flag_on_items_reordered | flag_on_items_selection_change | flag_on_items_modified |
-                                                 flag_on_items_replaced | flag_on_playlist_switch),
+                                                 flag_on_items_replaced | flag_on_playlist_switch | flag_on_item_focus_change),
               m_ui(ui) {}
         void on_playback_order_changed(t_size) override { m_ui.sync_toggle_buttons(); } // cfgattrib repeat/shuffle
         // the playlist's lengths (playlist_info) to count again
-        void on_items_added(t_size, metadb_handle_list_cref, const bit_array&) override { m_ui.m_pl_info_dirty = true; }
-        void on_items_removed(const bit_array&, t_size, t_size) override { m_ui.m_pl_info_dirty = true; }
+        // the stopped title (title(): the focused item's) may change with them too
+        void on_items_added(t_size, metadb_handle_list_cref, const bit_array&) override { m_ui.m_pl_info_dirty = true; m_ui.post_title_check(); }
+        void on_items_removed(const bit_array&, t_size, t_size) override { m_ui.m_pl_info_dirty = true; m_ui.post_title_check(); }
         void on_items_reordered(const t_size*, t_size) override { m_ui.m_pl_info_dirty = true; }
         void on_items_selection_change(const bit_array&, const bit_array&) override { m_ui.m_pl_info_dirty = true; }
-        void on_items_modified(const bit_array&) override { m_ui.m_pl_info_dirty = true; }
+        void on_items_modified(const bit_array&) override { m_ui.m_pl_info_dirty = true; m_ui.post_title_check(); }
         void on_items_replaced(const bit_array&, const pfc::list_base_const_t<playlist_callback::t_on_items_replaced_entry>&) override {
             m_ui.m_pl_info_dirty = true;
+            m_ui.post_title_check();
         }
-        void on_playlist_switch() override { m_ui.m_pl_info_dirty = true; }
+        void on_playlist_switch() override { m_ui.m_pl_info_dirty = true; m_ui.post_title_check(); }
+        void on_item_focus_change(t_size, t_size) override { m_ui.post_title_check(); }
         void on_playback_new_track(metadb_handle_ptr t) override { m_ui.on_playback_new_track(t); }
         void on_playback_stop(play_control::t_stop_reason r) override { m_ui.on_playback_stop(r); }
         void on_playback_pause(bool p) override { m_ui.on_playback_pause(p); }
@@ -2444,6 +2456,18 @@ private:
         in_main_thread([this] {
             m_status_posted = false;
             if (m_engine) m_engine->on_play_status_changed();
+        });
+    }
+    // Stopped, Winamp's title is its list's current entry, and gen_ff sends System.onTitleChange when that changes
+    // (Baroque's cover pictures step on it): ours follows the focused item (title()), checked once per batch of
+    // playlist changes (the engine sends only a title other than the last)
+    bool m_title_check_posted = false;
+    void post_title_check() {
+        if (m_title_check_posted || !m_engine) return;
+        m_title_check_posted = true;
+        in_main_thread([this] {
+            m_title_check_posted = false;
+            if (m_engine && !playback_control::get()->is_playing()) m_engine->on_title_changed();
         });
     }
     void on_playback_seek(double) { m_shown_pos = -1; } // System.onSeek: only the skin's own seeks (Engine::seek)

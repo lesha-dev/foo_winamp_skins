@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -167,7 +168,8 @@ public:
 
     // Player notifications from the host.
     void on_play_status_changed();
-    void on_title_changed();
+    // force: sent even for the title last sent (song_text_shown's title put back)
+    void on_title_changed(bool force = false);
     // A volume or balance set (a script's, a slider's): Winamp shows it in its classic song name and puts the title
     // back 1000 ms later (draw_songname's timer 40), whose update brings System.onTitleChange (Abducted's notifier
     // fades in from it: its script sets the volume at load). Each set starts the wait again (KillTimer / SetTimer).
@@ -463,6 +465,8 @@ private:
     // gotCallback), and the last it has is from before the skin's scripts (its constructor's): the title put back
     // brings one only until the first
     bool m_title_sent = false;
+    // the title System.onTitleChange last sent: another only for a different one (gen_ff's m_lasttitle, case ignored)
+    std::optional<std::wstring> m_last_title;
     mutable std::map<std::string, double> m_scales; // unlinked: by lowercase container id (loaded on use)
     mutable std::map<std::string, int> m_opacities; // unlinked: by lowercase "container/layout" id (loaded on use)
     int m_last_status = 0;

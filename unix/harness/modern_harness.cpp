@@ -1463,7 +1463,19 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 // the third test track (vis-test "03 Tones -6dB.mp3": 22.5 s, 320 kbps joint stereo 44.1 kHz) as
                 // foobar2000's UI shows it in the tests (skintest's MAIN_TITLE_FORMAT for modern skins: [%artist% - ]%title%)
                 th.played = {}; // replaces what a skin's playFile played since the start (Lou_Reed_-_The_Raven's clock)
+                // stopped first, as the capture tools set it up: the tracks added (the first the current entry), then
+                // the third made current, each title a System.onTitleChange (Baroque's cover pictures step on them)
                 th.idle = false;
+                th.status = 0;
+                th.tag_artist = th.tag_album = L"Visualizer test"; // the current entry's tags (Wurlitzer's onTitleChange)
+                th.tag_title = L"Sweep 20 Hz - 20 kHz, -12 dBFS, 20 s";
+                th.title_text = L"Visualizer test - Sweep 20 Hz - 20 kHz, -12 dBFS, 20 s";
+                th.len_ms = 20000; // its length too (LG_Free's onTitleChange shows it)
+                te.on_title_changed();
+                th.tag_title = L"Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";
+                th.title_text = L"Visualizer test - Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";
+                th.len_ms = 22000;
+                te.on_title_changed();
                 th.status = 1;
                 th.pos_ms = 0;
                 th.len_ms = 22000;
