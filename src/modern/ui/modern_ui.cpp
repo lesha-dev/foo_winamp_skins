@@ -106,6 +106,12 @@ public:
         auto it = m_map.lower_bound(prefix);
         return it != m_map.end() && it->first.compare(0, prefix.size(), prefix) == 0;
     }
+    // case ignored (container ids: ZDL_GOLD_STACK's main container is "Main")
+    bool has_prefix_nocase(const std::wstring& prefix) const {
+        for (const auto& [k, v] : m_map)
+            if (k.size() >= prefix.size() && _wcsnicmp(k.c_str(), prefix.c_str(), prefix.size()) == 0) return true;
+        return false;
+    }
     void erase_prefix(const std::wstring& prefix) {
         for (auto it = m_map.lower_bound(prefix); it != m_map.end() && it->first.compare(0, prefix.size(), prefix) == 0;)
             it = m_map.erase(it);
@@ -434,7 +440,9 @@ private:
                 for (const auto& w : m_engine->skin().warnings()) FB2K_console_formatter() << "foo_winamp_skins (modern): " << w.c_str();
                 // As Wasabi: a skin whose main window has no saved position is moved onto the screen
                 // as a whole once loaded (SkinParser::centerSkin).
-                const bool center = !m_store.has_prefix(L"pos2:" + skin_key() + L"main/");
+                // (the main container's id with any case, as Wasabi's isMainContainer: ZDL_GOLD_STACK's "Main" was
+                // centred again on every load, each time shifted further, its saved place taken as the default one)
+                const bool center = !m_store.has_prefix_nocase(L"pos2:" + skin_key() + L"main/");
                 m_engine->start();
                 // the skin's own windows only: Winamp's library/playlist windows (our stand-ins) open after
                 m_shown_factor = factor(nullptr);
