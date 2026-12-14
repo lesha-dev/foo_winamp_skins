@@ -58,7 +58,7 @@ struct ColorDef {
 
 struct GammaGroup {
     int r = 0, g = 0, b = 0; // -4096..4096, like Winamp's color themes
-    int gray = 0; // 1: max channel, 2: average
+    int gray = 0; // 1: max channel, 2: average, others none (as Winamp)
     bool boost = false;
 };
 

@@ -232,7 +232,7 @@ void apply_gamma(Bitmap& b, const GammaGroup& g) {
     for (auto& p : b.px) {
         const int a = int(p >> 24);
         int r = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
-        if (g.gray) {
+        if (g.gray == 1 || g.gray == 2) { // other values (AS_Fx21_EVO's gray="3") none, as Winamp's GammaFilter
             const int c = g.gray == 2 ? (r + gg + bb) / 3 : std::max({r, gg, bb});
             r = gg = bb = c;
         }
@@ -761,7 +761,7 @@ void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
                 gg.r = v.size() > 0 ? std::clamp(parse_int(v[0]), -4095, 4095) : 0;
                 gg.g = v.size() > 1 ? std::clamp(parse_int(v[1]), -4095, 4095) : 0;
                 gg.b = v.size() > 2 ? std::clamp(parse_int(v[2]), -4095, 4095) : 0;
-                gg.gray = std::clamp(g->get_int("gray"), 0, 2);
+                gg.gray = g->get_int("gray"); // as given: OR-ed with general's, then only 1 and 2 gray
                 gg.boost = g->get_int("boost") != 0;
                 const std::string gid = to_lower(g->get("id"));
                 if (gid != "general" && std::find(set.order.begin(), set.order.end(), gid) == set.order.end()) set.order.push_back(gid);

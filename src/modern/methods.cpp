@@ -1416,7 +1416,7 @@ void register_utility() {
     register_method(cls::GammaGroup, "setgreen", FN { UNUSED; if (GammaGroup* g = gamma_of(e, self)) g->g = raw_idata(A(0)); return none(); });
     register_method(cls::GammaGroup, "setblue", FN { UNUSED; if (GammaGroup* g = gamma_of(e, self)) g->b = raw_idata(A(0)); return none(); });
     register_method(cls::GammaGroup, "setboost", FN { UNUSED; if (GammaGroup* g = gamma_of(e, self)) g->boost = raw_idata(A(0)) != 0; return none(); });
-    register_method(cls::GammaGroup, "setgray", FN { UNUSED; if (GammaGroup* g = gamma_of(e, self)) g->gray = std::clamp(raw_idata(A(0)), 0, 2); return none(); });
+    register_method(cls::GammaGroup, "setgray", FN { UNUSED; if (GammaGroup* g = gamma_of(e, self)) g->gray = raw_idata(A(0)); return none(); });
 
     // Config
     // Winamp's own config items don't exist here; hand out empty ones so scripts keep working.
