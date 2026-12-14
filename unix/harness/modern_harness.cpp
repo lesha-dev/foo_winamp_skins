@@ -75,13 +75,26 @@ public:
     // ALTFONTS=1: Winamp's "Alternate Fonts" option on (7-bit texts keep their font); ALTFONTS=2: for every text.
     bool alt_fonts() override { return getenv("ALTFONTS") != nullptr; }
     bool alt_fonts_keep_7bit() override { const char* v = getenv("ALTFONTS"); return !v || atoi(v) != 2; }
-    void play_file(const std::wstring& f) override { if (!quiet) printf("playfile: %s\n", narrow(f).c_str()); }
+    // a video started by System.playFile: foobar2000 plays none (a Playback error dialog), Winamp plays it in its own
+    // time (austinold's drawer handle: austin.nsv); --modes leaves such clicks out
+    bool played_video = false;
+    static bool is_video(const std::string& f) {
+        const std::string x = to_lower(f.substr(f.find_last_of('.') == std::string::npos ? f.size() : f.find_last_of('.')));
+        for (const char* v : {".nsv", ".avi", ".wmv", ".asf", ".mpg", ".mpeg", ".mov", ".flv", ".m4v", ".mkv"})
+            if (x == v) return true;
+        return false;
+    }
+    void play_file(const std::wstring& f) override {
+        if (!quiet) printf("playfile: %s\n", narrow(f).c_str());
+        if (is_video(narrow(f))) played_video = true;
+    }
     // System.playFile of a skin's own file (Lou_Reed_-_The_Raven's talking clock): played as Winamp plays it, the
     // playlist cleared and the file its only item, from 0:00 on the engine's clock until its end, then stopped
     // (its title and length kept); title "<artist> - <title>" (as Winamp's songname text shows it) from its ID3v1 tag, length and rate from its
     // MPEG audio frame header (constant bit rate)
     void play_skin_file(const std::string& rel, const std::vector<uint8_t>& d) override {
         if (!quiet) printf("playfile: skin file %s (%zu bytes)\n", rel.c_str(), d.size());
+        if (is_video(rel)) played_video = true;
         if (!engine) return;
         played = mp3_info(rel, d);
         played_path = widen(rel);
@@ -2387,17 +2400,28 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             }
                         }
                     }
+                    // a video the skin starts in that time without a click (Official_Smallville_Skin_-_The_WB's, a while
+                    // after its start) isn't any click's
+                    bool video_anyway = false;
+                    if (Probe q; q.run(path, base, 3.0)) {
+                        q.host.played_video = false;
+                        run_for(*q.e, 3.3, true);
+                        video_anyway = q.host.played_video;
+                    }
                     for (size_t ci = 0; ci < cands.size(); ++ci) {
                         const PlanStep& st = cands[ci];
                         std::vector<PlanStep> steps = base;
                         steps.push_back(st);
                         Probe p;
-                        if (!p.run(path, base, 3.0) || !p.step(st)) continue;
+                        if (!p.run(path, base, 3.0)) continue;
+                        p.host.played_video = false; // a video the skin starts on its own (Official_Charmed's) isn't the click's
+                        if (!p.step(st)) continue;
                         run_for(*p.e, 0.3, true);
                         bool found = false;
                         // a panel shown or hidden in a window that keeps its layout, steady a second later (not a
                         // blinking object): "<layout>@<clicked object id>"
                         run_for(*p.e, 3.0, true); // a sliding panel (drawer) in place, an opening animation over (-Flo-'s)
+                        if (p.host.played_video && !video_anyway) continue; // the click played a video: not comparable (FakeHost::played_video)
                         // past the first click, only a panel the earlier clicks revealed the clicked object in (Motorcycle:
                         // its bottom panel, then the EQ button on it), not every combination of independent toggles (what
                         // the others show isn't read then)
