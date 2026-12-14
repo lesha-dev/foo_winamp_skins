@@ -2026,13 +2026,13 @@ def skin_gaps():
     """SKINS.txt's rows: skin -> its API gaps (empty: "ok"), for the skins still in skins_modern/."""
     if not SKINS_REPORT.exists():
         raise SetupError(f'no {SKINS_REPORT} (foo_winamp_skins/unix/harness/skins_report.py writes it)')
-    rows, body = {}, False
+    rows, cols = {}, None  # the columns as the dashes under the header (the Skin column as wide as the longest name)
     for line in SKINS_REPORT.read_text(encoding='utf-8').splitlines():
-        if line.startswith('------'):
-            body = True
-        elif body and line.strip():
-            api = line[54:].strip()
-            rows[line[:38].rstrip()] = [] if api == 'ok' else [g for g in api.split(', ') if g]
+        if line.startswith('------') and cols is None:
+            cols = [m.span() for m in re.finditer(r'-+', line)]
+        elif cols and line.strip():
+            api = line[cols[-1][0]:].strip()
+            rows[line[:cols[0][1]].rstrip()] = [] if api == 'ok' else [g for g in api.split(', ') if g]
     # skins taken out of skins_modern/ (e.g. moved to skins_excluded/) are gone until SKINS.txt is made again
     have = {f.stem for f in SKIN_DIRS['modern'].iterdir()}
     return {s: g for s, g in rows.items() if s in have}

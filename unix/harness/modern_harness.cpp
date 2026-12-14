@@ -339,6 +339,20 @@ void paint_playlist_standin(Group& root, Engine& e, Surface& s) {
     }
 }
 
+// A window as the real UI shows it: the playlist stand-in, then the layout's window alpha (modern_ui: the layered
+// window's SourceConstantAlpha, Engine::opacity; a noparent layout's setAlpha, e.g. opensource_notifier's fade-in).
+void finish_window(Layout& l, Engine& e, Surface& s) {
+    paint_playlist_standin(l, e, s);
+    const int a = std::clamp(e.opacity(&l), 0, 255);
+    if (a == 255) return;
+    uint32_t* p = s.data();
+    for (size_t i = 0, n = size_t(s.width()) * s.height(); i < n; ++i) {
+        const uint32_t c = p[i];
+        auto ch = [&](int sh) { return ((((c >> sh) & 0xFF) * uint32_t(a) + 127) / 255) << sh; };
+        p[i] = ch(24) | ch(16) | ch(8) | ch(0);
+    }
+}
+
 void run_for(Engine& e, double seconds, bool simulated = false) {
     const double end = e.now() + seconds;
     if (simulated) { // batch: no waiting; steps of 10 ms that end on the end itself (summed, they'd overshoot it)
@@ -1215,7 +1229,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 Surface wa, ours;
                 if (!read_png(c->png, wa) || !m->current) continue;
                 e.render(*m->current, ours);
-                paint_playlist_standin(*m->current, e, ours);
+                finish_window(*m->current, e, ours);
                 // a script's container instances share their id: keyed with the window's size (skintest.py too)
                 const std::string key = m->script_made ? m->id + "_" + std::to_string(c->w) + "x" + std::to_string(c->h) : m->id;
                 const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(key) + L".png");
@@ -1280,7 +1294,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                         continue;
                     }
                     pe.render(*pm->current, ours);
-                    paint_playlist_standin(*pm->current, pe, ours);
+                    finish_window(*pm->current, pe, ours);
                     const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(f[0] + "_" + f[1]) + L".png");
                     record(f[0] + ":" + f[1], cap_dir + L"\\" + widen(f[2]), ours, false, share);
                     rendered.insert(f[0] + ":" + f[1]);
@@ -1318,7 +1332,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 // as long as the capture tools wait after the click (Neptune's shade shows "Volume:" for a second)
                 run_for(e, mode_settle_ms / 1000.0, true);
                 e.render(*l, ours);
-                paint_playlist_standin(*l, e, ours);
+                finish_window(*l, e, ours);
                 const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(m->id + "_" + f[1]) + L".png");
                 record(m->id + ":" + f[1], cap_dir + L"\\" + widen(f[2]), ours, false, share);
                 rendered.insert(m->id + ":" + f[1]);
@@ -1343,7 +1357,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     run_for(e, 0.1, true);
                     Surface ours;
                     e.render(*l, ours);
-                    paint_playlist_standin(*l, e, ours);
+                    finish_window(*l, e, ours);
                     record(c->id + ":" + l->id, L"", ours, false, 0);
                     rendered.insert(c->id + ":" + l->id);
                 }
@@ -1470,7 +1484,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     if (!read_png(c->png, wa)) continue;
                     te.tick();
                     te.render(*m->current, ours);
-                    paint_playlist_standin(*m->current, te, ours);
+                    finish_window(*m->current, te, ours);
                     const std::string key = "tracks:" + (m->script_made ? m->id + "_" + std::to_string(c->w) + "x" + std::to_string(c->h) : m->id);
                     const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(key) + L".png");
                     record(key, c->png, ours, false, share);
@@ -1515,7 +1529,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     }
                     te.tick();
                     te.render(*pm->current, ours);
-                    paint_playlist_standin(*pm->current, te, ours);
+                    finish_window(*pm->current, te, ours);
                     const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(key) + L".png");
                     record(key, cap_dir + L"\\" + widen(f[2]), ours, false, share);
                     worst = std::max(worst, share);

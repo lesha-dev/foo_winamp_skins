@@ -338,9 +338,9 @@ void register_system() {
     register_method(cls::System, "seekto", FN { UNUSED; e.seek(A(0).to_int()); return none(); });
     register_method(cls::System, "getstatus", FN { UNUSED; return num(e.host().play_status()); });
     register_method(cls::System, "getvolume", FN { UNUSED; return num(e.host().volume()); });
-    register_method(cls::System, "setvolume", FN { UNUSED; e.host().set_volume(std::clamp(A(0).to_int(), 0, 255)); return none(); });
+    register_method(cls::System, "setvolume", FN { UNUSED; e.host().set_volume(std::clamp(A(0).to_int(), 0, 255)); e.song_text_shown(); return none(); });
     register_method(cls::System, "getbalance", FN { UNUSED; return num(e.host().balance()); });
-    register_method(cls::System, "setbalance", FN { UNUSED; e.host().set_balance(std::clamp(A(0).to_int(), -127, 127)); return none(); });
+    register_method(cls::System, "setbalance", FN { UNUSED; e.host().set_balance(std::clamp(A(0).to_int(), -127, 127)); e.song_text_shown(); return none(); });
     register_method(cls::System, "getleftvumeter", FN { UNUSED; return num(e.host().vu_meter(false)); });
     register_method(cls::System, "getrightvumeter", FN { UNUSED; return num(e.host().vu_meter(true)); });
     register_method(cls::System, "play", FN { UNUSED; e.host().action("play", "", nullptr); return none(); });
@@ -348,7 +348,7 @@ void register_system() {
     // (core_create gives 0). setVolume sets its volume (TRICK_VOLUME off), getStatus is the player's (1, -1, 0), and
     // playFile only presses Play: core_setNextFile and core_registerSequencer do nothing, so the file isn't played
     // (Official_Mad_Magazine_Skin's sound effects, its option on, press Play while stopped).
-    register_method(cls::Core, "setvolume", FN { UNUSED; e.host().set_volume(std::clamp(A(0).to_int(), 0, 255)); return none(); });
+    register_method(cls::Core, "setvolume", FN { UNUSED; e.host().set_volume(std::clamp(A(0).to_int(), 0, 255)); e.song_text_shown(); return none(); });
     register_method(cls::Core, "getstatus", FN { UNUSED; return num(e.host().play_status()); });
     register_method(cls::Core, "playfile", FN { UNUSED; e.host().action("play", "", nullptr); return none(); });
     register_method(cls::System, "stop", FN { UNUSED; e.host().action("stop", "", nullptr); return none(); });

@@ -686,6 +686,9 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
         // Text::onTextChanged: a new text's width (getTextWidth -> GetFontInfo) fetches the color
         if (t != text && !t.empty()) color_fetched = true;
         text = std::move(t);
+        // TEXT_SETTEXT: onTextChanged at once, heard by the scripts loaded so far (Abducted's notifier, loaded after
+        // its options' dropdowns set their text, doesn't fade in from it)
+        notify_text_changed();
     }
     else if (n == "display") {
         display = to_lower(v);

@@ -529,6 +529,27 @@ static bool main_window_up(DWORD pid) {
     return c.found;
 }
 
+// Waits until the process uses under 5 ms of CPU in each of 3 periods of 50 ms in a row: how long that took, -1
+// after 5 s.
+static int wait_idle(HANDLE process) {
+    auto cpu = [&] {
+        FILETIME c, e, k, u;
+        if (!GetProcessTimes(process, &c, &e, &k, &u)) return 0ULL;
+        return ((ULARGE_INTEGER{{k.dwLowDateTime, k.dwHighDateTime}}.QuadPart) +
+                (ULARGE_INTEGER{{u.dwLowDateTime, u.dwHighDateTime}}.QuadPart)) / 10000; // ms
+    };
+    const ULONGLONG t0 = GetTickCount64();
+    unsigned long long last = cpu();
+    for (int quiet = 0; quiet < 3;) {
+        if (GetTickCount64() - t0 > 5000) return -1;
+        Sleep(50);
+        const unsigned long long now = cpu();
+        quiet = now - last < 5 ? quiet + 1 : 0;
+        last = now;
+    }
+    return static_cast<int>(GetTickCount64() - t0) - 150;
+}
+
 // gen_skintest's virtual clock advanced to ms (at the real pace) and held there; false (with a message) when it
 // doesn't get there.
 static bool advance_clock(const fs::path& skin_src, int ms) {
@@ -587,6 +608,15 @@ static std::wstring wait_started(PROCESS_INFORMATION& pi, const fs::path& skin_s
             Sleep(20);
         }
         if (i >= 10) printf("%s: gen_skintest up after %d ms\n", utf8(skin_src.filename().wstring()).c_str(), i * 20);
+    }
+    if (clock) {
+        // Held at 0 until Winamp is idle: it is still busy after its skin window shows, and what it sends the
+        // skin then came at some point of the running virtual time (Abducted's notifier fade, started from a
+        // 100 ms timer of a start-up callback: from ~0.5 s, now ~0.17 s, a tick apart between runs).
+        const int ms = wait_idle(pi.hProcess);
+        if (ms < 0) printf("%s: Winamp not idle after 5 s\n", utf8(skin_src.filename().wstring()).c_str());
+        else printf("%s: Winamp idle after %d ms\n", utf8(skin_src.filename().wstring()).c_str(), ms);
+        mark("idle");
     }
     tickers_off(false);
     const int settle = start_wait(skin_src, wait_ms);

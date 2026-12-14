@@ -1969,6 +1969,7 @@ void Slider::set_position(int pos, bool from_user, bool snap) {
         return;
     }
     Host& host = m_engine->host();
+    if (action == "volume" || action == "pan") m_engine->song_text_shown();
     if (action == "volume") host.set_volume(pos);
     else if (action == "pan") {
         // As the classic sliders: near the center snaps to it (Shift: no snap).

@@ -235,6 +235,33 @@ BOOL WINAPI hook_kill_timer(HWND w, UINT_PTR id) {
     return real_kill_timer(w, id);
 }
 
+// Winamp's song name text put back: when a volume or balance set (IPC_SETVOLUME's update_volume_text, a shuffle
+// toggle, ...) shows its own text in the classic song name, draw_songname sets main window timer 40
+// (UPDATE_DISPLAY_TIMER + 2, 1000 ms) for the title, whose update (main_timer: set_caption, IPC_CB_MISC_TITLE)
+// brings the skin's System.onTitleChange. On the OS clock it came at whatever point of the virtual time the
+// skin's load left it (a script's setVolume at load: Abducted 33-66 ms, Nokia_3300 264 ms); winamp.exe's
+// SetTimer/KillTimer for it hooked, it runs on the virtual clock (drive), as the engine's (Engine::m_title_back_ms).
+constexpr UINT_PTR kTitleTimer = 40;
+HWND g_title_wnd = nullptr;
+DWORD g_title_due = ~0u; // virtual ms
+UINT_PTR WINAPI hook_exe_set_timer(HWND w, UINT_PTR id, UINT ms, TIMERPROC proc) {
+    if (!w || id != kTitleTimer || proc) return real_set_timer(w, id, ms, proc);
+    g_title_wnd = w;
+    g_title_due = g_virtual + ms;
+    return id;
+}
+BOOL WINAPI hook_exe_kill_timer(HWND w, UINT_PTR id) {
+    if (!w || id != kTitleTimer) return real_kill_timer(w, id);
+    if (w == g_title_wnd) g_title_due = ~0u;
+    return TRUE;
+}
+// on a tick of the clock's grid, as the engine runs it (not at a hold's time off it)
+void title_timer() {
+    if (g_title_due == ~0u || g_virtual < g_title_due) return;
+    g_title_due = ~0u;
+    SendMessageW(g_title_wnd, WM_TIMER, kTitleTimer, 0);
+}
+
 // The import of fn (by name, from any DLL) in module m pointed at hook.
 void patch_import(HMODULE m, const char* fn, void* hook) {
     auto* base = reinterpret_cast<BYTE*>(m);
@@ -368,6 +395,8 @@ void start_clock() {
     HMODULE exe = GetModuleHandleW(nullptr);
     patch_import(exe, "LoadLibraryW", reinterpret_cast<void*>(hook_load_w));
     patch_import(exe, "LoadLibraryExW", reinterpret_cast<void*>(hook_load_ex_w));
+    patch_import(exe, "SetTimer", reinterpret_cast<void*>(hook_exe_set_timer));
+    patch_import(exe, "KillTimer", reinterpret_cast<void*>(hook_exe_kill_timer));
     g_msg_hook = SetWindowsHookExW(WH_GETMESSAGE, msg_hook, nullptr, GetCurrentThreadId());
 }
 
@@ -399,6 +428,7 @@ void drive() {
         if (g_virtual + step > allowed) break;
         g_virtual += step;
         if (g_server) g_server(nullptr, WM_TIMER, g_server_id, hook_tick());
+        title_timer();
     }
     if (g_target != ~0u && g_virtual + (g_server ? g_server_ms - g_virtual % g_server_ms : 0) > g_target) { // no tick before it
         g_virtual = g_target;

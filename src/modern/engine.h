@@ -168,6 +168,10 @@ public:
     // Player notifications from the host.
     void on_play_status_changed();
     void on_title_changed();
+    // A volume or balance set (a script's, a slider's): Winamp shows it in its classic song name and puts the title
+    // back 1000 ms later (draw_songname's timer 40), whose update brings System.onTitleChange (Abducted's notifier
+    // fades in from it: its script sets the volume at load). Each set starts the wait again (KillTimer / SetTimer).
+    void song_text_shown() { m_title_back_ms = std::llround(now() * 1000.0) + 1000; }
     // System.onShowNotification (Winamp's "Show notification" global hotkey): true if a script took it
     bool show_notification();
     void on_info_changed(); // System.onInfoChange when the bit rate, sample rate or channels changed
@@ -454,6 +458,11 @@ private:
     int m_sa_mode_seen = 1; // Wasabi's "Spectrum analyzer mode" as the Vis objects last took it
     void poll_eq();
     bool m_started = false;
+    long long m_title_back_ms = -1; // song_text_shown's: when on now()'s clock, -1 none
+    // a System.onTitleChange sent: gen_ff's Core sends one only for a title other than its last (wa2core.cpp
+    // gotCallback), and the last it has is from before the skin's scripts (its constructor's): the title put back
+    // brings one only until the first
+    bool m_title_sent = false;
     mutable std::map<std::string, double> m_scales; // unlinked: by lowercase container id (loaded on use)
     mutable std::map<std::string, int> m_opacities; // unlinked: by lowercase "container/layout" id (loaded on use)
     int m_last_status = 0;
