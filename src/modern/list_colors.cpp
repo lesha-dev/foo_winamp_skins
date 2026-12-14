@@ -74,9 +74,11 @@ PlaylistColors playlist_colors(const SkinData& skin) {
 
     const bool interpolate = skin.format_version() * 10 < 10;
     uint32_t text, cur, bg, selbg, v;
-    // Without the skin's wasabi.list.background: Winamp's own (system-elements.xml), black there.
+    // Without the skin's wasabi.list.background: Winamp's own (system-elements.xml), black there, through the
+    // skin's "Display Backgrounds" gamma group (Amp3LCD's boost: 151,154,129)
     bg = (has("wasabi.list.background", v) ? v
-          : skin.bitmap("wasabi.list.background") ? swap(bitmap_color("wasabi.list.background")) : 0xFF000000) & 0xFFFFFF;
+          : skin.bitmap("wasabi.list.background") ? swap(bitmap_color("wasabi.list.background"))
+                                                  : skin.filter_color(RGB(0, 0, 0), "Display Backgrounds")) & 0xFFFFFF;
     text = (has("wasabi.list.text", v) ? v : color("wasabi.edit.text")) & 0xFFFFFF;
     if (interpolate) {
         uint32_t t = text;

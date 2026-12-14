@@ -1478,6 +1478,7 @@ def fb2k_skin(skin, arch, out):
         window's sheet shows it already (e.g. a Thinger, which shows nothing of the track)."""
         base = key[len('tracks:'):]
         return key.startswith('tracks:') and same_picture(png, idle.get(base), rects) and same_picture(ref, ref_idle, rects)
+    later = {}  # (gate, tracks key) -> its sheet left out as the idle window's: drawn after all if that one has none
     for key, cls, title, png, state in ours:
         if state == 'other' and cls == 'tooltips_class32':
             continue  # the real mouse happened to rest on a window: not part of the test
@@ -1491,8 +1492,11 @@ def fb2k_skin(skin, arch, out):
         rects = fb2k_masks(m, skin, key)
         tol = int(m.get(skin, 'tolerance.fb2k.' + key, 0))
         golden = gdir / (fname(key) + '.png')
-        golden_check(res, skin, gate + ':golden', key, png, golden, rects, tol,
-                     sheet=not as_idle(key, png, golden, gdir / (fname(key[len('tracks:'):]) + '.png'), rects), arch=arch)
+        dup = as_idle(key, png, golden, gdir / (fname(key[len('tracks:'):]) + '.png'), rects)
+        if dup and golden.exists():
+            later[gate + ':golden', key] = lambda key=key, png=png, golden=golden, rects=rects: diff_sheet(
+                skin, gate + ':golden', key, pngimg.load(png), pngimg.load(golden), 'golden', rects)
+        golden_check(res, skin, gate + ':golden', key, png, golden, rects, tol, sheet=not dup, arch=arch)
         # a playlist by its title, or any window fb2k_capture found an embedded playlist in (Dragon_v3.0's "Winamp PlayList",
         # Wurlitzer-1's main window): its parts file
         if m.kind(skin) == 'modern' and (is_playlist(key, title) or Path(str(png)[:-len('.png')] + '.playlist.txt').exists()) and wa.get(key):
@@ -1507,6 +1511,9 @@ def fb2k_skin(skin, arch, out):
             n = len(pts)
             dup = n and as_idle(key, png, wa[key], wa.get(key[len('tracks:'):]), rects)
             sheet = {'sheet': diff_sheet(skin, gate + ':winamp', key, b, a, 'Winamp', rects, pts, counted)} if n and not dup else {}
+            if dup:
+                later[gate + ':winamp', key] = lambda key=key, a=a, b=b, rects=rects, pts=pts, counted=counted: diff_sheet(
+                    skin, gate + ':winamp', key, b, a, 'Winamp', rects, pts, counted)
             score(res, skin, gate + ':winamp', key, n, m.get(skin, 'fb2k.' + key), tol=tol, arch=arch, winamp=str(wa[key]), image=str(png), **sheet)
         elif key in wa_dialogs:  # its clicks open a dialog in Winamp, which would cover the window: not captured there
             res.add(skin, gate + ':winamp', key, 'info', f'not compared: Winamp opened a dialog on its clicks ({wa_dialogs[key].split(' | ')[0][:80]})', arch=arch, image=str(png))
@@ -1534,6 +1541,13 @@ def fb2k_skin(skin, arch, out):
                 px = len(pngimg.diff_points(a, (a[0], a[1], bytearray(a[0] * a[1] * 4)), rects)[0])
             score(res, skin, gate + ':winamp', key, px, m.get(skin, 'fb2k.' + key), arch=arch, detail='window missing in foobar2000',
                   **(missing_sheet(skin, gate + ':winamp', key, wa[key]) if px else {}))  # masked away: no sheet
+    # a tracks window failing as its idle one does, whose sheet was left out: drawn after all when the idle window has
+    # none (it passes, e.g. its own masks hide the difference), so every failure has a sheet to look at
+    sheets = {(i['gate'], i['key']) for i in res.items[first:] if i.get('sheet')}
+    for i in res.items[first:]:
+        draw = later.get((i['gate'], i['key']))
+        if draw and i['state'] in ('fail', 'info') and not i.get('sheet') and (i['gate'], i['key'][len('tracks:'):]) not in sheets:
+            i['sheet'] = draw()
 
     return res.items
 

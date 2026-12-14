@@ -1954,8 +1954,14 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
         if (c.tag == "script") {
             if (auto s = load_script(c, &g)) g.scripts.push_back(std::move(s));
         } else if (c.tag == "sendparams" || c.tag == "hideobject") {
-            // <sendparams target="a;b" param="value"/>: forward params to children by id.
-            const auto targets = split(c.get("target"), ';');
+            // <sendparams target="a;b" param="value"/>: forward params to children by id. HideObject's own
+            // attribute is hide= (its parent ObjectActuator's target= too: the later one wins; azombiblood's
+            // static frames hide their Resizer with hide=)
+            std::string ids = c.get("target");
+            if (c.tag == "hideobject")
+                for (const auto& [k, v] : c.attrs)
+                    if (k == "hide" || k == "target") ids = v;
+            const auto targets = split(ids, ';');
             for (const auto& t : targets) {
                 GuiObject* o = g.find_object(trim(t));
                 if (!o) continue;
