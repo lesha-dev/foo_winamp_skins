@@ -346,7 +346,7 @@ static void prepare_settings(const fs::path& settings, const fs::path& skin_src,
 }
 
 // Wasabi's script failure (Guru::spawn: a skin's MAKI script stopped, "Winamp Script Failure" with its Guru Meditation
-// code and the script's file, only painted): a window of Winamp's 640 px wide holding its thread's mouse capture,
+// code and the script's file, only painted): a window of Winamp's in Guru's place (guru_like) holding its thread's mouse capture,
 // Winamp's message loop serving nothing else until it's clicked. Its picture kept as script_failure.png (the
 // first one) and each one listed in script_failures.txt ("state<TAB>png") in the skin's capture folder, so skintest
 // reports the skin (to be fixed as <name>_patched); then clicked away. The skin's capture ends there (its script
@@ -354,9 +354,20 @@ static void prepare_settings(const fs::path& settings, const fs::path& skin_src,
 static fs::path g_skin_out;   // the skin's capture folder
 static std::wstring g_state;  // what's being captured: "start", "<id>:<layout>" (a plan entry), "tracks"
 static std::wstring g_script_failed; // why, once a script failure showed: "Winamp Script Failure in <state> (...)"
+// Guru::spawn's place: 640 px wide, centred at the top of the primary monitor's work area (Wasabi's viewport), as
+// tall as 7 or 9 lines of 14 pt text. A skin's own 640 px window holding the capture (Abducted's stick slider while
+// dragged) isn't one.
+static bool guru_like(const RECT& r) {
+    if (r.right - r.left != 640 || r.bottom - r.top > 240) return false;
+    MONITORINFO mi{}; mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi)) return false;
+    for (const RECT& v : {mi.rcWork, mi.rcMonitor})
+        if (r.top == v.top && r.left == v.left + (v.right - v.left - 640) / 2) return true;
+    return false;
+}
 static void script_failure(const std::vector<Found>& wins) {
     for (const auto& f : wins) {
-        if (f.rect.right - f.rect.left != 640) continue;
+        if (!guru_like(f.rect)) continue;
         GUITHREADINFO gi{}; gi.cbSize = sizeof(gi);
         if (!GetGUIThreadInfo(GetWindowThreadProcessId(f.hwnd, nullptr), &gi) || gi.hwndCapture != f.hwnd) continue;
         Sleep(3500); // its text blinks for 3.2 s (Guru::timerCallback), then stays
