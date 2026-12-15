@@ -66,7 +66,10 @@ std::string normalize_path(const std::string& path) {
         } else if (cur == "..") {
             if (!parts.empty()) parts.pop_back();
         } else {
-            parts.push_back(cur);
+            // as Windows opens a file (Winamp unpacks a skin to disk): a name's trailing spaces and dots dropped
+            // (citralgold's <include file="player-normal-group.xml ">)
+            while (!cur.empty() && (cur.back() == ' ' || cur.back() == '.')) cur.pop_back();
+            if (!cur.empty()) parts.push_back(cur);
         }
         cur.clear();
     };

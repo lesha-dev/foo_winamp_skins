@@ -30,7 +30,7 @@ private:
     std::string m_root;
 };
 
-// Lowercase, forward slashes, "." / ".." / duplicate separators removed.
+// Lowercase, forward slashes, "." / ".." / duplicate separators removed, each name's trailing spaces and dots too (as Windows).
 std::string normalize_path(const std::string& path);
 // "a/b/c.xml" -> "a/b/"
 std::string dir_of(const std::string& path);
