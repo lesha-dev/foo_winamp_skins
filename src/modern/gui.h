@@ -226,6 +226,9 @@ public:
     std::string auto_w_source, auto_h_source;
     mutable int based_w = INT_MIN, based_h = INT_MIN;
     int size_based_on(bool horz) const;
+    // Wasabi's Group::childNotify(AUTOWHCHANGED): a child's own size changed (a Text's text); the groups sizing
+    // themselves from it (autowidthsource / autoheightsource) measure again and lay out anew
+    static void child_auto_size_changed(GuiObject& child);
     bool default_w_given = false, default_h_given = false;
     // No w/h anywhere (XML, groupdef, background): Wasabi leaves the size unset and still draws and hits
     // the children, so the empty rect doesn't clip them.

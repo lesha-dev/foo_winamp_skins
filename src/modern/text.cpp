@@ -1120,6 +1120,9 @@ void Text::notify_text_changed() {
         std::equal(t.begin(), t.end(), last_notified.begin(), [](wchar_t a, wchar_t b) { return towlower(a) == towlower(b); }))
         return;
     last_notified = t;
+    // Text::onTextChanged: notifyParent(AUTOWHCHANGED) (Freeform_Simpsons_Skin's check boxes: their group's
+    // autowidthsource text, set by checkbox.maki after the group measured "ERROR")
+    Group::child_auto_size_changed(*this);
     fire("ontextchanged", {Value::of_string(t)});
 }
 

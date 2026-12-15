@@ -508,6 +508,18 @@ int Group::size_based_on(bool horz) const {
     return cached;
 }
 
+void Group::child_auto_size_changed(GuiObject& child) {
+    for (Group* g = child.parent(); g; g = g->parent()) {
+        if (g->based_w == INT_MIN && g->based_h == INT_MIN) continue; // not measured yet: nothing to redo
+        const bool src = (!g->auto_w_source.empty() && g->find_object(g->auto_w_source) == &child) ||
+                         (!g->auto_h_source.empty() && g->find_object(g->auto_h_source) == &child);
+        if (!src) continue;
+        g->based_w = g->based_h = INT_MIN;
+        if (g->parent()) g->update_rect(g->parent()->rect()); // Group::autoResize
+        g->invalidate();
+    }
+}
+
 int Group::auto_width() const {
     if (const int b = size_based_on(true); b != INT_MIN) return b;
     return default_w > 0 || default_w_given ? default_w : 320;
