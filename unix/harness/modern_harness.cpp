@@ -1106,8 +1106,16 @@ bool click_step(Engine& e, const PlanStep& st, bool miss_ok = false) {
     } else if (st.kind == "dblclick") {
         o->on_dblclick(st.p);
     } else {
+        // the capture tools post WM_MOUSEMOVE before the click (capture_util.h post_click): the object is entered
+        // first, and left after it, Wasabi finding the real cursor parked away (CLIENT's window buttons stay, faded
+        // in by onEnterArea with no onLeaveArea; Buffy's hover images come and go)
+        Ref<GuiObject> entered(o);
+        o->on_mouse_enter();
+        if (o->alive()) o->on_mouse_move(st.p);
+        if (!o->alive()) return true;
         o->mouse_down(st.p, MouseButton::left);
         if (GuiObject* o2 = l->hit_child(st.p)) o2->mouse_up(st.p, MouseButton::left);
+        if (entered->alive() && entered->hovered) entered->on_mouse_leave();
     }
     return true;
 }
