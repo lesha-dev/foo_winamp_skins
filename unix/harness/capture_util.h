@@ -481,10 +481,14 @@ inline std::map<std::wstring, std::vector<PlanEntry>> read_plan(const std::wstri
 // windows have none and tell double-clicks from two presses themselves: BaseWnd::checkDoubleClick).
 // "hover" (modern_harness --modes: an object whose script acts on the mouse entering it): the real mouse put there
 // and left for the capture (a script may read where it is: Hellemium's drawer closes once it's away); the capture
-// tools park it again after each mode.
+// tools park it again after each mode. The window comes to the front first: under another one (boxOr's Equalizer
+// below Notifier Preferences) the real mouse isn't on it, so Wasabi never enters the object and foobar2000 leaves it
+// at once (WM_MOUSELEAVE).
+inline bool bring_to_front(HWND h);
 inline void post_click(HWND w, const PlanStep& s) {
     const LPARAM at = MAKELPARAM(s.x, s.y);
     if (s.kind == L"hover") {
+        bring_to_front(w);
         RECT r{};
         GetWindowRect(w, &r);
         SetCursorPos(r.left + s.x, r.top + s.y);
