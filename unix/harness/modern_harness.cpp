@@ -198,8 +198,12 @@ public:
     int vu = 0; // the VU meter (0..255): 0 unless the tracks state is simulated (settle_tracks)
     int vu_meter(bool) override { return idle ? 0 : vu; }
     void set_volume(int v) override {
+        const int old = vol;
         vol = std::clamp(v, 0, 255);
         if (!quiet) printf("set_volume %d\n", v);
+        // a change is announced, as foobar2000's volume callback (and Winamp's) does: Copter's mute button
+        // empties its volume bar from onVolumeChanged
+        if (vol != old && engine) engine->on_volume_changed();
     }
     int pan = 0; // Winamp's config_pan: a script's balance setPosition sticks (EMP's 128 at load)
     int balance() override { return pan; }
