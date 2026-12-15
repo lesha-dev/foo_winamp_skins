@@ -255,9 +255,8 @@ HFONT get_font(Engine::FontCache& fc, const std::wstring& face, int size, bool b
     return f;
 }
 
-// The GDI font a Text draws with: a fixed-size font (FontDef::px, ours) as defined; else as the Text asks.
-// Tiny bold: hinting gives Windows' bold the same 1 px stems as regular, so the regular font is drawn smeared
-// 1 px to the right instead (faux_bold; how Windows emboldens bitmap fonts).
+// The GDI font a Text draws with: a fixed-size font (FontDef::px, ours) as defined; else as the Text asks,
+// bold as FW_BOLD at any size (TrueTypeFont_Win32::MakeFont: Danielle_Fishel_Double_Diamond_1_1's current theme).
 HFONT text_font(Engine::FontCache& fc, const std::wstring& face, const FontDef* def, const Text& st, bool& faux_bold, bool cleartype = false) {
     if (st.font == kEditStockFont) {
         SetTextCharacterExtra(fc.dc, 0);
@@ -270,7 +269,7 @@ HFONT text_font(Engine::FontCache& fc, const std::wstring& face, const FontDef* 
         return get_font(fc, face, -def->px, false, false, def->antialias < 0 ? st.antialias : def->antialias != 0, def->width);
     }
     SetTextCharacterExtra(fc.dc, 0);
-    faux_bold = st.bold && MulDiv(st.font_size, 72, 96) <= 11;
+    faux_bold = false;
     return get_font(fc, face, st.font_size, st.bold && !faux_bold, st.italic, st.antialias, 0, cleartype);
 }
 

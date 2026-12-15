@@ -1734,6 +1734,15 @@ void WasabiButton::paint(Surface& s, int a) {
     if (text.empty() || !m_engine) return;
     Text style(m_engine, cls::Text, nullptr);
     button_label_style(style, *m_engine);
+    if (!m_engine->uses_freetype(style)) { // Win32 renderer (format 1.3+ skins): as Button's label (Danielle_Fishel_Double_Diamond_1_1's Switch)
+        const int th = m_engine->text_height(style);
+        const int top = r.top + std::max(0, int(r.bottom - r.top - th) / 2) + 1;
+        style.valign = "top";
+        RECT tr{r.left, top, r.right, top + th};
+        if (down_now) OffsetRect(&tr, 1, 1);
+        m_engine->draw_text(s, tr, text, style, a, 0, true);
+        return;
+    }
     // centred as Winamp shows it: (w - textw - 1) / 2 from the left (Nitrous_Audio_CTI's ADD / REM / SEL)
     RECT tr{r.left, r.top, r.right - 1, r.bottom};
     if (down_now) OffsetRect(&tr, 1, 1);
@@ -2942,7 +2951,10 @@ constexpr int list_header_h = 12, list_y_shift = 2, list_x_shift = 2;
 }
 
 int ListWnd::row_h() const {
-    if (m_text_size == 14 || !m_engine) return 14;
+    if (!m_engine) return 14;
+    // the default size through FreeType: 14; format 1.3+ skins measure with Wasabi's Win32 renderer
+    // (TrueTypeFont_Win32::getTextExtent: GDI's height + 2): Danielle_Fishel_Double_Diamond_1_1's 18 px rows
+    if (m_text_size == 14 && m_engine->skin().format_version() < 1.3) return 14;
     m_style->font_size = m_text_size;
     const int h = m_engine->text_height(*m_style) + 2;
     m_style->font_size = 14;
@@ -3191,6 +3203,9 @@ void ListWnd::paint(Surface& s, int a) {
     std::vector<int> cx; // each column's left
     for (int i = 0, x = int(m_rect.left) + list_x_shift - m_scroll_x; i < int(cols.size()); x += cw[i], ++i) cx.push_back(x);
     const int cols_r = cols.empty() ? int(m_rect.left) : cx.back() + cw.back();
+    // format 1.3+ skins: Wasabi's Win32 renderer blits the text 1 px down (TrueTypeFont_Win32::restoreCanvas,
+    // VERTICAL_TPADDING), the header's and the rows'
+    const int text_dy = m_engine && m_engine->skin().format_version() >= 1.3 ? 1 : 0;
     const RECT hr{m_rect.left, m_rect.top, right, m_rect.top + header_h()};
     if (hr.bottom > hr.top) fill(hr, head_bg);
     m_style->font_size = list_header_h; // Wasabi sizes the header text by the header height
@@ -3199,7 +3214,7 @@ void ListWnd::paint(Surface& s, int a) {
     // ListColumn::customDrawHeader: the text's height centred in the header less its last row, drawn
     // into a box that tall.
     const int th = m_engine->text_height(*m_style);
-    const int text_y = hr.top + (list_header_h - 1 - th) / 2;
+    const int text_y = hr.top + (list_header_h - 1 - th) / 2 + text_dy;
     for (int i = 0; i < int(cols.size()) && hr.bottom > hr.top; ++i) {
         const int sep_x = cx[i] + cw[i];
         fill(RECT{sep_x, hr.top, sep_x + 1, hr.bottom}, head_sep);
@@ -3233,7 +3248,7 @@ void ListWnd::paint(Surface& s, int a) {
         for (int c = 0; c < int(cols.size()); ++c) {
             // ListWnd::drawItems: the cell from the column's left, its width less 4, the text 2 px in and 4
             // short of its right
-            const RECT tr{cx[c] + 2, r.top, cx[c] + cw[c] - 8, r.bottom};
+            const RECT tr{cx[c] + 2, r.top + text_dy, cx[c] + cw[c] - 8, r.bottom + text_dy};
             if (tr.right <= tr.left) continue;
             m_style->align = cols[c].right ? "right" : "left";
             m_engine->draw_text(s, tr, cell(i, c), *m_style, a, 0);
