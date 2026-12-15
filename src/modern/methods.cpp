@@ -1430,6 +1430,12 @@ void register_utility() {
         UNUSED;
         auto& item = static_cast<ConfigItemObject&>(self);
         if (ConfigAttributeObject* a0 = item.find(A(0).s)) return obj(a0);
+        // ConfigItemObject::getAttribute finds only registered attributes: gen_ff's Playlist Editor item has just
+        // Shuffle and Repeat (evolver asks it for "Crossfade": null in Winamp, so its crossfade LED keeps the
+        // XML's alpha)
+        if (_wcsicmp(item.ident().c_str(), L"{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}") == 0 &&
+            _wcsicmp(A(0).s.c_str(), L"shuffle") != 0 && _wcsicmp(A(0).s.c_str(), L"repeat") != 0)
+            return obj(nullptr);
         Ref<ConfigAttributeObject> at(new ConfigAttributeObject(&e, &item, A(0).s));
         item.attrs.push_back(at);
         return obj(at.get());
