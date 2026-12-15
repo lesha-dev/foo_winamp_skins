@@ -241,7 +241,7 @@ bool WasabiObject::skinned_checkbox() const {
     return kind == "checkbox" && m_engine && m_engine->skin().bitmap(radioid.empty() ? "wasabi.button.checkbox" : "wasabi.button.radio");
 }
 
-// The group's checkbox.text: a Wasabi:Text, Tahoma 14 white, wrapped, from 14,2, 14 tall, w="-14" relatw="1"; the
+// The group's checkbox.text: a Wasabi:Text (Tahoma 14 white unless the skin restyles wasabi.text.group), wrapped, from 14,2, 14 tall, w="-14" relatw="1"; the
 // skin's redefinition of the group (inherit_content="1") can move and restyle it with sendparams. Returns its
 // x, y, w, h (in left, top, right, bottom).
 RECT WasabiObject::checkbox_text_style(Text& style) const {
@@ -251,6 +251,12 @@ RECT WasabiObject::checkbox_text_style(Text& style) const {
     style.wrap = true;
     style.valign = "top";
     RECT t{14, 2, -14, 14};
+    // checkbox.text is a Wasabi:Text: the skin's wasabi.text.group text styles it first (Biohazard_V2: worldofwater,
+    // 167,213,255), then the checkbox group's own params
+    for (const auto& [k, v] : m_engine->groupdef_object_params("wasabi.text.group", "wasabi.text"))
+        if (k != "x" && k != "y" && k != "w" && k != "h" && k != "relatx" && k != "relaty" && k != "relatw" && k != "relath" &&
+            k != "display" && k != "text" && k != "default")
+            style.set_param(k, v);
     const std::string gid = radioid.empty() ? "wasabi.checkbox.group" : "wasabi.radiobutton.group";
     for (const auto& [k, v] : m_engine->groupdef_object_params(gid, "checkbox.text")) {
         if (k == "x") t.left = parse_int(v);
@@ -267,15 +273,33 @@ RECT WasabiObject::checkbox_text_style(Text& style) const {
 int WasabiObject::auto_width() const {
     if (kind != "checkbox" || !m_engine) return 0;
     Text style(m_engine, cls::Text, nullptr);
-    if (skinned_checkbox()) {
-        const RECT t = checkbox_text_style(style);
-        style.text = text;
-        return style.auto_width() - t.right;
-    }
-    style.font = "Arial";
-    style.font_size = 13;
+    const RECT t = checkbox_text_style(style);
     style.text = text;
-    return 16 + style.auto_width();
+    return style.auto_width() - t.right;
+}
+
+// The group's checkbox.text, as its Wasabi:Text paints
+void WasabiObject::paint_checkbox_text(Surface& s, int a) const {
+    if (text.empty()) return;
+    const RECT r = m_rect;
+    Text style(m_engine, cls::Text, nullptr);
+    const RECT t = checkbox_text_style(style); // w relative to the box (relatw="1")
+    // through the color theme as a Text paints (Text::paint): a skin color by its own gamma group (Ebonite's
+    // color="lcdtext", lcdstuff: its colour changer's "Change Text"), else filtered as "Text"
+    if (COLORREF c = style.color; !style.color_param.empty() && m_engine->skin().themed_color(style.color_param, c, "")) style.color = c;
+    else style.color = m_engine->skin().filter_color(style.color, "Text");
+    // One line: the group takes the text's own width when it is set, whatever w= says (Group::autoResize on
+    // AUTOWHCHANGED, autowidthsource="checkbox.text"), so wrap="1" never breaks it. Winamp then cuts it at the
+    // box's edge (Abducted's 80 px wide "Enable Desktop Alpha": "Enable Deskt"); ours shows it whole, by
+    // decision.
+    style.wrap = false;
+    // the Text draws 2 px in from its left (Text::onPaint: r.left + 2)
+    style.text = text;
+    const LONG tl = r.left + t.left + 2, tr = std::max<LONG>(r.right + t.right + t.left, tl + style.auto_width());
+    const RECT own_clip = s.clip();
+    s.set_clip(s.outer_clip()); // past the object's own rect, within its parent's
+    m_engine->draw_text(s, RECT{tl, r.top + t.top, tr, r.top + t.top + t.bottom}, text, style, a, 0, true);
+    s.set_clip(own_clip);
 }
 
 void WasabiObject::paint(Surface& s, int a) {
@@ -327,37 +351,14 @@ void WasabiObject::paint(Surface& s, int a) {
         if (!b) b = skin.bitmap(img);
         const RECT tp = place("checkbox.toggle", 4, 6, 0, 0);
         s.draw(b, RECT{r.left + tp.left, r.top + tp.top, r.left + tp.left + b.width(), r.top + tp.top + b.height()}, a);
-        if (!text.empty()) {
-            Text style(m_engine, cls::Text, nullptr);
-            const RECT t = checkbox_text_style(style); // w relative to the box (relatw="1")
-            // through the color theme as a Text paints (Text::paint): a skin color by its own gamma group (Ebonite's
-            // color="lcdtext", lcdstuff: its colour changer's "Change Text"), else filtered as "Text"
-            if (COLORREF c = style.color; !style.color_param.empty() && m_engine->skin().themed_color(style.color_param, c, "")) style.color = c;
-            else style.color = m_engine->skin().filter_color(style.color, "Text");
-            // One line: the group takes the text's own width when it is set, whatever w= says (Group::autoResize on
-            // AUTOWHCHANGED, autowidthsource="checkbox.text"), so wrap="1" never breaks it. Winamp then cuts it at the
-            // box's edge (Abducted's 80 px wide "Enable Desktop Alpha": "Enable Deskt"); ours shows it whole, by
-            // decision.
-            style.wrap = false;
-            // the Text draws 2 px in from its left (Text::onPaint: r.left + 2)
-            style.text = text;
-            const LONG tl = r.left + t.left + 2, tr = std::max<LONG>(r.right + t.right + t.left, tl + style.auto_width());
-            const RECT own_clip = s.clip();
-            s.set_clip(s.outer_clip()); // past the object's own rect, within its parent's
-            m_engine->draw_text(s, RECT{tl, r.top + t.top, tr, r.top + t.top + t.bottom}, text, style, a, 0, true);
-            s.set_clip(own_clip);
-        }
+        paint_checkbox_text(s, a);
     } else if (kind == "checkbox") {
         const RECT box{m_rect.left, m_rect.top + 2, m_rect.left + 12, m_rect.top + 14};
         s.fill(box, pm(a, themed(own("wsz.checkbox.box"), "buttons")));
         if (checked) s.fill(RECT{box.left + 3, box.top + 3, box.right - 3, box.bottom - 3}, pm(a, themed(own("wsz.checkbox.check"), "buttons")));
-        if (!text.empty() && m_engine) {
-            Text style(m_engine, cls::Text, nullptr);
-            style.font = "Arial";
-            style.font_size = 13;
-            style.color = themed(own("wsz.checkbox.text"), "text");
-            m_engine->draw_text(s, RECT{m_rect.left + 16, m_rect.top, m_rect.right, m_rect.bottom}, text, style, a, 0);
-        }
+        // only the box is ours (Winamp's is its own art): the text is the checkbox group's, as with the skin's art
+        // (Capped: Winamp's Wasabi:Text, Tahoma 14 white)
+        if (m_engine) paint_checkbox_text(s, a);
     } else if (kind == "text") {
         if (!text.empty() && m_engine) {
             Text style(m_engine, cls::Text, nullptr);

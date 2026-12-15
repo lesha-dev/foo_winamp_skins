@@ -6,9 +6,9 @@
 - take next skin with lowest unsupported index
 
 ## Next
-- Default modern (+ easter egg visualization with lamas)
-- Bento
-- Quinto
+- Winamp_Modern (+ easter egg visualization with lamas)
+- Bento_patched
+- Quinto_5.4
 - paddings in About window
 - [ ] When there are too many skins, there's no way to fit them into menu
 - fix pink selection and header separator

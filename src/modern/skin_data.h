@@ -190,6 +190,7 @@ private:
     // Winamp's own default skin is addressed as "@default/<path>" (@DEFAULTSKINPATH@, ../default/): not available.
     const std::vector<uint8_t>* raw(const std::string& path) const;
     void read_elements(const XmlNode& node);
+    void read_groupdef(const XmlNode& def);
     std::string substitute(const std::string& s) const;
     std::string resolve(const std::string& file, const std::string& dir) const;
     const Bitmap* image(const std::string& path, const std::string& gammagroup) const;

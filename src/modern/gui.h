@@ -1271,6 +1271,7 @@ public:
     int auto_width() const override;
     bool skinned_checkbox() const;
     RECT checkbox_text_style(Text& style) const;
+    void paint_checkbox_text(Surface& s, int a) const;
     void on_init() override;
     bool down_inside = false; // pressed and the mouse still over it: drawn down
 

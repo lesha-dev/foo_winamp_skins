@@ -1491,6 +1491,9 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     // A static window is built as Winamp reads it (SkinParser: getXuiGroupDef at the tag): a skin's XUI tag defined
     // only further on isn't known yet (Alpine9243Ramp's frames: Winamp's own built-in one shows instead).
     if (!xui_group.empty() && m_groupdef_limit != SIZE_MAX && !m_skin->groupdef_before(xui_group, m_groupdef_limit)) xui_group.clear();
+    // Wasabi:Text stays one Text (below), styled by the skin's wasabi.text.group: the dropdown list's text and the
+    // checkbox's are looked up as Text objects (Classix_10k_Modern's "No Mod" vanished as a group)
+    if (tag == "wasabi:text") xui_group.clear();
     // Winamp's own XML XUI objects (freeform/xml/wasabi/xml/xui) for skins without them: Wasabi:HSlider and VSlider
     // from our system skin (a notifier's Slider var = findObject: its slider.button, by embed_xui)
     if (xui_group.empty() && (tag == "wasabi:hslider" || tag == "wasabi:vslider"))

@@ -352,7 +352,10 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
     // That buffer is used from a text 4 px narrower than the box (our r, 2 px in: tw > rw - 2), so a text that
     // nearly fills its box sits 1 px right of its middle (CarlosPs_Nokia_3650's "Choose": 47 px in 50).
     const bool wider = skin_text ? tw > rw - 2 : tw > rw;
-    const int over_pen = skin_text && wider ? (st.align == "center" ? 1 : st.align == "right" ? 2 : 0) : 0;
+    // Win32 TrueType (format 1.3+): Wasabi measures the line with VERTICAL_RPADDING (+2), so its buffer is 2 px wider and
+    // DrawTextW centres the line in a rect of the buffer's width - 2: 2 px in, not 1 (Baroque's title)
+    const bool gdi_tt = !bitmap && ft_font_for(*this, *m_fonts, st.font) < 0 && !(def && def->px > 0);
+    const int over_pen = skin_text && wider ? (st.align == "center" ? (gdi_tt ? 2 : 1) : st.align == "right" ? 2 : 0) : 0;
     int x;
     const bool centred = !(wider && (st.ticker || skin_text)) && st.align == "center";
     if (st.ticker && tw > rw) x = r.left - scroll + over_pen;

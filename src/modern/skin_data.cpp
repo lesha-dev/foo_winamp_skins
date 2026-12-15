@@ -587,6 +587,17 @@ const char* system_alias(const std::string& id) {
 }
 } // namespace
 
+void SkinData::read_groupdef(const XmlNode& c) {
+    const std::string id = to_lower(c.get("id"));
+    if (!id.empty()) m_groupdefs[id] = &c;
+    if (!c.get("windowtype").empty()) m_typed_groupdefs.push_back(&c);
+    const std::string xui = to_lower(c.get("xuitag"));
+    if (!xui.empty() && !id.empty()) m_xuitags[xui] = id;
+    // groupdefs may carry their own <elements>
+    for (const auto& g : c.children)
+        if (g->tag == "elements") read_elements(*g);
+}
+
 void SkinData::read_elements(const XmlNode& elements) {
     for (const auto& cp : elements.children) {
         const XmlNode& c = *cp;
@@ -597,6 +608,10 @@ void SkinData::read_elements(const XmlNode& elements) {
             if (auto a = m_aliases.find(id); a != m_aliases.end()) id = a->second;
         if (c.tag == "elements") {
             read_elements(c);
+        } else if (c.tag == "groupdef") {
+            // a groupdef inside <elements> is one too (the skin's parser takes it wherever it stands; Classix_10k_Modern's
+            // wasabi.text.group, its checkbox texts' style)
+            read_groupdef(c);
         } else if (c.tag == "bitmap") {
             if (id.empty()) continue;
             // Wasabi's image generators (imgldr/imggen: $solid, $gradient, $polygon, ...) draw the bitmap
@@ -715,14 +730,7 @@ void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
         } else if (c.tag == "elements") {
             read_elements(c);
         } else if (c.tag == "groupdef") {
-            const std::string id = to_lower(c.get("id"));
-            if (!id.empty()) m_groupdefs[id] = &c;
-            if (!c.get("windowtype").empty()) m_typed_groupdefs.push_back(&c);
-            const std::string xui = to_lower(c.get("xuitag"));
-            if (!xui.empty() && !id.empty()) m_xuitags[xui] = id;
-            // groupdefs may carry their own <elements>
-            for (const auto& g : c.children)
-                if (g->tag == "elements") read_elements(*g);
+            read_groupdef(c);
         } else if (c.tag == "container") {
             // A container inside a container isn't one (Wasabi's skinparse: inContainer takes only layouts and
             // such): its layouts are the outer one's (Engine::build_container). Fiery_Gear's "equaliser".
