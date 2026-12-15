@@ -493,14 +493,28 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
             }
             int longest = 0;
             for (const auto& l : lines) longest = std::max(longest, fr.width(ftf, fs, l));
-            const int bw = std::max({1, rw, longest + 4}), bh = std::max(1, rh);
+            // A Text with no h of its own draws its lines below the box too, past it within the parent
+            // (Freeform_Simpsons_Skin's About: a Wasabi:Text 12 px tall from wasabi.text.group shows its three
+            // lines in Winamp); with an h they are cut (Energy3's 13 px check box label keeps one line)
+            const int need = lh * int(lines.size());
+            const bool below = !st.h_set && need > rh;
+            const int bw = std::max({1, rw, longest + 4}), bh = std::max(1, below ? need : rh);
             std::vector<uint8_t> cov(size_t(bw) * bh);
             for (size_t k = 0; k < lines.size() && int(k) * lh < bh; ++k) fr.draw(ftf, fs, lines[k], 0, asc + int(k) * lh, cov, bw, bh);
             // Text::onPaint centres it as unwrapped text, on getTextHeight: the line height times the lines
             // (valign top: at the top; Wasabi has no bottom case there). Street_Fighter_Modern_v2's PLTime.
             int ty = r.top + st.offset_y;
             if (st.valign != "top" && st.valign != "bottom") ty += (rh - lh * int(lines.size())) / 2;
-            finish(cov, bw, bh, r.left + st.offset_x, ty + 3, longest + 4 > rw - 2);
+            const RECT own_clip = s.clip();
+            if (below) {
+                RECT oc = s.outer_clip();
+                oc.left = std::max(oc.left, own_clip.left); // still cut at the box's sides
+                oc.right = std::min(oc.right, own_clip.right);
+                oc.top = std::max(oc.top, own_clip.top);
+                s.set_clip(oc);
+            }
+            finish(cov, bw, bh, r.left + st.offset_x, ty + 3, longest + 4 > rw - 2 && !below);
+            if (below) s.set_clip(own_clip);
             return;
         }
         // Text::onPaint + textOut2: a bitmap the box's width (+1) and height, the text aligned in it unless it's
