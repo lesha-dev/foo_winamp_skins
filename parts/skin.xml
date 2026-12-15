@@ -198,6 +198,11 @@
     <bitmap id="wasabi.button.winshade.pressed" file="buttons/winshade.pressed.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.minimize" file="buttons/minimize.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.minimize.pressed" file="buttons/minimize.pressed.png" gammagroup="Buttons"/>
+    <!-- radio buttons (wasabi.radiobutton.group, Winamp's sizes: background 11x11 at 2,4, the toggle 7x7 at 4,6), ours
+         in the checkbox's flat look: a dark disc, a light dot when on (Capped's notifier prefs) -->
+    <bitmap id="wasabi.button.radio.background" file="buttons/radio.background.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.button.radio" file="buttons/radio.png" gammagroup="Buttons"/>
+    <bitmap id="wasabi.button.radio.pressed" file="buttons/radio.pressed.png" gammagroup="Buttons"/>
     <!-- the control menu (wasabi.button.sysmenu, 14x9: three lines) and the small app menu / exit buttons (10x9: a
          down arrow / a cross) of skins' own shade bars (AxAmp_patched's) -->
     <bitmap id="wasabi.button.sysmenu" file="buttons/sysmenu.png" gammagroup="Buttons"/>

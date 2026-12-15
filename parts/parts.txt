@@ -14,7 +14,9 @@ window/    wasabi.window.* (wasabi.window.embedded's grid): black centre 17x17, 
 panel/     wasabi.panel.* (our sunken 2 px border: corners 2x2, edges 16 long) for the wasabi.panel group
 buttons/   more, less, close, winshade, minimize, sysmenu (14x9), appmenu, exit (10x9: Winamp's sizes), each also .pressed:
            Winamp's wasabi.button.* for frames;
-           arrow.{left,right} (4x7), arrow.{up,down} (7x4): wasabi.button.label.arrow.*
+           arrow.{left,right} (4x7), arrow.{up,down} (7x4): wasabi.button.label.arrow.*;
+           radio.background (11x11, a dark disc), radio (7x7, empty) and radio.pressed (a light dot):
+           wasabi.button.radio.* for radio buttons
 frame/     background.png: the frame texture (16x512 gray gradient) for skins without wasabi.frame.basetexture;
            the built-in frames' border (wasabi.frame.*): a 5 px bevel, top pieces 15x15, sides 5x15, bottom pieces 15 wide
            in 2 + 1 + 2 rows; resizer.png, the status bar frame's 12x12 resize grip (wasabi.frame.resizer)
