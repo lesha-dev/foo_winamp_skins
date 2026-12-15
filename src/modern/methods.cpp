@@ -501,6 +501,9 @@ void register_object() {
                 l.set_size(pn == "w" ? v : l.width(), pn == "h" ? v : l.height());
                 l.set_param(pn, sa(A(1))); // recorded (getXmlParam) after: set_size skips a size it already has
             }
+            // x and y recorded too (XmlObjectI::setXmlParam keeps the last value): Cell's notifier slides to its
+            // getXmlParam("x"/"y"), the place it set, not the XML's
+            if (pn == "x" || pn == "y") l.record_param(pn, sa(A(1)));
             e.layout_changed(&l);
             return none();
         }

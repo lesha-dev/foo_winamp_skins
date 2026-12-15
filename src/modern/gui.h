@@ -46,6 +46,9 @@ public:
 
     // XML parameters. set_param applies and records; returns false if unknown to the object.
     bool set_param(const std::string& name, const std::string& value);
+    // Only recorded, for getXmlParam (XmlObjectI's last value): what a caller has applied itself (a layout's x / y,
+    // its window moved)
+    void record_param(const std::string& name, const std::string& value);
     std::string get_param(const std::string& name) const;
     // Applied after all initial params (images resolved, etc.).
     virtual void on_init() {}

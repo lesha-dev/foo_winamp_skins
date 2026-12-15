@@ -81,17 +81,20 @@ Layout* GuiObject::layout() const {
     return nullptr;
 }
 
-bool GuiObject::set_param(const std::string& name_in, const std::string& value) {
+void GuiObject::record_param(const std::string& name_in, const std::string& value) {
     const std::string name = to_lower(name_in);
-    bool found = false;
     for (auto& [k, v] : m_params) {
         if (k == name) {
             v = value;
-            found = true;
-            break;
+            return;
         }
     }
-    if (!found) m_params.emplace_back(name, value);
+    m_params.emplace_back(name, value);
+}
+
+bool GuiObject::set_param(const std::string& name_in, const std::string& value) {
+    const std::string name = to_lower(name_in);
+    record_param(name, value);
     const bool known = apply_param(name, value);
     if (!known && m_engine && reports_params()) {
         // named as the report names it: its tag, else its class
