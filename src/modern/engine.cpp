@@ -1971,8 +1971,26 @@ std::string Engine::groupdef_param(const XmlNode& def, const std::string& key, c
 void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
     // the content Winamp's parseGroup gives it: inherited objects and scripts first (inherit_group, inherit_content)
     (void)depth;
+    std::vector<const XmlNode*> content;
+    groupdef_content(def, content);
+    // A <layout> inside a layout or group (Kyoko_Fukada's player-normal.xml, included into its layout) makes
+    // nothing in Wasabi's skin parser, but its children are made in the enclosing one. In a layout its
+    // </layout> closes the enclosing layout: later objects aren't made.
     std::vector<const XmlNode*> items;
-    groupdef_content(def, items);
+    bool closed = false;
+    std::function<void(const std::vector<const XmlNode*>&, int)> flatten = [&](const std::vector<const XmlNode*>& in, int d) {
+        for (const XmlNode* cp : in) {
+            if (cp->tag == "layout" && d < 16) {
+                if (closed) continue;
+                std::vector<const XmlNode*> sub;
+                for (const auto& k : cp->children) sub.push_back(k.get());
+                flatten(sub, d + 1);
+                if (g.tag == "layout") closed = true;
+            } else if (!closed || cp->tag == "script")
+                items.push_back(cp);
+        }
+    };
+    flatten(content, 0);
     for (const XmlNode* cp : items) {
         const XmlNode& c = *cp;
         if (c.tag == "script") {
