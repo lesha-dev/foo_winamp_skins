@@ -875,7 +875,13 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
         key = window_key(cls, title, ex)
         if not title.strip() and (blank_playlist_row(f) or blank_playlist(skin)):
             key = 'pledit'  # an untitled playlist (DDtank_Glass's container named ""), told by Winamp's child windows
-        if key not in ('main', 'eq', 'pledit'):
+        # Winamp's untitled window as the harness paired it (by size and picture), before the by-title mapping, which
+        # would make it the skin's one unnamed container (Customize.RU_Skin: its script frames cont.clear.avs and
+        # cont.clear.pl taken for dlibrary, which winamp_capture doesn't open)
+        harness_paired = Path(folder) == CAPTURES / skin and key == 'BaseWindow_RootWnd' and pngs.get(idx) and pngs[idx].name in hk
+        if harness_paired:
+            key = hk[pngs[idx].name]
+        elif key not in ('main', 'eq', 'pledit'):
             key = ids.get(key, key)
         if key in shared and pngs.get(idx) and pngs[idx].name in paired:  # Winamp's: as the harness paired it
             key = paired[pngs[idx].name]
