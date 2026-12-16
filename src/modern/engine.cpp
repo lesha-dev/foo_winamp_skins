@@ -417,13 +417,18 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
         l->h_set = l->h > 0;
         // Wasabi inits the layouts in order, each one's onResize resizing the layout its linkwidth/linkheight names when
         // that one exists already (Xbox_Amp's playlist: normal, 320 wide by default, takes its later shade's 275); not
-        // in a dynamic container, made when opened (Bach's playlist keeps its normal's 275, its shade's 320 aside)
+        // in a dynamic container, made when opened (Bach's playlist keeps its normal's 275, its shade's 320 aside).
+        // Layout::resize, held to the layout's minimum/maximum only with min/max enforcers (BaseWnd::resize), as a
+        // script's resize: Jpod's normal (minimum_w 486) takes its shade's 352 until its own script widens it a second
+        // later, which its volume script sees (the glow's end caps hidden).
         auto link = [&](const std::string& id, bool width) {
             if (id.empty() || l->unlinked || made_on_demand) return;
             for (const auto& o : c->layouts)
                 if (iequals(o->id, id) && !o->unlinked) {
                     int nw = width ? l->w : o->w, nh = width ? o->h : l->h;
-                    o->clamp_size(nw, nh);
+                    if (o->has_size_enforcers()) o->clamp_size(nw, nh);
+                    nw = std::max(nw, 1);
+                    nh = std::max(nh, 1);
                     o->w = nw;
                     o->h = nh;
                 }
