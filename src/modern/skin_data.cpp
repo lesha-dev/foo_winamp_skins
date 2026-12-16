@@ -736,12 +736,15 @@ void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
             // such): its layouts are the outer one's (Engine::build_container). Fiery_Gear's "equaliser".
             // The same id again (Vodafone_Zoozoo includes xml/windows.xml twice: before its groups are defined and
             // after): Wasabi makes both windows, the later one on top of the earlier, which is all that shows (the
-            // earlier one's groups had no definition yet: an empty Equalizer). Only the later one is kept.
+            // earlier one's groups had no definition yet: an empty Equalizer). Only the later one is kept, when it's
+            // the same window again (the same name); another window under that id is kept too (HandComputerV2's
+            // "Colors": its Color Themes and its About " ", both shown by Winamp; Engine keys the later one apart).
             if (!in_container) {
                 const std::string id = to_lower(c.get("id"));
+                const std::string name = c.get("name");
                 if (!id.empty())
                     m_containers.erase(std::remove_if(m_containers.begin(), m_containers.end(),
-                                                      [&](const XmlNode* o) { return to_lower(o->get("id")) == id; }),
+                                                      [&](const XmlNode* o) { return to_lower(o->get("id")) == id && o->get("name") == name; }),
                                        m_containers.end());
                 m_containers.push_back(&c);
                 // a <script> in the container itself (not in a layout): Wasabi's skinparse loads it as a skin-level

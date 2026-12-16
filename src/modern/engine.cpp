@@ -551,7 +551,19 @@ void Engine::start() {
     for (const auto& s : m_skin->gamma_sets())
         if (!theme.empty() && iequals(s.id, narrow(theme))) m_skin->set_gamma_set(s.id);
     // Containers and layouts.
-    for (const XmlNode* cn : m_skin->containers()) m_containers.push_back(build_container(*cn));
+    for (const XmlNode* cn : m_skin->containers()) {
+        Ref<Container> c = build_container(*cn);
+        // a later window under an id already taken (SkinData::collect keeps it when its name differs): keyed apart
+        // ("<id>_2", ...) for its saved state and the tests; a script's getContainer(id) finds the first, as
+        // Wasabi's SkinParser::getContainer does
+        if (!c->id.empty() && find_container(c->id))
+            for (int n = 2;; ++n)
+                if (!find_container(c->id + "_" + std::to_string(n))) {
+                    c->id += "_" + std::to_string(n);
+                    break;
+                }
+        m_containers.push_back(c);
+    }
     for (const auto& c : m_containers)
         for (const auto& l : c->layouts) l->layout_now();
 
