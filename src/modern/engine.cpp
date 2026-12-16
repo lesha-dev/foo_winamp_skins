@@ -1416,17 +1416,19 @@ void Engine::show(Layout* l) {
     l->layout_now();
     Ref<Layout> hold(l);
     // The window's first show sizes it (WM_SIZE): its scripts, loaded after it was made, get onResize
-    // (and so do its groups, inner ones first: Catwoman's win.frame centres its title oval in onResize).
+    // (and so do its groups, inner ones first: Catwoman's win.frame centres its title oval in onResize; and every
+    // other object, as each of Wasabi's windows is resized: H2O_Liquid's resize.maki centres its frame's logo in a
+    // layer's onResize, its group's width being 0 while the scripts load).
     if (!std::exchange(l->shown_once, true) && m_started) {
         std::function<void(Group*)> nested = [&](Group* g) {
             for (size_t i = 0; i < g->children.size(); ++i) {
                 Ref<GuiObject> c = g->children[i];
+                if (!c || !c->alive()) continue;
                 Group* cg = dynamic_cast<Group*>(c.get());
-                if (!cg || !cg->alive()) continue;
-                nested(cg);
-                if (!cg->alive()) continue;
-                const RECT r = cg->rect(), p = g->rect();
-                cg->fire("onresize", {Value::of_int(r.left - p.left), Value::of_int(r.top - p.top),
+                if (cg) nested(cg);
+                if (!c->alive()) continue;
+                const RECT r = c->rect(), p = g->rect();
+                c->fire("onresize", {Value::of_int(r.left - p.left), Value::of_int(r.top - p.top),
                                        Value::of_int(r.right - r.left), Value::of_int(r.bottom - r.top)});
             }
         };
