@@ -127,9 +127,16 @@ public:
     // (Wasabi's wantLeftClicks) the object still takes the left button, so nothing under it gets it and the window
     // doesn't drag, but its handlers and script events don't run (a Vis keeps its mode).
     bool mouse_down(POINT p, MouseButton b) { return b == MouseButton::left && no_left_click ? true : on_mouse_down(p, b); }
-    void mouse_up(POINT p, MouseButton b) {
+    // pointer_off: the pointer is no longer over it (Wasabi's ClickWnd::onButtonUp checks the real cursor): it's left
+    // after the press is handled and before the script's onLeft/RightButtonUp (GuiObjectWnd::onLeftButtonUp runs
+    // ClickWnd's first): Inducer's module buttons show their hover image in onLeftButtonUp, kept after the click
+    void mouse_up(POINT p, MouseButton b, bool pointer_off = false) {
+        release_off = pointer_off;
         if (!(b == MouseButton::left && no_left_click)) on_mouse_up(p, b);
+        release_off = false;
+        if (pointer_off && alive() && hovered) on_mouse_leave(); // an override not reaching GuiObject's
     }
+    bool release_off = false; // during mouse_up: pointer_off
     virtual void on_mouse_move(POINT p);
     virtual void on_mouse_enter();
     virtual void on_mouse_leave();

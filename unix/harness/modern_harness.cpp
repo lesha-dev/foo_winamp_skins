@@ -1118,11 +1118,20 @@ bool click_step(Engine& e, const PlanStep& st, bool miss_ok = false) {
         // first, and left after it, Wasabi finding the real cursor parked away (CLIENT's window buttons stay, faded
         // in by onEnterArea with no onLeaveArea; Buffy's hover images come and go)
         Ref<GuiObject> entered(o);
-        o->on_mouse_enter();
-        if (o->alive()) o->on_mouse_move(st.p);
+        // Wasabi's ClickWnd::onMouseMove enters it only where WindowFromPoint finds its own window: not under another
+        // shown window kept on top (GrayZ's Notifier opens where the main window is, over its eq and vischange)
+        bool nohover = false;
+        const int sx = l->screen_x + st.p.x, sy = l->screen_y + st.p.y;
+        for (const auto& c2 : e.containers())
+            if (Layout* l2 = c2 ? c2->current : nullptr; l2 && l2 != l && l2->shown && l2->no_parent && l2->on_top &&
+                sx >= l2->screen_x && sx < l2->screen_x + l2->width() && sy >= l2->screen_y && sy < l2->screen_y + l2->height())
+                nohover = true;
+        if (!nohover) o->on_mouse_enter();
+        if (o->alive() && !nohover) o->on_mouse_move(st.p);
         if (!o->alive()) return true;
         o->mouse_down(st.p, MouseButton::left);
-        if (GuiObject* o2 = l->hit_child(st.p)) o2->mouse_up(st.p, MouseButton::left);
+        // released with the real pointer parked away: left before its onLeftButtonUp (GuiObject::mouse_up)
+        if (GuiObject* o2 = l->hit_child(st.p)) o2->mouse_up(st.p, MouseButton::left, true);
         if (entered->alive() && entered->hovered) entered->on_mouse_leave();
     }
     return true;

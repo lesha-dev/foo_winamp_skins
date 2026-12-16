@@ -3755,7 +3755,11 @@ private:
                 w.captured->on_mouse_move(p);
                 return 0;
             }
-            set_hover(w, hit(w, p));
+            // Wasabi's ClickWnd::onMouseMove: over an object only where WindowFromPoint finds this window (a move
+            // posted under another window on top, GrayZ's Notifier over its main window in the tests, enters nothing)
+            POINT sp = raw;
+            ClientToScreen(w.wnd, &sp);
+            set_hover(w, WindowFromPoint(sp) == w.wnd ? hit(w, p) : nullptr);
             if (w.hover) w.hover->on_mouse_move(p);
             update_tooltip(w);
             return 0;
@@ -3803,7 +3807,17 @@ private:
             // it ran "complete" (handlers alone don't stop it: Ebonite's frame mousetrap syncs its window, then the menu)
             bool script_complete = false;
             if (c && c->alive()) {
-                c->mouse_up(p, b);
+                // Wasabi's ClickWnd::onButtonUp: the pointer off the object (by the real cursor) leaves it before the
+                // script's onLeftButtonUp (Inducer's module buttons then keep the hover image it shows there)
+                POINT cur{};
+                GetCursorPos(&cur);
+                bool off = WindowFromPoint(cur) != w.wnd;
+                if (!off) {
+                    ScreenToClient(w.wnd, &cur);
+                    off = hit(w, to_layout(cur, w.layout)) != c.get();
+                }
+                if (off && w.hover == c.get()) w.hover = nullptr; // left by mouse_up
+                c->mouse_up(p, b, off);
                 script_complete = m_engine && m_engine->last_fire_complete;
             }
             if (b == MouseButton::left) eq::end_edit();

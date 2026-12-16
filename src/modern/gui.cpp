@@ -316,6 +316,11 @@ bool GuiObject::on_mouse_down(POINT p, MouseButton b) {
 }
 
 void GuiObject::on_mouse_up(POINT p, MouseButton b) {
+    if (release_off && hovered) {
+        release_off = false;
+        on_mouse_leave();
+        if (!alive()) return;
+    }
     if (b == MouseButton::left) fire("onleftbuttonup", {Value::of_int(p.x), Value::of_int(p.y)});
     else fire("onrightbuttonup", {Value::of_int(p.x), Value::of_int(p.y)});
 }
