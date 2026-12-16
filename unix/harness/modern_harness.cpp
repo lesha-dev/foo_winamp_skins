@@ -152,6 +152,10 @@ public:
         return idle ? 0 : pos_ms;
     }
     int length_ms() override { return idle ? -1 : len_ms; }
+    // System.getPlaylistIndex/Length: the tracks state's 4 test tracks, the current one (else an empty playlist)
+    int pl_index = 0, pl_length = 0;
+    int playlist_index() override { return pl_index; }
+    int playlist_length() override { return pl_length; }
     std::wstring title_text = L"1. Artist - Song Title (harness)";
     std::wstring title() override { return idle ? L"" : title_text; }
     // the playing file: a skin's own (playFile), else the test tracks' third, an MP3 as Winamp's
@@ -1483,10 +1487,13 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 th.tag_title = L"Sweep 20 Hz - 20 kHz, -12 dBFS, 20 s";
                 th.title_text = L"Visualizer test - Sweep 20 Hz - 20 kHz, -12 dBFS, 20 s";
                 th.len_ms = 20000; // its length too (LG_Free's onTitleChange shows it)
+                th.pl_length = 4; // the 4 test tracks (Danielle_Fishel_Double_Diamond_1_1's notifier "3/4")
+                th.pl_index = 0;
                 te.on_title_changed();
                 th.tag_title = L"Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";
                 th.title_text = L"Visualizer test - Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";
                 th.len_ms = 22000;
+                th.pl_index = 2;
                 te.on_title_changed();
                 th.status = 1;
                 th.pos_ms = 0;
