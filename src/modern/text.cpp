@@ -365,13 +365,25 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
     // Win32 TrueType (format 1.3+): Wasabi measures the line with VERTICAL_RPADDING (+2), so its buffer is 2 px wider and
     // DrawTextW centres the line in a rect of the buffer's width - 2: 2 px in, not 1 (Baroque's title)
     const bool gdi_tt = !bitmap && ft_font_for(*this, *m_fonts, st.font) < 0 && !(def && def->px > 0);
-    const int over_pen = skin_text && wider ? (st.align == "center" ? (gdi_tt ? 2 : 1) : st.align == "right" ? 2 : 0) : 0;
+    // ...and aligns it with DrawTextW (DT_CENTER / DT_RIGHT), on the width DrawTextW measures (DT_CALCRECT), which can be
+    // less than GetTextExtentPoint32's (Danielle_Fishel_Double_Diamond_1_1's title: 635 for 637, 1 px further right)
+    int aw = tw;
+    if (skin_text && gdi_tt && st.font != kEditStockFont && st.align != "left" && !text.empty() && !(def && def->charwidth > 0)) {
+        if (!m_fonts->dc) m_fonts->dc = CreateCompatibleDC(nullptr);
+        bool fb = false;
+        HGDIOBJ old = SelectObject(m_fonts->dc, text_font(*m_fonts, face, def, st, fb, win32_cleartype(*this, def, st)));
+        RECT cr{0, 0, 0, 0};
+        DrawTextW(m_fonts->dc, text.c_str(), int(text.size()), &cr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(m_fonts->dc, old);
+        if (cr.right > 0) aw = std::min(tw, int(cr.right));
+    }
+    const int over_pen = skin_text && wider ? (st.align == "center" ? (gdi_tt ? (tw + 4 - aw) / 2 : 1) : st.align == "right" ? 2 + tw - aw : 0) : 0;
     int x;
     const bool centred = !(wider && (st.ticker || skin_text)) && st.align == "center";
     if (st.ticker && tw > rw) x = r.left - scroll + over_pen;
     else if (skin_text && wider) x = r.left + over_pen;
-    else if (centred) x = r.left + (rw - tw) / 2;
-    else if (st.align == "right") x = r.right - tw;
+    else if (centred) x = r.left + (rw - aw) / 2;
+    else if (st.align == "right") x = r.right - aw;
     else x = r.left;
     x += st.offset_x;
     if (m_own_font_fill && def && def->system) { // fallback_texture_area: where text in the system skin's fonts shows
