@@ -117,6 +117,21 @@ std::string decode_entities(std::string_view s) {
     return out;
 }
 
+// XML attribute-value normalization, as Winamp's expat does: each literal tab, CR or LF (a CRLF as one) is a space;
+// &#9; and other character references stay (decoded after). H2O_Liquid's config text lines its columns up with
+// spaces where tabs are typed.
+std::string normalize_attr_space(std::string s) {
+    if (s.find_first_of("\t\r\n") == std::string::npos) return s;
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        const char c = s[i];
+        if (c == '\r' && i + 1 < s.size() && s[i + 1] == '\n') continue; // the CRLF's LF makes its space
+        out += c == '\t' || c == '\r' || c == '\n' ? ' ' : c;
+    }
+    return out;
+}
+
 // Wasabi URL-decodes attribute values: valid %XX sequences only.
 std::string url_decode(std::string s) {
     if (s.find('%') == std::string::npos) return s;
@@ -287,7 +302,7 @@ private:
                     value = s.substr(vs, i - vs);
                 }
             }
-            n.set(name, url_decode(decode_entities(value)));
+            n.set(name, url_decode(decode_entities(normalize_attr_space(value))));
         }
     }
 

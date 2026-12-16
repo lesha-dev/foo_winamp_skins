@@ -520,7 +520,9 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
             // lines in Winamp); with an h they are cut (Energy3's 13 px check box label keeps one line)
             const int need = lh * int(lines.size());
             const bool below = !st.h_set && need > rh;
-            const int bw = std::max({1, rw, longest + 4}), bh = std::max(1, below ? need : rh);
+            // every line drawn, then centred and cut at the box: a buffer of the box's height would lose the lines
+            // past it before the centring moves them up (H2O_Liquid's CPU-Usage text: 9 lines in 5, Bubbles gone)
+            const int bw = std::max({1, rw, longest + 4}), bh = std::max({1, rh, need});
             std::vector<uint8_t> cov(size_t(bw) * bh);
             for (size_t k = 0; k < lines.size() && int(k) * lh < bh; ++k) fr.draw(ftf, fs, lines[k], 0, asc + int(k) * lh, cov, bw, bh);
             // Text::onPaint centres it as unwrapped text, on getTextHeight: the line height times the lines
