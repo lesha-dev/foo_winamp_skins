@@ -2996,12 +2996,12 @@ int ListWnd::contents_w(int client_w) const {
     return w;
 }
 
-void ListWnd::ensure_visible(int pos, bool bounds_reset) {
+void ListWnd::ensure_visible(int pos) {
     const int count = row_count();
     if (count <= 0) return;
     pos = std::clamp(pos, 0, count - 1);
     const int rh = row_h(), ch = client_h();
-    if (!bounds_reset) { // ListWnd::calcBounds + fullyVisible
+    { // ListWnd::calcBounds + fullyVisible
         const double f = double(m_scroll - list_y_shift) / rh, l = double(m_scroll - list_y_shift + ch) / rh - 1.0;
         int first = int(f), last = int(l);
         bool last_complete = true, first_complete = true;
@@ -3451,12 +3451,13 @@ bool ThemesList::on_action(const std::string& action, const std::string&) {
 void ThemesList::on_shown(bool v) {
     if (!v) return;
     if (m_engine->showing_layout()) m_fill_client = true;
+    // loadThemes: its addItem calls calcBounds, so a current theme already in view doesn't scroll (Copter's
+    // "Default", Palillo, Inducer)
     m_ensure = current();
-    m_ensure_reset = true;
 }
 
 void ThemesList::paint(Surface& s, int a) {
-    if (m_ensure >= 0) ensure_visible(m_ensure, m_ensure_reset);
+    if (m_ensure >= 0) ensure_visible(m_ensure);
     m_ensure = -1;
     ListWnd::paint(s, a);
 }
@@ -3470,7 +3471,6 @@ void ThemesList::advance(int n) {
     i = (i + n + int(v.size())) % int(v.size());
     m_sel = -1;
     m_ensure = i;
-    m_ensure_reset = false;
     m_engine->set_color_theme(v[i]);
     invalidate();
 }
@@ -3576,10 +3576,10 @@ bool GuiList::apply_param(const std::string& n, const std::string& v) {
             if (iequals(narrow(items[i].label), v)) found = i;
         if (found >= 0) {
             set_selected(found, true);
-            ensure_visible(found, false);
+            ensure_visible(found);
         } else if (!items.empty()) { // selectFirstEntry
             selection_start(0);
-            ensure_visible(0, false);
+            ensure_visible(0);
         }
     } else if (n == "sort") {
         auto_sort = parse_int(v) != 0;

@@ -1049,9 +1049,8 @@ protected:
     virtual void row_up(int) {}
     virtual int row_h() const; // the text height + 2 (14 for the default size)
     int header_h() const;      // getHeaderHeight: none hidden or without columns
-    // ListWnd::ensureItemVisible: scrolls pos into view; bounds_reset as right after its items are reloaded
-    // (firstItemVisible/lastItemVisible -1: it always scrolls)
-    void ensure_visible(int pos, bool bounds_reset);
+    // ListWnd::ensureItemVisible: scrolls pos into view unless it is fully visible already
+    void ensure_visible(int pos);
     int m_sel = -1; // -1: none (current() shows)
     int m_scroll = 0;   // pixels (ScrlBkgWnd's scroll y)
     int m_scroll_x = 0; // and x
@@ -1123,10 +1122,8 @@ protected:
 private:
     std::vector<std::string> items() const;
     void advance(int n);
-    // ColorThemesList's ensure_on_paint: the row scrolled into view at the next paint (-1 none); reset: the
-    // list was (re)loaded (onSetVisible's loadThemes)
+    // ColorThemesList's ensure_on_paint: the row scrolled into view at the next paint (-1 none)
     int m_ensure = -1;
-    bool m_ensure_reset = false;
     bool m_headers = true;    // ListWnd's nocolheader
     bool m_nohscroll = false; // nohscroll: the column as wide as the client (less 4), no horizontal scrollbar
     // the column sized with the themes loaded (their vertical scrollbar off the client): shown as its window opened
@@ -1212,7 +1209,7 @@ public:
     int focused() const;
     void set_focused(int pos, bool ensure);
     void scroll_to_item(int pos);
-    void ensure_item_visible(int pos) { ensure_visible(pos, false), invalidate(); }
+    void ensure_item_visible(int pos) { ensure_visible(pos), invalidate(); }
     void set_text_size(int size) { if (size >= 0) m_text_size = size; invalidate(); }
     int text_size() const { return m_text_size; }
     int first_visible() const;
