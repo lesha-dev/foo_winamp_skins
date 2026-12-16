@@ -296,6 +296,7 @@ public:
     // Wasabi's Canvas::getTextHeight for one line: FreeType's "Mg" height + 2, or the GDI cell + 2.
     int text_height(const Text& style);
     bool uses_freetype(const Text& style); // drawn by our FreeType renderer (Winamp's, for the skin's format)
+    int win32_width_pad(const Text& style); // what Winamp's Win32 renderer adds to a measured width (2), else 0
 
     // Mouse state for the window being handled.
     GuiObject* captured = nullptr;

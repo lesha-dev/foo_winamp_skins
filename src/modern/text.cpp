@@ -319,6 +319,17 @@ bool Engine::uses_freetype(const Text& st) {
     return ft_font_for(*this, *m_fonts, st.font) >= 0;
 }
 
+// TrueTypeFont_Win32::getTextExtent: the width plus VERTICAL_LPADDING (0) and VERTICAL_RPADDING (2), for the texts
+// Wasabi's Win32 renderer draws (format 1.3+ skins' TrueType fonts; not bitmap fonts nor the stock edit font)
+int Engine::win32_width_pad(const Text& st) {
+    if (skin().format_version() < 1.3 || st.font == kEditStockFont) return 0;
+    if (!m_fonts) m_fonts.reset(new FontCache());
+    bool bitmap = false;
+    const FontDef* def = nullptr;
+    face_for(*this, *m_fonts, st.font, bitmap, def);
+    return bitmap || ft_font_for(*this, *m_fonts, st.font) >= 0 ? 0 : 2;
+}
+
 int Engine::text_height(const Text& st) {
     if (!m_fonts) m_fonts.reset(new FontCache());
     bool bitmap = false;
@@ -913,22 +924,24 @@ int Text::auto_width() const {
     const std::wstring t = drawn_text();
     if (t.empty()) return 32;
     const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
+    // each getTextWidth with the Win32 renderer's padding (Danielle_Fishel_Double_Diamond_1_1's notifier: its title's width + 40)
+    const int pad = m_engine->win32_width_pad(*this);
     // A time's whole width, by decision: Winamp's Text::getPreferences copies the minutes with WCSCPYN(mins, thaname,
     // p - thaname), whose count holds the terminator, so its box is one minutes character narrower and a centred
     // time is clipped, starting left of it (Bleu_Thing_V3's shade timer). Not copied (UNSUPPORTED.txt).
     if (const size_t colon = t.find(L':'); time && colon != std::wstring::npos) {
         if (force_fixed) {
-            const int fixw = m_engine->measure_text(L"0", *this);
+            const int fixw = m_engine->measure_text(L"0", *this) + pad;
             return fixw * int(t.size() - 1) + (time_colon_w == -1 ? fixw : time_colon_w);
         }
-        const int wc = m_engine->measure_text(L":", *this);
-        return m_engine->measure_text(t.substr(0, colon), *this) + m_engine->measure_text(t.substr(colon + 1), *this) +
+        const int wc = m_engine->measure_text(L":", *this) + pad;
+        return m_engine->measure_text(t.substr(0, colon), *this) + m_engine->measure_text(t.substr(colon + 1), *this) + 2 * pad +
                (time_colon_w == -1 ? wc : time_colon_w) + lpadding + rpadding;
     }
     int best = 0;
     for (const std::wstring& line : split_w(t, L'\n')) {
         int lw = 0;
-        for (const std::wstring& part : split_w(line, L'\t')) lw += m_engine->measure_text(part, *this) + 4;
+        for (const std::wstring& part : split_w(line, L'\t')) lw += m_engine->measure_text(part, *this) + pad + 4;
         best = std::max(best, lw);
     }
     return best + lpadding + rpadding;
