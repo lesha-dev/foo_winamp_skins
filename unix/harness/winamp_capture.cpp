@@ -1105,6 +1105,15 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
     wins.clear();
     sync_main_title(ctx.first);
     EnumWindows(enum_proc, reinterpret_cast<LPARAM>(&ctx));
+    // a script failure during the settle wait (Official_The_Used_Skin's theused.maki once the tracks play): not
+    // captured as one of the windows; the skin's capture ends there (run_skin: broken.txt)
+    script_failure(wins);
+    if (!g_script_failed.empty()) {
+        tracks_done = true;
+        watchdog.join();
+        quit(pi);
+        return;
+    }
     // classic skins: the main window first, while its time display is shown (a second only; activating each other
     // window first can take longer), as fb2k_capture does
     // and each other one as the time display has just switched to shown again (the playlist editor's blinks too)

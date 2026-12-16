@@ -677,11 +677,20 @@ def harness_compare(res, m, skins, out, batch, reuse=False):
         batch_checks(res, m, skins)
 
 
+def broken_capture(skin):
+    """Why the skin's Winamp capture is broken (winamp_capture's broken.txt: a script failure, an error dialog,
+    Winamp exiting), or ''. Its states after that weren't captured: compared against nothing, so a FAIL of its own."""
+    p = CAPTURES / skin / 'broken.txt'
+    return p.read_text(encoding='utf-8', errors='replace').strip() if p.exists() else ''
+
+
 def harness_skin(skin, rows, out):
     """The harness and Winamp gates of one skin, from its lines of modern_harness' results.tsv (a worker: per_skin)."""
     m, res, out = WORKER_M, SkinItems(), Path(out)
     seen = {skin: set()}
     clear_sheets(skin, ('golden', 'winamp'))
+    if why := broken_capture(skin):
+        res.add(skin, 'winamp', '-', 'fail', f'Winamp capture broken: {why}')
     for f in rows:
         skin, key, wa, ours, frame_only, share = f[0], f[1], f[2], f[3], f[4] == '1', float(f[5])
         if key == '#error':
@@ -1469,6 +1478,8 @@ def fb2k_skin(skin, arch, out):
     first = len(res.items)
     seen = set()
     clear_sheets(skin, (gate + ':golden', gate + ':winamp'))
+    if why := broken_capture(skin):
+        res.add(skin, gate + ':winamp', '-', 'fail', f'Winamp capture broken: {why}', arch=arch)
     idle = {k: p for k, cls, title, p, state in ours if not k.startswith('tracks:')}
     gdir = FB2K_GOLDENS / arch / skin
     wa_dialogs, our_dialogs = read_dialogs(CAPTURES / skin), read_dialogs(out / stem)
@@ -1879,9 +1890,14 @@ def cmd_recapture(args):
         refresh_plans(m, skins)
         print(f'plans of {len(skins)} skin(s) refreshed')
         return 0
-    winamp_capture(m, skins, args.wait, args.new_plans, args.stored_plans)
+    broken = winamp_capture(m, skins, args.wait, args.new_plans, args.stored_plans)
     args.skins, args.fb2k, args.no_batch, args.verbose = skins, None, False, False
-    return cmd_check(args)
+    rc = cmd_check(args)
+    if broken:  # a script failure or an error in Winamp: the run fails, pending skin or not
+        sys.stdout.flush()  # after check's verdict
+        print(f'skintest: FAILED, broken in Winamp: {", ".join(broken)}', file=sys.stderr)
+        return max(rc, 1)
+    return rc
 
 
 def cmd_accept(args):
