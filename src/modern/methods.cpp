@@ -956,9 +956,14 @@ void register_widgets() {
         UNUSED;
         auto& l = static_cast<AnimatedLayer&>(self);
         // as given (AnimatedLayer::gotoFrame): past the last frame frame 0 is drawn, before the first nothing
-        // (Alfa Romeo's seek arc at 124 of 124 frames when stopped: Winamp's -1 * 124 / -1)
-        l.frame = A(0).to_int();
-        l.invalidate();
+        // (Alfa Romeo's seek arc at 124 of 124 frames when stopped: Winamp's -1 * 124 / -1). A change fires onFrame
+        // (K-Jofol_V5's volume readout: its volume slider's handler steps the knob back a frame and rewrites the text).
+        const int to = A(0).to_int();
+        if (to != l.frame) {
+            l.frame = to;
+            l.invalidate();
+            l.fire("onframe", {Value::of_int(to)});
+        }
         return none();
     });
     register_method(cls::AnimatedLayer, "getlength", FN { UNUSED; return num(static_cast<AnimatedLayer&>(self).frame_count()); });
