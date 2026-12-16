@@ -1050,6 +1050,13 @@ def winamp_only_masks(skin, key, png):
     if not png or not Path(png).exists():
         return out
     w, h = png_size(png)
+    # the window's part off the screen in Winamp's capture (capture_util.h log_offscreen: offscreen.txt beside it)
+    off = Path(png).with_name('offscreen.txt')
+    if off.exists():
+        for ln in off.read_text(encoding='utf-8', errors='replace').splitlines():
+            f = ln.split('\t')
+            if len(f) == 2 and f[0] == Path(png).name:
+                out += [tuple(int(v) for v in r.split(',')) for r in f[1].split()]
     for r in sum((animated_masks(skin, k).get(key, []) for k in ('#browser', '#bucket', '#standin')), []):
         x, y, rw, rh = r[:4]
         lw, lh = r[4:6] if len(r) >= 6 else (w, h)

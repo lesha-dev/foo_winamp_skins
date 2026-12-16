@@ -1362,6 +1362,7 @@ static bool run_skin(const fs::path& winamp, const fs::path& skin_src, const fs:
     fs::remove(out / L"crash.log", ec);
     fs::remove(out / L"crash.dmp", ec);
     fs::remove(out / L"script_failures.txt", ec); // an earlier capture's
+    fs::remove(out / L"offscreen.txt", ec);
     fs::remove(out / L"script_failure.png", ec);
     g_crash_out = out;
     g_skin_out = out;

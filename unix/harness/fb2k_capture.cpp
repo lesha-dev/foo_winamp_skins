@@ -555,7 +555,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     std::error_code ec;
     fs::create_directories(out, ec);
     for (const auto& f : fs::directory_iterator(out, ec))
-        if (f.path().extension() == L".png" || f.path().wstring().ends_with(L".playlist.txt") || f.path().filename() == L"modes.txt" || f.path().filename() == L"dialogs.txt" || f.path().filename() == L"tracks.txt") fs::remove(f.path(), ec);
+        if (f.path().extension() == L".png" || f.path().wstring().ends_with(L".playlist.txt") || f.path().filename() == L"modes.txt" || f.path().filename() == L"dialogs.txt" || f.path().filename() == L"tracks.txt" || f.path().filename() == L"offscreen.txt") fs::remove(f.path(), ec);
     int n = 0, saved = 0, modes = 0, launches = 1;
     const ULONGLONG t0 = GetTickCount64();
     ULONGLONG t_launch = 0, t_about = 0;

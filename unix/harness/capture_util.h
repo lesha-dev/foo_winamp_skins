@@ -162,10 +162,11 @@ inline void paste(std::vector<BYTE>& dst, int dw, int dh, const std::vector<BYTE
 // of its top left corner, the rest fully transparent; that part stops 120 px above the work area's bottom, clear of
 // the system's overlays over all windows ("Activate Windows" over the taskbar's right end). Empty when that corner is off every monitor (the caller falls
 // back to grab()).
-inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::function<bool(HWND)>& keep = {}) {
+inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::function<bool(HWND)>& keep = {},
+                                          RECT* grabbed = nullptr) {
     const int w = r.right - r.left, h = r.bottom - r.top;
     if (w <= 0 || h <= 0) return {};
-    RECT rv = r; // the part grabbed
+    RECT rv = r; // the part grabbed (also to *grabbed)
     if (!on_screen(r)) {
         MONITORINFO mi{sizeof(mi)};
         HMONITOR mon = MonitorFromPoint({r.left, r.top}, MONITOR_DEFAULTTONULL);
@@ -173,6 +174,7 @@ inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::f
         mi.rcWork.bottom -= 120;
         if (!IntersectRect(&rv, &r, &mi.rcWork)) return {};
     }
+    if (grabbed) *grabbed = rv;
     static const ATOM cls = [] {
         WNDCLASSW wc{};
         wc.lpfnWndProc = backdrop_proc;
@@ -252,9 +254,34 @@ inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::f
     return out;
 }
 
+// The parts of window rect r outside rect g (window coordinates, "x,y,w,h" space-separated), listed for png in
+// offscreen.txt beside it ("png<TAB>rects"): what a capture couldn't take (grab_transparent's screen part), masked
+// by skintest (winamp_only_masks). hpcalc_HP49G's 763 px shade layouts, below the screen from y 552.
+inline void log_offscreen(const RECT& r, const RECT& g, const std::wstring& path) {
+    if (EqualRect(&r, &g)) return;
+    const int w = r.right - r.left, h = r.bottom - r.top;
+    const int gl = g.left - r.left, gt = g.top - r.top, gr = g.right - r.left, gb = g.bottom - r.top;
+    std::string rects;
+    auto add = [&](int x, int y, int rw, int rh) {
+        if (rw > 0 && rh > 0) rects += (rects.empty() ? "" : " ") + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(rw) + "," + std::to_string(rh);
+    };
+    add(0, 0, w, gt);              // above
+    add(0, gb, w, h - gb);         // below
+    add(0, gt, gl, gb - gt);       // left
+    add(gr, gt, w - gr, gb - gt);  // right
+    const size_t slash = path.find_last_of(L"\\/");
+    const std::wstring dir = slash == std::wstring::npos ? L"" : path.substr(0, slash + 1);
+    const std::wstring name = slash == std::wstring::npos ? path : path.substr(slash + 1);
+    std::string n8(WideCharToMultiByte(CP_UTF8, 0, name.c_str(), int(name.size()), nullptr, 0, nullptr, nullptr), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, name.c_str(), int(name.size()), n8.data(), int(n8.size()), nullptr, nullptr);
+    std::ofstream(dir + L"offscreen.txt", std::ios::binary | std::ios::app) << n8 << '\t' << rects << "\r\n";
+}
+
 // A window to a PNG with its transparency (grab_transparent), else opaque (grab; opaque = true).
 inline bool capture_transparent(HWND hwnd, const RECT& r, const std::wstring& path, bool& opaque, std::vector<BYTE>* pixels = nullptr) {
-    std::vector<BYTE> px = grab_transparent(hwnd, r);
+    RECT g = r;
+    std::vector<BYTE> px = grab_transparent(hwnd, r, {}, &g);
+    if (!px.empty()) log_offscreen(r, g, path);
     opaque = px.empty();
     if (opaque) {
         bool from_screen = false;
