@@ -713,10 +713,28 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
             return;
         }
         auto* l = dynamic_cast<Layer*>(&c);
+        // an object that is a group in Winamp (an xuitag groupdef of its system skin: Wasabi:Button, the sliders, ...)
+        // but a single object here has no region of its own there (Group: setRectRgn(0)), only its children's with a
+        // region op, which these have none of: nothing (Circlo_T_roniC's help: Wasabi:Button sysregion="1")
+        static const char* const xui_groups[] = {"wasabi:button", "wasabi:togglebutton", "wasabi:iconbutton", "wasabi:editbox",
+                                                 "wasabi:editor", "wasabi:hslider", "wasabi:vslider", "wasabi:text",
+                                                 "wasabi:titlebar", "winamp:browser"};
+        if (!l && std::any_of(std::begin(xui_groups), std::end(xui_groups), [&](const char* t) { return iequals(c.tag, t); })) return;
+        if (!l) {
+            // any other object is its rect, as Wasabi has it: BaseWnd::computeComposedRegion sets its region to its rect
+            // in the window's coordinates (getNonClientRect), and the parent offsets that by the object's position
+            // again, so the shape lands at twice its place (LeopardxTNV's shade: the imageless Volume slider at 15,2
+            // adds 30,4-108,16). At 0,0 (frames' sysregion groups) it's where the object is.
+            const RECT& o = c.rect();
+            const RECT dr = intersect(RECT{o.left * 2, o.top * 2, o.right + o.left, o.bottom + o.top}, area);
+            for (int py = dr.top; py < dr.bottom; ++py)
+                for (int px = dr.left; px < dr.right; ++px) m[size_t(py - area.top) * aw + (px - area.left)] = 1;
+            return;
+        }
         for (int py = cr.top; py < cr.bottom; ++py)
             for (int px = cr.left; px < cr.right; ++px)
-                // a layer with a region op is shaped by its image (Layer::setRegionOp); other objects are rects
-                if (!l || !l->image || (l->pixel_at(POINT{px, py}) >> 24)) m[size_t(py - area.top) * aw + (px - area.left)] = 1;
+                // a layer with a region op is shaped by its image (Layer::setRegionOp)
+                if (!l->image || (l->pixel_at(POINT{px, py}) >> 24)) m[size_t(py - area.top) * aw + (px - area.left)] = 1;
     };
     if (paint_clip)
         for (size_t i = 0; i < mask.size(); ++i)
