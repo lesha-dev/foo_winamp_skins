@@ -255,6 +255,10 @@ public:
     GuiObject* create_object(const XmlNode& node, Group* parent);
     // Fills a group from a groupdef (children + scripts). Scripts are loaded but not started.
     void fill_group(Group& g, const XmlNode& def, int depth = 0);
+    // a <sendparams> / <hideobject> of g on its targets; returns false when one wasn't found
+    bool apply_actuator(Group& g, const XmlNode& c);
+    // the pending ones of g and its groups, once init() has attached g
+    void run_actuators(Group& g);
     // Winamp's group inheritance (SkinParser::parseGroup): the definition a groupdef inherits from (its inherit_group,
     // else the previous groupdef of its id: the skin's earlier one, else the system skin's, as Winamp reads its own
     // first) and in flags what it takes from it (GROUP_INHERIT_*: 1 objects, 2 scripts, 4 params). Null: none.
@@ -352,7 +356,7 @@ private:
     std::unique_ptr<XmlNode> m_generic[2]; // open_component's own containers: without, with a status bar
     void tick_object(GuiObject& o, double now);
     void tick_hidden_animations(Group& g, double now);
-    void step_targets(double now);
+    bool step_targets(double now); // true when a move took a step
 
     Host& m_host;
     double m_sim_now = -1;

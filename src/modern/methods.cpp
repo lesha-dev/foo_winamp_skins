@@ -688,6 +688,7 @@ void register_object() {
         };
         Access::set_parent(g, parent);
         parent->children.emplace_back(&g);
+        if (grp) e.run_actuators(*grp); // ObjectActuator::onInit: sendparams reaching beyond the group
         g.update_rect(parent->rect());
         if (grp) e.start_scripts(*grp);
         g.invalidate();

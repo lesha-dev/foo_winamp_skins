@@ -1974,6 +1974,39 @@ std::string Engine::groupdef_param(const XmlNode& def, const std::string& key, c
     return v;
 }
 
+bool Engine::apply_actuator(Group& g, const XmlNode& c) {
+    // <sendparams target="a;b" param="value"/>: forward params to objects by id. HideObject's own attribute is hide=
+    // (its parent ObjectActuator's target= too: the later one wins; azombiblood's static frames hide their Resizer
+    // with hide=)
+    std::string ids = c.get("target");
+    if (c.tag == "hideobject")
+        for (const auto& [k, v] : c.attrs)
+            if (k == "hide" || k == "target") ids = v;
+    bool all = true;
+    for (const auto& t : split(ids, ';')) {
+        // ObjectActuator::performActions: found as findWindow does, beyond the group too (a frame's content group
+        // moving the frame's button: Official_Skinit-net_Winamp_3_Skin's playlist minimize, x=-34)
+        GuiObject* o = g.find_object_chain(trim(t));
+        if (!o) {
+            all = false;
+            continue;
+        }
+        if (c.tag == "hideobject") {
+            o->set_visible(false);
+            continue;
+        }
+        for (const auto& [k, v] : c.attrs)
+            if (k != "target") o->set_param(k, v);
+    }
+    return all;
+}
+
+void Engine::run_actuators(Group& g) {
+    for (const XmlNode* c : std::exchange(g.pending_actuators, {})) apply_actuator(g, *c);
+    for (const auto& ch : g.children)
+        if (auto* sg = dynamic_cast<Group*>(ch.get())) run_actuators(*sg);
+}
+
 void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
     // the content Winamp's parseGroup gives it: inherited objects and scripts first (inherit_group, inherit_content)
     (void)depth;
@@ -2002,24 +2035,10 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
         if (c.tag == "script") {
             if (auto s = load_script(c, &g)) g.scripts.push_back(std::move(s));
         } else if (c.tag == "sendparams" || c.tag == "hideobject") {
-            // <sendparams target="a;b" param="value"/>: forward params to children by id. HideObject's own
-            // attribute is hide= (its parent ObjectActuator's target= too: the later one wins; azombiblood's
-            // static frames hide their Resizer with hide=)
-            std::string ids = c.get("target");
-            if (c.tag == "hideobject")
-                for (const auto& [k, v] : c.attrs)
-                    if (k == "hide" || k == "target") ids = v;
-            const auto targets = split(ids, ';');
-            for (const auto& t : targets) {
-                GuiObject* o = g.find_object(trim(t));
-                if (!o) continue;
-                if (c.tag == "hideobject") {
-                    o->set_visible(false);
-                    continue;
-                }
-                for (const auto& [k, v] : c.attrs)
-                    if (k != "target") o->set_param(k, v);
-            }
+            // a group a script's newGroup makes has no parent yet: what it can't reach now waits for init()
+            bool rooted = g.class_id() == cls::Layout;
+            for (const Group* p = &g; p && !rooted; p = p->parent()) rooted = p->class_id() == cls::Layout;
+            if (!apply_actuator(g, c) && !rooted) g.pending_actuators.push_back(&c);
         } else if (c.tag == "snappoint") {
             // Wasabi's SnapPoint belongs to the layout being built (relatx/relaty aren't initialised
             // there; in practice non-zero: from the top-left)
@@ -2072,7 +2091,7 @@ void Engine::tick_hidden_animations(Group& g, double t) {
 // order (Celica_Amp's playop.maki on pause: playopbk's handler hides the options, playopframe's would show them). A
 // move restarted by an earlier handler waits for its next tick (goto_target took this one's run). The timer runs
 // whatever the visibility (Eeyore-toy1's shade blink, its anishade.maki's cycle from the skin's load).
-void Engine::step_targets(double t) {
+bool Engine::step_targets(double t) {
     std::vector<std::pair<long long, Ref<GuiObject>>> moving;
     std::function<void(GuiObject&)> walk = [&](GuiObject& o) {
         if (!o.alive()) return;
@@ -2084,13 +2103,18 @@ void Engine::step_targets(double t) {
         for (const auto& l : c->layouts) walk(*l);
     if (Ref<Layout> about = m_about) walk(*about);
     std::stable_sort(moving.begin(), moving.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    const long long tick = timer_tick_at(t);
+    bool stepped = false;
     for (const auto& [seq, o] : moving) {
         if (!o->alive() || !o->target.active || o->target.seq != seq) continue;
-        DispatchTick in_tick(*this, timer_tick_at(t));
+        if (o->target.next_tick > tick) continue; // its timer doesn't run in this tick
+        stepped = true;
+        DispatchTick in_tick(*this, tick);
         const bool more = o->step_target(t);
         invalidate(o.get());
         if (!more) o->fire("ontargetreached");
     }
+    return stepped;
 }
 
 void Engine::tick_object(GuiObject& o, double t) {
@@ -2219,6 +2243,8 @@ void Engine::tick_at(double t) {
             DispatchTick in_tick(*this, n, d >= timer_max_delay_ms);
             fire(tm, "ontimer", nullptr, 0);
         }
+        // runCurSlice's loop: target timers the tick's callbacks set run in the same tick (GuiObject::goto_target)
+        for (int pass = 0; pass < 16 && step_targets((double(n) + 0.5) * tick_ms() / 1000.0); ++pass) {}
     }
     // Objects
     step_targets(t);

@@ -248,6 +248,12 @@ public:
     // Child lookup by id (case-insensitive); find searches nested groups too.
     GuiObject* get_object(const std::string& id) const;
     GuiObject* find_object(const std::string& id) const;
+    // BaseWnd::findWindowChain (an ObjectActuator's target: sendparams, hideobject): this group's objects, then up
+    // the tree, each ancestor and its other branches in turn
+    GuiObject* find_object_chain(const std::string& id) const;
+    // sendparams / hideobject whose target wasn't found while this group had no parent (a script's newGroup):
+    // Wasabi's ObjectActuator acts at its init, so they run when init() attaches the group (Engine::run_actuators)
+    std::vector<const XmlNode*> pending_actuators;
 
     void paint_children(Surface& s, int alpha);
     // Wasabi (Group::setBaseTexture): a group with a background is shaped by the background's opaque pixels

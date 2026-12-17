@@ -359,15 +359,14 @@ void GuiObject::goto_target() {
     if (!target.has_h) target.h1 = target.h0;
     if (!target.has_a) target.a1 = alpha;
     // guiobject_gotoTarget: start_time = 0, the target timer (20 ms: slice 0) set: its first run is the next tick;
-    // set from a timer's callback, in the running tick (runCurSlice's loop runs the slice again), whose first run
-    // takes its time as start_time without moving (n = 0): Eeyore-toy1's blink, a gotoTarget in onTargetReached.
+    // set from a timer's callback, in the running tick (runCurSlice's loop runs the slice again, Engine::tick_at
+    // runs it after the tick's timers), whose first run takes its time as start_time without moving (n = 0):
+    // Eeyore-toy1's blink, a gotoTarget in onTargetReached; at speed 0 (ttime 0) that run already reaches the
+    // target (Kepler_1.1's planets: setTargetSpeed(0.03), a new target every tick of a 30 ms timer).
     // From a low precision timer's callback the slice's next turn, a wheel on (Engine::slice0_after_dispatch).
     target.t0 = -1;
     target.next_tick = m_engine ? m_engine->first_run_tick(m_engine->now(), 0) : 0;
-    if (m_engine && m_engine->dispatch_tick() >= 0 && !m_engine->dispatch_low_res()) {
-        target.t0 = double(m_engine->dispatch_tick()) * m_engine->tick_ms() / 1000.0;
-        target.next_tick = m_engine->dispatch_tick() + 1;
-    }
+    if (m_engine && m_engine->dispatch_tick() >= 0 && !m_engine->dispatch_low_res()) target.next_tick = m_engine->dispatch_tick();
     target.seq = m_engine ? m_engine->next_target_seq() : 0;
     target.active = true;
 }
@@ -840,6 +839,21 @@ GuiObject* Group::find_object(const std::string& oid) const {
     for (const auto& c : children) {
         if (auto* g = dynamic_cast<Group*>(c.get()))
             if (GuiObject* o = g->find_object(oid)) return o;
+    }
+    return nullptr;
+}
+
+GuiObject* Group::find_object_chain(const std::string& oid) const {
+    if (GuiObject* o = find_object(oid)) return o;
+    const GuiObject* from = this;
+    for (Group* p = parent(); p; from = p, p = p->parent()) {
+        if (iequals(p->id, oid)) return p;
+        for (const auto& c : p->children)
+            if (c.get() != from && c->alive() && iequals(c->id, oid)) return c.get();
+        for (const auto& c : p->children)
+            if (c.get() != from)
+                if (auto* g = dynamic_cast<Group*>(c.get()))
+                    if (GuiObject* o = g->find_object(oid)) return o;
     }
     return nullptr;
 }
