@@ -665,14 +665,16 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
                     if (int(bg.pixel(px - m_rect.left, by) >> 24) >= min_alpha) mask[size_t(py - area.top) * aw + (px - area.left)] = 1;
             }
         } else {
+            // not clipped to the group: the scaled region goes into the parent as it is, so its first row and column
+            // reach 1 pixel above and left of it (Nazala_v0.1_Black_Edition's Pledit: the black row over the frame)
             for (int by = 0; by < bh; ++by) {
-                const int y0 = std::max<int>(r.top, m_rect.top + int(double(by) * sy - 1));
-                const int y1 = std::min<int>(r.bottom, m_rect.top + int(double(by + 1) * sy + 0.99999));
+                const int y0 = std::max<int>(area.top, m_rect.top + int(double(by) * sy - 1));
+                const int y1 = std::min<int>(area.bottom, m_rect.top + int(double(by + 1) * sy + 0.99999));
                 if (y0 >= y1) continue;
                 for (int bx = 0; bx < bw; ++bx) {
                     if (int(bg.pixel(bx, by) >> 24) < min_alpha) continue;
-                    const int x0 = std::max<int>(r.left, m_rect.left + int(double(bx) * sx - 1));
-                    const int x1 = std::min<int>(r.right, m_rect.left + int(double(bx + 1) * sx + 0.99999));
+                    const int x0 = std::max<int>(area.left, m_rect.left + int(double(bx) * sx - 1));
+                    const int x1 = std::min<int>(area.right, m_rect.left + int(double(bx + 1) * sx + 0.99999));
                     for (int py = y0; py < y1; ++py)
                         for (int px = x0; px < x1; ++px) mask[size_t(py - area.top) * aw + (px - area.left)] = 1;
                 }
