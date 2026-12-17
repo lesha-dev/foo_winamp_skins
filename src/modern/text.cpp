@@ -305,6 +305,35 @@ int Engine::measure_text(const std::wstring& text_in, const Text& st) {
     return sz.cx + (faux_bold ? 1 : 0);
 }
 
+std::wstring Engine::ellipsize(const std::wstring& text_in, const Text& st, int w) {
+    if (w <= 0 || text_in.empty() || measure_text(text_in, st) <= w) return text_in;
+    if (!m_fonts) m_fonts.reset(new FontCache());
+    bool bitmap = false;
+    const FontDef* def = nullptr;
+    const std::wstring face = face_for(*this, *m_fonts, st.font, bitmap, def);
+    if (!bitmap && ft_font_for(*this, *m_fonts, st.font) < 0 && !(def && def->charwidth > 0)) {
+        if (!m_fonts->dc) m_fonts->dc = CreateCompatibleDC(nullptr);
+        bool faux_bold = false;
+        HGDIOBJ old = SelectObject(m_fonts->dc, text_font(*m_fonts, face, def, st, faux_bold, win32_cleartype(*this, def, st)));
+        std::wstring buf = as_font_draws(text_in, def);
+        buf.resize(buf.size() + 4); // DT_MODIFYSTRING: room for the ellipsis
+        // TrueTypeFont_Win32::textOutEllipsed's flags (no DT_SINGLELINE), drawn on the measuring DC's 1x1 bitmap
+        RECT r{0, 0, w, text_height(st)};
+        DrawTextW(m_fonts->dc, buf.data(), int(wcslen(buf.c_str())), &r, DT_NOPREFIX | DT_END_ELLIPSIS | DT_NOCLIP | DT_MODIFYSTRING);
+        SelectObject(m_fonts->dc, old);
+        buf.resize(wcslen(buf.c_str()));
+        return buf;
+    }
+    // FreeTypeFont::textOutEllipsed (freetypewac): the longest start that fits in w less the width of "...", whose last
+    // character "..." then overwrites (its loop clears one character behind the one it measures): MMD3's playlists
+    // list, "Playlist Title" in 19 px: "Pl" fits, "P..." shown
+    const size_t n = text_in.size();
+    const int limit = w - measure_text(L"...", st);
+    size_t q = n;
+    while (q > 0 && measure_text(text_in.substr(0, std::min(q + 1, n)), st) > limit) --q;
+    return text_in.substr(0, q) + L"...";
+}
+
 int Engine::wasabi_width_pad(const Text& st) {
     if (!m_fonts) m_fonts.reset(new FontCache());
     bool bitmap = false;

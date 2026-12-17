@@ -3248,8 +3248,10 @@ void ListWnd::paint(Surface& s, int a) {
         // ListWnd::drawColumnHeaders: COLUMNS_MARGIN (2) in from the column's left, but X_SHIFT back for the first
         // (from the list's edge); to the column's width - 1 - 2 margins (+ X_SHIFT for the first): Shark_by_HH's
         // sidecar "Items" / "Time"
-        const int hl = cx[i] + (i ? 2 : 0);
-        m_engine->draw_text(s, RECT{hl, text_y, cx[i] + cw[i] - 3, text_y + th}, cols[i].name, *m_style, a, 0);
+        const int hl = cx[i] + (i ? 2 : 0), hw = cx[i] + cw[i] - 3 - hl;
+        // ListColumn::customDrawHeader: textOutEllipsed, DrawTextW's DT_END_ELLIPSIS: a name wider than the box loses
+        // characters from its end until it fits with "..." (MMD3's playlists list: "P...")
+        m_engine->draw_text(s, RECT{hl, text_y, cx[i] + cw[i] - 3, text_y + th}, m_engine->ellipsize(cols[i].name, *m_style, hw), *m_style, a, 0);
     }
     m_style->font_size = m_text_size;
     s.pop_clip();
