@@ -16,6 +16,11 @@
 - install skin through preferences (install button + drag-n-drop)
 - add Lock UI to preferences
 - write help to items in preferences
+- inspect:
+  - .wal files inside skins
+  - exes
+  - single dll
+  - single wsz
 
 ## Backlog
 - [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel
