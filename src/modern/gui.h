@@ -576,7 +576,8 @@ class WasabiButton : public Button {
 public:
     WasabiButton(Engine* e, ClassId c, Group* parent) : Button(e, c, parent) { rectrgn = borders = true; }
     int auto_width() const override { return GuiObject::auto_width(); }
-    int auto_height() const override { return 16; }
+    // no h=: the groupdef's h="21" (wasabi.button.group / wasabi.togglebutton.group; machina's help "switch")
+    int auto_height() const override { return 21; }
     void paint(Surface& s, int alpha) override;
 
 protected:
