@@ -37,6 +37,9 @@ struct FontDef {
     // charwidth= (the field above): every character advances this many pixels, its glyph centred in the cell (a
     // stand-in for one of Winamp's fixed-cell bitmap fonts); 0: the font's own advances
     int cap = 0;          // capheight=: its capitals' height: placed as a bitmap font's cell of cap + 1 rows
+    // charheight= (the field above) and captop=: that cell's height and the row its capitals start on, as the
+    // Winamp bitmap font it stands in for has them (titlebar-font.png: 11 rows, capitals from row 2)
+    int cap_top = 0;
     bool uppercase = false; // uppercase=1: lowercase drawn as capitals (as Winamp's capitals-only bitmap fonts)
     // glyphcolor= / glyphgamma=: a stand-in for one of Winamp's bitmap fonts, whose glyphs keep their own color
     // (BitmapFont ignores the Text's color) through the bitmapfont's gammagroup only

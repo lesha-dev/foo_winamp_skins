@@ -336,7 +336,7 @@ int Engine::text_height(const Text& st) {
     const FontDef* def = nullptr;
     const std::wstring face = face_for(*this, *m_fonts, st.font, bitmap, def);
     if (bitmap) return def->charheight;
-    if (def && def->cap > 0) return def->cap + 1; // ours, as a bitmap font's cell
+    if (def && def->cap > 0) return def->charheight > 0 ? def->charheight : def->cap + 1; // ours, as a bitmap font's cell
     if (const int f = ft_font_for(*this, *m_fonts, st.font); f >= 0) return m_fonts->ft->height(f, ft_style(st));
     if (!m_fonts->dc) m_fonts->dc = CreateCompatibleDC(nullptr);
     bool faux_bold = false;
@@ -677,11 +677,11 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         y = r.top + st.offset_y + 1; // textOutWrapped: the same blit 1 px down (a check box's label)
     }
     if (def && def->cap > 0 && !st.wrap) { // ours: a bitmap font's cell, its capitals at the top (as drawn above)
-        const int cell = def->cap + 1;
+        const int cell = def->charheight > 0 ? def->charheight : def->cap + 1;
         y = r.top + st.offset_y;
         if (st.valign == "center" || st.valign.empty()) y += (rh - cell) / 2;
         else if (st.valign == "bottom") y = r.bottom - cell;
-        y -= tm.tmAscent - def->cap;
+        y += def->cap_top - (tm.tmAscent - def->cap);
     }
     if (cleartype) {
         if (too_wide) s.push_clip(r);

@@ -666,6 +666,8 @@ void SkinData::read_elements(const XmlNode& elements) {
             d.spacing = c.get_int("spacing");
             d.charwidth = std::max(0, c.get_int("charwidth"));
             d.cap = c.get_int("capheight");
+            d.charheight = std::max(0, c.get_int("charheight"));
+            d.cap_top = std::max(0, c.get_int("captop"));
             d.uppercase = c.get_int("uppercase") != 0;
             if (c.has("glyphcolor")) d.glyph_color_set = parse_rgb(c.get("glyphcolor"), d.glyph_color);
             d.glyph_gamma = c.get("glyphgamma");

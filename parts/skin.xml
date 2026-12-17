@@ -82,8 +82,9 @@
     <!-- Winamp's small font (its fonts/default-font.png: 5x6 cells): Basic4, 4x6 glyphs in 5 px cells (charwidth).
          Both are bitmap fonts in Winamp: white glyphs whatever the Text's color, through their own gammagroup (glyphcolor, glyphgamma) -->
     <truetypefont id="wasabi.font.default" file="fonts/basic4.ttf" size="8" antialias="0" charwidth="5" capheight="6" uppercase="1" glyphcolor="255,255,255" glyphgamma="Display Fonts"/>
-    <!-- Winamp's window title font (fonts/titlebar-font.png: heavy capitals 7 px tall, 7 px apart) -->
-    <truetypefont id="studio.component.title" face="Arial" size="10" antialias="0" fauxbold="1" spacing="1" capheight="7" uppercase="1" glyphcolor="255,255,255" glyphgamma="Titlebar Font"/>
+    <!-- Winamp's window title font (fonts/titlebar-font.png: heavy capitals 7 px tall, 7 px apart, in 11-row cells
+         from row 2) -->
+    <truetypefont id="studio.component.title" face="Arial" size="10" antialias="0" fauxbold="1" spacing="1" capheight="7" charheight="11" captop="2" uppercase="1" glyphcolor="255,255,255" glyphgamma="Titlebar Font"/>
 
     <!-- Winamp's frame texture (window/background.png, 498x394), behind standard frames: a gray gradient -->
     <bitmap id="wasabi.frame.basetexture" file="frame/background.png" gammagroup="Backgrounds"/>
