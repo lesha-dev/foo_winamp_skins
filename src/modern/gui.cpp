@@ -1900,15 +1900,19 @@ void Button::click() {
 // --- Slider ------------------------------------------------------------------------------------
 
 bool Slider::apply_param(const std::string& n, const std::string& v) {
+    // SliderWnd keeps its bitmaps as names (AutoSkinBitmap), loaded at their first use: a paint or a click, after the
+    // whole skin is read, so with an id's last definition, not the one read when its static layout was built
+    // (PowerPak_007_Deluxe's horizontal windows show the vertical ones' later turned thumbs, as in Winamp).
+    auto load = [&](const std::string& id) { return m_engine ? m_engine->skin().bitmap(id) : BitmapRef(); };
     if (n == "thumb") {
-        thumb = load_bmp(this, v);
+        thumb = load(v);
         no_thumb_name = v.empty();
     }
-    else if (n == "downthumb") thumb_down = load_bmp(this, v);
-    else if (n == "hoverthumb") thumb_hover = load_bmp(this, v);
-    else if (n == "barleft") bar_left = load_bmp(this, v);
-    else if (n == "barmiddle") bar_middle = load_bmp(this, v);
-    else if (n == "barright") bar_right = load_bmp(this, v);
+    else if (n == "downthumb") thumb_down = load(v);
+    else if (n == "hoverthumb") thumb_hover = load(v);
+    else if (n == "barleft") bar_left = load(v);
+    else if (n == "barmiddle") bar_middle = load(v);
+    else if (n == "barright") bar_right = load(v);
     else if (n == "orientation") vertical = !v.empty() && (v[0] == 'v' || v[0] == 'V');
     else if (n == "low") low = parse_int(v);
     else if (n == "high") high = parse_int(v, 255);
