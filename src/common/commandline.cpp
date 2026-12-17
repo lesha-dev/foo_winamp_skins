@@ -16,7 +16,8 @@
 // virtual time that stands at 0 while the skin loads, then advances to ms and stands still (as the test Winamp's
 // clock, unix/harness/gen_skintest), so looping animations show the same frame in both; given before
 // "/winamp_skin:", for that load; "/winamp_skin_time:real" lets it run on. "/winamp_skin_tickers:off" (before "/winamp_skin:") stops modern skins' text tickers,
-// as the test Winamp's gen_skintest does. Used by the test tools (unix/harness/fb2k_capture) with a clean profile; harmless otherwise.
+// as the test Winamp's gen_skintest does; "/winamp_skin_scale:1" (before "/winamp_skin:") puts every window of the
+// skin at scale 1 once its scripts have started, and the running skin's at once (as gen_skintest in the test Winamp). Used by the test tools (unix/harness/fb2k_capture) with a clean profile; harmless otherwise.
 namespace wsz {
 namespace {
 
@@ -26,6 +27,7 @@ constexpr char prefs_token[] = "/winamp_skin_prefs:about";
 constexpr char vis_off_token[] = "/winamp_skin_vis:off";
 constexpr char time_prefix[] = "/winamp_skin_time:";
 constexpr char tickers_off_token[] = "/winamp_skin_tickers:off";
+constexpr char scale_one_token[] = "/winamp_skin_scale:1";
 
 
 // Set when a /winamp_skin: skin is loaded (or selected for the UI's start): the event
@@ -54,6 +56,10 @@ public:
         }
         if (_stricmp(token, tickers_off_token) == 0) { // for the next skin load (given before /winamp_skin:)
             modern_ui::set_test_tickers_off();
+            return RESULT_PROCESSED;
+        }
+        if (_stricmp(token, scale_one_token) == 0) { // for the next skin load (given before /winamp_skin:)
+            modern_ui::set_test_scale_one();
             return RESULT_PROCESSED;
         }
         if (_strnicmp(token, time_prefix, sizeof(time_prefix) - 1) == 0) {

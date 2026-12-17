@@ -41,6 +41,7 @@ namespace {
 cfg_string cfg_skin(guids::cfg_modern_skin_path, "");
 int g_test_clock = -1; // set_test_clock
 int g_test_time = -1;  // set_test_time: the virtual time's target (ms); -1 none, -2 real time
+bool g_test_scale_one = false; // set_test_scale_one
 cfg_blob cfg_store(guids::cfg_modern_store);
 
 constexpr wchar_t app_class[] = L"foo_winamp_skins_modern_app";
@@ -444,6 +445,7 @@ private:
                 // centred again on every load, each time shifted further, its saved place taken as the default one)
                 const bool center = !m_store.has_prefix_nocase(L"pos2:" + skin_key() + L"main/");
                 m_engine->start();
+                if (g_test_scale_one) m_engine->set_every_scale(1.0);
                 // the skin's own windows only: Winamp's library/playlist windows (our stand-ins) open after
                 m_shown_factor = factor(nullptr);
                 if (center) center_skin();
@@ -4104,6 +4106,11 @@ void set_test_time(int ms) {
 
 void set_test_tickers_off() {
     g_test_tickers_off = true;
+}
+
+void set_test_scale_one() {
+    g_test_scale_one = true;
+    if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->set_every_scale(1.0); // the running skin too (after a mode's clicks)
 }
 
 void set_test_vis_off() {

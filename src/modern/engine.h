@@ -248,6 +248,8 @@ public:
     void sync_cfg_objects(); // buttons and checkboxes show their cfgattrib values
     // Every Vis set to mode, its own (mode="", setMode, a click's) too: the test Winamp's gen_skintest setMode on each one.
     void set_every_vis_mode(int mode);
+    // Tests: every layout's Layout.setScale(s) (the test Winamp's gen_skintest after the skin's start).
+    void set_every_scale(double s);
 
     // Builds an object (and its subtree) from XML into `parent`. Null for unknown tags.
     GuiObject* create_object(const XmlNode& node, Group* parent);

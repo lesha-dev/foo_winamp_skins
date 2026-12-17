@@ -310,8 +310,9 @@ bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, in
         clock_arg = arg;
     }
     if (virt) clock_arg += L" /winamp_skin_time:" + std::to_wstring(virt_ms);
-    // tickers off, as the test Winamp's gen_skintest has them (captures show the texts unscrolled)
-    std::wstring cmd = L"\"" + exe.wstring() + L"\"" + clock_arg + L" /winamp_skin_tickers:off \"/winamp_skin:" + skin.wstring() + L"\"" + extra;
+    // tickers off, as the test Winamp's gen_skintest has them (captures show the texts unscrolled); every window at
+    // scale 1 after the skin's start (and after each mode's clicks), as gen_skintest sets them in the test Winamp
+    std::wstring cmd = L"\"" + exe.wstring() + L"\"" + clock_arg + L" /winamp_skin_tickers:off /winamp_skin_scale:1 \"/winamp_skin:" + skin.wstring() + L"\"" + extra;
     park_cursor();
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -599,6 +600,10 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             const bool panel = m.layout.find(L'@') != std::wstring::npos;
             if (!play_steps(fb2k, skin, pid, m, t, panel, m.id + L":" + m.layout, dirty)) ok = false;
             dirty.insert(m.id);
+            if (ok) { // every window back at scale 1 (a click's setScale: LeopardxTNV's shade button), as winamp_capture
+                forward(fb2k, L" /winamp_skin_scale:1");
+                Sleep(150);
+            }
             HWND now = ok ? find_window(pid, m.id, m.name) : nullptr;
             if (!now) {
                 if (ok) fprintf(stderr, "%s: %s didn't open\n", utf8(skin.filename().wstring()).c_str(), utf8(m.name).c_str());
@@ -741,6 +746,10 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                     const bool ok = play_steps(fb2k, skin, pid, with_vis_off_mode(m, skin.stem().wstring(), g_vis_off_mode), t, false,
                                                L"tracks:" + m.id + L":shade", shaded);
                     shaded.insert(m.id);
+                    if (ok && _wcsicmp(skin.extension().c_str(), L".wal") == 0) { // back at scale 1, as the modes above
+                        forward(fb2k, L" /winamp_skin_scale:1");
+                        Sleep(150);
+                    }
                     HWND now = ok ? find_window(pid, m.id, m.name) : nullptr;
                     if (!now) {
                         fprintf(stderr, "  tracks: %s shade didn't open\n", utf8(m.id).c_str());

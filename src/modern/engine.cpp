@@ -1353,6 +1353,12 @@ void Engine::set_scale(Layout* l, double s, bool script) {
     }
 }
 
+void Engine::set_every_scale(double s) {
+    for (const auto& c : std::vector<Ref<Container>>(m_containers))
+        for (const auto& l : std::vector<Ref<Layout>>(c->layouts))
+            if (l->alive()) set_scale(l.get(), s, true);
+}
+
 static std::string opacity_id(const Layout& l) { return to_lower(l.container->id) + "/" + to_lower(l.id); }
 static std::wstring opacity_key(const SkinData& skin, const std::string& id) { return L"opacity:" + skin.file_name() + L":" + widen(id); }
 

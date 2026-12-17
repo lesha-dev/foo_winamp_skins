@@ -32,6 +32,11 @@
 //     its setXmlParam, as a script's would: Text::setTickering, which also puts the text back at its start), so
 //     tickers aren't caught at some point of their scrolling. Returns how many Text were set.
 //
+//   SendMessage(that window, WM_APP + 4, 0, 0): every Layout of the skin's windows (hidden ones too) at scale 1, through
+//     its setScale(1.0), as a script's would (onScale and all): the windows a skin's scripts scale at start
+//     (LeopardxTNV's eq.maki: 0.85) captured unscaled, as foobar2000 has them (/winamp_skin_scale:1). Returns how many
+//     Layouts were set.
+//
 //   SendMessage(that window, WM_APP + 2, command, ms): the virtual clock (only when Winamp was started with
 //     SKINTEST_CLOCK=1 in its environment; returns -1 otherwise). Wasabi's timing all comes from timer.w5s: one OS
 //     timer (SetTimer(NULL, ..., its server proc)) turns a wheel of timers, and GetTickCount says how many ticks a
@@ -91,7 +96,7 @@ constexpr wchar_t kWasabiClass[] = L"BaseWindow_RootWnd"; // its GWLP_USERDATA: 
 // (scriptvar.h: packed, 12 bytes, the value at offset 4)
 #pragma pack(push, 1)
 struct ScriptVar {
-    int type; // 2: int, 6: string, 7: object
+    int type; // 2: int, 4: double, 6: string, 7: object
     union { int i; double d; void* p; } v;
 };
 #pragma pack(pop)
@@ -500,12 +505,22 @@ void* script_function(void* object, const wchar_t* name) {
 
 ScriptVar string_var(const wchar_t* s);
 
-// what each_window does to the objects: every Vis set to mode, or (tickers) every Text's ticker off
-void each_window(void* w, std::set<void*>& seen, int mode, bool tickers, int& count) {
+// what each_window does to the objects: every Vis set to mode, (tickers) every Text's ticker off, or (scale) every
+// Layout at scale 1
+void each_window(void* w, std::set<void*>& seen, int mode, bool tickers, bool scale, int& count) {
     if (!w || !seen.insert(w).second) return;
     if (void* gui = call(w, kWndGetGuiObject, static_cast<void*>(nullptr)))
         if (void* obj = call(gui, kGuiGetScriptObject, static_cast<void*>(nullptr))) {
-            if (tickers) {
+            if (scale) {
+                if (call(obj, kObjGetInterface, static_cast<void*>(nullptr), kLayoutGuid, static_cast<int*>(nullptr)))
+                    if (auto set_scale = reinterpret_cast<Fn1>(script_function(obj, L"setScale"))) {
+                        ScriptVar v{};
+                        v.type = 4; // double
+                        v.v.d = 1.0;
+                        set_scale(nullptr, -1, obj, v);
+                        ++count;
+                    }
+            } else if (tickers) {
                 // a Text: ticker="0"; any other object but a group (no skin script hears it, as a group's onSetXuiParam
                 // would) gets ticker="off": gen_ff's SongTicker (no script class of its own) stops, back at its start;
                 // the rest have no such parameter
@@ -528,13 +543,13 @@ void each_window(void* w, std::set<void*>& seen, int mode, bool tickers, int& co
             }
         }
     const int n = call(w, kWndGetNumRootWndChildren, 0);
-    for (int i = 0; i < n; ++i) each_window(call(w, kWndEnumRootWndChildren, static_cast<void*>(nullptr), i), seen, mode, tickers, count);
+    for (int i = 0; i < n; ++i) each_window(call(w, kWndEnumRootWndChildren, static_cast<void*>(nullptr), i), seen, mode, tickers, scale, count);
 }
 
 struct VisitCtx {
     std::set<void*> seen;
     int mode = 0, count = 0;
-    bool tickers = false;
+    bool tickers = false, scale = false;
 };
 
 // Winamp's Wasabi windows (top-level layouts and their real child windows), each walked through its tree
@@ -542,7 +557,7 @@ BOOL CALLBACK visit(HWND h, LPARAM lp) {
     auto& c = *reinterpret_cast<VisitCtx*>(lp);
     wchar_t cls[64];
     if (GetClassNameW(h, cls, 64) && lstrcmpW(cls, kWasabiClass) == 0)
-        each_window(reinterpret_cast<void*>(GetWindowLongPtrW(h, GWLP_USERDATA)), c.seen, c.mode, c.tickers, c.count);
+        each_window(reinterpret_cast<void*>(GetWindowLongPtrW(h, GWLP_USERDATA)), c.seen, c.mode, c.tickers, c.scale, c.count);
     return TRUE;
 }
 
@@ -565,6 +580,13 @@ int set_vis_mode(int mode) {
 int tickers_off() {
     VisitCtx c;
     c.tickers = true;
+    EnumWindows(visit_top, reinterpret_cast<LPARAM>(&c));
+    return c.count;
+}
+
+int scale_one() {
+    VisitCtx c;
+    c.scale = true;
     EnumWindows(visit_top, reinterpret_cast<LPARAM>(&c));
     return c.count;
 }
@@ -647,6 +669,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_APP + 1) return set_vis_mode(int(wp));
     if (msg == WM_APP + 2) return clock_command(wp, lp);
     if (msg == WM_APP + 3) return tickers_off();
+    if (msg == WM_APP + 4) return scale_one();
     if (msg == WM_TIMER && wp == kDriverId) {
         drive();
         return 0;

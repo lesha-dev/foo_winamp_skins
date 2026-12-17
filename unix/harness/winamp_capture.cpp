@@ -490,14 +490,23 @@ static long long clock_command(int cmd, int ms = 0) {
     return h ? static_cast<long long>(static_cast<LONG_PTR>(SendMessageW(h, WM_APP + 2, static_cast<WPARAM>(cmd), ms))) : -1;
 }
 
+// gen_skintest: every Layout at scale 1 (Layout.setScale(1.0)) once the skin's scripts have started: windows a skin's
+// scripts scale (LeopardxTNV's EQ at 0.85) are captured unscaled, as foobar2000 sets its own (/winamp_skin_scale:1).
+// How many Layouts were set; -1 without the plug-in.
+static int scale_one() {
+    HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
+    return h ? static_cast<int>(SendMessageW(h, WM_APP + 4, 0, 0)) : -1;
+}
+
 // gen_skintest: every Text's ticker off (and its text back at the start), so no capture catches a ticker part way;
 // foobar2000 and the harness don't scroll them either (/winamp_skin_tickers:off). Sent as the skin shows (nothing
 // has scrolled yet on the held clock), and again before captures (a layout a click switched to, or a text that
 // changed, starts with its own ticker); then a moment to repaint. How many Text were set; -1 without the plug-in.
 static int tickers_off(bool repaint = true) {
     HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
+    const int scaled = scale_one();
     const int n = h ? static_cast<int>(SendMessageW(h, WM_APP + 3, 0, 0)) : -1;
-    if (n > 0 && repaint) Sleep(150);
+    if ((n > 0 || scaled > 0) && repaint) Sleep(150);
     return n;
 }
 
