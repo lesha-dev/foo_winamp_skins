@@ -162,7 +162,12 @@ std::wstring face_for(Engine& e, Engine::FontCache& fc, const std::string& font,
     std::wstring face;
     if (def) {
         if (const auto* data = e.skin().font_file(*def)) {
-            face = ttf_family(*data);
+            // TrueTypeFont_Win32::addFontResource: the face filenameToFontFace reads, the Macintosh full name (a
+            // skin's fonts of one family told apart: Kepler_1.1's "Hemi Head 426 Fixed" beside its Regular); the
+            // family name for a file without one (Winamp would get GDI's default font) and for the system skin's own
+            // fonts, stand-ins whose Macintosh name GDI may not know (basic4.ttf's "Basic Regular" for "Basic⁴")
+            if (!def->system) face = ttf_winamp_face(*data);
+            if (face.empty()) face = ttf_family(*data);
             DWORD n = 0;
             if (HANDLE h = AddFontMemResourceEx(const_cast<uint8_t*>(data->data()), DWORD(data->size()), nullptr, &n))
                 fc.resources.push_back(h);
