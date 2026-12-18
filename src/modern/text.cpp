@@ -216,7 +216,9 @@ int ft_font_for(Engine& e, Engine::FontCache& fc, const std::string& font) {
         return -1;
     }
     if (def)
-        if (const auto* data = e.skin().file(def->file)) {
+        // A CFF font (.otf, "OTTO"): Winamp's FreeType renderer draws Arial in its place (Shield_Amp's MyriadPro-Regular.otf,
+        // Bingo!_Red_Chilli_Bijli's MyriadPro-Black.otf in the captures), so it falls back as an unloadable file
+        if (const auto* data = e.skin().file(def->file); data && !(data->size() >= 4 && std::memcmp(data->data(), "OTTO", 4) == 0)) {
             // Its face name for the size tweaks: the file name up to its first dot.
             std::wstring stem = widen(def->file);
             if (const size_t slash = stem.find_last_of(L"/\\"); slash != std::wstring::npos) stem.erase(0, slash + 1);
