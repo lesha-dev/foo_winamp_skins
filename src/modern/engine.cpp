@@ -1771,7 +1771,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         // Winamp's Wasabi:Text: Tahoma 14, white, wrapped, top-aligned.
         t->font = "Tahoma";
         t->font_size = 14;
-        t->color = RGB(255, 255, 255);
+        t->set_param("color", "white"); // the color id: a skin may redefine it (XForces: black)
         t->wrap = true;
         t->valign = "top";
         t->xui_group_size = true;

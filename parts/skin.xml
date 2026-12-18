@@ -264,7 +264,7 @@
        (inherit_content="1" with sendparams to the objects inside: 666HIM666's text colours), the engine reading
        the objects' params from them (Wasabi:Text, the TitleBox's label). -->
   <groupdef id="wasabi.text.group" embed_xui="wasabi.text" h="12">
-    <text id="wasabi.text" x="0" y="0" w="0" h="0" relatw="1" relath="1" font="Tahoma" color="255,255,255" fontsize="14" wrap="1" valign="top"/>
+    <text id="wasabi.text" x="0" y="0" w="0" h="0" relatw="1" relath="1" font="Tahoma" color="white" fontsize="14" wrap="1" valign="top"/>
   </groupdef>
   <groupdef id="wasabi.titlebox.center.group" h="13" autowidthsource="titlebox.text">
     <text id="titlebox.text" x="0" y="-1" w="0" h="0" relatw="1" relath="1" font="Tahoma" fontsize="14" color="wasabi.text.color"/>

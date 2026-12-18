@@ -247,7 +247,7 @@ bool WasabiObject::skinned_checkbox() const {
 RECT WasabiObject::checkbox_text_style(Text& style) const {
     style.font = "Tahoma";
     style.font_size = 14;
-    style.color = RGB(255, 255, 255);
+    style.set_param("color", "white"); // the color id: a skin may redefine it (XForces: black)
     style.wrap = true;
     style.valign = "top";
     RECT t{14, 2, -14, 14};
