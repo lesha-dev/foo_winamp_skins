@@ -912,9 +912,13 @@ void register_widgets() {
     register_method(cls::AnimatedLayer, "play", FN {
         UNUSED;
         auto& l = static_cast<AnimatedLayer&>(self);
-        // AnimatedLayer::play: gotoFrame(startframe), its timer started unless it runs already (startTimer:
-        // timerset), onPlay
-        l.frame = l.start_frame;
+        // AnimatedLayer::play: gotoFrame(startframe) (a change redrawn and onFrame fired: Palillo's VU bars, played
+        // from the frame they stand on), its timer started unless it runs already (startTimer: timerset), onPlay
+        if (l.start_frame != l.frame) {
+            l.frame = l.start_frame;
+            l.invalidate();
+            l.fire("onframe", {Value::of_int(l.frame)});
+        }
         if (!l.playing) l.restart_timer();
         l.playing = true;
         l.paused = false;
@@ -1262,6 +1266,9 @@ void register_utility() {
         if (!m || !m->bmp) return none();
         const int thr = A(1).to_int();
         const bool rev = A(2).to_bool();
+        // SRegion::loadFromMap builds a new RegionI: an earlier offset is gone (Skinit-net's volume and seek
+        // regions, reloaded and offset per layout)
+        r.ox = r.oy = 0;
         r.w = m->bmp.width();
         r.h = m->bmp.height();
         r.mask.assign(size_t(r.w) * r.h, 0);
