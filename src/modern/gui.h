@@ -36,6 +36,9 @@ public:
 
     std::string id;
     std::string tag; // xml tag it was created from
+    // a NEW'd object a script attached with init(group): Winamp paints it with its parent groups' alpha twice
+    // (Group::paint_children)
+    bool script_attached = false;
     // Engine::tick_object's: what kind of object it ticks as (its type, found once; -1: not yet)
     signed char tick_kind = -1;
     bool tick_layer = false, tick_group = false;

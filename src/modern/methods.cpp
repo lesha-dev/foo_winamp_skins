@@ -687,6 +687,7 @@ void register_object() {
             static void set_parent(GuiObject& o, Group* p) { static_cast<Access&>(o).m_parent = p; }
         };
         Access::set_parent(g, parent);
+        g.script_attached = true;
         parent->children.emplace_back(&g);
         if (grp) e.run_actuators(*grp); // ObjectActuator::onInit: sendparams reaching beyond the group
         g.update_rect(parent->rect());

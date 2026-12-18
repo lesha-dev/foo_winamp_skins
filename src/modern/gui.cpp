@@ -588,8 +588,12 @@ void Group::paint_children(Surface& s, int a) {
     for (auto& c : children) {
         // BaseWnd::paintTree paints every visible child whatever its alpha (the widgets' blits draw nothing at
         // alpha 0), and SStatus paints without alpha: a Status with alpha="0" still shows (WinAMPloid's eyelids).
-        const int ca = c->painting_alpha();
+        int ca = c->painting_alpha();
         if (!c->visible || (ca <= 0 && !c->is_a(cls::Status)) || c->own_window()) continue; // those: Engine::render
+        // A layer a script made (new Layer) and attached with init(group) shows its parent groups' alpha twice in
+        // Winamp, one in XML once (checked with patched Symplicipod captures: its CmTicker letters in an alpha 180
+        // group at (180/255)^2, the XML timer digits beside them at 180/255). Not for a newGroup() result: untested.
+        if (c->script_attached && !dynamic_cast<Group*>(c.get())) ca = ca * a / 255;
         if (auto* g = dynamic_cast<Group*>(c.get()); g && g->unsized()) {
             // Still a window: BaseWnd::paintTree gives each child its rect ANDed with its parent's update
             // region, so what lies left of or above the group (an off-screen slider at x=-100) is cut.
