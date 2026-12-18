@@ -742,8 +742,22 @@ bool Engine::unplaced(const GuiObject& o) const {
 void Engine::start_scripts(Group& g) {
     Ref<GuiObject> keep(&g);
     Group* prev = std::exchange(starting, &g);
+    // a layout's inner groups load their scripts in its Group::onInit, before Layout::loadSavedState sizes the window
+    // to SUGGESTED_W/H held to the minimum/maximum: a limit a script sets then still bounds the first size
+    // (PionNer3's standardframe_behavior: ColorThemes' minimum_w 270 -> 335)
+    auto* lay = dynamic_cast<Layout*>(&g);
+    const int lim[4] = {lay ? lay->min_w : 0, lay ? lay->min_h : 0, lay ? lay->max_w : 0, lay ? lay->max_h : 0};
     start_group_scripts(g);
     starting = prev;
+    if (lay && lay->alive() && !lay->shown &&
+        (lay->min_w != lim[0] || lay->min_h != lim[1] || lay->max_w != lim[2] || lay->max_h != lim[3])) {
+        int nw = lay->w, nh = lay->h;
+        if (lay->min_w > 0) nw = std::max(nw, lay->min_w);
+        if (lay->min_h > 0) nh = std::max(nh, lay->min_h);
+        if (lay->max_w > 0) nw = std::min(nw, lay->max_w);
+        if (lay->max_h > 0) nh = std::min(nh, lay->max_h);
+        if (nw != lay->w || nh != lay->h) lay->set_size(nw, nh, false);
+    }
     if (g.is_a(cls::Layout) && g.alive()) send_notifies(g);
 }
 
