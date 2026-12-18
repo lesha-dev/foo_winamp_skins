@@ -192,14 +192,23 @@ void save_playlist_parts(HWND hwnd, const RECT& r, const std::vector<Found>& all
 // Retried for up to 5 s: a just-closed foobar2000's files can stay locked a moment (in Windows Sandbox the mapped
 // folder keeps a deleted file pending until its last handle closes).
 bool copy_profile(const fs::path& from, const fs::path& to) {
+    std::string why; // the last attempt's failure, printed when all of them failed
     for (int attempt = 0; attempt < 20; ++attempt) {
         if (attempt) Sleep(250);
         std::error_code ec;
         fs::remove_all(to, ec);
-        if (fs::exists(to)) continue;
+        if (fs::exists(to)) {
+            why = "can't delete the old profile: " + ec.message();
+            std::error_code ec2; // what is left: the files something still holds
+            for (auto it = fs::recursive_directory_iterator(to, ec2); !ec2 && it != fs::recursive_directory_iterator(); it.increment(ec2))
+                if (it->is_regular_file(ec2)) why += "\n  left: " + utf8(it->path().wstring());
+            continue;
+        }
         fs::copy(from, to, fs::copy_options::recursive, ec);
         if (!ec) return true;
+        why = "can't copy the template: " + ec.message();
     }
+    fprintf(stderr, "%s\n", why.c_str());
     return false;
 }
 
