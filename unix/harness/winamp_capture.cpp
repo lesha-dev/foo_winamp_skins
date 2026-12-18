@@ -369,7 +369,12 @@ static void script_failure(const std::vector<Found>& wins) {
     for (const auto& f : wins) {
         if (!guru_like(f.rect)) continue;
         GUITHREADINFO gi{}; gi.cbSize = sizeof(gi);
-        if (!GetGUIThreadInfo(GetWindowThreadProcessId(f.hwnd, nullptr), &gi) || gi.hwndCapture != f.hwnd) continue;
+        const bool captures = GetGUIThreadInfo(GetWindowThreadProcessId(f.hwnd, nullptr), &gi) && gi.hwndCapture == f.hwnd;
+        // or a blank-titled tool window (Guru's: ex 0x80; the skin's windows are titled, ex 0x10), once the mouse
+        // capture is gone (resubmitted.LichtenStein's Seek.maki in the tracks state: lost to the tool's activations)
+        const LONG_PTR ex = GetWindowLongPtrW(f.hwnd, GWL_EXSTYLE);
+        const bool guru_window = window_text(f.hwnd).empty() && (ex & WS_EX_TOOLWINDOW) && !(ex & WS_EX_ACCEPTFILES);
+        if (!captures && !guru_window) continue;
         Sleep(3500); // its text blinks for 3.2 s (Guru::timerCallback), then stays
         std::error_code ec;
         const fs::path png = g_skin_out / L"script_failure.png";
