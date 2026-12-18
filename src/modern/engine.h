@@ -257,6 +257,7 @@ public:
     void fill_group(Group& g, const XmlNode& def, int depth = 0);
     // a <sendparams> / <hideobject> of g on its targets; returns false when one wasn't found
     bool apply_actuator(Group& g, const XmlNode& c);
+    void perform_actuator(GuiObject& o, const XmlNode& c);
     // the pending ones of g and its groups, once init() has attached g
     void run_actuators(Group& g);
     // Winamp's group inheritance (SkinParser::parseGroup): the definition a groupdef inherits from (its inherit_group,

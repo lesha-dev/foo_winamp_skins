@@ -257,6 +257,16 @@ public:
     // sendparams / hideobject whose target wasn't found while this group had no parent (a script's newGroup):
     // Wasabi's ObjectActuator acts at its init, so they run when init() attaches the group (Engine::run_actuators)
     std::vector<const XmlNode*> pending_actuators;
+    // sendparams / hideobject made while the layout was built: ObjectActuator acts at its own init, after the
+    // objects before it in the group inited (a group's scripts start then), so they wait for start_group_scripts
+    // to reach their place (at: the number of children made before them). The targets are those found then.
+    struct DeferredActuator {
+        size_t at = 0;
+        const XmlNode* node = nullptr;
+        std::vector<Ref<GuiObject>> targets;
+    };
+    std::vector<DeferredActuator> deferred_actuators;
+    bool scripts_started = false; // start_group_scripts reached it
 
     void paint_children(Surface& s, int alpha);
     // Wasabi (Group::setBaseTexture): a group with a background is shaped by the background's opaque pixels

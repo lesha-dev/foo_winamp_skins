@@ -681,9 +681,20 @@ void Engine::collect_scripts(Group& g, std::vector<Script*>& out) {
 // Wasabi's order (Group::reloadDefaults): inner groups first, then the group's scripts, then each child's
 // onStartup and its notify values (guiobject_onStartup); a layout's own after its init (SkinParser).
 void Engine::start_group_scripts(Group& g) {
+    g.scripts_started = true;
     const std::vector<Ref<GuiObject>> kids = g.children;
-    for (const auto& c : kids)
-        if (auto* sub = dynamic_cast<Group*>(c.get())) start_group_scripts(*sub);
+    std::vector<Group::DeferredActuator> acts = std::exchange(g.deferred_actuators, {});
+    size_t next = 0;
+    auto act_until = [&](size_t at) {
+        for (; next < acts.size() && acts[next].at <= at; ++next)
+            for (const auto& o : acts[next].targets)
+                if (o->alive()) perform_actuator(*o, *acts[next].node);
+    };
+    for (size_t i = 0; i < kids.size(); ++i) {
+        act_until(i);
+        if (auto* sub = dynamic_cast<Group*>(kids[i].get())) start_group_scripts(*sub);
+    }
+    act_until(SIZE_MAX);
     // SEQBand / SEQPreamp::onInit: an EQ slider takes the band's value (no event) before the group's scripts
     // load, so their onScriptLoaded reads it (Prakrit's bands size their cover from getPosition)
     for (const auto& c : kids)
@@ -2005,14 +2016,18 @@ bool Engine::apply_actuator(Group& g, const XmlNode& c) {
             all = false;
             continue;
         }
-        if (c.tag == "hideobject") {
-            o->set_visible(false);
-            continue;
-        }
-        for (const auto& [k, v] : c.attrs)
-            if (k != "target") o->set_param(k, v);
+        perform_actuator(*o, c);
     }
     return all;
+}
+
+void Engine::perform_actuator(GuiObject& o, const XmlNode& c) {
+    if (c.tag == "hideobject") {
+        o.set_visible(false);
+        return;
+    }
+    for (const auto& [k, v] : c.attrs)
+        if (k != "target") o.set_param(k, v);
 }
 
 void Engine::run_actuators(Group& g) {
@@ -2050,9 +2065,22 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
             if (auto s = load_script(c, &g)) g.scripts.push_back(std::move(s));
         } else if (c.tag == "sendparams" || c.tag == "hideobject") {
             // a group a script's newGroup makes has no parent yet: what it can't reach now waits for init()
-            bool rooted = g.class_id() == cls::Layout;
-            for (const Group* p = &g; p && !rooted; p = p->parent()) rooted = p->class_id() == cls::Layout;
-            if (!apply_actuator(g, c) && !rooted) g.pending_actuators.push_back(&c);
+            const Group* root = nullptr;
+            for (const Group* p = &g; p && !root; p = p->parent())
+                if (p->class_id() == cls::Layout) root = p;
+            if (root && !root->scripts_started) {
+                // the layout being built: it acts when start_group_scripts reaches it, after the scripts of the
+                // groups before it (The_Control_Panel's titlebar script uppercases the title, then the layout's
+                // sendparams default="Equalizer" sets it back without onTextChanged: equal ignoring case)
+                Group::DeferredActuator d{g.children.size(), &c, {}};
+                std::string ids = c.get("target");
+                if (c.tag == "hideobject")
+                    for (const auto& [k, v] : c.attrs)
+                        if (k == "hide" || k == "target") ids = v;
+                for (const auto& t : split(ids, ';'))
+                    if (GuiObject* o = g.find_object_chain(trim(t))) d.targets.emplace_back(o);
+                g.deferred_actuators.push_back(std::move(d));
+            } else if (!apply_actuator(g, c) && !root) g.pending_actuators.push_back(&c);
         } else if (c.tag == "snappoint") {
             // Wasabi's SnapPoint belongs to the layout being built (relatx/relaty aren't initialised
             // there; in practice non-zero: from the top-left)
