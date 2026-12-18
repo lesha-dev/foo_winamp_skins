@@ -388,6 +388,19 @@ inline std::wstring widen(const std::string& s) {
     return w;
 }
 
+// --list: the skins from a UTF-8 file (skintest's skins_list*.txt), one path a line; a long command line fails to
+// start (the sandbox agent: "The filename or extension is too long")
+inline std::vector<std::wstring> read_list(const std::wstring& path) {
+    std::vector<std::wstring> r;
+    std::ifstream l{path};
+    for (std::string s; std::getline(l, s);) {
+        while (!s.empty() && (s.back() == '\r' || s.back() == ' ')) s.pop_back();
+        if (s.size() >= 3 && s.compare(0, 3, "\xEF\xBB\xBF") == 0) s.erase(0, 3);
+        if (!s.empty()) r.push_back(widen(s));
+    }
+    return r;
+}
+
 // --- the click plan (modern_harness --modes; skintest adds classic skins' lines) ---------------------------
 // "skin<TAB>container id<TAB>container name<TAB>layout<TAB>steps", steps "id|name|kind|x|y|target id|target
 // name" joined by ";": from a fresh start, click (kind click), double-click (dblclick) or, unless the target

@@ -2,7 +2,8 @@
 // foo_winamp_skins as PNGs, for comparison with Winamp's (winamp_capture) and with earlier runs.
 //
 //   fb2k_capture.exe <fb2k_dir> <profile_template> <out_dir> [--wait secs] [--modes plan.txt] [--tracks folder]
-//                    [--tracks-profile template] skin ...
+//                    [--tracks-profile template] [--list file] skin ...
+// --list: the skins from a UTF-8 file, one path a line (read_list in capture_util.h)
 //
 // <fb2k_dir> must be a portable install (portable_mode_enabled) used only for tests: before each skin its
 // profile folder is replaced by a copy of <profile_template> (which selects the UI, Winamp Skins, with its classic
@@ -832,6 +833,9 @@ int wmain(int argc, wchar_t** argv) {
                         g_clock[f[1] + L"|" + f[2]] = ((h * 60 + mi) * 60 + s) * 1000 + ms;
                 }
             }
+        }
+        else if (a == L"--list" && i + 1 < argc) {
+            for (const std::wstring& s : read_list(argv[++i])) skins.push_back(fs::absolute(s));
         }
         else skins.push_back(fs::absolute(a));
     }

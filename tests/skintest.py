@@ -348,6 +348,15 @@ def run_in_sandbox(name, exe, args, timeout, env):
     return r
 
 
+def list_args(paths, list_file):
+    """The skin paths for a capture tool: as arguments, or for more than 20 in list_file passed as --list (a long
+    command line fails to start; the sandbox agent: "The filename or extension is too long")."""
+    if len(paths) <= 20:
+        return list(paths)
+    list_file.write_text('\r\n'.join(paths) + '\r\n', encoding='utf-8', newline='')
+    return ['--list', winpath(list_file)]
+
+
 def run_tool(name, args, timeout, env=None):
     if name in SANDBOX_TOOLS and sandbox_on():
         return run_in_sandbox(name, tool(name), args, timeout, env)
@@ -1414,6 +1423,7 @@ def fb2k_capture(m, skins, arch, out, clear=True):
             tmpl = open_all_template(templates[kind], out.parent / f'{out.name}-template', m, group)
             ttmpl = open_all_template(templates[kind], out.parent / f'{out.name}-template-tracks', m, group, sa_mode='0')
         extra = ['--modes', winpath(plan), '--tracks', winpath(TRACKS), '--tracks-profile', winpath(ttmpl)]
+        files = list_args(files, out / f'skins_list-{kind}.txt')
         r = run_tool('fb2k_capture', [winpath(install), winpath(tmpl), winpath(out)] + extra + files,
                      timeout=120 + 30 * (len(group) + len(lines)))
         if r is not None:  # its per-skin lines (windows, timings of the starts) for a look
@@ -1760,11 +1770,7 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
             args.append('--clock')
     print(f'capturing {len(skins)} skin(s) in Winamp...', file=sys.stderr)
     started = time.time() - 5
-    paths = [winpath(skin_path(m, s)) for s in skins]
-    if len(skins) > 20:  # a long command line fails to start (the sandbox agent: "The filename or extension is too long")
-        skin_list = plan.with_name('skins_list.txt')
-        skin_list.write_text('\r\n'.join(paths) + '\r\n', encoding='utf-8', newline='')
-        paths = ['--list', winpath(skin_list)]
+    paths = list_args([winpath(skin_path(m, s)) for s in skins], plan.with_name('skins_list.txt'))
     # the time limit from the plans, twice their estimate (Winamp in the sandbox runs behind it): a fixed 60 s a skin
     # timed out 48 hiddenskins.com skins, 15 s of settle per entry, about 80 s each
     budget = 120 + 2 * sum(plan_seconds(Path(m.get(s, 'file')).stem, lines, wait) for s in skins)

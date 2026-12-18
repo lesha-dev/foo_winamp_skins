@@ -1562,11 +1562,7 @@ int wmain(int argc, wchar_t** argv) {
         } else if (a == L"--close-running") {
             g_close_running = true;
         } else if (a == L"--list" && i + 1 < argc) {
-            std::wifstream l{fs::path(argv[++i])};
-            for (std::wstring s; std::getline(l, s);) {
-                while (!s.empty() && (s.back() == L'\r' || s.back() == L' ')) s.pop_back();
-                if (!s.empty()) skins.emplace_back(s);
-            }
+            for (const std::wstring& s : read_list(argv[++i])) skins.emplace_back(s);
         } else {
             skins.emplace_back(a);
         }
