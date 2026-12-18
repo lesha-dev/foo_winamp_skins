@@ -818,7 +818,11 @@ void Group::paint(Surface& s, int a) {
 
 GuiObject* Group::hit_child(POINT p) {
     if (!visible) return nullptr;
-    if (!unsized() && (p.x < m_rect.left || p.y < m_rect.top || p.x >= m_rect.right || p.y >= m_rect.bottom)) return nullptr;
+    // BaseWnd::findRootWndChild enters a group only at points in its rect. A group with no size is AUTOWH (65534)
+    // wide and high there: it reaches right and down without end, but not above or left of its origin (PAD's
+    // equalizer drawer, parked above its lcd group, isn't clicked through the player's top)
+    if (p.x < m_rect.left || p.y < m_rect.top) return nullptr;
+    if (!unsized() && (p.x >= m_rect.right || p.y >= m_rect.bottom)) return nullptr;
     for (auto it = children.rbegin(); it != children.rend(); ++it) {
         if (!(*it)->visible) continue;
         if (GuiObject* hit = (*it)->hit_child(p)) return hit;
