@@ -2960,19 +2960,27 @@ bool word_sort_less(const S& a, const S& b) {
     if (ka != kb) return ka < kb;
     return key(a, true) < key(b, true);
 }
+
+// ColorThemesList / NakedColorThemesList::loadThemes: a set named "{coloredit}<name>" (made by the colour editor)
+// is listed and sorted as <name> (Sencillo's "{coloredit}Pod - Purple" under P, not first)
+std::string theme_label(const std::string& id) {
+    constexpr size_t n = 11; // "{coloredit}"
+    return id.size() >= n && iequals(id.substr(0, n), "{coloredit}") ? id.substr(n) : id;
+}
 } // namespace
 
 std::vector<std::string> ThemesList::items() const {
     std::vector<std::string> v;
     if (!m_engine) return v;
     for (const auto& s : m_engine->skin().gamma_sets()) v.push_back(s.id);
-    std::stable_sort(v.begin(), v.end(), [](const std::string& a, const std::string& b) { return word_sort_less(a, b); });
+    std::stable_sort(v.begin(), v.end(),
+                     [](const std::string& a, const std::string& b) { return word_sort_less(theme_label(a), theme_label(b)); });
     return v;
 }
 
 std::wstring ThemesList::cell(int row, int) const {
     const auto v = items();
-    return row >= 0 && row < int(v.size()) ? widen(v[row]) : std::wstring();
+    return row >= 0 && row < int(v.size()) ? widen(theme_label(v[row])) : std::wstring();
 }
 
 int ThemesList::current() const {
@@ -3538,8 +3546,10 @@ bool ColorThemesMgr::on_action(const std::string& action, const std::string&) {
     if (!m_engine) return true;
     std::vector<std::string> v;
     for (const auto& s : m_engine->skin().gamma_sets()) v.push_back(s.id);
-    // PtrListQuickSorted with NakedItemSort::compareItem: _wcsicmp
-    std::stable_sort(v.begin(), v.end(), [](const std::string& x, const std::string& y) { return _wcsicmp(widen(x).c_str(), widen(y).c_str()) < 0; });
+    // PtrListQuickSorted with NakedItemSort::compareItem: _wcsicmp, on the names without "{coloredit}"
+    std::stable_sort(v.begin(), v.end(), [](const std::string& x, const std::string& y) {
+        return _wcsicmp(widen(theme_label(x)).c_str(), widen(theme_label(y)).c_str()) < 0;
+    });
     int i = 0;
     while (i < int(v.size()) && !iequals(v[i], m_engine->skin().gamma_set())) ++i;
     if (i >= int(v.size())) return true; // colorthemes_advance: the current one not found, nothing
