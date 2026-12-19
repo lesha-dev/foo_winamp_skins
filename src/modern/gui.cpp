@@ -890,6 +890,23 @@ bool Layout::desktop_alpha_on() const {
     return m_alpha_safe;
 }
 
+bool Layout::has_web_page() const {
+    const unsigned long long gen = m_engine ? m_engine->object_changes : 0;
+    if (m_web_checked != gen) {
+        m_web_checked = gen;
+        std::function<bool(const Group&)> any = [&](const Group& g) {
+            for (const auto& c : g.children) {
+                if (!c->alive()) continue;
+                if (c->class_id() == cls::Browser) return true;
+                if (auto* sg = dynamic_cast<const Group*>(c.get()); sg && any(*sg)) return true;
+            }
+            return false;
+        };
+        m_web_page = any(*this);
+    }
+    return m_web_page;
+}
+
 bool Layout::apply_param(const std::string& n, const std::string& v) {
     if (n == "resizable") resizable = parse_bool(v, true);
     else if (n == "noparent") no_parent = parse_bool(v);

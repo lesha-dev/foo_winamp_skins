@@ -318,6 +318,10 @@ public:
     // What Wasabi uses (Layout::isDesktopAlphaSafe): desktop_alpha, unless an object of the layout is a real window
     // (GuiObject::breaks_desktop_alpha). Then the layout is drawn as without desktop alpha.
     bool desktop_alpha_on() const;
+    // A web page among its objects, shown or not (Browser): Winamp's real child window turns desktop alpha off there
+    // (Group::isDesktopAlphaSafe) and draws the layout opaque in its window region. We keep desktop alpha (by decision)
+    // but cut the window to that region (Engine::render).
+    bool has_web_page() const;
     // alphabackground=: Wasabi's Layout::getBaseTexture draws it instead of background while desktop alpha is on.
     std::string alpha_background;
     BitmapRef alpha_background_bmp;
@@ -327,6 +331,8 @@ public:
 private:
     mutable unsigned long long m_alpha_checked = ~0ull;
     mutable bool m_alpha_safe = true;
+    mutable unsigned long long m_web_checked = ~0ull;
+    mutable bool m_web_page = false;
 public:
     // lockto="<container>,<layout>": kept at its x/y inside that layout, moved and scaled with it (Wasabi's
     // Layout::lockTo / updateLockedLayouts); owner="<container>,<layout>": that layout's window owns this one (stays

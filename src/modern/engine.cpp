@@ -2475,6 +2475,18 @@ void Engine::render(Layout& l, Surface& s, int max_w, int max_h) {
             // leave its alpha below 255: Canvas::fillRectAlpha keeps or replaces it, Surface::fill_rect_alpha)
             for (size_t i = 0; i < mask.size(); ++i) d[i] |= 0xFF000000u;
         }
+    } else if (l.container && l.alpha_background_bmp && l.has_web_page()) {
+        // drawn opaque by Winamp (Layout::has_web_page): our alpha kept, but only within the window region Winamp gives
+        // it, the background's fully opaque pixels and its children's region ops (Styx's main window: its background's
+        // soft left edge isn't shown). Only with alphabackground= (seen in Winamp): a desktopalpha="1" layout isn't cut
+        // so (Capped's and Cell's notifiers, The_WB_Winamp_5_Skin's browser, Boarding_House_Winamp3_Skin's normal2)
+        const RECT area{0, 0, s.width(), s.height()};
+        std::vector<uint8_t> mask(size_t(s.width()) * s.height(), 0);
+        l.add_shape(mask, area, 255);
+        uint32_t* d = s.data();
+        if (l.base_texture() || std::any_of(l.children.begin(), l.children.end(), [](const auto& c) { return c->region_op() != 0; }))
+            for (size_t i = 0; i < mask.size(); ++i)
+                if (!mask[i]) d[i] = 0;
     }
     cut(l); // subtracted last (BaseWnd::updateWindowRegion)
 }
