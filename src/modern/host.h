@@ -103,6 +103,9 @@ public:
     virtual bool initial_visible(const std::string& /*container_id*/, bool def) { return def; }
     // The layout a window showed last time (Wasabi keeps it per container); empty: the first one.
     virtual std::string initial_layout(const std::string& /*container_id*/) { return {}; }
+    // Where a layout opens (its saved place, else its container's default), set before the scripts start, as
+    // Wasabi's Layout::loadSavedState: GC's script places its playlist at the main window's getLeft() + 70.
+    virtual void initial_place(Layout&) {}
     virtual void invalidate(Layout*) {}
     // Whether the layout's window is the active one (Wasabi's BaseWnd::isActive): its objects then paint with
     // their active alpha, else with their inactive one (inactiveAlpha=).

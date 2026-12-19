@@ -381,7 +381,8 @@ class Manifest:
     """skintest/skins.txt: INI-like. A [section] per skin with file, status (pending/accepted), note, and accepted
     values: winamp.<window> / fb2k.<window> (pixels differing from Winamp), mask.winamp.<window> /
     mask.fb2k.<window> (x,y,w,h rectangles separated by spaces, excluded from comparisons), tolerance.fb2k.<window>
-    (pixels a foobar2000 capture may differ from its golden: a window animating on its own). Anything after ';'
+    (pixels a foobar2000 capture may differ from its golden: a window animating on its own), merge (windows compared
+    as one picture: merge_groups). Anything after ';'
     is a comment, kept when the tool rewrites the file."""
 
     def __init__(self, path=MANIFEST):
@@ -700,12 +701,13 @@ def harness_skin(skin, rows, out):
     clear_sheets(skin, ('golden', 'winamp'))
     if why := broken_capture(skin):
         res.add(skin, 'winamp', '-', 'fail', f'Winamp capture broken: {why}')
-    for f in rows:
+    for f in merge_rows(m, skin, rows, out):
         skin, key, wa, ours, frame_only, share = f[0], f[1], f[2], f[3], f[4] == '1', float(f[5])
         if key == '#error':
             res.add(skin, 'winamp', '-', 'fail', 'not compared (no capture, skin not found or load failed): see ' + str(out / 'report.txt'))
             continue
-        winamp_png = CAPTURES / skin / ntpath.basename(wa) if wa else None
+        # (a merged window's: merge_rows' picture, a path of this system)
+        winamp_png = (Path(wa) if Path(wa).is_absolute() else CAPTURES / skin / ntpath.basename(wa)) if wa else None
         if winamp_png and re.match(r'^(\d\d|M\d+)_(Winamp )?Playlist Editor_', winamp_png.name, re.I):
             continue  # playlists: foobar2000 gate only
         if key.startswith('#nomatch:'):
@@ -871,6 +873,17 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
           for n, k in harness_keys(skin).items() if re.search(r'_\d+x\d+$', k)}
     out = []
     pngs = {f.name[len(prefix):len(prefix) + 2]: f for f in folder.glob(prefix + '[0-9][0-9]_*.png')}
+    # Winamp's untitled playlist windows of the start state the harness paired with a container, by size: the tracks
+    # state's (playlists the harness doesn't compare there, so unpaired) keyed the same (GC's "pl")
+    idle_pl = {}
+    if prefix and Path(folder) == CAPTURES / skin and (folder / 'windows.txt').exists():
+        hp = harness_keys(skin)
+        for ln in (folder / 'windows.txt').read_text(encoding='utf-8', errors='replace').splitlines():
+            g = ln.split('\t')
+            if len(g) > 3 and g[0].isdigit() and blank_playlist_row(g) and (m := re.search(r' (\d+x\d+)$', g[3])):
+                for png in folder.glob(g[0] + '_*.png'):
+                    if png.name in hp:
+                        idle_pl.setdefault(m.group(1), []).append(hp[png.name])
     for line in p.read_text(encoding='utf-8', errors='replace').splitlines():
         f = line.split('\t')
         if len(f) < 6 or not f[0].isdigit():
@@ -882,8 +895,13 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
             continue
         ex = int(ex[3:], 16) if ex.startswith('ex=') else 0
         key = window_key(cls, title, ex)
-        if not title.strip() and (blank_playlist_row(f) or blank_playlist(skin)):
+        # (not one the harness paired with a container when several unnamed ones share the empty title: Steamed up 1.0's
+        # pl-undl, holding the list, and pl-ovl, the frame over it, compared as those containers)
+        if not title.strip() and (blank_playlist_row(f) or blank_playlist(skin)) and not (
+                key in shared and pngs.get(idx) and pngs[idx].name in paired):
             key = 'pledit'  # an untitled playlist (DDtank_Glass's container named ""), told by Winamp's child windows
+            if (m := re.search(r' (\d+x\d+)$', rect)) and len(idle_pl.get(m.group(1), [])) == 1:
+                key = idle_pl[m.group(1)][0]
         # Winamp's untitled window as the harness paired it (by size and picture), before the by-title mapping, which
         # would make it the skin's one unnamed container (Customize.RU_Skin: its script frames cont.clear.avs and
         # cont.clear.pl taken for dlibrary, which winamp_capture doesn't open)
@@ -908,6 +926,104 @@ def all_windows(folder, skin):
     """A capture's windows, mode/about captures and tracks-state windows: [(key, class, title, png, state)]."""
     out = read_windows(folder, skin) + read_windows(folder, skin, 'tracks.txt', 'T')
     return out + [(k, '', k, png, 'saved') for k, png in read_extra(folder).items()]
+
+
+def merge_groups(m, skin):
+    """skins.txt "merge = <a>+<b> ...": windows compared as one picture, each at its place on the screen (GC's
+    playlist, a window of its own over the main window's hole: main+pl; Steamed up 1.0's playlist, its list and the
+    frame over it: pl-undl+pl-ovl), keyed "<a>+<b>" (and "tracks:<a>+<b>"). The windows' own masks don't carry over."""
+    return [g.split('+') for g in (m.get(skin, 'merge') or '').split() if '+' in g]
+
+
+def window_places(folder):
+    """A capture's window screenshots (windows.txt, tracks.txt) -> {png name: (x, y, z)}: their place on the screen
+    and line (the capture tools list them as EnumWindows does: the top one first)."""
+    out = {}
+    for log, prefix in (('windows.txt', ''), ('tracks.txt', 'T')):
+        p = folder / log
+        if not p.exists():
+            continue
+        for z, ln in enumerate(p.read_text(encoding='utf-8', errors='replace').splitlines()):
+            f = ln.split('\t')
+            mm = re.match(r'(-?\d+),(-?\d+) ', f[3]) if len(f) > 3 and f[0].isdigit() else None
+            if mm:
+                for png in folder.glob(f'{prefix}{f[0]}_*.png'):
+                    out[png.name] = (int(mm.group(1)), int(mm.group(2)), z)
+    return out
+
+
+def merge_pictures(parts, dest, origin=None):
+    """parts [(png, x, y, z)] drawn into one picture (the lowest z on top), its top left at origin (else the parts'),
+    saved as dest; the parts' playlist parts files (fb2k_capture's .playlist.txt) moved along."""
+    x0, y0 = origin or (min(p[1] for p in parts), min(p[2] for p in parts))
+    imgs = [(pngimg.load(p), x - x0, y - y0, z, p) for p, x, y, z in parts]
+    w = max(i[0] + x for i, x, y, z, p in imgs)
+    h = max(i[1] + y for i, x, y, z, p in imgs)
+    img = pngimg.compose(w, h, [(i, x, y) for i, x, y, z, p in sorted(imgs, key=lambda t: -t[3])])
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    pngimg.save_rgba(dest, img)
+    lines = []
+    for i, x, y, z, p in imgs:
+        f = Path(str(p)[:-len('.png')] + '.playlist.txt')
+        for ln in f.read_text(encoding='utf-8', errors='replace').splitlines() if f.exists() else []:
+            try:
+                part, rect = ln.split()
+                rx, ry, rw, rh = (int(v) for v in rect.split(','))
+            except ValueError:
+                continue
+            lines.append(f'{part} {rx + x},{ry + y},{rw},{rh}')
+    pl = Path(str(dest)[:-len('.png')] + '.playlist.txt')
+    if lines:
+        pl.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    else:
+        pl.unlink(missing_ok=True)
+    return dest
+
+
+def merge_windows(m, skin, wins, folder, dest_dir):
+    """A capture's windows (all_windows) with each merge group (merge_groups) as one window, its picture in dest_dir."""
+    groups = merge_groups(m, skin)
+    if not groups:
+        return wins
+    places, out = window_places(Path(folder)), list(wins)
+    for g in groups:
+        for pre in ('', 'tracks:'):
+            keys = [pre + k for k in g]
+            mem = [w for w in out if w[0] in keys and w[3] and Path(w[3]).name in places]
+            if not mem:
+                continue
+            key = pre + '+'.join(g)
+            dest = merge_pictures([(Path(w[3]), *places[Path(w[3]).name]) for w in mem], Path(dest_dir) / (fname(key) + '.png'))
+            at = out.index(mem[0])
+            out = [w for w in out if w not in mem]
+            out.insert(at, (key, mem[0][1], mem[0][2], dest, 'saved'))
+    return out
+
+
+def merge_rows(m, skin, rows, out):
+    """modern_harness' results.tsv rows of a skin with each merge group (merge_groups) as one row: Winamp's windows
+    merged at their places, ours at the same places (the harness has none), into out/<skin>/ours."""
+    groups = merge_groups(m, skin)
+    if not groups:
+        return rows
+    places = window_places(CAPTURES / skin)
+    for g in groups:
+        for pre in ('', 'tracks:'):
+            keys = {pre + k for k in g} | {'#nomatch:' + pre + k for k in g}
+            mem = [f for f in rows if f[1] in keys and f[2] and ntpath.basename(f[2]) in places]
+            if not mem:
+                continue
+            key = pre + '+'.join(g)
+            wa = [(CAPTURES / skin / ntpath.basename(f[2]), *places[ntpath.basename(f[2])]) for f in mem]
+            origin = (min(p[1] for p in wa), min(p[2] for p in wa))
+            wa_png = merge_pictures(wa, RUNS / 'merged' / 'winamp' / skin / (fname(key) + '.png'), origin)
+            ours = [(Path(out) / skin / 'ours' / ntpath.basename(f[3]), *places[ntpath.basename(f[2])]) for f in mem if f[3]]
+            ours_png = merge_pictures(ours, Path(out) / skin / 'ours' / (re.sub(r'[^A-Za-z0-9_+-]', '_', key) + '.png'), origin) if ours else None
+            at = rows.index(mem[0])
+            rows = [f for f in rows if f not in mem]
+            rows.insert(at, [skin, key if ours_png else '#nomatch:' + key, str(wa_png), str(ours_png or ''),
+                             '1' if any(f[4] == '1' for f in mem) else '0', '0'])
+    return rows
 
 
 def read_extra(folder):
@@ -1491,6 +1607,9 @@ def fb2k_skin(skin, arch, out):
     wa_all = all_windows(CAPTURES / skin, skin)
     wa = {k: png for k, cls, title, png, state in wa_all}
     ours = resolve_shared(skin, ours, wa_all)
+    ours = merge_windows(m, skin, ours, out / stem, RUNS / 'merged' / out.name / skin)
+    wa_all = merge_windows(m, skin, wa_all, CAPTURES / skin, RUNS / 'merged' / 'winamp' / skin)
+    wa = {k: png for k, cls, title, png, state in wa_all}
     if not ours:
         res.add(skin, gate, '-', 'fail', 'no windows captured in foobar2000', arch=arch)
         return res.items

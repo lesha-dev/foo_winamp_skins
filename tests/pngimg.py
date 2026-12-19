@@ -125,6 +125,50 @@ def save(path, w, h, px):
                 + chunk(b'IDAT', zlib.compress(bytes(raw), 6)) + chunk(b'IEND', b''))
 
 
+def save_rgba(path, img):
+    """img (as load() returns: premultiplied) written as an RGBA PNG, its alpha kept (load() reads it back)."""
+    w, h, px = img
+    raw = bytearray()
+    for y in range(h):
+        raw.append(0)
+        row = bytearray(px[y * w * 4:(y + 1) * w * 4])
+        for i in range(0, len(row), 4):
+            a = row[i + 3]
+            if a and a != 255:
+                row[i:i + 3] = bytes(min(255, (c * 255 + a // 2) // a) for c in row[i:i + 3])
+        raw += row
+
+    def chunk(t, c):
+        return struct.pack('>I', len(c)) + t + c + struct.pack('>I', zlib.crc32(t + c) & 0xffffffff)
+    with open(path, 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress(bytes(raw), 6)) + chunk(b'IEND', b''))
+
+
+def compose(w, h, layers):
+    """A w x h image of layers ((img, x, y), bottom first) drawn over each other (premultiplied "over"), transparent
+    where none covers it."""
+    out = bytearray(w * h * 4)
+    for (lw, lh, px), ox, oy in layers:
+        for y in range(max(0, -oy), min(lh, h - oy)):
+            x0, x1 = max(0, -ox), min(lw, w - ox)
+            if x1 <= x0:
+                continue
+            src = px[(y * lw + x0) * 4:(y * lw + x1) * 4]
+            o = ((y + oy) * w + x0 + ox) * 4
+            if src[3::4].count(255) == x1 - x0:  # opaque: a copy
+                out[o:o + len(src)] = src
+                continue
+            for i in range(0, len(src), 4):
+                a = src[i + 3]
+                if a == 255:
+                    out[o + i:o + i + 4] = src[i:i + 4]
+                elif a:
+                    k = 255 - a
+                    out[o + i:o + i + 4] = bytes(src[i + c] + (out[o + i + c] * k + 127) // 255 for c in range(4))
+    return w, h, out
+
+
 def masked(w, h, rects):
     """A bytearray, 1 where a pixel is masked (excluded from comparisons); rects are (x, y, w, h)."""
     m = bytearray(w * h)

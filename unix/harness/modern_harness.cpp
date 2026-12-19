@@ -725,7 +725,18 @@ struct CapturedWindow {
     // winamp_capture's "skipped (duplicate)": open in Winamp, pixel for pixel another window's, not saved; opened here
     // too (Kaskus_v_1's spider windows light their toggle buttons), not compared
     bool duplicate = false;
+    // Winamp's playlist editor among its child windows (windows.txt's last column, " | Playlist Editor | ..."): the
+    // window holding it (tracks.txt has no child texts: the window of the same number in windows.txt)
+    bool playlist = false;
 };
+
+// windows.txt's child window texts (" | a | b") naming Winamp's playlist editor
+bool names_playlist(const std::string& children) {
+    static const std::regex pl(R"(^\s*(Winamp )?Playlist Editor\s*$)", std::regex::icase);
+    for (const std::string& t : split(children, '|'))
+        if (std::regex_match(t, pl)) return true;
+    return false;
+}
 
 // windows.txt: "#workarea<TAB>l,t,r,b", then "NN<TAB>class<TAB>title<TAB>x,y WxH<TAB>..."; skin windows only
 // (Wasabi's BaseWindow_RootWnd).
@@ -733,6 +744,15 @@ struct CapturedWindow {
 std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_area, const std::wstring& log = L"windows.txt",
                                           const std::wstring& prefix = L"") {
     std::vector<CapturedWindow> out;
+    std::set<std::string> playlist_rows; // windows.txt's numbers of the windows holding Winamp's playlist
+    {
+        std::ifstream w(dir + L"\\windows.txt");
+        for (std::string line; std::getline(w, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            const std::vector<std::string> f = split(line, '\t');
+            if (f.size() > 7 && f[0].size() == 2 && f[2].empty() && names_playlist(f.back())) playlist_rows.insert(f[0]);
+        }
+    }
     std::ifstream in(dir + L"\\" + log);
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -752,6 +772,7 @@ std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_ar
         if (g == f.size()) continue;
         c.title = f[2];
         for (size_t i = 3; i < g; ++i) c.title += "\t" + f[i];
+        c.playlist = prefix.empty() && c.title.empty() && playlist_rows.count(f[0]);
         WIN32_FIND_DATAW fd;
         HANDLE h = FindFirstFileW((dir + L"\\" + prefix + widen(f[0]) + L"_*.png").c_str(), &fd);
         if (h != INVALID_HANDLE_VALUE) {
@@ -763,6 +784,26 @@ std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_ar
             continue;
         }
         out.push_back(std::move(c)); // a skipped one (untested_window) still counts as open, for toggle buttons
+    }
+    // tracks.txt: no child texts, and the windows' order can differ (Steamed up 1.0's two untitled 530x723 ones):
+    // an untitled window holds the playlist if the start state's most alike untitled one of its size did
+    if (!prefix.empty()) {
+        RECT unused{};
+        std::vector<CapturedWindow> start = read_captures(dir, unused);
+        for (auto& c : out) {
+            Surface a;
+            if (!c.title.empty() || c.png.empty() || !read_png(c.png, a)) continue;
+            long long best = -1;
+            for (const auto& s : start) {
+                Surface b;
+                if (!s.title.empty() || s.w != c.w || s.h != c.h || s.png.empty() || !read_png(s.png, b) ||
+                    b.width() != a.width() || b.height() != a.height())
+                    continue;
+                long long d = 0;
+                for (size_t i = 0; i < size_t(a.width()) * a.height(); ++i) d += a.data()[i] != b.data()[i];
+                if (best < 0 || d < best) best = d, c.playlist = s.playlist;
+            }
+        }
     }
     return out;
 }
@@ -815,6 +856,24 @@ double compare_images(const Surface& wa, const Surface& ours, const std::wstring
         }
     write_png(s, out);
     return w && h ? double(diff) / (double(w) * h) : 0;
+}
+
+// A container with Winamp's playlist in a layout (a component/windowholder for guid:pl, or a PlaylistEditor)
+bool holds_playlist(const Container& x) {
+    std::function<bool(const Group&)> walk = [&](const Group& g) {
+        for (const auto& c : g.children) {
+            if (c->is_a(cls::WindowHolder)) {
+                if (c->tag == "playlisteditor") return true;
+                const std::string ref = to_lower(c->get_param("param") + ";" + c->get_param("hold") + ";" + c->get_param("component"));
+                if (ref.find("45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d") != std::string::npos || ref.find("guid:pl") != std::string::npos) return true;
+            }
+            if (auto* sub = dynamic_cast<const Group*>(c.get()); sub && walk(*sub)) return true;
+        }
+        return false;
+    };
+    for (const auto& l : x.layouts)
+        if (walk(*l)) return true;
+    return false;
 }
 
 // The container for a captured window: same name, else Winamp's main window (titled with the
@@ -883,7 +942,25 @@ Container* match_container(Engine& e, const CapturedWindow& c, const std::vector
                         sized.push_back({x.get(), l.get()});
                         break;
                     }
+        // the one holding Winamp's playlist if the window does (its child windows), else another (Steamed up 1.0's
+        // pl-undl with the list and pl-ovl, the frame over it: both untitled, 530x723)
+        std::vector<std::pair<Container*, Layout*>> same;
+        for (const auto& s : sized)
+            if (holds_playlist(*s.first) == c.playlist) same.push_back(s);
+        if (!same.empty()) return closest(same);
         if (!sized.empty()) return closest(sized);
+        // else one of nearly its size, which a script sizes once shown (Steamed up 1.0's pl-ovl: 530x725, its
+        // background, until panes.m gives it the 530x723 of pl-undl under it)
+        Container* nearest = nullptr;
+        int best = 0;
+        for (const auto& x : e.containers())
+            if (free(x.get()) && !x->named && holds_playlist(*x) == c.playlist)
+                for (const auto& l : x->layouts)
+                    if (const int d = std::abs(l->width() - c.w) + std::abs(l->height() - c.h); d <= 4 && (!nearest || d < best)) {
+                        nearest = x.get();
+                        best = d;
+                    }
+        if (nearest) return nearest;
     }
     for (const auto& x : e.containers())
         if (free(x.get()))
@@ -1028,7 +1105,11 @@ std::vector<std::pair<const CapturedWindow*, Container*>> open_captured(Engine& 
         if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title))) continue;
         if ((matched[i] = match_container(e, c, used, false))) used.push_back(matched[i]);
     }
-    for (size_t i = 0; i < caps.size(); ++i) {
+    // the windows holding Winamp's playlist first: theirs is the container holding it, the others' another one
+    std::vector<size_t> order(caps.size());
+    for (size_t i = 0; i < caps.size(); ++i) order[i] = i;
+    std::stable_partition(order.begin(), order.end(), [&](size_t i) { return caps[i].playlist; });
+    for (size_t i : order) {
         const auto& c = caps[i];
         if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title)) || matched[i]) continue;
         Container* m = nullptr;

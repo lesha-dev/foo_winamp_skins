@@ -347,6 +347,7 @@ public:
     // Screen position (window) and size; the window code syncs these.
     int screen_x = 0, screen_y = 0;
     bool placed_by_switch = false; // screen_x/y come from the layout it replaced (Container::switch_to)
+    bool placed_at_load = false;   // screen_x/y set by Host::initial_place, then maybe moved by the skin's scripts
     bool unlinked = false;         // unlinked="1": a layout switch doesn't move it to the old layout's place
     // linkwidth/linkheight="<layout id>": that layout of the container takes this one's width/height when
     // this one is resized (Wasabi's Layout::onResize), unless either is unlinked

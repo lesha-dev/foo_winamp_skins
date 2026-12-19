@@ -684,6 +684,19 @@ private:
         return L"pos2:" + skin_key() + (l->container ? widen(l->container->id) : std::wstring()) + L"/" + widen(l->id);
     }
 
+    void initial_place(Layout& l) override {
+        int x = l.container && l.container->default_x != -1 ? m_engine->from_script(l.container->default_x) : 0;
+        int y = l.container && l.container->default_y != -1 ? m_engine->from_script(l.container->default_y) : 0;
+        int sx, sy, sw, sh;
+        if (swscanf_s(m_store.get(pos_key(&l), L"").c_str(), L"%d,%d,%d,%d", &sx, &sy, &sw, &sh) == 4) {
+            x = sx;
+            y = sy;
+        }
+        l.screen_x = x;
+        l.screen_y = y;
+        l.placed_at_load = true;
+    }
+
     // --- Host: windows ---------------------------------------------------------------------------
 
     void show_layout(Layout* l) override {
@@ -700,15 +713,18 @@ private:
             const std::wstring saved = l->placed_by_switch ? std::wstring() : m_store.get(pos_key(l), L"");
             int x = l->container && l->container->default_x != -1 ? m_engine->from_script(l->container->default_x) : 0;
             int y = l->container && l->container->default_y != -1 ? m_engine->from_script(l->container->default_y) : 0;
-            if (l->placed_by_switch) {
+            // placed at load (initial_place): where that put it, or where the skin's scripts moved it since
+            if (l->placed_by_switch || l->placed_at_load) {
                 x = l->screen_x;
                 y = l->screen_y;
             }
             if (!saved.empty()) {
                 int sx, sy, sw, sh;
                 if (swscanf_s(saved.c_str(), L"%d,%d,%d,%d", &sx, &sy, &sw, &sh) == 4) {
-                    x = sx;
-                    y = sy;
+                    if (!l->placed_at_load) {
+                        x = sx;
+                        y = sy;
+                    }
                     // Size only when the user resized it (saved as -1 otherwise).
                     if (sw > 0 && sh > 0) {
                         if (l->width() <= 0) l->layout_now();
@@ -727,6 +743,7 @@ private:
             l->screen_x = x;
             l->screen_y = y;
             l->placed_by_switch = false;
+            l->placed_at_load = false;
             // topmost from the start when it's to be: set later only (apply_always_on_top), a user's Ebonite notifier
             // shown while foobar2000 was minimized stayed under other windows
             w->wnd = CreateWindowExW(WS_EX_LAYERED | (is_main ? 0 : WS_EX_TOOLWINDOW) | (wants_top(*l) ? WS_EX_TOPMOST : 0), layout_class,

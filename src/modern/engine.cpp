@@ -570,7 +570,10 @@ void Engine::start() {
         m_containers.push_back(c);
     }
     for (const auto& c : m_containers)
-        for (const auto& l : c->layouts) l->layout_now();
+        for (const auto& l : c->layouts) {
+            l->layout_now();
+            m_host.initial_place(*l);
+        }
 
     // Scripts: group scripts (inner groups first), then skin-level ones. Scripts may add containers.
     const std::vector<Ref<Container>> initial = m_containers;
