@@ -874,6 +874,9 @@ const BitmapDef* SkinData::bitmap_def(const std::string& id, size_t limit) const
     return &it->second;
 }
 
+// image()'s gamma group for an image without the color theme, kept apart from the shared copies
+static const std::string unthemed_group = "\x01unthemed";
+
 const Bitmap* SkinData::image(const std::string& path, const std::string& gammagroup) const {
     const std::string key = path + "|" + gammagroup;
     auto it = m_images.find(key);
@@ -884,14 +887,15 @@ const Bitmap* SkinData::image(const std::string& path, const std::string& gammag
     // first paint, Wasabi mostly as objects are created, so which comes first differs; a grouped bitmap taking an
     // ungrouped copy loaded first here would lose its theme where Winamp shows it (Rumbling_Amp's list
     // scrollbars after the status bar's objectframe).
+    const bool unthemed = gammagroup == unthemed_group;
     auto& groups = m_image_groups[path];
     for (const std::string& g : groups)
-        if (gammagroup.empty() || iequals(g, gammagroup)) {
+        if (!unthemed && (gammagroup.empty() || iequals(g, gammagroup))) {
             auto shared = m_images[path + "|" + g];
             m_images[key] = shared;
             return shared.get();
         }
-    groups.push_back(gammagroup);
+    if (!unthemed) groups.push_back(gammagroup);
     std::shared_ptr<Bitmap> img;
     if (path.rfind("$solid#", 0) == 0 || path.rfind("$polygon#", 0) == 0 || path.rfind("$gradient#", 0) == 0) {
         Bitmap b;
@@ -899,14 +903,14 @@ const Bitmap* SkinData::image(const std::string& path, const std::string& gammag
         else if (path[1] == 'g') b = gradient_image(path, [&](COLORREF c) { return filter_color(c, ""); });
         else b = polygon_image(path);
         if (!b.empty()) {
-            apply_gamma(b, gamma_for(gammagroup)); // ApplySkinFilters, as for files
+            if (!unthemed) apply_gamma(b, gamma_for(gammagroup)); // ApplySkinFilters, as for files
             img = std::make_shared<Bitmap>(std::move(b));
         }
     } else if (const auto* data = raw(path)) {
         Bitmap b = decode_bitmap(data->data(), data->size());
         if (!b.empty()) {
             if (path.size() > 4 && path.compare(path.size() - 4, 4, ".bmp") == 0) key_magenta(b);
-            apply_gamma(b, gamma_for(gammagroup)); // color theme
+            if (!unthemed) apply_gamma(b, gamma_for(gammagroup)); // color theme
             img = std::make_shared<Bitmap>(std::move(b));
         }
     }
@@ -967,7 +971,7 @@ bool SkinData::bitmap_missing(const std::string& id) const {
     return d && !d->file.empty() && !image(d->file, d->gammagroup);
 }
 
-BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir, size_t limit) const {
+BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir, size_t limit, bool themed) const {
     BitmapRef ref;
     if (id_or_file.empty()) return ref;
     std::string path, gamma;
@@ -986,24 +990,25 @@ BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir
             // 498x394; component.basetexture an elementalias of wasabi.frame.basetexture), when the skin has none:
             // ours instead, the same size (a layout sized by its background comes out as in Winamp)
             const std::string key = to_lower(id_or_file);
-            if (key == "component.basetexture") return bitmap("wasabi.frame.basetexture");
+            if (key == "component.basetexture") return bitmap("wasabi.frame.basetexture", {}, SIZE_MAX, themed);
             // else the system skin's (Winamp's own art: ours), through this skin's color theme by the gammagroup
             // Winamp gives that element (its system-elements: wasabi.frame.* "Backgrounds"; Psonidelic_v2's gold)
             if (!m_system) return ref;
             BitmapRef s = m_system->bitmap(id_or_file);
             const BitmapDef* sd = s ? m_system->bitmap_def(id_or_file) : nullptr;
-            if (!sd || sd->gammagroup.empty() || !s.img) return s;
+            if (!themed || !sd || sd->gammagroup.empty() || !s.img) return s;
             const GammaGroup g = gamma_for(sd->gammagroup);
             if (!g.r && !g.g && !g.b && !g.gray && !g.boost) return s;
-            auto& themed = m_images["$system#" + sd->file + "|" + to_lower(sd->gammagroup)];
-            if (!themed) {
-                themed = std::make_shared<Bitmap>(*s.img);
-                apply_gamma(*themed, g);
+            auto& copy = m_images["$system#" + sd->file + "|" + to_lower(sd->gammagroup)];
+            if (!copy) {
+                copy = std::make_shared<Bitmap>(*s.img);
+                apply_gamma(*copy, g);
             }
-            s.img = themed;
+            s.img = copy;
             return s;
         }
     }
+    if (!themed) gamma = unthemed_group;
     const Bitmap* img = image(path, gamma);
     if (!img) return ref;
     auto it = m_images.find(path + "|" + gamma);

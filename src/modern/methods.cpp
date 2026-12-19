@@ -1219,7 +1219,9 @@ void register_utility() {
         const Script* s = e.current_script();
         const size_t limit = s && s->group ? s->group->bmp_limit : SIZE_MAX;
         auto& m = static_cast<MapObject&>(self);
-        m.bmp = e.skin().bitmap(sa(A(0)), {}, limit);
+        // SMap::loadMap: an uncached SkinBitmap, without the color theme (Slim's shade volume map in its "slider"
+        // gamma group: the bar as long as Winamp's)
+        m.bmp = e.skin().bitmap(sa(A(0)), {}, limit, false);
         m.loaded = true;
         if (m.region) m.region->load_alpha(m.bmp); // SMap::loadMap reloads its region
         return none();

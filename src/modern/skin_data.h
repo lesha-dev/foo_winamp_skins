@@ -103,8 +103,11 @@ public:
     // The skin defines the element but its file doesn't load: Winamp shows its "bitmap not found" image instead
     // (wnd/bitmap.cpp: wasabi.bitmapnotfound, else xml/wasabi/window/error.png, 64x64).
     bool bitmap_missing(const std::string& id) const;
-    // A bitmap element, or a file name used directly as image. Empty ref if unknown.
-    BitmapRef bitmap(const std::string& id_or_file, const std::string& dir = {}, size_t limit = SIZE_MAX) const;
+    // A bitmap element, or a file name used directly as image. Empty ref if unknown. themed false: as the file has
+    // it, without the color theme (Wasabi's uncached SkinBitmap: requestSkinBitmap returns it before
+    // applySkinFilters), for script Maps (SMap::loadMap)
+    BitmapRef bitmap(const std::string& id_or_file, const std::string& dir = {}, size_t limit = SIZE_MAX,
+                     bool themed = true) const;
     // Every image loaded so far (Engine::fallback_texture_area repaints the system skin's to find where they show).
     std::vector<Bitmap*> loaded_images() const {
         std::vector<Bitmap*> v;
