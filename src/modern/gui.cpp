@@ -524,14 +524,21 @@ void Group::child_auto_size_changed(GuiObject& child) {
     }
 }
 
+// Group::getPreferences(SUGGESTED_W/H): the size it would take (its autowidthsource's, else its default), within
+// its minimum_* / maximum_* (Rammstein_Reise_Reise's player-normal: no size, 300x300 limits, not 320x200)
+static int within_limits(int v, int lo, int hi) {
+    if (hi > 0) return lo > 0 ? std::min(hi, std::max(lo, v)) : std::min(hi, v);
+    return lo > 0 ? std::max(lo, v) : v;
+}
+
 int Group::auto_width() const {
-    if (const int b = size_based_on(true); b != INT_MIN) return b;
-    return default_w > 0 || default_w_given ? default_w : 320;
+    if (const int b = size_based_on(true); b != INT_MIN) return within_limits(b, min_w, max_w);
+    return within_limits(default_w > 0 || default_w_given ? default_w : 320, min_w, max_w);
 }
 
 int Group::auto_height() const {
-    if (const int b = size_based_on(false); b != INT_MIN) return b;
-    return default_h > 0 || default_h_given ? default_h : 200;
+    if (const int b = size_based_on(false); b != INT_MIN) return within_limits(b, min_h, max_h);
+    return within_limits(default_h > 0 || default_h_given ? default_h : 200, min_h, max_h);
 }
 
 void Group::on_init() {
