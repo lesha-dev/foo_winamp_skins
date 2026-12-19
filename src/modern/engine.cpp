@@ -398,7 +398,9 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
         if (const XmlNode* def = m_skin->groupdef(ln->get("id"))) {
             (void)def;
         }
+        const Group* saved_static = std::exchange(m_static_layout, made_on_demand ? nullptr : l.get());
         fill_group(*l, *ln);
+        m_static_layout = saved_static;
         l->on_init();
         m_groupdef_limit = saved_limit;
         // no size: its default (a background's size), else Wasabi's suggested 320x200 (BaseWnd; Layout takes it
@@ -1707,7 +1709,20 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
             Ref<Group> g(new Group(this, cls::Group, parent));
             if (content) {
                 g->groupdef_id = to_lower(n.get("id"));
-                groupdef_attrs(*g, *content);
+                // A <group> of a static container's layout is made as Wasabi reads it (SkinParser::newDynamicGroup):
+                // its attributes come from the groupdef of that id read so far, none if it comes later; the content
+                // is filled at </layout> (Group::onInit, no params). Type-A's thinger.main: no background disc.
+                const XmlNode* attrs = content;
+                if (parent && parent == m_static_layout) {
+                    const size_t at = m_skin->doc_start(n);
+                    if (at != SIZE_MAX) {
+                        attrs = m_skin->groupdef_before(n.get("id"), at);
+                        // none of the skin's yet: Winamp's own, read before the skin (FreeAmp's manual frame)
+                        if (!attrs)
+                            if (const SkinData* own = SkinData::system()) attrs = own->groupdef(n.get("id"));
+                    }
+                }
+                if (attrs) groupdef_attrs(*g, *attrs);
             }
             o = g;
         }

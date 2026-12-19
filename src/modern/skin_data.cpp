@@ -1173,6 +1173,11 @@ bool SkinData::owns_groupdef(const XmlNode& def) const {
     return false;
 }
 
+size_t SkinData::doc_start(const XmlNode& n) const {
+    auto it = m_doc_pos.find(&n);
+    return it == m_doc_pos.end() ? SIZE_MAX : it->second.first;
+}
+
 size_t SkinData::doc_end(const XmlNode& n) const {
     auto it = m_doc_pos.find(&n);
     return it == m_doc_pos.end() ? SIZE_MAX : it->second.second;

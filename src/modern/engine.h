@@ -350,6 +350,7 @@ private:
     void send_notifies(GuiObject& o);
     Ref<Container> build_container(const XmlNode& cn);
     size_t m_groupdef_limit = SIZE_MAX; // groupdef(): the document position a layout is built at
+    const Group* m_static_layout = nullptr; // the static container's layout whose own XML is being read (create_object)
 public:
     size_t build_limit() const { return m_groupdef_limit; }
     size_t set_build_limit(size_t l) { return std::exchange(m_groupdef_limit, l); }

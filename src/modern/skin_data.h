@@ -163,6 +163,7 @@ public:
     const std::vector<uint8_t>* font_file(const FontDef& d) const;
     // A node's end in document order (includes expanded): after all its descendants.
     size_t doc_end(const XmlNode& n) const;
+    size_t doc_start(const XmlNode& n) const; // where its start tag is read (SIZE_MAX: not the skin's document)
     // GuiTree::enumGroupDefOfType: the groupdefs declaring windowtype=<type>, in definition order, each as its
     // latest definition of that id.
     std::vector<const XmlNode*> groupdefs_of_type(const std::string& type) const;
