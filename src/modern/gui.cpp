@@ -3325,11 +3325,17 @@ void ListWnd::paint(Surface& s, int a) {
         m_style->bold = bold(i);
         for (int c = 0; c < int(cols.size()); ++c) {
             // ListWnd::drawItems: the cell from the column's left, its width less 4, the text 2 px in and 4
-            // short of its right
-            const RECT tr{cx[c] + 2, r.top + text_dy, cx[c] + cw[c] - 8, r.bottom + text_dy};
+            // short of its right. Left-aligned, textOutEllipsed: "..." for what doesn't fit the cell's width less
+            // 2 X_SHIFTs and 4 (Styx's themes), drawn unclipped (DT_NOCLIP)
+            RECT tr{cx[c] + 2, r.top + text_dy, cx[c] + cw[c] - 8, r.bottom + text_dy};
             if (tr.right <= tr.left) continue;
             m_style->align = cols[c].right ? "right" : "left";
-            m_engine->draw_text(s, tr, cell(i, c), *m_style, a, 0);
+            std::wstring t = cell(i, c);
+            if (!cols[c].right) {
+                std::wstring e = m_engine->ellipsize(t, *m_style, cw[c] - 8);
+                if (e != t) tr.right = cx[c] + 2 + cw[c] - 8, t = std::move(e);
+            }
+            m_engine->draw_text(s, tr, t, *m_style, a, 0);
         }
     }
     m_style->align = "left";
@@ -3528,7 +3534,12 @@ bool ThemesList::on_action(const std::string& action, const std::string&) {
 // ColorThemesList::onSetVisible: shown, it reloads the themes and scrolls the current one into view
 void ThemesList::on_shown(bool v) {
     if (!v) return;
-    if (m_engine->showing_layout()) m_fill_client = true;
+    // a TitleBox's content (setSubContent) is made and resized before the themes load, and nothing resizes it
+    // after: the whole list's width (Styx's Preferences)
+    bool in_titlebox = false;
+    for (const Group* g = parent(); g && !in_titlebox; g = g->parent())
+        if (auto* wc = dynamic_cast<const WasabiContainer*>(g)) in_titlebox = wc->kind == "titlebox";
+    if (m_engine->showing_layout() && !in_titlebox) m_fill_client = true;
     // loadThemes: its addItem calls calcBounds, so a current theme already in view doesn't scroll (Copter's
     // "Default", Palillo, Inducer)
     m_ensure = current();
