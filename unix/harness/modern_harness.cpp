@@ -356,7 +356,18 @@ void paint_playlist_standin(Group& root, Engine& e, Surface& s) {
         if (!h->is_visible() || h->width() <= 0 || h->height() <= 0) continue;
         const RECT r = h->rect();
         s.fill(r, fill); // no button bar without a status bar (as Winamp: modern_ui sync_embedded)
-        if (in_status && status->rect().top > r.bottom) s.fill_under(RECT{r.left, r.bottom, r.right, status->rect().top}, fill);
+        if (in_status && status->rect().top > r.bottom) {
+            // as the UI's: not outside the window's region without desktop alpha (its rendered pixels: Tuneup_v1)
+            const auto* lay = dynamic_cast<const Layout*>(&root);
+            const RECT gap{r.left, r.bottom, r.right, status->rect().top};
+            if (!lay || lay->desktop_alpha_on()) {
+                s.fill_under(gap, fill);
+            } else {
+                for (int y = std::max<int>(gap.top, 0); y < std::min<int>(gap.bottom, s.height()); ++y)
+                    for (int x = std::max<int>(gap.left, 0); x < std::min<int>(gap.right, s.width()); ++x)
+                        if (s.data()[size_t(y) * s.width() + x] >> 24) s.fill_under(RECT{x, y, x + 1, y + 1}, fill);
+            }
+        }
     }
 }
 
@@ -1091,6 +1102,23 @@ bool is_playlist_container(const Container& c) {
     return window_alias(c.id) == "pledit" || iequals(narrow(c.name), "Playlist Editor") || iequals(c.id, "playlist");
 }
 
+// gen_ff's createPl at start (SkinEmbedder): with Winamp's playlist open in the captures (a window of its own or one
+// holding it) and no playlist window of the skin's, the scripts have their say as for a toggle
+// (Engine::hook_component_toggle): Tuneup_v1 shows its hidden playlist group from onLookForComponent. As the UI's.
+void startup_playlist(Engine& e, const std::wstring& cap_dir) {
+    for (const auto& c : e.containers())
+        if (!c->layouts.empty() && (is_playlist_container(*c) || c->component == "pledit")) return;
+    bool open = false;
+    std::ifstream w(cap_dir + L"\\windows.txt");
+    for (std::string line; !open && std::getline(w, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const std::vector<std::string> f = split(line, '\t');
+        if (f.size() < 4 || f[0].size() != 2 || f[1] != "BaseWindow_RootWnd") continue;
+        open = iequals(f[2], "Playlist Editor") || names_playlist(f.back());
+    }
+    if (open) e.hook_component_toggle("pledit", false);
+}
+
 // Winamp's windows only: what the skin opened by default closed, the captured ones (caps) opened; each capture
 // with the container shown for it (none: no match).
 std::vector<std::pair<const CapturedWindow*, Container*>> open_captured(Engine& e, const std::vector<CapturedWindow>& caps) {
@@ -1308,6 +1336,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             if (const int at = capture_time_ms(cap_dir); at >= 0)
                 e.set_simulated_start((at - start_ms + 24 * 3600 * 1000) % (24 * 3600 * 1000));
             e.start();
+            startup_playlist(e, cap_dir);
             // Winamp's windows only: close what the skin opened by default, open the captured ones.
             const std::vector<std::pair<const CapturedWindow*, Container*>> pairs = open_captured(e, caps);
             run_for(e, start_ms / 1000.0, true); // as long as the capture tools wait
@@ -1398,6 +1427,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                         }
                     }
                     pe.start();
+                    startup_playlist(pe, cap_dir);
                     open_captured(pe, caps);
                     run_for(pe, start_ms / 1000.0, true);
                     bool ok = !steps.empty();
@@ -1546,6 +1576,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 const std::vector<PlanStep> vis = plan_vis_off(cap_dir + L"\\plan.txt", name);
                 if (vis.empty()) th.sa_mode = 0;
                 te.start();
+                startup_playlist(te, cap_dir);
                 const auto tpairs = open_captured(te, tcaps);
                 run_for(te, t_from / 1000.0, true);
                 te.tick(); // the ticks up to from= run (run_for stops before its last), as before Winamp's hold there
@@ -1752,7 +1783,9 @@ void FakeHost::action(const std::string& action, const std::string& param, Layou
     } else if (a == "toggle" && engine) {
         Container* c = toggle_target(*engine, param);
         // the scripts' say first, as the UI's (Engine::hook_component_toggle)
-        if (engine->hook_component_toggle(window_alias(param), c && c->visible) != Engine::ComponentHook::none) return;
+        const bool held = window_alias(param) == "pledit" && !(c && c->visible) && engine->playlist_in_holder(); // as the UI's
+        if (engine->hook_component_toggle(window_alias(param), (c && c->visible) || held) != Engine::ComponentHook::none) return;
+        if (held) return;
         if (c) c->visible ? c->hide() : c->show();
     }
 }

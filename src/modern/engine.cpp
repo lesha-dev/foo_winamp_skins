@@ -873,6 +873,26 @@ std::string Engine::claimed_alias(const GuiObject* holder) const {
     return {};
 }
 
+bool Engine::playlist_in_holder() const {
+    std::function<bool(const Group&)> walk = [&](const Group& g) {
+        for (const auto& c : g.children) {
+            if (auto* sub = dynamic_cast<const Group*>(c.get())) {
+                if (walk(*sub)) return true;
+                continue;
+            }
+            if (!dynamic_cast<const Placeholder*>(c.get()) || !c->is_a(cls::WindowHolder) || !c->is_visible()) continue;
+            const std::string ref = to_lower(c->get_param("param") + ";" + c->get_param("hold") + ";" + c->get_param("component"));
+            if (ref.find("45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d") != std::string::npos || ref.find("guid:pl") != std::string::npos)
+                return true;
+        }
+        return false;
+    };
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts)
+            if (l->shown && walk(*l)) return true;
+    return false;
+}
+
 Engine::ComponentHook Engine::hook_component_toggle(const std::string& alias, bool is_open) {
     const std::string guid = component_guid(alias);
     if (guid.empty()) return ComponentHook::none;

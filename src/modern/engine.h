@@ -86,6 +86,9 @@ public:
     // counts as open too, and its hide closes that holder's container, not the main one).
     enum class ComponentHook { none, cancelled, hosted, closed };
     ComponentHook hook_component_toggle(const std::string& alias, bool is_open);
+    // Winamp's playlist shown in one of the skin's WindowHolders (one in view, in a shown layout): open there, as
+    // Winamp's in the holder it went to (Tuneup_v1's InlinePL; its PL button then closes it).
+    bool playlist_in_holder() const;
     // The window a script's onLookForComponent gave this holder (an alias), else empty.
     std::string claimed_alias(const GuiObject* holder) const;
     Layout* owner_of(const Layout& l) const;

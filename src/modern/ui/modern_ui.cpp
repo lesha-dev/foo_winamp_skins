@@ -450,8 +450,7 @@ private:
                 m_shown_factor = factor(nullptr);
                 if (center) center_skin();
                 restore_elements();
-                if (m_store.get(open_key(fallback_playlist_id), L"") == L"1")
-                    if (Container* c = open_fallback_playlist()) c->show();
+                open_playlist_at_start();
                 remember_skin(m_engine->skin().file_name());
                 // the main window in front of the skin's others once loaded, as in Winamp (they open after it:
                 // OrbFace's playlist and Thinger over its buttons)
@@ -1588,9 +1587,18 @@ private:
             const bool in_status = st && st->alive() && st->is_visible() && st->width() > 0 && st->height() > 0;
             fill_shown(w, surface, r, fill);
             // Down to the status bar only behind the skin: its art stays (Nokia's panel edge), its holes
-            // don't show the desktop (Alyson).
-            if (in_status && st->rect().top > r.bottom)
-                surface.fill_under(RECT{r.left, r.bottom, r.right, st->rect().top}, fill);
+            // don't show the desktop (Alyson). Only where the window is: without desktop alpha not outside its
+            // region (Tuneup_v1's gap above its buttons, outside its sysregion layers: transparent in Winamp).
+            if (in_status && st->rect().top > r.bottom) {
+                const RECT gap{r.left, r.bottom, r.right, st->rect().top};
+                if (w.shape.size() != size_t(surface.width()) * surface.height()) {
+                    surface.fill_under(gap, fill);
+                } else {
+                    for (int y = std::max<int>(gap.top, 0); y < std::min<int>(gap.bottom, surface.height()); ++y)
+                        for (int x = std::max<int>(gap.left, 0); x < std::min<int>(gap.right, surface.width()); ++x)
+                            if (w.shape[size_t(y) * surface.width() + x]) surface.fill_under(RECT{x, y, x + 1, y + 1}, fill);
+                }
+            }
         }
     }
 
@@ -2302,6 +2310,49 @@ private:
         return m_engine->find_container(id);
     }
 
+    // gen_ff's createPl at start (SkinEmbedder) for a skin without a playlist window of its own: the scripts have their
+    // say first, as for a toggle (onGetCancelComponent / onLookForComponent: Tuneup_v1 shows its hidden playlist group,
+    // whose WindowHolder then holds the playlist); with the playlist open last time, or a WindowHolder of the skin's
+    // for it. Our generic frame then only when it was open and neither a script took it nor one of the skin's holders
+    // came into view for it (Wasabi's getSuitableWindowHolder: a visible empty one first).
+    void open_playlist_at_start() {
+        if (!m_engine) return;
+        const bool was_open = m_store.get(open_key(fallback_playlist_id), L"") == L"1";
+        bool own = false, holder = false;
+        std::vector<GuiObject*> before;
+        for (const auto& c : m_engine->containers()) {
+            if (c->id == fallback_playlist_id) continue;
+            for (const char* id : {"pledit", "pl", "playlist", "playlisteditor"})
+                if (iequals(c->id, id) && !c->layouts.empty()) own = true;
+            for (const auto& l : c->layouts) {
+                std::vector<GuiObject*> hs;
+                find_playlist_holders(*l, hs);
+                if (!hs.empty() && c->component == "pledit") own = true;
+                holder = holder || !hs.empty();
+                for (GuiObject* h : hs)
+                    if (l->shown && h->is_visible()) before.push_back(h);
+            }
+        }
+        if (own || (!was_open && !holder)) {
+            if (was_open)
+                if (Container* c = open_fallback_playlist()) c->show();
+            return;
+        }
+        if (scripts_took_toggle("pledit", false)) return;
+        for (const auto& c : m_engine->containers())
+            for (const auto& l : c->layouts) {
+                std::vector<GuiObject*> hs;
+                find_playlist_holders(*l, hs);
+                for (GuiObject* h : hs)
+                    if (l->shown && h->is_visible() && std::find(before.begin(), before.end(), h) == before.end()) {
+                        for (auto& [lw, w] : m_windows) sync_embedded(*w);
+                        return;
+                    }
+            }
+        if (was_open)
+            if (Container* c = open_fallback_playlist()) c->show();
+    }
+
     // The skin's playlist window, else the generic frame holding the playlist (created on demand).
     Container* open_fallback_playlist() {
         if (!m_engine) return nullptr;
@@ -2328,7 +2379,10 @@ private:
     void toggle_container(const std::string& p) {
         const std::string alias = window_alias(p);
         Container* c = find_toggle_target(p);
-        if (scripts_took_toggle(alias, c && c->visible)) return;
+        // the playlist in one of the skin's holders and no window of it open: open there, the toggle closes it
+        const bool held = alias == "pledit" && !(c && c->visible) && m_engine && m_engine->playlist_in_holder();
+        if (scripts_took_toggle(alias, (c && c->visible) || held)) return;
+        if (held) return; // Winamp takes it out of the holder; ours stays shown there unless a script hides it
         if (alias == "library" || alias == "vis" || alias == "video") {
             // no window of the skin's: the element chosen in Options in a generic window
             if (!c || element_of(c) != pfc::guid_null || c->video) {
