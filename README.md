@@ -3,7 +3,9 @@
 <img src="https://www.foobar2000.org/foobarlogo.svg" height="50px"> **+**
 <img src="https://upload.wikimedia.org/wikipedia/en/4/41/Winamp_media_player_logomark.png" height="50px">
 
-foobar2000 user interface module that renders classic and modern Winamp skins (`.wsz` and `.wal`).
+foobar2000 user interface module that renders classic Winamp skins (`.wsz`).
+
+Support for modern skins is on the way (`.wal`).
 
 Requires foobar2000 2.0 or newer (x86 or x64).
 
