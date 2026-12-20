@@ -968,7 +968,9 @@ COLORREF SkinData::filter_color(COLORREF c, const std::string& gammagroup) const
 bool SkinData::bitmap_missing(const std::string& id) const {
     if (id.empty() || id[0] == '$') return false; // generated ($gradient, $wallpaper)
     const BitmapDef* d = bitmap_def(id);
-    return d && !d->file.empty() && !image(d->file, d->gammagroup);
+    // an id defined nowhere (nor a file): SkinBitmap's error image too (Nitrogen_Crystal's pledit.winshade.bg)
+    if (!d) return !bitmap(id);
+    return !d->file.empty() && !image(d->file, d->gammagroup);
 }
 
 BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir, size_t limit, bool themed) const {
