@@ -1379,9 +1379,11 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                             m->switch_to(l.get());
                             break;
                         }
-                // else the captured size, as the real UI restores a window the user resized (the layout's
-                // minimum/maximum still apply)
-                if (m->current && (m->current->width() != c->w || m->current->height() != c->h)) m->current->set_size(c->w, c->h);
+                // its own size otherwise, as foobar2000 opens it (the skin's, linkwidth, minimum: not Winamp's, so a
+                // size the engine gets wrong shows here too); a frame standing in for Winamp's own window (its playlist,
+                // library) the captured size, as foobar2000 restores its window's (the layout's minimum/maximum apply)
+                if (m->current && m->id.rfind("fb2k.harness.", 0) == 0 && (m->current->width() != c->w || m->current->height() != c->h))
+                    m->current->set_size(c->w, c->h);
                 // held on the virtual clock: every window at that same moment, as Winamp's (its time stands still)
                 if (held_ms >= 0) e.tick();
                 else run_for(e, 0.1, true);

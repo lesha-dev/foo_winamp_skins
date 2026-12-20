@@ -709,7 +709,17 @@ def harness_skin(skin, rows, out):
         # (a merged window's: merge_rows' picture, a path of this system)
         winamp_png = (Path(wa) if Path(wa).is_absolute() else CAPTURES / skin / ntpath.basename(wa)) if wa else None
         if winamp_png and re.match(r'^(\d\d|M\d+)_(Winamp )?Playlist Editor_', winamp_png.name, re.I):
-            continue  # playlists: foobar2000 gate only
+            # playlists: their pixels in the foobar2000 gate only; the harness' window has Winamp's size, as foobar2000's
+            # (the same engine sizes both: a layout's size, linkwidth, its minimum, caught here without foobar2000)
+            ours_png = out / skin / 'ours' / ntpath.basename(ours) if ours else None
+            if key.startswith('fb2k.harness.'):
+                key = key[len('fb2k.harness.'):] + '-frame'
+            if ours_png and ours_png.exists() and not key.startswith('#'):
+                seen[skin].add(key)
+                a, b = png_size(winamp_png), png_size(ours_png)
+                if a != b:
+                    res.add(skin, 'winamp', key, 'fail', f'playlist window {b[0]}x{b[1]}, Winamp {a[0]}x{a[1]}', winamp=str(winamp_png), image=str(ours_png))
+            continue
         if key.startswith('#nomatch:'):
             key = key[len('#nomatch:'):]
             seen[skin].add(key)

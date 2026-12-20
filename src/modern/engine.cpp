@@ -1488,6 +1488,15 @@ void Engine::show(Layout* l) {
     l->shown = true;
     l->layout_now();
     Ref<Layout> hold(l);
+    // WindowHolderWnd::onInsert as the layout shows: the holder getting its window becomes a min/max enforcer
+    // (BaseWnd::addMinMaxEnforcer), whose Group::onMinMaxEnforcerChanged resizes a layout outside its minimum/maximum
+    // to its suggested size (the current one, held to them), the linked layouts following: Nebular's, D-Shock's and
+    // Devay's playlist, linked to their narrower shade at load (no enforcer yet), 275 wide as Winamp shows it.
+    if (l->holds_window()) {
+        int nw = l->width(), nh = l->height();
+        l->clamp_size(nw, nh);
+        if (nw != l->width() || nh != l->height()) l->set_size(nw, nh);
+    }
     // The window's first show sizes it (WM_SIZE): its scripts, loaded after it was made, get onResize
     // (and so do its groups, inner ones first: Catwoman's win.frame centres its title oval in onResize; and every
     // other object, as each of Wasabi's windows is resized: H2O_Liquid's resize.maki centres its frame's logo in a

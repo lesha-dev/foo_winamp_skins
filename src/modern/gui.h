@@ -380,6 +380,9 @@ public:
     // Inner groups with size limits (Wasabi's min/max enforcers, propagatesize groups): only then does BaseWnd::resize,
     // a script's resize, hold the window to the limits
     bool has_size_enforcers() const;
+    // A visible WindowHolder of the shown layout that takes its window as it shows (autoopen, a component's guid):
+    // Wasabi's WindowHolderWnd::onInsert makes it a min/max enforcer of its layout.
+    bool holds_window() const;
     // minimum/maximum size limits; user: also the inner groups' limits (plus what's around them), as
     // Wasabi's min/max enforcers, for resizing by the user
     void clamp_size(int& nw, int& nh, bool user = false) const;

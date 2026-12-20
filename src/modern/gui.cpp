@@ -1020,7 +1020,26 @@ std::string Layout::user_resize_mode(const std::string& mode) const {
     return m;
 }
 
+bool Layout::holds_window() const {
+    if (!shown) return false;
+    std::function<bool(const Group&)> walk = [&](const Group& g) {
+        for (const auto& c : g.children) {
+            if (!c->visible) continue;
+            if (auto* sg = dynamic_cast<const Group*>(c.get())) {
+                if (walk(*sg)) return true;
+                continue;
+            }
+            if (!dynamic_cast<const Placeholder*>(c.get()) || !c->is_a(cls::WindowHolder) || c->get_param("autoopen") == "0") continue;
+            const std::string ref = to_lower(c->get_param("param") + ";" + c->get_param("hold") + ";" + c->get_param("component"));
+            if (ref.find("guid:") != std::string::npos || ref.find('{') != std::string::npos) return true;
+        }
+        return false;
+    };
+    return walk(*this);
+}
+
 bool Layout::has_size_enforcers() const {
+    if (holds_window()) return true;
     std::function<bool(const Group&)> walk = [&](const Group& g) {
         for (const auto& c : g.children)
             if (auto* sg = dynamic_cast<const Group*>(c.get())) {
