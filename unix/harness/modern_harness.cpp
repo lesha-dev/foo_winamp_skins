@@ -373,6 +373,17 @@ void paint_playlist_standin(Group& root, Engine& e, Surface& s) {
 
 // A window as the real UI shows it: the playlist stand-in, then the layout's window alpha (modern_ui: the layered
 // window's SourceConstantAlpha, Engine::opacity; a noparent layout's setAlpha, e.g. opensource_notifier's fade-in).
+// A window as a capture shows it: painted twice before, as a real window has been repainted by then. What a paint
+// leaves behind shows in the next ones: an effect layer's interpolation reads past its grid into what the last paint
+// left in its scratch buffer (Wasabi's FxDynamicMove, kept in Layer::fx_render), so its first two paints (alike) differ
+// from every later one, which Winamp and foobar2000 show (Vex's shade vis rings).
+void render_for_capture(Engine& e, Layout& l, Surface& s) {
+    Surface before;
+    e.render(l, before);
+    e.render(l, before);
+    e.render(l, s);
+}
+
 void finish_window(Layout& l, Engine& e, Surface& s) {
     paint_playlist_standin(l, e, s);
     const int a = std::clamp(e.opacity(&l), 0, 255);
@@ -1376,7 +1387,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 else run_for(e, 0.1, true);
                 Surface wa, ours;
                 if (!read_png(c->png, wa) || !m->current) continue;
-                e.render(*m->current, ours);
+                render_for_capture(e, *m->current, ours);
                 finish_window(*m->current, e, ours);
                 // a script's container instances share their id: keyed with the window's size (skintest.py too)
                 const std::string key = m->script_made ? m->id + "_" + std::to_string(c->w) + "x" + std::to_string(c->h) : m->id;
@@ -1442,7 +1453,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                         tsv_line(name, "#nomatch:" + f[0] + ":" + f[1], cap_dir + L"\\" + widen(f[2]), L"", false, 1.0);
                         continue;
                     }
-                    pe.render(*pm->current, ours);
+                    render_for_capture(pe, *pm->current, ours);
                     finish_window(*pm->current, pe, ours);
                     const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(f[0] + "_" + f[1]) + L".png");
                     record(f[0] + ":" + f[1], cap_dir + L"\\" + widen(f[2]), ours, false, share);
@@ -1480,7 +1491,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 }
                 // as long as the capture tools wait after the click (Neptune's shade shows "Volume:" for a second)
                 run_for(e, mode_settle_ms / 1000.0, true);
-                e.render(*l, ours);
+                render_for_capture(e, *l, ours);
                 finish_window(*l, e, ours);
                 const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(m->id + "_" + f[1]) + L".png");
                 record(m->id + ":" + f[1], cap_dir + L"\\" + widen(f[2]), ours, false, share);
@@ -1505,7 +1516,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     c->switch_to(l);
                     run_for(e, 0.1, true);
                     Surface ours;
-                    e.render(*l, ours);
+                    render_for_capture(e, *l, ours);
                     finish_window(*l, e, ours);
                     record(c->id + ":" + l->id, L"", ours, false, 0);
                     rendered.insert(c->id + ":" + l->id);
@@ -1648,7 +1659,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     Surface wa, ours;
                     if (!read_png(c->png, wa)) continue;
                     te.tick();
-                    te.render(*m->current, ours);
+                    render_for_capture(te, *m->current, ours);
                     finish_window(*m->current, te, ours);
                     const std::string key = "tracks:" + (m->script_made ? m->id + "_" + std::to_string(c->w) + "x" + std::to_string(c->h) : m->id);
                     const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(key) + L".png");
@@ -1693,7 +1704,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                         continue;
                     }
                     te.tick();
-                    te.render(*pm->current, ours);
+                    render_for_capture(te, *pm->current, ours);
                     finish_window(*pm->current, te, ours);
                     const double share = compare_images(wa, ours, skin_out + L"\\" + sanitize(key) + L".png");
                     record(key, cap_dir + L"\\" + widen(f[2]), ours, false, share);
