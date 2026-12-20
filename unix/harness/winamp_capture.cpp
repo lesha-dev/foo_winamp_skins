@@ -219,6 +219,27 @@ static BOOL CALLBACK child_text_proc(HWND h, LPARAM lp) {
     return TRUE;
 }
 
+// Every top-level window of Winamp (pid), to stderr: what a window the plan expects but didn't find was instead
+// (class, title, rect, layered alpha; hidden and alpha-0 ones too).
+static void list_windows(DWORD pid) {
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        DWORD p = 0;
+        GetWindowThreadProcessId(h, &p);
+        if (p != static_cast<DWORD>(lp)) return TRUE;
+        wchar_t cls[64] = {};
+        GetClassNameW(h, cls, 64);
+        if (wcscmp(cls, L"BaseWindow_RootWnd") != 0 && !IsWindowVisible(h)) return TRUE;
+        RECT r{};
+        GetWindowRect(h, &r);
+        BYTE alpha = 255;
+        DWORD flags = 0;
+        const bool layered = (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_LAYERED) && GetLayeredWindowAttributes(h, nullptr, &alpha, &flags) && (flags & LWA_ALPHA);
+        fwprintf(stderr, L"    window %ls \"%ls\" %ld,%ld %ldx%ld%ls alpha %d\n", cls, window_text(h).c_str(), r.left, r.top, r.right - r.left,
+                 r.bottom - r.top, IsWindowVisible(h) ? L"" : L" hidden", layered ? int(alpha) : -1);
+        return TRUE;
+    }, static_cast<LPARAM>(pid));
+}
+
 // --modes: the click plan (capture_util.h). Each entry: a fresh Winamp, the steps, then that window captured in
 // its new layout as M<n>_<title>_<layout>_WxH.png, listed in modes.txt ("id<TAB>layout<TAB>png").
 static std::map<std::wstring, std::vector<PlanEntry>> g_plan; // by skin file stem
@@ -569,9 +590,15 @@ static int wait_idle(HANDLE process) {
 static bool advance_clock(const fs::path& skin_src, int ms) {
     const long long at = clock_command(1, ms);
     long long now = at;
+    // it moves at the real pace: standing still for 1 s, it's stuck (Winamp's thread in a loop of its own that
+    // doesn't dispatch gen_skintest's timer, e.g. a press on a resize grip), not worth the whole wait
+    ULONGLONG moved = GetTickCount64();
     for (int i = 0; now >= 0 && now < ms && i < (ms + 15000) / 20; ++i) {
         Sleep(20);
+        const long long was = now;
         now = clock_command(0);
+        if (now != was) moved = GetTickCount64();
+        else if (GetTickCount64() - moved > 1000) break;
     }
     if (now == ms) {
         printf("%s: virtual clock held at %d ms (from %lld)\n", utf8(skin_src.filename().wstring()).c_str(), ms, at);
@@ -756,7 +783,9 @@ static HWND find_window(DWORD pid, const std::wstring& id, const std::wstring& n
             const bool winamp_title = title.rfind(L"Winamp", 0) == 0 ||
                                       (title.size() >= 9 && title.compare(title.size() - 9, 9, L" - Winamp") == 0) ||
                                       (title.size() >= 18 && title.compare(title.size() - 18, 18, L" - Winamp [Paused]") == 0);
-            if (wcscmp(cls, L"BaseWindow_RootWnd") == 0 && winamp_title) return f.hwnd;
+            // or the container's own name: a layout window sync_main_title didn't reach (Winamp's dialog parent still
+            // the layout switched from: Tewnz's shade, "Main Window")
+            if (wcscmp(cls, L"BaseWindow_RootWnd") == 0 && (winamp_title || (!name.empty() && title == name))) return f.hwnd;
         } else if (title == name) {
             return f.hwnd;
         }
@@ -936,6 +965,7 @@ static void run_modes(const fs::path& winamp, const fs::path& skin_src, const fs
             park_cursor(); // after a "hover" step's
         } else if (ok) {
             fwprintf(stderr, L"%ls: %ls didn't open\n", skin_src.filename().c_str(), m.name.c_str());
+            list_windows(pi.dwProcessId);
         }
         quit(pi);
     }
@@ -1222,6 +1252,7 @@ static void run_tracks(const fs::path& winamp, const fs::path& skin_src, const f
             HWND now = ok ? find_window(pi.dwProcessId, m.id, m.name) : nullptr;
             if (!now) {
                 fwprintf(stderr, L"  tracks: %ls shade didn't open\n", m.id.c_str());
+                list_windows(pi.dwProcessId);
                 continue;
             }
             // the shade layout's Vis made only now: off as the start's were (gen_skintest; skins with "#vis_off" clicks:

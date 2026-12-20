@@ -2539,7 +2539,11 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             const bool no_image = unreachable_button(o);
                             cands.push_back({c->id, narrow(c->name), no_image ? "leftclick" : "click", no_image ? o->id : "", "", pt});
                             cand_ids.push_back(o->id);
-                            if (!o->dblclick_action.empty()) {
+                            // a double-click, not on a grip: Winamp's press there starts a resize (Layer::onLeftButtonDown,
+                            // Group::mouseResize: its own message loop, which takes the double-click; foobar2000 the
+                            // same), so its dblClickAction never runs (Tewnz's top.left, resize="topleft")
+                            const bool grip = !c->current->user_resize_mode(o->resize_mode).empty() || (!o->scale_mode.empty() && c->current->scalable);
+                            if (!o->dblclick_action.empty() && !grip) {
                                 cands.push_back({c->id, narrow(c->name), "dblclick", "", "", pt});
                                 cand_ids.push_back(o->id + "-dbl");
                             }
