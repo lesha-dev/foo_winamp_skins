@@ -1460,6 +1460,10 @@ void register_utility() {
         UNUSED;
         auto& item = static_cast<ConfigItemObject&>(self);
         if (ConfigAttributeObject* a0 = item.find(A(0).s)) {
+            // one only an earlier getAttribute made (null in Winamp, where skin.xml's <scripts> load before the
+            // windows' scripts that read it): its default as nothing is stored (The_Submachine_Gun's makeConfigs.maki
+            // "Fire Animation" 1, read by its player's flamecontrol.maki: the fire at a track's start)
+            if (!a0->declared && a0->data.empty()) a0->data = A(1).s;
             a0->declared = true;
             return obj(a0);
         }
