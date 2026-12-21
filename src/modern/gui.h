@@ -169,6 +169,9 @@ public:
         long long next_tick = 0; // the multiplexer tick of its next step
         double t0 = -1;          // the first step's time (s), -1 before it
         long long seq = 0;       // the gotoTarget's order (Engine::step_targets)
+        // reverseTarget(1): a layout grows/shrinks toward its top-left, its bottom-right edge staying (kept until
+        // reverseTarget(0), as GuiObjectI's reversetarget)
+        bool reverse = false;
     } target;
     void goto_target();
     bool step_target(double now); // true while animating

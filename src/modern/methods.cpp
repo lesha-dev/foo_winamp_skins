@@ -595,7 +595,7 @@ void register_object() {
         return none();
     });
     register_method(cls::GuiObject, "canceltarget", FN { UNUSED; gui(self).cancel_target(); return none(); });
-    register_noop(cls::GuiObject, "reversetarget", FN { UNUSED; e.note_noop(self, "reversetarget"); return none(); });
+    register_method(cls::GuiObject, "reversetarget", FN { UNUSED; gui(self).target.reverse = A(0).to_int() != 0; return none(); });
     register_method(cls::GuiObject, "isgoingtotarget", FN { UNUSED; return num(gui(self).target.active ? 1 : 0); });
     register_method(cls::GuiObject, "setalpha", FN {
         UNUSED;
@@ -810,6 +810,9 @@ void register_object() {
         return none();
     });
     register_method(cls::Layout, "isvisible", FN { UNUSED; return num(static_cast<Layout&>(self).shown ? 1 : 0); });
+    // Layout::script_vcpu_isLayoutAnimationSafe: the window fully opaque (its AlphaMgr alpha 255): Winamp_Modern
+    // animates its video/vis drawer only then
+    register_method(cls::Layout, "islayoutanimationsafe", FN { UNUSED; return Value::of_bool(e.opacity(&static_cast<Layout&>(self)) == 255); });
     register_method(cls::Layout, "getscale", FN { UNUSED; return Value::of_double(e.scale(&static_cast<Layout&>(self))); });
     register_method(cls::Layout, "setscale", FN { UNUSED; e.set_scale(&static_cast<Layout&>(self), A(0).to_double(), true); return none(); });
     register_noop(cls::Layout, "setredrawonresize", FN { UNUSED; e.note_noop(self, "setredrawonresize"); return none(); });

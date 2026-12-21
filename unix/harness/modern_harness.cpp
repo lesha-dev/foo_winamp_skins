@@ -519,6 +519,8 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
                 if (getenv("CLICK")) // CLICK=1: also release (a full click); RBUTTON=1: right button
                     if (GuiObject* o = l->hit_child(pt)) o->mouse_up(pt, getenv("RBUTTON") ? MouseButton::right : MouseButton::left);
             }
+            // WHERE=1: where the shown layout is after the clicks (screen position and size: a drawer opening upward)
+            if (getenv("WHERE") && l->shown) printf("  at %d,%d %dx%d\n", l->screen_x, l->screen_y, l->width(), l->height());
             // MOVE=x,y: the layout moved there by a drag (onMove, then onEndMove); prints where scripts leave it.
             if (const char* mv = getenv("MOVE"); mv && l->shown) {
                 l->screen_x = atoi(mv);

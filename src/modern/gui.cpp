@@ -394,16 +394,29 @@ bool GuiObject::step_target(double now) {
     if (ttime == 0) n = 255;
     const float s = float(std::sin((float(n) / 255) * 3.14159265358979f - 3.14159265358979f / 2) / 2 + 0.5);
     auto lerp = [s](int a, int b) { return int(float(b - a) * s + float(a)); };
-    const int nx = lerp(target.x0, target.x1), ny = lerp(target.y0, target.y1), nw = lerp(target.w0, target.w1),
-              nh = lerp(target.h0, target.h1), na = lerp(target.a0, target.a1);
+    int nx = lerp(target.x0, target.x1), ny = lerp(target.y0, target.y1);
+    const int nw = lerp(target.w0, target.w1), nh = lerp(target.h0, target.h1), na = lerp(target.a0, target.a1);
+    if (target.reverse && class_id() == cls::Layout) {
+        // GuiObjectI::onTargetTimer with reversetarget: the position moves by the size change (times the render
+        // ratio), then down/right until the bottom-right edge is back where it was (Winamp_Modern's drawer opening
+        // to the top)
+        const double rat = m_engine ? m_engine->scale(static_cast<Layout*>(this)) : 1.0;
+        nx = int(float(target.x0) - float(target.w1 - target.w0) * s * float(rat));
+        ny = int(float(target.y0) - float(target.h1 - target.h0) * s * float(rat));
+        const double right = target.x0 + target.w0 * rat, bottom = target.y0 + target.h0 * rat;
+        while (ny + nh * rat < bottom) ++ny;
+        while (nx + nw * rat < right) ++nx;
+    }
     const double f = n >= 255 ? 1.0 : 0.0;
     if (class_id() == cls::Layout) {
         auto* l = static_cast<Layout*>(this);
-        if (target.has_x || target.has_y) { // script coordinates (Engine::to_script)
+        if (target.has_x || target.has_y || target.reverse) { // script coordinates (Engine::to_script)
             l->screen_x = m_engine ? m_engine->from_script(nx) : nx;
             l->screen_y = m_engine ? m_engine->from_script(ny) : ny;
         }
-        if (target.has_w || target.has_h) l->set_size(nw, nh);
+        // guiobject_setGuiPosition -> BaseWnd::resize: minimum/maximum size only with min/max enforcers (as the script's
+        // resize()): Winamp_Modern's drawer animates from 280 although onBeforeOpeningDrawer set minimum_h 380
+        if (target.has_w || target.has_h) l->set_size(nw, nh, !l->shown || l->has_size_enforcers());
         if (target.has_a) l->alpha = na;
         if (m_engine) m_engine->layout_changed(l);
     } else {
