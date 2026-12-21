@@ -40,6 +40,10 @@ public:
 
     // Builds containers and runs the scripts' onScriptLoaded; shows default-visible containers.
     void start();
+    // Wasabi's SkinParser::centerSkin on a skin's first load (the UI's center_skin): the shift that centres the box
+    // around every container at its default position (getSkinRect; its current layout sized by size_of, a negative
+    // size leaves it out) in the work area wa.
+    POINT center_shift(const RECT& wa, const std::function<SIZE(const Layout&)>& size_of) const;
     // A window's scale (Wasabi's render ratio; Layout.setScale, the window menu's Scaling, a scale grip): it's drawn
     // at it times Windows' display scaling. Linked (Host::scale_linked): one for every window, the host's. Else each
     // container's own, its layouts sharing it (Winamp's "WindowShade scale follows Normal Window Scale", on by

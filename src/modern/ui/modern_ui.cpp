@@ -469,21 +469,13 @@ private:
     }
 
     // Wasabi's SkinParser::centerSkin: every shown window moves by (work area size - size of the box
-    // around them all) / 2 - not centred when the box doesn't start at 0,0, as in Winamp. Wasabi uses the
+    // around all containers at their default positions, Engine::center_shift) / 2 - not centred when the box doesn't start at 0,0, as in Winamp. Wasabi uses the
     // work area's size only; we add its origin (a taskbar at the left or top).
     void center_skin() {
-        RECT box{}, wa{};
-        bool any = false;
-        for (const auto& [l, w] : m_windows) {
-            if (!l->shown || !w->wnd) continue;
-            const RECT r{l->screen_x, l->screen_y, l->screen_x + px(l, l->width()), l->screen_y + px(l, l->height())};
-            if (!any) box = r;
-            else UnionRect(&box, &box, &r);
-            any = true;
-        }
-        if (!any || !SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0)) return;
-        const int dx = wa.left + ((wa.right - wa.left) - (box.right - box.left)) / 2;
-        const int dy = wa.top + ((wa.bottom - wa.top) - (box.bottom - box.top)) / 2;
+        RECT wa{};
+        if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0)) return;
+        const POINT d = m_engine->center_shift(wa, [this](const Layout& l) { return SIZE{px(&l, l.width()), px(&l, l.height())}; });
+        const int dx = d.x, dy = d.y;
         for (auto& [l, w] : m_windows) {
             if (!l->shown || !w->wnd) continue;
             l->screen_x += dx;

@@ -2564,6 +2564,28 @@ void Engine::render(Layout& l, Surface& s, int max_w, int max_h) {
     cut(l); // subtracted last (BaseWnd::updateWindowRegion)
 }
 
+POINT Engine::center_shift(const RECT& wa, const std::function<SIZE(const Layout&)>& size_of) const {
+    // Wasabi's SkinParser::getSkinRect: every container, shown or not, at its default position (-1: 0) with its
+    // current layout's size - not where the windows are (a script may have moved one: boxOr's notifier). A dynamic
+    // one only once made (open): Wasabi keeps the others as templates, not containers (boxOr's Component)
+    int x = 99999, y = 99999, x2 = -1, y2 = -1;
+    for (const auto& c : m_containers) {
+        const Layout* l = c->current;
+        if (!l || (c->dynamic && !c->visible)) continue;
+        const SIZE sz = size_of(*l);
+        if (sz.cx < 0) continue; // left out by the caller
+        const int cx = c->default_x != -1 ? from_script(c->default_x) : 0;
+        const int cy = c->default_y != -1 ? from_script(c->default_y) : 0;
+        x = std::min(x, cx);
+        y = std::min(y, cy);
+        x2 = std::max(x2, cx + int(sz.cx));
+        y2 = std::max(y2, cy + int(sz.cy));
+    }
+    if (x2 <= 0 || y2 <= 0 || x == 99999 || y == 99999) return POINT{0, 0}; // no rect: not centred, as in Wasabi
+    const RECT box{x, y, x2, y2};
+    return POINT{wa.left + ((wa.right - wa.left) - (box.right - box.left)) / 2, wa.top + ((wa.bottom - wa.top) - (box.bottom - box.top)) / 2};
+}
+
 bool Engine::render_group(const std::string& id, int w, int h, Surface& s) {
     const XmlNode* def = m_skin->groupdef(id);
     if (!def || w <= 0 || h <= 0) return false;
