@@ -1645,8 +1645,23 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 th.vu = t_vu;
                 te.on_play_status_changed();
                 run_for(te, (t_ms - t_from) / 1000.0, true);
-                for (const auto& [c, m] : tpairs) {
+                // a window still unmatched: one the track events opened since, of its name (a skin's dynamic
+                // notifier, opened by its script on the track change: Ebonite_2_1's)
+                std::vector<Container*> tused;
+                for (const auto& [c, m] : tpairs)
+                    if (m) tused.push_back(m);
+                auto late_match = [&](const CapturedWindow& c) -> Container* {
+                    for (const auto& x : te.containers())
+                        if (x->visible && x->current && !x->name.empty() && narrow(x->name) == c.title &&
+                            std::find(tused.begin(), tused.end(), x.get()) == tused.end()) {
+                            tused.push_back(x.get());
+                            return x.get();
+                        }
+                    return nullptr;
+                };
+                for (auto [c, m] : tpairs) {
                     char buf[512];
+                    if (!m && !c->png.empty()) m = late_match(*c);
                     if (!m || !m->current) {
                         tsv_line(name, "#nomatch:tracks:" + c->title, c->png, L"", false, 1.0);
                         continue;
