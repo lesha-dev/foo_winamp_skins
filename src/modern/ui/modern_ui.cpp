@@ -701,11 +701,12 @@ private:
             // Position as Wasabi's Layout::loadSavedState: saved, else the container's default_x/default_y
             // (any value; -1 = none: 0). A layout switched to takes the old layout's place instead; on
             // skin load the whole skin is then shifted to the screen (center_skin).
-            const std::wstring saved = l->placed_by_switch ? std::wstring() : m_store.get(pos_key(l), L"");
+            const std::wstring saved = l->placed_by_switch || l->placed_by_script ? std::wstring() : m_store.get(pos_key(l), L"");
             int x = l->container && l->container->default_x != -1 ? m_engine->from_script(l->container->default_x) : 0;
             int y = l->container && l->container->default_y != -1 ? m_engine->from_script(l->container->default_y) : 0;
-            // placed at load (initial_place): where that put it, or where the skin's scripts moved it since
-            if (l->placed_by_switch || l->placed_at_load) {
+            // placed at load (initial_place): where that put it, or where the skin's scripts moved it since; or by
+            // a script's resize before it opened
+            if (l->placed_by_switch || l->placed_at_load || l->placed_by_script) {
                 x = l->screen_x;
                 y = l->screen_y;
             }
@@ -735,6 +736,7 @@ private:
             l->screen_y = y;
             l->placed_by_switch = false;
             l->placed_at_load = false;
+            l->placed_by_script = false;
             // topmost from the start when it's to be: set later only (apply_always_on_top), a user's Ebonite notifier
             // shown while foobar2000 was minimized stayed under other windows
             w->wnd = CreateWindowExW(WS_EX_LAYERED | (is_main ? 0 : WS_EX_TOOLWINDOW) | (wants_top(*l) ? WS_EX_TOPMOST : 0), layout_class,
@@ -2532,15 +2534,28 @@ private:
         });
     }
     // Stopped, Winamp's title is its list's current entry, and gen_ff sends System.onTitleChange when that changes
-    // (Baroque's cover pictures step on it): ours follows the focused item (title()), checked once per batch of
-    // playlist changes (the engine sends only a title other than the last)
+    // (Baroque's cover pictures step on it): ours follows the focused item (title()). Winamp posts the callback
+    // (Set.cpp set_caption: PostMessage IPC_CB_MISC_TITLE), so each title is taken as it changes and sent later, once
+    // per batch of playlist changes, when the scripts read the entry current by then (Ebonite_2_1's notifier, opened
+    // by the first track's title once the third is current, at the third's width). The engine sends only a title
+    // other than the last.
     bool m_title_check_posted = false;
+    std::vector<std::wstring> m_titles_pending;
     void post_title_check() {
-        if (m_title_check_posted || !m_engine) return;
+        if (!m_engine) return;
+        if (!playback_control::get()->is_playing()) {
+            std::wstring t = title();
+            if (m_titles_pending.empty() || m_titles_pending.back() != t) m_titles_pending.push_back(std::move(t));
+        }
+        if (m_title_check_posted) return;
         m_title_check_posted = true;
         in_main_thread([this] {
             m_title_check_posted = false;
-            if (m_engine && !playback_control::get()->is_playing()) m_engine->on_title_changed();
+            const std::vector<std::wstring> titles = std::move(m_titles_pending);
+            m_titles_pending.clear();
+            if (!m_engine || playback_control::get()->is_playing()) return;
+            for (const std::wstring& t : titles)
+                if (m_engine) m_engine->on_title_changed(false, &t);
         });
     }
     void on_playback_seek(double) { m_shown_pos = -1; } // System.onSeek: only the skin's own seeks (Engine::seek)

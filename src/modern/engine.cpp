@@ -2672,10 +2672,10 @@ bool Engine::show_notification() {
     return false;
 }
 
-void Engine::on_title_changed(bool force) {
+void Engine::on_title_changed(bool force, const std::wstring* title) {
     // as gen_ff's Core (wa2core.cpp gotCallback): onTitleChange only when the title differs from the last (Baroque's
     // cover pictures step on each: a new track with the stopped list's title sends none)
-    const std::wstring t = m_host.title();
+    const std::wstring t = title ? *title : m_host.title();
     const auto same = [&](const std::wstring& a) {
         return a.size() == t.size() && std::equal(a.begin(), a.end(), t.begin(), [](wchar_t x, wchar_t y) { return towlower(x) == towlower(y); });
     };

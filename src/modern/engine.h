@@ -175,8 +175,9 @@ public:
 
     // Player notifications from the host.
     void on_play_status_changed();
-    // force: sent even for the title last sent (song_text_shown's title put back)
-    void on_title_changed(bool force = false);
+    // force: sent even for the title last sent (song_text_shown's title put back); title: the one to send (taken when
+    // it changed: the host's posted check, as Winamp's IPC_CB_MISC_TITLE), else the host's now
+    void on_title_changed(bool force = false, const std::wstring* title = nullptr);
     // A volume or balance set (a script's, a slider's): Winamp shows it in its classic song name and puts the title
     // back 1000 ms later (draw_songname's timer 40), whose update brings System.onTitleChange (Abducted's notifier
     // fades in from it: its script sets the volume at load). Each set starts the wait again (KillTimer / SetTimer).

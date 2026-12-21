@@ -450,8 +450,23 @@ void register_object() {
         if (!e.unplaced(g)) return num(g.height());
         return num(g.h_set ? (g.rh == 0 ? g.h : 0) : g.auto_height());
     });
-    register_method(cls::GuiObject, "getguix", FN { UNUSED; return num(gui(self).x); });
-    register_method(cls::GuiObject, "getguiy", FN { UNUSED; return num(gui(self).y); });
+    // A window's layout: where its window is (Wasabi's Layout::resize / move store their place as the gui position;
+    // Ebonite_2_1's notifier, resized to its getGuiX() while shown, would jump to the XML's 0 and slide in from there)
+    static constexpr auto window_layout = [](GuiObject& g) -> Layout* {
+        if (g.class_id() != cls::Layout) return nullptr;
+        auto* l = static_cast<Layout*>(&g);
+        return l->container ? l : nullptr;
+    };
+    register_method(cls::GuiObject, "getguix", FN {
+        UNUSED;
+        if (Layout* l = window_layout(gui(self))) return num(e.to_script(l->screen_x));
+        return num(gui(self).x);
+    });
+    register_method(cls::GuiObject, "getguiy", FN {
+        UNUSED;
+        if (Layout* l = window_layout(gui(self))) return num(e.to_script(l->screen_y));
+        return num(gui(self).y);
+    });
     register_method(cls::GuiObject, "getguiw", FN { UNUSED; return num(gui(self).w); });
     register_method(cls::GuiObject, "getguih", FN { UNUSED; return num(gui(self).h); });
     register_method(cls::GuiObject, "getguirelatx", FN { UNUSED; return num(gui(self).rx); });
@@ -465,6 +480,7 @@ void register_object() {
             auto& l = static_cast<Layout&>(g);
             l.screen_x = e.from_script(A(0).to_int());
             l.screen_y = e.from_script(A(1).to_int());
+            l.placed_by_script = true;
             // BaseWnd::resize: a shown window held to the layout's limits only with min/max enforcers (Ebonite's frame
             // resizing Album Art, minimum 300x300, to 258x258); a hidden one shows within them (Moon_Groove's
             // shade, resized to 0x23 while hidden: 210, its minimum, in Winamp)

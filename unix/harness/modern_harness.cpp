@@ -1614,15 +1614,18 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 // foobar2000's UI shows it in the tests (skintest's MAIN_TITLE_FORMAT for modern skins: [%artist% - ]%title%)
                 th.played = {}; // replaces what a skin's playFile played since the start (Lou_Reed_-_The_Raven's clock)
                 // stopped first, as the capture tools set it up: the tracks added (the first the current entry), then
-                // the third made current, each title a System.onTitleChange (Baroque's cover pictures step on them)
+                // the third made current, each title a System.onTitleChange (Baroque's cover pictures step on them).
+                // Winamp posts its title callback (Set.cpp set_caption: PostMessage IPC_CB_MISC_TITLE), so the first's
+                // comes once the third is current: a script reading the current entry there gets the third's (Ebonite_2_1's
+                // notifier opens at the Tones title's width; Winamp has no Notifier window before the play)
                 th.idle = false;
                 th.status = 0;
                 th.tag_artist = th.tag_album = L"Visualizer test"; // the current entry's tags (Wurlitzer's onTitleChange)
-                th.tag_title = L"Sweep 20 Hz - 20 kHz, -12 dBFS, 20 s";
+                th.tag_title = L"Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";
                 th.title_text = L"Visualizer test - Sweep 20 Hz - 20 kHz, -12 dBFS, 20 s";
-                th.len_ms = 20000; // its length too (LG_Free's onTitleChange shows it)
+                th.len_ms = 22000; // its length too (LG_Free's onTitleChange shows it)
                 th.pl_length = 4; // the 4 test tracks (Danielle_Fishel_Double_Diamond_1_1's notifier "3/4")
-                th.pl_index = 0;
+                th.pl_index = 2;
                 te.on_title_changed();
                 th.tag_title = L"Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";
                 th.title_text = L"Visualizer test - Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each";

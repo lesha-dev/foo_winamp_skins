@@ -119,21 +119,19 @@ public:
     void on_completion(unsigned) override {
         step_log("info loaded");
         // As winamp_capture gives Winamp: the tracks added with their titles (the first focused: Winamp's current
-        // entry), then the third made current, then played; a skin's System.onTitleChange for each (Baroque's cover)
+        // entry), then the third made current, then played; a skin's System.onTitleChange for each (Baroque's cover),
+        // both sent once the third is current, as Winamp's posted title callbacks come (the UI's post_title_check)
         auto pm = playlist_manager::get();
         pm->set_active_playlist(g_playlist);
         pm->set_playing_playlist(g_playlist);
         pm->playlist_add_items(g_playlist, g_items, bit_array_false());
         pm->playlist_set_focus_item(g_playlist, 0);
         step_log("added");
-        fb2k::inMainThread([] { // after the UI's title check for the first
-            auto pm = playlist_manager::get();
-            pm->playlist_set_selection(g_playlist, bit_array_true(), bit_array_false());
-            pm->playlist_set_focus_item(g_playlist, 2);
-            fb2k::inMainThread([] { // after the UI's title check for the third
-                g_step = Step::starting;
-                playback_control::get()->start(playback_control::track_command_play, false); // the focused track: played briefly
-            });
+        pm->playlist_set_selection(g_playlist, bit_array_true(), bit_array_false());
+        pm->playlist_set_focus_item(g_playlist, 2);
+        fb2k::inMainThread([] { // after the UI's title checks
+            g_step = Step::starting;
+            playback_control::get()->start(playback_control::track_command_play, false); // the focused track: played briefly
         });
     }
 };

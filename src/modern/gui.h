@@ -354,6 +354,10 @@ public:
     int screen_x = 0, screen_y = 0;
     bool placed_by_switch = false; // screen_x/y come from the layout it replaced (Container::switch_to)
     bool placed_at_load = false;   // screen_x/y set by Host::initial_place, then maybe moved by the skin's scripts
+    // screen_x/y and the size set by a script's resize before its window opened: Wasabi's window exists from the
+    // container's init and is moved there, the saved place loaded before (Ebonite_2_1's notifier, a dynamic container
+    // resized to the screen's corner, then shown)
+    bool placed_by_script = false;
     bool unlinked = false;         // unlinked="1": a layout switch doesn't move it to the old layout's place
     // linkwidth/linkheight="<layout id>": that layout of the container takes this one's width/height when
     // this one is resized (Wasabi's Layout::onResize), unless either is unlinked
