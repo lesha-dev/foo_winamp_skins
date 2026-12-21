@@ -30,6 +30,7 @@
 #include <cmath>
 #include <filesystem>
 #include <map>
+#include <deque>
 #include <memory>
 
 namespace wsz::modern_ui {
@@ -501,6 +502,7 @@ private:
             if (w->wnd) DestroyWindow(w->wnd);
         m_windows.clear();
         m_engine.reset();
+        m_locked_input.clear(); // the unloaded skin's held input
         clear_cursors();
         m_unloading = false;
     }
@@ -3613,7 +3615,32 @@ private:
         return false;
     }
 
+    // System.lockUI: BaseWnd::bufferizeLockedUIMsg holds the window's clicks and keys (not mouse moves or the
+    // wheel) while the skin is locked; checkLockedUI sends them again, in order, once it's unlocked (tick)
+    bool hold_locked_input(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
+        if (!m_engine || m_engine->ui_lock <= 0) return false;
+        switch (msg) {
+        case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_LBUTTONUP: case WM_RBUTTONUP: case WM_CONTEXTMENU:
+        case WM_CHAR: case WM_KEYDOWN: case WM_KEYUP: case WM_SYSKEYDOWN: case WM_SYSKEYUP:
+            m_locked_input.push_back({wnd, msg, wp, lp});
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    void replay_locked_input() {
+        // one at a time: a replayed click may lock again (the drawer's button), then the rest waits on
+        while (!m_locked_input.empty() && m_engine && m_engine->ui_lock <= 0) {
+            const LockedInput in = m_locked_input.front();
+            m_locked_input.pop_front();
+            if (IsWindow(in.wnd)) SendMessageW(in.wnd, in.msg, in.wp, in.lp);
+        }
+    }
+
     void tick() {
+        if (!m_engine) return;
+        replay_locked_input();
         if (!m_engine) return;
         m_vu.update();
         m_engine->tick();
@@ -3640,6 +3667,7 @@ private:
             }
             // unloading: nothing else (destroying the active window activates another, whose layout may be gone)
             if (w && g_ui->m_unloading) return DefWindowProcW(wnd, msg, wp, lp);
+            if (w && g_ui->hold_locked_input(wnd, msg, wp, lp)) return 0;
             if (w) return g_ui->layout_proc(wnd, *w, msg, wp, lp);
             if (wnd == g_ui->m_placeholder) return g_ui->placeholder_proc(wnd, msg, wp, lp);
         }
@@ -4083,6 +4111,13 @@ private:
     ULONGLONG m_thumb_invalidated = 0; // present: DwmInvalidateIconicBitmaps of the app window, throttled // the skin window last active (app_proc: the app window's activation goes there)
     HWND m_placeholder = nullptr;
     std::unique_ptr<Engine> m_engine;
+    struct LockedInput {
+        HWND wnd;
+        UINT msg;
+        WPARAM wp;
+        LPARAM lp;
+    };
+    std::deque<LockedInput> m_locked_input; // hold_locked_input
     std::map<Layout*, std::unique_ptr<LayoutWindow>> m_windows;
     std::wstring m_skin_path;
     Store m_store;

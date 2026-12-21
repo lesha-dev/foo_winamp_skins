@@ -161,6 +161,10 @@ void register_system() {
         return str(size_t(st) < s.size() ? s.substr(st, len) : L"");
     });
     // translate: the language pack's string, the text itself without one (foobar2000 has no skin translations)
+    // lockUI / unlockUI: nested (SkinApi::skin_setLockUI); the skin windows hold their clicks and keys meanwhile
+    // (Winamp_Modern's drawer while it slides open or shut)
+    register_method(cls::System, "lockui", FN { UNUSED; ++e.ui_lock; return num(0); });
+    register_method(cls::System, "unlockui", FN { UNUSED; if (e.ui_lock > 0) --e.ui_lock; return num(0); });
     register_method(cls::System, "translate", FN { UNUSED; return str(A(0).s); });
     register_method(cls::System, "strlen", FN { UNUSED; return num(int(A(0).s.size())); });
     register_method(cls::System, "strsearch", FN {
