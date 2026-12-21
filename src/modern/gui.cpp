@@ -3032,13 +3032,20 @@ std::vector<ComponentBucket*> ComponentBucket::targets(GuiObject& button) {
     Engine* e = button.engine();
     if (!e) return out;
     const std::string cb_target = button.get_param("cbtarget");
-    for (const auto& c : e->containers()) {
-        if (cb_target.empty() && (!button.layout() || button.layout()->container != c.get())) continue;
-        for (const auto& l : c->layouts)
-            for_each_of<ComponentBucket>(*l, [&](ComponentBucket& b) {
-                if (cb_target.empty() || iequals(b.id, cb_target)) out.push_back(&b);
-            });
-    }
+    // Wasabi's Button: cbtarget= the bucket of that id (ComponentBucket2::getComponentBucket); none of it (or no
+    // cbtarget) the buckets of the button's own container (ComponentBucket2::next_page(Group*): Winamp_Modern's
+    // config menu arrows, cbtarget="bucket" for its "my.bucket")
+    auto collect = [&](bool by_id) {
+        for (const auto& c : e->containers()) {
+            if (!by_id && (!button.layout() || button.layout()->container != c.get())) continue;
+            for (const auto& l : c->layouts)
+                for_each_of<ComponentBucket>(*l, [&](ComponentBucket& b) {
+                    if (!by_id || iequals(b.id, cb_target)) out.push_back(&b);
+                });
+        }
+    };
+    if (!cb_target.empty()) collect(true);
+    if (out.empty()) collect(false);
     return out;
 }
 
