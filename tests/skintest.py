@@ -29,6 +29,7 @@ import subprocess
 import sys
 import time
 import uuid
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1623,6 +1624,9 @@ def open_all_template(template, dest, m, skins, sa_mode='1'):
                 f = ln.split('\t')
                 if f[0] == '#container' and len(f) >= 4:
                     store[f'open:{stem}:{f[2]}'] = '1'
+        # the color theme Winamp was captured in: the modern UI's saved one (Engine::start, Host::get_private)
+        if theme := plan_color_theme(s):
+            store[f'{stem}:foo_winamp_skins/colortheme:{stem}'] = theme
         # No playlist window in the skin: Winamp shows its Playlist Editor in the skin's frame; ours is foobar2000's
         # playlist in the generic frame (FALLBACK_PLAYLIST), opened when Winamp had its window open.
         if not own_playlist(s):
@@ -2073,6 +2077,37 @@ def plan_seconds(stem, lines, wait):
     return secs
 
 
+def color_theme_lines(m, skins):
+    """The plan's "#colortheme<TAB>skin<TAB>gammaset" lines: skins.txt's colortheme, the color theme a modern skin is
+    tested in (Winamp: winamp_capture's studio.xnf "Color Themes"; the harness and foobar2000 read it from the plan
+    stored with the capture). A theme the skin doesn't define is an error: both programs would quietly show Default."""
+    out = []
+    for s in skins:
+        theme = m.get(s, 'colortheme', '')
+        if not theme:
+            continue
+        ids = set()
+        with zipfile.ZipFile(skin_path(m, s)) as z:
+            for n in z.namelist():
+                if n.lower().endswith('.xml'):
+                    ids |= {i.lower() for i in re.findall(r'<gammaset\s[^>]*?id\s*=\s*"([^"]*)"', z.read(n).decode('utf-8', 'replace'), re.I)}
+        if theme.lower() not in ids:
+            raise SetupError(f'{s}: colortheme {theme!r} is none of the skin\'s color themes ({len(ids)} found)')
+        out.append(f'#colortheme\t{Path(m.get(s, "file")).stem}\t{theme}')
+    return out
+
+
+def plan_color_theme(skin):
+    """The color theme the skin's capture was made in (its stored plan's "#colortheme" line), or None."""
+    pf = CAPTURES / skin / 'plan.txt'
+    if pf.exists():
+        for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
+            f = ln.split('\t')
+            if f[0] == '#colortheme' and len(f) >= 3 and f[2]:
+                return f[2]
+    return None
+
+
 def save_plans(m, skins, lines, started):
     """Each skin's part of the plan beside its capture: foobar2000 runs replay the same clicks. For every skin
     captured in this run (windows.txt written since it started) and not broken in Winamp, also when the run
@@ -2119,10 +2154,11 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
         if any(tuple(k.split(':', 1)) not in have for k in m.keys(s, 'click.')):
             del stored[s]
     for s, pf in stored.items():
-        lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip()]
+        lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip() and not ln.startswith('#colortheme\t')]
     fresh = [s for s in modern if s not in stored]
     if fresh:  # every window the skin's clicks open and every layout they switch to (modern_harness --modes)
         lines += make_plans(fresh)
+    lines += color_theme_lines(m, modern)
     if stored:
         print(f'{len(stored)} modern skin(s) replay their stored plans (--new-plans to make them again)', file=sys.stderr)
     if fresh:
@@ -2268,7 +2304,8 @@ def make_plans(skins):
 
 def refresh_plans(m, skins):
     """Rewrites the plan.txt of the skins' Winamp captures from the current harness, keeping their click entries
-    (what Winamp was captured with): only the "#" lines (containers, animations, about) are updated."""
+    (what Winamp was captured with) and its color theme ("#colortheme"): only the other "#" lines (containers,
+    animations, about) are updated."""
     modern = [s for s in skins if m.kind(s) == 'modern']
     if not modern:
         return
@@ -2277,7 +2314,7 @@ def refresh_plans(m, skins):
         pf = CAPTURES / s / 'plan.txt'
         old = pf.read_text(encoding='utf-8', errors='replace').splitlines() if pf.exists() else []
         stem = Path(m.get(s, 'file')).stem
-        new = [ln for ln in old if not ln.startswith('#')] + [ln for ln in lines if ln.startswith('#') and ln.split('\t')[1:2] == [stem]]
+        new = [ln for ln in old if not ln.startswith('#') or ln.startswith('#colortheme\t')] + [ln for ln in lines if ln.startswith('#') and ln.split('\t')[1:2] == [stem]]
         pf.write_text('\r\n'.join(new) + '\r\n', encoding='utf-8', newline='')
 
 

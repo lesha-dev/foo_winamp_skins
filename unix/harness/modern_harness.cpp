@@ -46,6 +46,11 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
+// The color theme the skin is tested in (the capture's plan "#colortheme<TAB>skin<TAB>gammaset", from skins.txt; the
+// single render's COLORTHEME): every host starts with it as the theme saved for the skin, as the capture tools set it
+// in Winamp's studio.xnf and foobar2000's profile.
+static std::wstring g_color_theme;
+
 class FakeHost : public Host {
 public:
     std::vector<std::string> log_lines;
@@ -230,6 +235,7 @@ public:
     }
     std::wstring get_private(const std::wstring& s, const std::wstring& k, const std::wstring& d) override {
         auto it = store.find(s + L"/" + k);
+        if (it == store.end() && !g_color_theme.empty() && s == L"foo_winamp_skins" && k.rfind(L"colortheme:", 0) == 0) return g_color_theme;
         return it == store.end() ? d : it->second;
     }
     void set_private(const std::wstring& s, const std::wstring& k, const std::wstring& v) override { store[s + L"/" + k] = v; }
@@ -431,6 +437,7 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
     if (const wchar_t* t = _wgetenv(L"TITLE")) host.title_text = t; // wide: getenv gives it in the ANSI code page
     if (const char* ps = getenv("POS")) host.pos_ms = atoi(ps); // POS=<ms>, LEN=<ms>: playback position and length
     if (const char* ls = getenv("LEN")) host.len_ms = atoi(ls);
+    if (const wchar_t* ct = _wgetenv(L"COLORTHEME")) g_color_theme = ct; // COLORTHEME=<gammaset id>
     if (const char* wa = getenv("WORKAREA")) {
         int ww = 0, wh = 0;
         if (sscanf_s(wa, "%dx%d", &ww, &wh) == 2) host.work_area = RECT{0, 0, ww, wh};
@@ -1086,6 +1093,17 @@ int capture_time_ms(const std::wstring& dir) {
 }
 
 // The plan's "#settle<TAB>skin<TAB>ms" (how long the capture tools wait after the start); 1 s without one.
+// The plan's "#colortheme<TAB>skin<TAB>gammaset" (skins.txt's colortheme): the theme the skin was captured in.
+std::wstring plan_color_theme(const std::wstring& plan, const std::wstring& skin) {
+    std::ifstream in(plan, std::ios::binary);
+    const std::string key = "#colortheme\t" + narrow(skin) + "\t";
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind(key, 0) == 0) return widen(line.substr(key.size()));
+    }
+    return {};
+}
+
 int plan_settle_ms(const std::wstring& plan, const std::wstring& skin) {
     std::ifstream in(plan);
     const std::string key = "#settle\t" + narrow(skin) + "\t";
@@ -1339,6 +1357,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
         }
         printf("%s\n", narrow(name).c_str());
         fflush(stdout);
+        g_color_theme = plan_color_theme(cap_dir + L"\\plan.txt", name);
         FakeHost host;
         host.idle = true;
         host.work_area = work_area;

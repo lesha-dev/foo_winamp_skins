@@ -248,6 +248,7 @@ static std::map<std::wstring, int> g_settle; // the plan's "#settle" lines: the 
 static std::map<std::wstring, int> g_settle_tracks; // "#settle_tracks": the wait after the tracks state is set up
 static std::map<std::wstring, std::vector<PlanStep>> g_vis_off; // "#vis_off": the clicks that turn the visualizer off
 static std::map<std::wstring, std::map<std::wstring, std::vector<PlanStep>>> g_vis_off_mode; // "#vis_off_mode": a tracks shade's
+static std::map<std::wstring, std::wstring> g_color_theme; // "#colortheme": the gammaset the skin starts in
 static std::map<std::wstring, int> g_tracks_pos;    // "#tracks_pos": where the tracks state is paused (ms; else 0:05)
 
 // Added to the plan's waits (after the start and after a click): they're the harness's simulated time, Winamp runs
@@ -320,6 +321,41 @@ static void set_xnf_value(const fs::path& xnf, const std::string& key, const std
     o << d;
 }
 
+// The skin's color theme as Wasabi saved it last (SkinApi::colortheme_setColorSet: "Color Themes/<skin name>", the
+// skin's file name without its extension; GammaMgr::loadDefault reads it at the skin's load): studio.xnf's global
+// section's "Color Themes" section, made when there's none.
+static void set_color_theme(const fs::path& xnf, const std::wstring& skin, const std::wstring& theme) {
+    std::ifstream in(xnf, std::ios::binary);
+    std::string d((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    auto esc = [](const std::string& s) {
+        std::string r;
+        for (char c : s) r += c == '&' ? "&amp;" : c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '"' ? "&quot;" : std::string(1, c);
+        return r;
+    };
+    const std::string entry = "<entry name=\"" + esc(utf8(skin)) + "\" value=\"", value = esc(utf8(theme));
+    // the global section's own child (6 spaces in): skins' windows have "Color Themes" sections of their own deeper
+    const std::string glob = "<section name=\"{00000000-0000-0000-0000-000000000000}\">", sec = "\n      <section name=\"Color Themes\">";
+    const size_t g = d.find(glob);
+    if (g == std::string::npos) return;
+    size_t s = d.find(sec, g);
+    if (s == std::string::npos) {
+        const size_t line = d.find('\n', g) + 1;
+        d.insert(line, "      <section name=\"Color Themes\">\r\n        " + entry + value + "\" />\r\n      </section>\r\n");
+    } else {
+        s += sec.size();
+        const size_t end = d.find("</section>", s), e = d.find(entry, s);
+        if (e != std::string::npos && e < end) {
+            const size_t v = e + entry.size();
+            d.replace(v, d.find('"', v) - v, value);
+        } else {
+            d.insert(d.rfind('\n', end) + 1, "        " + entry + value + "\" />\r\n");
+        }
+    }
+    std::ofstream o(xnf, std::ios::binary | std::ios::trunc);
+    o << d;
+}
+
 // studio.xnf without the windows Wasabi saved per skin ('<section name="Skin:...">': positions, sizes, layouts):
 // every skin starts with its own defaults, as foobar2000's test profiles start without our saved skin state.
 static void clear_skin_state(const fs::path& xnf) {
@@ -354,6 +390,8 @@ static void clear_skin_state(const fs::path& xnf) {
 // tracks: for the tracks state (the visualizer off).
 static void prepare_settings(const fs::path& settings, const fs::path& skin_src, bool tracks = false) {
     clear_skin_state(settings / L"studio.xnf");
+    if (const auto t = g_color_theme.find(skin_src.stem().wstring()); t != g_color_theme.end())
+        set_color_theme(settings / L"studio.xnf", skin_src.stem().wstring(), t->second);
     open_all(settings, skin_src);
     set_ini_value(settings / L"Plugins" / L"gen_ml.ini", "gen_ml_config", "visible", "0");
     set_winamp_value(settings / L"Winamp.ini", "video_open", "0");
@@ -1579,6 +1617,7 @@ int wmain(int argc, wchar_t** argv) {
             g_settle = read_settle(argv[i]);
             g_settle_tracks = read_settle(argv[i], "#settle_tracks");
             g_tracks_pos = read_settle(argv[i], "#tracks_pos");
+            g_color_theme = read_plan_texts(argv[i], "#colortheme");
             g_vis_off = read_vis_off(argv[i]);
             g_vis_off_mode = read_vis_off_mode(argv[i]);
             std::ifstream pl{fs::path(argv[i])};

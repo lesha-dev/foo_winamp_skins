@@ -440,6 +440,20 @@ inline std::map<std::wstring, int> read_settle(const std::wstring& path, const s
     return out;
 }
 
+// The plan's "<kind><TAB>skin<TAB>text" lines by skin stem ("#colortheme": the color theme the skin is tested in,
+// skins.txt's colortheme; its gammaset id).
+inline std::map<std::wstring, std::wstring> read_plan_texts(const std::wstring& path, const std::string& kind) {
+    std::map<std::wstring, std::wstring> out;
+    std::ifstream in(path, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind(kind + "\t", 0) != 0) continue;
+        const std::vector<std::wstring> f = split_w(widen(line), L'\t');
+        if (f.size() >= 3 && !f[2].empty()) out[f[1]] = f[2];
+    }
+    return out;
+}
+
 // steps "id|name|kind|x|y|target id|target name|settle ms" joined by ";"
 inline std::vector<PlanStep> parse_steps(const std::wstring& s) {
     std::vector<PlanStep> out;
