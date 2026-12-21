@@ -286,6 +286,7 @@ void GuiObject::notify_children_visible(bool v) {
 }
 
 void GuiObject::set_visible(bool v) {
+    if (v && declined_hidden) return;
     if (visible == v) return;
     visible = v;
     invalidate();
@@ -408,8 +409,10 @@ bool GuiObject::step_target(double now) {
     } else {
         if (target.has_x) x = nx;
         if (target.has_y) y = ny;
-        if (target.has_w) { w = nw; w_set = true; rw = 0; }
-        if (target.has_h) { h = nh; h_set = true; rh = 0; }
+        // guiobject_setGuiPosition(x, y, w, h, NULL...): the relat flags stay (Winamp_Modern's config drawer,
+        // relatw="1" w="0": setTargetW(getGuiW()) keeps it the layout's width)
+        if (target.has_w) { w = nw; w_set = true; }
+        if (target.has_h) { h = nh; h_set = true; }
         // guiobject_setAlpha: BaseWnd::setAlpha(a), the inactive alpha the same (a text faded in from setAlpha(0)
         // shows in an inactive window too: Simple_Skin_V5's about page)
         if (target.has_a) alpha = inactive_alpha = na;
@@ -1894,6 +1897,9 @@ void Button::on_mouse_leave() {
 
 void Button::on_init() {
     if (nstates > 1) set_state(0);
+    // Video's fullscreen, normal and double size (VID_FS, VID_1X, VID_2X): foobar2000 plays no video, so not
+    // clickable (no hover or pressed image either): clicks go to what's under them
+    if (action == "vid_fs" || action == "vid_1x" || action == "vid_2x") ghost = true;
     // A cfgattrib= toggle reads its config item when made (Wasabi's onReloadConfig at init): Bio-Nid's "Enable
     // desktop alpha" button, in a frame content built after the start, is on from the start
     if (int v = 0; toggle && !cfgattrib.empty() && m_engine && m_engine->cfg_get(cfgattrib, v)) set_cfg_value(v);

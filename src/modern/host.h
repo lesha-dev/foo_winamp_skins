@@ -106,6 +106,10 @@ public:
     // Where a layout opens (its saved place, else its container's default), set before the scripts start, as
     // Wasabi's Layout::loadSavedState: GC's script places its playlist at the main window's getLeft() + 70.
     virtual void initial_place(Layout&) {}
+    // The size a layout reopens at (saved), applied at its first show before its first onResize, as Wasabi's
+    // Layout::loadSavedState sizes the window before it's shown: Winamp_Modern's drawer script reads the open state
+    // of its video/vis drawer from that first onResize (taller than 280: open). False: its own size.
+    virtual bool saved_size(Layout&, int& /*w*/, int& /*h*/) { return false; }
     virtual void invalidate(Layout*) {}
     // Whether the layout's window is the active one (Wasabi's BaseWnd::isActive): its objects then paint with
     // their active alpha, else with their inactive one (inactiveAlpha=).

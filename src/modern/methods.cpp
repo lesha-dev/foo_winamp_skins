@@ -241,6 +241,19 @@ void register_system() {
     register_method(cls::System, "getcontainer", FN { UNUSED; return obj(e.find_container(sa(A(0)))); });
     register_method(cls::System, "newgroupaslayout", FN { UNUSED; return obj(e.new_group_layout(sa(A(0)))); });
     register_method(cls::System, "newdynamiccontainer", FN { UNUSED; return obj(e.new_container(sa(A(0)))); });
+    // isNamedWindowVisible / hideNamedWindow / showWindow(guid, prefcontainer, transient): one of Winamp's windows by
+    // its GUID (the playlist, vis, video, Media Library...). Shown as a toggle would open it (the scripts'
+    // onGetCancelComponent first; Video: the element chosen in Preferences, foobar2000 plays no video); others: false
+    // / nothing. Winamp_Modern's drawer: detaching asks whether the video/vis is shown, closes the drawer and shows
+    // it on its own.
+    register_method(cls::System, "isnamedwindowvisible", FN { UNUSED; return Value::of_bool(e.component_visible(window_alias(sa(A(0))))); });
+    register_method(cls::System, "hidenamedwindow", FN { UNUSED; e.hide_component(window_alias(sa(A(0)))); return none(); });
+    register_method(cls::System, "showwindow", FN {
+        UNUSED;
+        const std::string alias = window_alias(sa(A(0)));
+        if (!alias.empty() && !e.component_visible(alias)) e.host().action("toggle", alias, nullptr);
+        return none();
+    });
     // SystemObject::isObjectValid: the object is still in Wasabi's live script objects (a closed dynamic container
     // isn't: -Graviton-'s file selector reopens after its own close button)
     register_method(cls::System, "isobjectvalid", FN {

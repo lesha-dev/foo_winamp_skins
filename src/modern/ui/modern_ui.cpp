@@ -301,6 +301,22 @@ GuiObject* find_window_holder(Group& g) {
     return nullptr;
 }
 
+// A layout's WindowHolders for Winamp's video (hold= / param= / component=).
+void find_video_holders(Group& g, std::vector<GuiObject*>& out) {
+    for (const auto& c : g.children) {
+        if (auto* sub = dynamic_cast<Group*>(c.get())) {
+            find_video_holders(*sub, out);
+            continue;
+        }
+        if (!dynamic_cast<Placeholder*>(c.get()) || !c->is_a(cls::WindowHolder)) continue;
+        for (const char* p : {"hold", "param", "component"})
+            if (window_alias(c->get_param(p)) == "video") {
+                out.push_back(c.get());
+                break;
+            }
+    }
+}
+
 // A layout's <albumart> objects.
 void find_album_art(Group& g, std::vector<GuiObject*>& out) {
     for (const auto& c : g.children) {
@@ -688,6 +704,15 @@ private:
         l.screen_x = x;
         l.screen_y = y;
         l.placed_at_load = true;
+    }
+
+    bool saved_size(Layout& l, int& w, int& h) override {
+        if (l.placed_by_switch || l.placed_by_script) return false; // show_layout doesn't take the saved entry either
+        int sx, sy, sw, sh;
+        if (swscanf_s(m_store.get(pos_key(&l), L"").c_str(), L"%d,%d,%d,%d", &sx, &sy, &sw, &sh) != 4 || sw <= 0 || sh <= 0) return false;
+        w = sw;
+        h = sh;
+        return true;
     }
 
     // --- Host: windows ---------------------------------------------------------------------------
@@ -1380,6 +1405,26 @@ private:
             for (auto& e : w.embedded) { // for painting the bar and the scrollbar
                 SetWindowLongPtrW(e.bar, GWLP_USERDATA, LONG_PTR(&w));
                 SetWindowLongPtrW(e.sb, GWLP_USERDATA, LONG_PTR(&w));
+            }
+        }
+        // Video holders in any window (Winamp_Modern's video drawer, in its static main window): the Video element
+        // chosen in Preferences, shown and hidden with the holder (made when it first shows)
+        if (l->shown && !m_unloading) {
+            std::vector<GuiObject*> videos;
+            find_video_holders(*l, videos);
+            for (GuiObject* h : videos) {
+                if (std::any_of(w.embedded.begin(), w.embedded.end(), [h](const LayoutWindow::Embedded& x) { return x.holder.get() == h; }))
+                    continue;
+                const GUID g = window_element("video");
+                if (g == pfc::guid_null) break;
+                LayoutWindow::Embedded e;
+                e.holder = h;
+                e.playlist = false;
+                e.guid = g;
+                e.wnd = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, w.wnd, nullptr,
+                                        core_api::get_my_instance(), nullptr);
+                e.element = std::make_unique<HostedElement>(g, unhex(m_store.get(element_key(g), L"")));
+                w.embedded.push_back(std::move(e));
             }
         }
         sync_album_art(w);
@@ -2248,7 +2293,8 @@ private:
             });
         } else if (a == "controlmenu") {
             show_window_menu(cursor_pos(), from);
-        } else if (a == "menu" || a == "sysmenu" || a == "windowmenu" || a == "main_menu") {
+        } else if (a == "menu" || a == "sysmenu" || a == "windowmenu" || a == "main_menu" || a == "vid_misc") {
+            // VID_Misc: Winamp's video options menu; foobar2000 plays no video, so our main menu instead
             show_menu(cursor_pos(), from);
         } else if (a == "prefs" || a == "preferences") standard_commands::main_preferences();
         else if (a == "about") standard_commands::main_about();

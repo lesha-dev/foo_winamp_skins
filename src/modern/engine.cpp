@@ -875,6 +875,55 @@ std::string Engine::claimed_alias(const GuiObject* holder) const {
     return {};
 }
 
+static std::string holder_alias(const GuiObject& h) {
+    for (const char* p : {"hold", "param", "component"})
+        if (std::string a = window_alias(h.get_param(p)); !a.empty()) return a;
+    return {};
+}
+
+bool Engine::component_visible(const std::string& alias) const {
+    if (alias.empty()) return false;
+    for (const auto& [a, h] : m_component_holders)
+        if (a == alias && h->alive() && h->is_visible() && h->layout() && h->layout()->shown) return true;
+    std::function<bool(const Group&)> walk = [&](const Group& g) {
+        for (const auto& c : g.children) {
+            if (!c->visible) continue;
+            if (auto* sub = dynamic_cast<const Group*>(c.get())) {
+                if (walk(*sub)) return true;
+                continue;
+            }
+            if (c->is_a(cls::WindowHolder) && holder_alias(*c) == alias) return true;
+        }
+        return false;
+    };
+    for (const auto& c : m_containers) {
+        const bool own = c->component == alias || window_alias(c->id) == alias;
+        for (const auto& l : c->layouts) {
+            if (!l->shown) continue;
+            if (own || walk(*l)) return true;
+        }
+    }
+    return false;
+}
+
+void Engine::hide_component(const std::string& alias) {
+    if (alias.empty()) return;
+    std::vector<Ref<GuiObject>> holders;
+    std::function<void(Group&)> walk = [&](Group& g) {
+        for (const auto& c : g.children) {
+            if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+            else if (c->visible && c->is_a(cls::WindowHolder) && holder_alias(*c) == alias) holders.emplace_back(c);
+        }
+    };
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts)
+            if (l->shown) walk(*l);
+    for (const auto& h : holders)
+        if (h->alive()) h->set_visible(false);
+    for (const auto& c : std::vector<Ref<Container>>(m_containers))
+        if (c->visible && (c->component == alias || window_alias(c->id) == alias)) c->hide();
+}
+
 bool Engine::playlist_in_holder() const {
     std::function<bool(const Group&)> walk = [&](const Group& g) {
         for (const auto& c : g.children) {
@@ -1178,6 +1227,7 @@ bool is_supported_button_action(const std::string& a) {
         "sysmenu", "windowmenu", "controlmenu", "main_menu", "prefs", "preferences", "about", "eq_toggle", "eq_auto",
         "view_file_info", "trackinfo", "toggle_always_on_top", "volume_up", "volume_down", "reload_skin", "repeat", "shuffle",
         "toggle_repeat", "toggle_shuffle", "pe_add", "pe_rem", "pe_sel", "pe_misc", "pe_list", "rewind_5s", "ffwd_5s",
+        "vid_misc", // the video options button: our main menu (foobar2000 plays no video)
         // Button itself (ComponentBucket scrolling) and action_target objects (color themes list)
         "cb_prev", "cb_next", "cb_prevpage", "cb_nextpage", "colorthemes_switch", "colorthemes_next", "colorthemes_previous"};
     return std::any_of(std::begin(known), std::end(known), [&](const char* k) { return a == k; });
@@ -1487,6 +1537,13 @@ void Engine::layout_changed(Layout* l) {
 void Engine::show(Layout* l) {
     if (!l || l->shown || (l->container && l->container->video)) return; // also a script's layout.show()
     l->shown = true;
+    if (int sw = 0, sh = 0; !l->shown_once && m_host.saved_size(*l, sw, sh) && sw > 0 && sh > 0) {
+        if (l->width() <= 0) l->layout_now();
+        l->clamp_size(sw, sh, true);
+        l->w = std::max(sw, 1);
+        l->h = std::max(sh, 1);
+        l->w_set = l->h_set = true;
+    }
     l->layout_now();
     Ref<Layout> hold(l);
     // WindowHolderWnd::onInsert as the layout shows: the holder getting its window becomes a min/max enforcer
@@ -1903,6 +1960,10 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     }
     if (auto* wc = dynamic_cast<WasabiContainer*>(o.get())) wc->build();
     if (auto* dl = dynamic_cast<DropDownListObject*>(o.get())) dl->build();
+    if (iequals(o->id, "buttons.video.detach")) {
+        o->visible = false;
+        o->declined_hidden = true;
+    }
     o->on_init();
     if (parent) parent->children.push_back(o);
     if (frame_margins) {

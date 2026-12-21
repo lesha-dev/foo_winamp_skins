@@ -129,11 +129,26 @@ void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
         if (notify) m_engine->fire(this, "ondatachanged", nullptr, 0);
         return;
     }
-    if (v == data) return;
+    // Wasabi's Attribute::setDataNoCB announces every set, an equal value too: Winamp_Modern's Detach Video
+    // (setData("1")) detaches again when the attribute already reads 1
+    if (v == data) {
+        if (notify && m_engine && !notifying) {
+            Ref<ScriptObject> keep(this);
+            notifying = true;
+            m_engine->fire(this, "ondatachanged", nullptr, 0);
+            notifying = false;
+        }
+        return;
+    }
     data = v;
     if (m_engine) {
         m_engine->host().set_private(L"config:" + item->ident(), name, v);
-        if (notify) m_engine->fire(this, "ondatachanged", nullptr, 0);
+        if (notify) {
+            Ref<ScriptObject> keep(this);
+            const bool was = std::exchange(notifying, true);
+            m_engine->fire(this, "ondatachanged", nullptr, 0);
+            notifying = was;
+        }
         if (declared) m_engine->sync_cfg_objects(); // cfgattrib= buttons linked to it
     }
 }

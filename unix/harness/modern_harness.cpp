@@ -239,6 +239,11 @@ public:
         return it == store.end() ? d : it->second;
     }
     void set_private(const std::wstring& s, const std::wstring& k, const std::wstring& v) override { store[s + L"/" + k] = v; }
+    // STATE's "size:<container>/<layout>" = "w,h": the saved size of a window resized by the user (ModernUI's pos2)
+    bool saved_size(Layout& l, int& w, int& h) override {
+        auto it = store.find(L"size:" + widen(l.container ? l.container->id : std::string()) + L"/" + widen(l.id));
+        return it != store.end() && swscanf_s(it->second.c_str(), L"%d,%d", &w, &h) == 2;
+    }
     // Wasabi's "Spectrum analyzer mode": the spectrum, as the capture tools start Winamp and foobar2000 without
     // tracks (SA=0 off, 2 oscilloscope); the tracks state has it off
     int sa_mode = 1;
@@ -442,6 +447,14 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
         int ww = 0, wh = 0;
         if (sscanf_s(wa, "%dx%d", &ww, &wh) == 2) host.work_area = RECT{0, 0, ww, wh};
     }
+    // STATE=<file>: the stored settings (get/setPrivate*, the layouts' saved state) read from it before the start and
+    // written back after the stop, one "key<TAB>value" line each (UTF-8): a second run is the program restarted.
+    const char* state_file = getenv("STATE");
+    if (state_file) {
+        std::ifstream in(state_file, std::ios::binary);
+        for (std::string line; std::getline(in, line);)
+            if (const size_t tab = line.rfind('\t'); /* keys may hold tabs (menu labels) */ tab != std::string::npos) host.store[widen(line.substr(0, tab))] = widen(line.substr(tab + 1));
+    }
     std::unique_ptr<Engine> e;
     try {
         e = std::make_unique<Engine>(host, SkinData::load(skin));
@@ -557,6 +570,10 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
         if (e->render_group("skin.about.group", 480, 390, s)) write_png(s, out + L"\\skin.about.group.png");
     }
     e->stop();
+    if (state_file) {
+        std::ofstream o(state_file, std::ios::binary | std::ios::trunc);
+        for (const auto& [k, v] : host.store) o << narrow(k) << '\t' << narrow(v) << '\n';
+    }
     return 0;
 }
 
