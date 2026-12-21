@@ -160,6 +160,8 @@ void register_system() {
         const int st = std::max(0, A(1).to_int()), len = std::max(0, A(2).to_int());
         return str(size_t(st) < s.size() ? s.substr(st, len) : L"");
     });
+    // translate: the language pack's string, the text itself without one (foobar2000 has no skin translations)
+    register_method(cls::System, "translate", FN { UNUSED; return str(A(0).s); });
     register_method(cls::System, "strlen", FN { UNUSED; return num(int(A(0).s.size())); });
     register_method(cls::System, "strsearch", FN {
         UNUSED;
