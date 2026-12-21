@@ -209,6 +209,7 @@ public:
     bool last_fire_handled = false;
     bool last_fire_complete = false; // a handler of the last fire() ran "complete" (Wasabi's VCPU::getComplete)
     int script_menus = 0;            // PopupMenus a script has shown (counted)
+    std::map<std::string, int> winamp_config; // WinampConfigGroup.setBool's values ("group/item"), for this session
     int ui_lock = 0;                 // System.lockUI's count (SkinApi::skin_setLockUI): the windows hold their input
     bool fx_inited = false; // Layer::fx_setEnabled's static: fx_onInit fired once
     // System events (onPlay, onStop, ...) to every script's System object.
@@ -471,6 +472,7 @@ private:
     Script* m_current = nullptr;
     LARGE_INTEGER m_freq{}, m_t0{};
     std::set<std::string> m_unknown_logged;
+    void warn_stub(const std::string& tag);
     std::set<std::string> m_skipped_ids; // ids (lowercase) of the skin's XML objects we don't make
     bool m_self_null_ours = false;       // the object of the call being made: a null of ours (Value::null_ours)
     std::set<std::string> m_param_gaps;

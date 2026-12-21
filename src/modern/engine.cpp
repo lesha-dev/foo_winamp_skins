@@ -1555,6 +1555,12 @@ Group* Engine::add_group(const XmlNode& def, Group& parent) {
     return g.get();
 }
 
+// An object made only as a stand-in (a Placeholder that draws and does nothing: scripts find it, its params and
+// script calls go nowhere): reported once as unsupported, as a tag we don't make at all.
+void Engine::warn_stub(const std::string& tag) {
+    if (m_unknown_logged.insert("tag:" + tag).second) m_skin->warn("unsupported object <" + tag + ">");
+}
+
 GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     static const TagClass simple[] = {
         {"layer", cls::Layer},
@@ -1813,8 +1819,11 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new RectObject(this, cls::GuiObject, parent);
     } else if (tag == "gradient") {
         o = new GradientObject(this, cls::GuiObject, parent);
-    } else if (tag == "groupxfade" || tag == "wasabi:frame" || tag == "frame") {
+    } else if (tag == "groupxfade") {
+        o = new GroupXFade(this, parent);
+    } else if (tag == "wasabi:frame" || tag == "frame") {
         o = new Placeholder(this, cls::GuiObject, parent);
+        warn_stub(tag);
     } else if (tag == "colorthemes:list") {
         o = new ThemesList(this, parent);
     } else if (tag == "colorthemes:mgr") {
@@ -1823,8 +1832,10 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new GuiList(this, parent);
     } else if (tag == "tree") {
         o = new Placeholder(this, cls::GuiTree, parent);
+        warn_stub(tag);
     } else if (tag == "mouseredir") {
         o = new Placeholder(this, cls::MouseRedir, parent);
+        warn_stub(tag);
     } else if (tag == "wasabi:text") {
         auto* t = new Text(this, cls::Text, parent);
         // Winamp's Wasabi:Text: Tahoma 14, white, wrapped, top-aligned.

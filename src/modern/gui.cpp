@@ -2680,6 +2680,70 @@ ComponentBucket::ComponentBucket(Engine* e, Group* parent) : Group(e, cls::Compo
     refresh_items();
 }
 
+// --- GroupXFade --------------------------------------------------------------------------------
+
+bool GroupXFade::apply_param(const std::string& n, const std::string& v) {
+    if (n == "group" || n == "groupid") {
+        if (m_inited) set_new_group(v);
+        else m_pending = v;
+        return true;
+    }
+    if (n == "speed") {
+        m_speed = std::atof(v.c_str());
+        return true;
+    }
+    return Group::apply_param(n, v);
+}
+
+void GroupXFade::on_init() {
+    Group::on_init();
+    m_inited = true;
+    if (!m_pending.empty()) set_new_group(std::exchange(m_pending, {}));
+}
+
+void GroupXFade::set_new_group(const std::string& id) {
+    if (!m_engine) return;
+    if (m_child[m_cur] && iequals(m_child_id[m_cur], id)) return;
+    const int speed = int(m_speed * 4.0); // guiobject_setTargetSpeed, as the script's setTargetSpeed
+    if (Group* old = m_child[m_cur].get()) {
+        old->target.a1 = 0;
+        old->target.has_a = true;
+        old->target.speed = speed;
+        old->goto_target();
+    }
+    const int next = m_cur == 1 ? 0 : 1;
+    if (Ref<Group> gone = std::exchange(m_child[next], {})) { // the one faded out before: destroyed
+        gone->invalidate();
+        children.erase(std::remove_if(children.begin(), children.end(), [&](const Ref<GuiObject>& r) { return r.get() == gone.get(); }), children.end());
+        gone->kill();
+    }
+    m_child_id[next].clear();
+    if (const XmlNode* def = id.empty() ? nullptr : m_engine->groupdef(to_lower(id))) {
+        if (Group* g = m_engine->add_group(*def, *this)) {
+            g->id = id;
+            // resized to the whole client area
+            for (const char* p : {"x", "y", "w", "h"}) g->set_param(p, "0");
+            g->set_param("relatw", "1");
+            g->set_param("relath", "1");
+            g->alpha = 0;
+            g->update_rect(rect());
+            g->target.a1 = 255;
+            g->target.has_a = true;
+            g->target.speed = speed;
+            g->goto_target();
+            m_child[next] = g;
+            m_child_id[next] = id;
+            // made after this object's scripts started (a script's switch): its own start now
+            if (scripts_started) {
+                m_engine->run_actuators(*g);
+                m_engine->start_scripts(*g);
+            }
+            g->invalidate();
+        }
+    }
+    m_cur = next;
+}
+
 void ComponentBucket::on_init() {
     Group::on_init();
     if (own_items() || !m_engine) return;

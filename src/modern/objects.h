@@ -137,6 +137,14 @@ public:
     std::string set, group;
 };
 
+// WinampConfig.getGroup's WinampConfigGroup (gen_ff WinampConfigScriptObject): one of Winamp's own config groups
+// ("eq" or "video", the ones skins use), by its GUID.
+class WinampConfigGroupObject : public ScriptObject {
+public:
+    WinampConfigGroupObject(Engine* e, std::string group) : ScriptObject(e, cls::WinampConfigGroup), group(std::move(group)) {}
+    std::string group;
+};
+
 // Registry of ConfigItems shared by all scripts of the skin.
 // By name or GUID (Config.getItem, getItemByGuid); newItem passes its GUID too, matched when the name isn't.
 ConfigItemObject* config_item(Engine& e, const std::wstring& name_or_guid, bool create, const std::wstring& guid = {});

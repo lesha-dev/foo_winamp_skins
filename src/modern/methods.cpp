@@ -56,6 +56,20 @@ int raw_idata(const Value& v) { return v.type == VType::Double || v.type == VTyp
 
 std::string sa(const Value& v) { return narrow(v.type == VType::String ? v.s : v.to_string()); }
 
+// A WinampConfigGroup item: setBool's value, else Winamp's default (WinampAttributes.cpp); 0 for an unknown one.
+// Item names are case-sensitive as in Winamp.
+int winamp_config_value(Engine& e, ScriptObject& self, const std::string& item) {
+    const std::string& g = static_cast<WinampConfigGroupObject&>(self).group;
+    if (auto it = e.winamp_config.find(g + "/" + item); it != e.winamp_config.end()) return it->second;
+    static const std::map<std::string, int> defaults = {
+        {"eq/frequencies", 0}, {"eq/type", 0}, {"eq/limiter", 1},
+        {"video/overlay", 1}, {"video/YV12", 1}, {"video/vsync", 1}, {"video/ddraw", 1}, {"video/gdiplus", 0},
+        {"video/autoopen", 1}, {"video/autoclose", 1}, {"video/auto_fs", 0},
+    };
+    auto d = defaults.find(g + "/" + item);
+    return d != defaults.end() ? d->second : 0;
+}
+
 SystemObject& sys(ScriptObject& s) { return static_cast<SystemObject&>(s); }
 GuiObject& gui(ScriptObject& s) { return static_cast<GuiObject&>(s); }
 
@@ -438,8 +452,12 @@ void register_object() {
             if (auto* b = dynamic_cast<ComponentBucket*>(&self)) b->set_scroll(A(0).to_int());
             return none();
         });
-        register_method(cls::ComponentBucket, "getnumchildren", FN { UNUSED; auto* b = dynamic_cast<ComponentBucket*>(&self); return num(b ? b->count() : 0); });
-        register_method(cls::ComponentBucket, "enumchildren", FN { UNUSED; return obj(nullptr); }); // items aren't skin objects
+        register_method(cls::ComponentBucket, "getnumchildren", FN { UNUSED; auto* b = dynamic_cast<ComponentBucket*>(&self); return num(b ? b->child_count() : 0); });
+        register_method(cls::ComponentBucket, "enumchildren", FN {
+            UNUSED;
+            auto* b = dynamic_cast<ComponentBucket*>(&self);
+            return obj(b ? b->child_group(A(0).to_int()) : nullptr);
+        });
     }
     // While its group's scripts start (unplaced): its own size, w=/h= as given (absolute) or its image's, not its
     // place (Bingo!_Red_Chilli_Bijli's volume knob script sizes its path from the knob's width and height there and
@@ -1417,6 +1435,30 @@ void register_utility() {
         return num(static_cast<PopupMenuObject&>(self).popup(e.from_script(A(0).to_int()), e.from_script(A(1).to_int())));
     });
     register_method(cls::PopupMenu, "getnumcommands", FN { UNUSED; return num(int(static_cast<PopupMenuObject&>(self).items.size())); });
+
+    // WinampConfig, WinampConfigGroup (gen_ff WinampConfigScriptObject): Winamp's EQ and Video config groups, the only
+    // ones skins read (Winamp_Modern: the EQ's band labels, video full screen). Their items have Winamp's defaults:
+    // our EQ has Winamp's band frequencies (frequencies = 0, not ISO), and foobar2000 plays no video. An unknown
+    // group is null, an unknown item 0 / "". setBool changes the mutable video items for this session (Winamp's
+    // write winamp.ini; foobar2000 has no such option to keep).
+    register_method(cls::WinampConfig, "getgroup", FN {
+        UNUSED;
+        const std::string g = to_lower(sa(A(0)));
+        if (g == "{72409f84-baf1-4448-8211-d84a30a1591a}") return obj(new WinampConfigGroupObject(&e, "eq"));
+        if (g == "{2135e318-6919-4bcf-99d2-62be3fca8fa6}") return obj(new WinampConfigGroupObject(&e, "video"));
+        return Value::null_object();
+    });
+    register_method(cls::WinampConfigGroup, "getbool", FN { UNUSED; return Value::of_bool(winamp_config_value(e, self, sa(A(0))) != 0); });
+    register_method(cls::WinampConfigGroup, "getint", FN { UNUSED; return num(winamp_config_value(e, self, sa(A(0)))); });
+    register_method(cls::WinampConfigGroup, "getstring", FN { UNUSED; return str(L""); }); // no string items in these groups
+    register_method(cls::WinampConfigGroup, "setbool", FN {
+        UNUSED;
+        const std::string& g = static_cast<WinampConfigGroupObject&>(self).group;
+        const std::string item = sa(A(0));
+        if (g == "video" && (item == "autoopen" || item == "autoclose" || item == "auto_fs"))
+            e.winamp_config[g + "/" + item] = A(1).to_int() != 0;
+        return none();
+    });
 
     // ColorMgr, GammaSet, GammaGroup (scolormgr.cpp, sgammaset.cpp, sgammagroup.cpp): the skin's color themes
     register_method(cls::ColorMgr, "getgammaset", FN { UNUSED; return obj(new GammaSetObject(&e, sa(A(0)))); });

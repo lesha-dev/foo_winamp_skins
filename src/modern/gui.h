@@ -907,7 +907,7 @@ protected:
 class Placeholder : public GuiObject {
 public:
     using GuiObject::GuiObject;
-    bool reports_params() const override { return false; } // the object itself is reported as a stub
+    bool reports_params() const override { return false; } // the object itself is reported (Engine::warn_stub)
     void paint(Surface& s, int alpha) override;
     bool on_mouse_down(POINT p, MouseButton b) override;
     bool wants_hand_cursor(POINT p) const override {
@@ -1037,6 +1037,12 @@ private:
     std::vector<Host::BucketItem> m_items;
     std::string m_wndtype = "buck";
     std::vector<Group*> m_groups; // the skin's items (children), wndtype other than "buck"
+
+public:
+    // getNumChildren / enumChildren: the skin's items (ComponentBucket2::enumChildren: an item's window; the
+    // components of a "buck" bucket aren't skin objects: null)
+    int child_count() const { return m_groups.empty() ? count() : int(m_groups.size()); }
+    Group* child_group(int i) const { return i >= 0 && i < int(m_groups.size()) ? m_groups[i] : nullptr; }
     int m_lmargin = 2, m_rmargin = 2, m_spacing = 2;
     bool m_vertical = false;
     int m_scroll = 0;
@@ -1142,6 +1148,28 @@ private:
 
 // ColorThemes:List: the skin's color themes (gamma sets), sorted; the current one bold. Double-click or
 // the colorthemes_switch action applies the selected one; colorthemes_next/previous step through them.
+// Wasabi's GroupXFade (xuigroupxfade.cpp): shows the group named by group= / groupid= over its whole area; a new one
+// fades in (alpha to 255 at speed=, 0.25 by default) while the shown one fades out, kept at alpha 0 until the next
+// switch destroys it. Winamp_Modern's Options pages (skin.config.target).
+class GroupXFade : public Group {
+public:
+    GroupXFade(Engine* e, Group* parent) : Group(e, cls::GuiObject, parent) {}
+    void on_init() override;
+
+protected:
+    bool apply_param(const std::string& n, const std::string& v) override;
+    bool reports_params() const override { return true; }
+
+private:
+    void set_new_group(const std::string& id);
+    double m_speed = 0.25;
+    std::string m_pending;       // group= given before on_init
+    bool m_inited = false;
+    Ref<Group> m_child[2];
+    std::string m_child_id[2];
+    int m_cur = 0;
+};
+
 class ThemesList : public ListWnd {
 public:
     ThemesList(Engine* e, Group* parent) : ListWnd(e, parent) {}
