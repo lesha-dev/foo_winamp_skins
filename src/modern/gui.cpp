@@ -693,7 +693,9 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
         }
     }
     // BaseWnd::computeComposedRegion: the own region ANDed with the visible "and" children's shapes, then
-    // the "or" children's added ("sub" ones cut the window: Engine::render).
+    // the "or" children's added, then the "sub" (-1) children's cut out of this group's shape only (what a sibling
+    // adds stays: Winamp_Modern's config drawer cuts its corners, the player over it keeps its edges); "sub2" (-2)
+    // ones cut the whole window (Engine::render).
     auto child_shape = [&](GuiObject& c, std::vector<uint8_t>& m) {
         if (auto* g = dynamic_cast<Group*>(&c)) {
             g->add_shape(m, area);
@@ -761,6 +763,14 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
         for (size_t i = 0; i < mask.size(); ++i) mask[i] &= and_mask[i];
     for (auto& c : children)
         if (c->visible && c->alpha > 0 && c->region_op() == 1) child_shape(*c, mask);
+    std::vector<uint8_t> sub_mask;
+    for (auto& c : children) {
+        if (!c->visible || c->alpha <= 0 || c->region_op() != -1) continue;
+        if (sub_mask.empty()) sub_mask.assign(mask.size(), 0);
+        child_shape(*c, sub_mask);
+    }
+    for (size_t i = 0; i < sub_mask.size(); ++i)
+        if (sub_mask[i]) mask[i] = 0;
     for (size_t i = 0; i < mask.size(); ++i)
         if (mask[i]) out[i] = 1;
 }

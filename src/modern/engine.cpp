@@ -2462,6 +2462,7 @@ void Engine::render(Layout& l, Surface& s, int max_w, int max_h) {
     windows(l, 255);
     // Wasabi's subtracting region layers (sysregion -1/-2, e.g. a frame's rounded-corner masks): the
     // window is transparent where their image is opaque.
+    bool composed = false; // the window region made of the groups' shapes (add_shape): "sub" (-1) layers cut there
     std::function<void(Group&)> cut = [&](Group& g) {
         for (const auto& c : g.children) {
             if (!c->visible) continue;
@@ -2470,7 +2471,7 @@ void Engine::render(Layout& l, Surface& s, int max_w, int max_h) {
                 continue;
             }
             auto* layer = dynamic_cast<Layer*>(c.get());
-            if (!layer || !layer->region_subtract || !layer->image) continue;
+            if (!layer || !layer->region_subtract || !layer->image || (composed && layer->regionop == -1)) continue;
             const RECT& r = layer->rect();
             int lw = r.right - r.left, lh = r.bottom - r.top;
             // a relative size below zero (Nokia_3650's frame.cut.bot.middle, w="-331" in a 275 wide window): our rect
@@ -2542,6 +2543,7 @@ void Engine::render(Layout& l, Surface& s, int max_w, int max_h) {
         uint32_t* d = s.data();
         const bool shaped = l.base_texture() || std::any_of(l.children.begin(), l.children.end(), [](const auto& c) { return c->region_op() != 0; });
         if (shaped) {
+            composed = true;
             for (size_t i = 0; i < mask.size(); ++i) d[i] = mask[i] ? d[i] | 0xFF000000u : 0;
         } else {
             // neither a background nor children with a region op: no window region, the whole window drawn opaque (what's drawn may
@@ -2557,9 +2559,11 @@ void Engine::render(Layout& l, Surface& s, int max_w, int max_h) {
         std::vector<uint8_t> mask(size_t(s.width()) * s.height(), 0);
         l.add_shape(mask, area, 255);
         uint32_t* d = s.data();
-        if (l.base_texture() || std::any_of(l.children.begin(), l.children.end(), [](const auto& c) { return c->region_op() != 0; }))
+        if (l.base_texture() || std::any_of(l.children.begin(), l.children.end(), [](const auto& c) { return c->region_op() != 0; })) {
+            composed = true;
             for (size_t i = 0; i < mask.size(); ++i)
                 if (!mask[i]) d[i] = 0;
+        }
     }
     cut(l); // subtracted last (BaseWnd::updateWindowRegion)
 }
