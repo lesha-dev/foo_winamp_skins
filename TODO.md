@@ -6,6 +6,9 @@
 - take next skin with lowest unsupported index
 
 ## Next
+- speedup harness
+- Check what we do when a skin has script errors
+- Drop mask.fb2k.* masks from the foobar2000 golden comparison (ours vs our accepted capture). E.g. MD_-_Iwakura_Lain_the_Fourth_v1 tracks:opensource_notifier_prefs: the masked radio buttons changed (squares to circles) unseen
 - Winamp_Modern (+ easter egg visualization with lamas)
 - Bento_patched
 - Quinto_5.4
@@ -27,12 +30,12 @@
 - [ ] New panels are opened somewhere over the display edge and one below the other
 - [ ] Lock: hide close button, disable resize
 - [ ] Hacks for Default UI and Columns UI
-      - [ ] Pick up current Playlist layout for Default UI's Playlist
-      - [ ] Force fonts and colors to Columns UI
+      - Pick up current Playlist layout for Default UI's Playlist
+      - Force fonts and colors to Columns UI
+          - force transparent background to panel
       - force set border to nested panel
 - [ ] Rename default panels
-- [ ] Show any visualization in classic panel
-- [ ] Modern opacity
+- [ ] Show classic windows as default panels
 
 ## Low priority
 - [ ] Support AIMP skins
