@@ -1135,6 +1135,7 @@ bool declined_script(const std::string& key) {
         "System.navigateurlbrowser", "System.popmainbrowser", "System.getmainbrowser",
         // Video: foobar2000 plays none (System.isvideo is 0).
         "System.hasvideosupport", "System.getidealvideowidth", "System.getidealvideoheight",
+        "System.setvideofullscreen",
         // Docked toolbars (layout appbar=): declined, superseded by Windows 7's Aero Snap.
         "Layout.ondock", "Layout.onundock"};
     if (_strnicmp(key.c_str(), "Browser.", 8) == 0) return true;
