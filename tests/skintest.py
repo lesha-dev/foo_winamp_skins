@@ -1525,10 +1525,12 @@ CLASSIC_MASKS = {'main': [(111, 23, 155, 14)], 'main:shade': [(0, 14, 275, 25)],
 CLASSIC_TRACKS_POS_MS = 3080
 
 
-def fb2k_masks(m, skin, key):
+def fb2k_masks(m, skin, key, golden=False):
     """Everything left out of a foobar2000 comparison: masks from skins.txt, the skin's looping animations, and
-    for classic skins Winamp's title in the idle main window."""
-    rects = m.masks(skin, 'fb2k', key) + animated_masks(skin).get(key, [])
+    for classic skins Winamp's title in the idle main window. golden: of the comparison with our accepted capture,
+    where mask.fb2k.<window> (differences from Winamp) doesn't apply, only mask.fb2k-golden.<window> (what changes
+    from run to run: stabilize); a change under a Winamp mask still shows there."""
+    rects = m.masks(skin, 'fb2k-golden' if golden else 'fb2k', key) + animated_masks(skin).get(key, [])
     if m.kind(skin) == 'classic':
         rects += CLASSIC_MASKS.get(key, [])
     return rects
@@ -1899,14 +1901,15 @@ def fb2k_skin(skin, arch, out):
             res.add(skin, gate, key, 'fail', f'capture {state}', arch=arch)
             continue
         seen.add(key)
-        rects = fb2k_masks(m, skin, key)
+        grects = fb2k_masks(m, skin, key, golden=True)
         tol = int(m.get(skin, 'tolerance.fb2k.' + key, 0))
         golden = gdir / (fname(key) + '.png')
-        dup = as_idle(key, png, golden, gdir / (fname(key[len('tracks:'):]) + '.png'), rects)
+        dup = as_idle(key, png, golden, gdir / (fname(key[len('tracks:'):]) + '.png'), grects)
         if dup and golden.exists():
-            later[gate + ':golden', key] = lambda key=key, png=png, golden=golden, rects=rects: diff_sheet(
+            later[gate + ':golden', key] = lambda key=key, png=png, golden=golden, rects=grects: diff_sheet(
                 skin, gate + ':golden', key, pngimg.load(png), pngimg.load(golden), 'golden', rects)
-        golden_check(res, skin, gate + ':golden', key, png, golden, rects, tol, sheet=not dup, arch=arch)
+        golden_check(res, skin, gate + ':golden', key, png, golden, grects, tol, sheet=not dup, arch=arch)
+        rects = fb2k_masks(m, skin, key)
         # a playlist by its title, or any window fb2k_capture found an embedded playlist in (Dragon_v3.0's "Winamp PlayList",
         # Wurlitzer-1's main window): its parts file
         if m.kind(skin) == 'modern' and (is_playlist(key, title) or Path(str(png)[:-len('.png')] + '.playlist.txt').exists()) and wa.get(key):
@@ -2383,7 +2386,8 @@ def cmd_show(args):
         # the masks the check used
         g, key = i['gate'], i['key']
         if g.startswith('fb2k'):
-            rects = fb2k_masks(m, args.skin, key) + (winamp_only_masks(args.skin, key, ref) if g.endswith('winamp') else [])
+            rects = (fb2k_masks(m, args.skin, key) + winamp_only_masks(args.skin, key, ref) if g.endswith('winamp')
+                     else fb2k_masks(m, args.skin, key, golden=True))
         elif g == 'golden':
             rects = m.masks(args.skin, 'golden', key)
         else:
@@ -2520,7 +2524,7 @@ def cmd_list(args):
 
 def cmd_stabilize(args):
     """Captures in foobar2000 several times without changes; what differs between runs (clocks, real-time
-    animations) becomes mask.fb2k.<window> rectangles."""
+    animations) becomes mask.fb2k-golden.<window> rectangles (of the comparison with our accepted capture)."""
     m = Manifest()
     skins = select(m, args.skins)
     runs = []
@@ -2535,7 +2539,7 @@ def cmd_stabilize(args):
         stem = Path(m.get(skin, 'file')).stem
         first = {key: png for key, cls, title, png, state in all_windows(runs[0] / stem, skin) if png}
         for key, png in first.items():
-            old_rects = set(fb2k_masks(m, skin, key))
+            old_rects = set(fb2k_masks(m, skin, key, golden=True))
             old_tol = int(m.get(skin, 'tolerance.fb2k.' + key, 0))
             boxes, worst = [], 0
             a = pngimg.load(png)
@@ -2548,10 +2552,10 @@ def cmd_stabilize(args):
             if not boxes:
                 continue
             if len(boxes) <= 4:  # a clock, a counter: mask those spots
-                rects = set(m.masks(skin, 'fb2k', key)) | {(max(0, x0 - 2), max(0, y0 - 2), x1 - x0 + 5, y1 - y0 + 5) for x0, y0, x1, y1, _ in boxes}
+                rects = set(m.masks(skin, 'fb2k-golden', key)) | {(max(0, x0 - 2), max(0, y0 - 2), x1 - x0 + 5, y1 - y0 + 5) for x0, y0, x1, y1, _ in boxes}
                 v = ' '.join(f'{x},{y},{w},{h}' for x, y, w, h in sorted(rects))
-                m.set(skin, f'mask.fb2k.{key}', v)
-                print(f'{skin}  mask.fb2k.{key} = {v}')
+                m.set(skin, f'mask.fb2k-golden.{key}', v)
+                print(f'{skin}  mask.fb2k-golden.{key} = {v}')
             else:  # scattered (an animation): a tolerance of three times the worst run-to-run change
                 tol = max(old_tol, 3 * worst)
                 m.set(skin, f'tolerance.fb2k.{key}', tol)
