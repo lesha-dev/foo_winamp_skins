@@ -1,14 +1,52 @@
-"""Minimal PNG reading/writing and pixel comparison for skintest (Python 3, no dependencies).
+"""Minimal PNG reading/writing and pixel comparison for skintest (Python 3). Decoding and comparing use Pillow and
+numpy when they're installed (several times faster, the same results); without them (or with SKINTEST_PURE=1) the pure
+Python code here does it all.
 
 Images are (w, h, px) with px a bytearray of RGBA pixels, row by row, colour premultiplied by alpha (as the
 harness's surfaces): captures and harness renders keep their transparency, and comparisons count alpha too.
 view() turns one into RGB over a checkerboard for looking at; save() writes RGB."""
+import os
 import struct
 import zlib
 
+try:
+    if os.environ.get('SKINTEST_PURE'):
+        raise ImportError
+    import numpy as np
+    from PIL import Image
+except ImportError:
+    np = Image = None
 
-def load(path):
-    data = open(path, 'rb').read()
+
+def _load_fast(path, data):
+    """load() with Pillow and numpy, for the 8-bit, non-interlaced PNGs load() reads (else None): the same pixels,
+    tRNS ignored as load() does (palette and gray images opaque, gray + alpha without its alpha)."""
+    w, h, depth, ctype, _, _, interlace = struct.unpack('>IIBBBBB', data[16:29])
+    if data[12:16] != b'IHDR' or depth != 8 or interlace or ctype not in (0, 2, 3, 4, 6):
+        return None
+    import io
+    im = Image.open(io.BytesIO(data))
+    if ctype == 6:
+        a = np.asarray(im.convert('RGBA') if im.mode != 'RGBA' else im, dtype=np.uint16)
+        al = a[..., 3:4]
+        a[..., :3] = (a[..., :3] * al + 127) // 255  # premultiplied (an opaque pixel stays as it is)
+        px = a.astype(np.uint8)
+    else:
+        rgb = np.asarray(im.convert('RGB'))
+        px = np.empty((h, w, 4), np.uint8)
+        px[..., :3] = rgb
+        px[..., 3] = 255
+    return w, h, bytearray(px.tobytes())
+
+
+def load(path, data=None):
+    """path's PNG (data: its bytes, already read)."""
+    if data is None:
+        data = open(path, 'rb').read()
+    if np is not None and data[:8] == b'\x89PNG\r\n\x1a\n' and len(data) > 29:
+        img = _load_fast(path, data)
+        if img is not None:
+            return img
     if data[:8] != b'\x89PNG\r\n\x1a\n':
         raise ValueError(f'{path}: not a PNG')
     i, idat, plte = 8, [], None
@@ -209,8 +247,47 @@ def trimmed_size(img):
     return max(r, min(w, TRIM_MIN_W)), max(b, min(h, TRIM_MIN_H))
 
 
+def _diff_points_fast(a, b, rects, threshold):
+    """diff_points with numpy: the same points, in the same order, and count. A pixel outside image a is read from
+    b's pixels at y * bw + x as the pure loop does (beyond b's width: from its next row)."""
+    aw, ah, ap = a
+    bw, bh, bp = b
+    (taw, tah), (tbw, tbh) = trimmed_size(a), trimmed_size(b)
+    w, h = max(taw, tbw), max(tah, tbh)
+    A = np.frombuffer(bytes(ap), np.uint8).reshape(ah, aw, 4)
+    B = np.frombuffer(bytes(bp), np.uint8).reshape(bh, bw, 4)
+    D = np.zeros((h, w), bool)
+    ih, iw = min(h, ah, bh), min(w, aw, bw)  # inside both
+    if ih > 0 and iw > 0:
+        D[:ih, :iw] = (np.abs(A[:ih, :iw].astype(np.int16) - B[:ih, :iw].astype(np.int16)) > threshold).any(-1)
+    if ih < h or iw < w:
+        ys, xs = np.indices((h, w))
+        in_a, in_b = (xs < aw) & (ys < ah), (xs < bw) & (ys < bh)
+        out = ~(in_a & in_b)
+        amax = np.zeros((h, w), np.uint8)
+        ah2, aw2 = min(h, ah), min(w, aw)
+        amax[:ah2, :aw2] = A[:ah2, :aw2].max(-1)
+        only_a = out & in_a
+        D[only_a] = amax[only_a] > threshold
+        rest = out & ~in_a
+        idx = (ys * bw + xs)[rest]
+        bmax = B.reshape(-1, 4).max(-1)
+        ok = idx < bh * bw
+        D[rest] = ok & (bmax[np.where(ok, idx, 0)] > threshold)
+    if rects:
+        M = np.frombuffer(bytes(masked(w, h, rects)), np.uint8).reshape(h, w).astype(bool)
+        D &= ~M
+        counted = int(w * h - M.sum())
+    else:
+        counted = w * h
+    ys, xs = np.nonzero(D)
+    return list(zip(xs.tolist(), ys.tolist())), counted
+
+
 def diff_points(a, b, rects=(), threshold=24):
     """diff() without the clustering: (list of differing (x, y), counted). Over both images trimmed (trimmed_size)."""
+    if np is not None:
+        return _diff_points_fast(a, b, rects, threshold)
     aw, ah, ap = a
     bw, bh, bp = b
     (taw, tah), (tbw, tbh) = trimmed_size(a), trimmed_size(b)

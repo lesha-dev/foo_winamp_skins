@@ -44,7 +44,7 @@
 The working procedure for comparing skins with Winamp (adding skins, triage, harness switches, the status
 documents): `SKIN_TESTING.md`.
 
-`tests/skintest.py` (Python 3, no packages) checks the skins listed in `..\skintest\skins.txt`. Run it from WSL
+`tests/skintest.py` (Python 3; Pillow and numpy, when installed, make its comparisons several times faster, with the same results: `SKINTEST_PURE=1` runs without them) checks the skins listed in `..\skintest\skins.txt`. Run it from WSL
 (`python3 tests/skintest.py ...`) or Windows (`scripts\skintest.bat ...`); the tools it runs come from
 `unix/build-x64` (build them in WSL: `cmake --build unix/build-x64`). Skin art stays outside the repo:
 `..\skintest\`: the skin list with accepted results (`skins.txt`), Winamp captures (`winamp_captures\`), goldens, accepted harness reports, foobar2000 test installs, last run.
@@ -113,6 +113,10 @@ tool, capture or test install). Skin names starting with `-` (`-Flo-`) go after 
 - After changing masks, accepted values or the comparison itself: `check --reuse [--fb2k x64]` compares the last run's
   harness renders and foobar2000 captures again, without rendering or capturing (about a minute for all skins). Comparisons
   run one skin per process, `SKINTEST_JOBS` at a time (default the CPU count).
+- The harness renders and reports run in parallel too (`modern_harness` processes of 20 and 40 skins). Winamp
+  comparisons that found no difference are kept in `..\skintest\runs\compare-cache\` by their inputs (both PNGs, the
+  masks, `tests/pngimg.py`) and not compared again; `SKINTEST_NO_CACHE=1` (or `SKINTEST_PURE=1`) compares everything.
+  After changing how `skintest.py` compares with Winamp, raise the version in `compare_stamp`.
 - After changing the default masks (`modern_harness --modes`' `#` plan lines: animations, web pages, Thingers, stand-ins,
   tabs): `remask [skin ...] [--fb2k x64|x86|both]` makes the stored plans' `#` lines again and compares the last run's
   renders and captures again with them (foobar2000 x64 by default, where its last run has the skins), capturing nothing.

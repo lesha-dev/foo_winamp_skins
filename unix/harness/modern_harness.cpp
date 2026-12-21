@@ -9,7 +9,7 @@
 //     captures_dir: winamp_capture's output (<skin>\windows.txt + PNGs). For each captured skin (or the named
 //     ones), opens the
 //     windows Winamp had open, renders them idle (nothing playing, like the captures) and writes
-//     <out_dir>\<skin>\<window>.png (Winamp | ours | differing pixels in red) and <out_dir>\report.txt,
+//     <out_dir>\<skin>\<window>.png (Winamp | ours | differing pixels in red; only a window that differs) and <out_dir>\report.txt,
 //     worst skins first. Mode captures (winamp_capture --modes: <skin>\modes.txt) are compared with the
 //     window switched to that layout. Also writes our render alone (composited on black, as compared) to
 //     <out_dir>\<skin>\ours\<window>.png and one line per compared window to <out_dir>\results.tsv:
@@ -850,19 +850,27 @@ double compare_images(const Surface& wa, const Surface& ours, const std::wstring
     trimmed_size(wa.data(), wa.width(), wa.width(), wa.height(), aw, ah);
     trimmed_size(ours.data(), ours.width(), ours.width(), ours.height(), bw, bh);
     const int w = std::max(aw, bw), h = std::max(ah, bh), gap = 4;
+    // outside an image: transparent (a window larger only by transparent rows doesn't differ)
+    auto pixel = [](const Surface& i, int x, int y) { return x < i.width() && y < i.height() ? i.at(x, y) : 0u; };
+    auto differs_at = [&](int x, int y) {
+        const uint32_t a = pixel(wa, x, y), b = pixel(ours, x, y);
+        if (a == b) return false;
+        int d = 0;
+        for (int sh = 0; sh < 32; sh += 8) d = std::max(d, std::abs(int((a >> sh) & 255) - int((b >> sh) & 255)));
+        return d > 24;
+    };
+    int diff = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) diff += differs_at(x, y);
+    if (!diff) return 0; // the picture only where something differs: nothing reads the others
     Surface s;
     s.resize(w * 3 + gap * 2, h);
     s.clear(0xFFFF00FFu);
-    int diff = 0;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const bool in_a = x < wa.width() && y < wa.height(), in_b = x < ours.width() && y < ours.height();
-            // outside an image: transparent (a window larger only by transparent rows doesn't differ)
-            const uint32_t a = in_a ? wa.at(x, y) : 0u, b = in_b ? ours.at(x, y) : 0u;
-            int d = 0;
-            for (int sh = 0; sh < 32; sh += 8) d = std::max(d, std::abs(int((a >> sh) & 255) - int((b >> sh) & 255)));
-            const bool differs = d > 24;
-            diff += differs;
+            const uint32_t a = pixel(wa, x, y), b = pixel(ours, x, y);
+            const bool differs = differs_at(x, y);
             uint32_t* row = s.data() + size_t(y) * s.width();
             const uint32_t va = in_a ? on_checker(a, x, y) : a;
             if (in_a) row[x] = va;

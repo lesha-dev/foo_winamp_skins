@@ -3,17 +3,15 @@
 - [~] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.
 
 ## Now
-- take next skin with lowest unsupported index
+- Drop mask.fb2k.* masks from the foobar2000 golden comparison (ours vs our accepted capture). E.g. MD_-_Iwakura_Lain_the_Fourth_v1 tracks:opensource_notifier_prefs: the masked radio buttons changed (squares to circles) unseen
 
 ## Next
-- speedup harness
 - Check what we do when a skin has script errors
-- Drop mask.fb2k.* masks from the foobar2000 golden comparison (ours vs our accepted capture). E.g. MD_-_Iwakura_Lain_the_Fourth_v1 tracks:opensource_notifier_prefs: the masked radio buttons changed (squares to circles) unseen
 - Winamp_Modern (+ easter egg visualization with lamas)
 - Bento_patched
 - Quinto_5.4
 - paddings in About window
-- [ ] When there are too many skins, there's no way to fit them into menu
+- When there are too many skins, there's no way to fit them into menu
 - fix pink selection and header separator
 - find info on Modern Skin Plus Pack
 - install skin through preferences (install button + drag-n-drop)

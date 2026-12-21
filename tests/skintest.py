@@ -111,7 +111,12 @@ def winpath(p):
     if IS_WIN:
         return p
     if p not in _winpaths:
-        _winpaths[p] = subprocess.run(['wslpath', '-w', p], capture_output=True, text=True, check=True).stdout.strip()
+        # under the workspace (one mount): from its own Windows path, without a wslpath process each
+        ws, rel = str(WS), os.path.relpath(p, WS) if p.startswith(str(WS) + '/') else None
+        if rel and not rel.startswith('..'):
+            _winpaths[p] = winpath(ws).rstrip('\\') + '\\' + rel.replace('/', '\\')
+        else:
+            _winpaths[p] = subprocess.run(['wslpath', '-w', p], capture_output=True, text=True, check=True).stdout.strip()
     return _winpaths[p]
 
 
@@ -577,13 +582,16 @@ def score(res, skin, gate, key, px, accepted, tol=0, **extra):
 
 
 def golden_check(res, skin, gate, key, img, golden, rects=(), tolerance=0, sheet=True, **extra):
-    if not Path(golden).exists():
+    gold, cur = file_bytes(golden), file_bytes(img)
+    if gold is None:
         res.add(skin, gate, key, 'new', 'no golden image', image=str(img), golden=str(golden), **extra)
         return
-    if not rects and Path(img).read_bytes() == Path(golden).read_bytes():
+    if cur is None:
+        raise FileNotFoundError(img)
+    if not rects and cur == gold:
         res.add(skin, gate, key, 'pass', image=str(img), golden=str(golden), **extra)
         return
-    a, b = pngimg.load(golden), pngimg.load(img)
+    a, b = pngimg.load(golden, gold), pngimg.load(img, cur)
     pts, counted = pngimg.diff_points(a, b, rects)
     n, boxes = len(pts), pngimg.clusters(pts)
     if n and sheet:
@@ -658,14 +666,91 @@ def harness_checks(res, m, skins, batch=True, reuse=False):
     if reuse:  # the renders of the last run compared again (masks, accepted values or the comparison changed)
         harness_compare(res, m, skins, out, batch, reuse=True)
         return
-    for s in skins:  # only these skins' renders: other skins' last results stay acceptable
-        shutil.rmtree(out / s, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
     (out / 'results.tsv').unlink(missing_ok=True)  # this run's lines only
-    r = run_tool('modern_harness', ['--compare', winpath(SKIN_DIRS['modern']), winpath(CAPTURES), winpath(out)] + skins, timeout=60 + 30 * len(skins))
-    if r is None or r.returncode != 0:
-        raise SetupError(f'modern_harness --compare failed: {"timeout" if r is None else r.stdout[-500:] + r.stderr[-500:]}')
-    harness_compare(res, m, skins, out, batch)
+    render_and_compare(res, m, skins, out)
+    if batch:
+        batch_checks(res, m, skins)
+
+
+RENDER_CHUNK = 20  # skins per modern_harness process: small chunks balance the skins' uneven render times
+
+
+def split_results(skins, text):
+    """modern_harness' results.tsv lines by skin: {skin: [fields]}."""
+    lines = {s: [] for s in skins}
+    for line in text.splitlines():
+        f = line.split('\t')
+        if len(f) >= 6 and f[0] in lines:
+            lines[f[0]].append(f)
+    return lines
+
+
+def render_and_compare(res, m, skins, out):
+    """modern_harness --compare over the skins in parallel processes (COMPARE_JOBS), RENDER_CHUNK skins each, every
+    one into a folder of its own (out/.chunks/<n>), and each chunk's skins compared (harness_skin, in worker
+    processes) as soon as it's done, while the others render. Its skin folders are moved into out, each with its
+    lines of results.tsv (for --reuse); results.tsv and report.txt joined in out in skin order."""
+    global WORKER_M
+    import multiprocessing
+    import threading
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    WORKER_M = m
+    # the workers forked first: no thread runs yet (a fork copies a running thread's locks)
+    pool = multiprocessing.get_context('fork').Pool(min(len(skins), COMPARE_JOBS)) if COMPARE_JOBS > 1 and len(skins) > 1 else None
+    try:
+        tmp = out / '.chunks'
+        shutil.rmtree(tmp, ignore_errors=True)
+        chunks = [skins[i:i + RENDER_CHUNK] for i in range(0, len(skins), RENDER_CHUNK)]
+        io = ThreadPoolExecutor(16)  # the workspace's mount: slow renames and writes, in parallel
+
+        def move(src, dest):
+            if src.is_dir():
+                src.rename(dest)
+        # only these skins' renders go (other skins' last results stay acceptable): deleted while the renders run
+        old = out / '.old'
+        shutil.rmtree(old, ignore_errors=True)
+        old.mkdir()
+        list(io.map(move, [out / s for s in skins], [old / s for s in skins]))
+        cleanup = threading.Thread(target=shutil.rmtree, args=(old, True))
+        cleanup.start()
+
+        def run(n, chunk):
+            d = tmp / str(n)
+            d.mkdir(parents=True, exist_ok=True)
+            return run_tool('modern_harness', ['--compare', winpath(SKIN_DIRS['modern']), winpath(CAPTURES), winpath(d)] + chunk,
+                            timeout=60 + 30 * len(chunk))
+
+        def place(s, d, rows):  # a skin's renders into out, with its results.tsv lines
+            move(d / s, out / s)
+            if (out / s).is_dir():
+                (out / s / 'results.tsv').write_text(''.join('\t'.join(f) + '\n' for f in rows), encoding='utf-8')
+        tsv, rep, done = {}, {}, {}
+        with ThreadPoolExecutor(max(1, min(len(chunks), COMPARE_JOBS))) as ex:
+            futures = {ex.submit(run, n, c): n for n, c in enumerate(chunks)}
+            for fu in as_completed(futures):
+                n, r = futures[fu], fu.result()
+                if r is None or r.returncode != 0:
+                    for other in futures:
+                        other.cancel()
+                    raise SetupError(f'modern_harness --compare failed: {"timeout" if r is None else r.stdout[-500:] + r.stderr[-500:]}')
+                d = tmp / str(n)
+                tsv[n], rep[n] = ((d / f).read_bytes() if (d / f).exists() else b'' for f in ('results.tsv', 'report.txt'))
+                lines = split_results(chunks[n], tsv[n].decode('utf-8', 'replace'))
+                list(io.map(lambda s: place(s, d, lines[s]), chunks[n]))
+                for s in chunks[n]:
+                    done[s] = pool.apply_async(harness_skin, (s, lines[s], str(out))) if pool else harness_skin(s, lines[s], str(out))
+        cleanup.join()
+        io.shutdown()
+        (out / 'results.tsv').write_bytes(b''.join(tsv[n] for n in range(len(chunks))))
+        (out / 'report.txt').write_bytes(b''.join(rep[n] for n in range(len(chunks))))
+        shutil.rmtree(tmp, ignore_errors=True)
+        for s in skins:
+            res.items += done[s].get() if pool else done[s]
+    finally:
+        if pool:
+            pool.close()
+            pool.join()
 
 
 def harness_compare(res, m, skins, out, batch, reuse=False):
@@ -679,9 +764,12 @@ def harness_compare(res, m, skins, out, batch, reuse=False):
         if len(f) >= 6 and f[0] in lines:
             lines[f[0]].append(f)
     if not reuse:
-        for s, rows in lines.items():
+        def keep(s):
             if (out / s).is_dir():
-                (out / s / 'results.tsv').write_text(''.join('\t'.join(f) + '\n' for f in rows), encoding='utf-8')
+                (out / s / 'results.tsv').write_text(''.join('\t'.join(f) + '\n' for f in lines[s]), encoding='utf-8')
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(16) as ex:  # the workspace's mount: slow writes, in parallel
+            list(ex.map(keep, skins))
     per_skin(res, harness_skin, [(s, lines[s], str(out)) for s in skins])
     if batch:
         batch_checks(res, m, skins)
@@ -696,8 +784,42 @@ def broken_capture(skin):
 
 def harness_skin(skin, rows, out):
     """The harness and Winamp gates of one skin, from its lines of modern_harness' results.tsv (a worker: per_skin)."""
+    global _SKIN_CACHE
+    _SKIN_CACHE = {}
+    try:
+        return _harness_skin(skin, rows, out)
+    finally:
+        _SKIN_CACHE = None
+
+
+COMPARE_CACHE = RUNS / 'compare-cache'  # <skin>.txt: the Winamp comparisons that found nothing (compare_key), one a line
+
+
+def compare_stamp():
+    """What a comparison's result depends on besides its inputs: the comparing code (pngimg.py; a change to how
+    _harness_skin compares with Winamp needs the version here raised by hand)."""
+    import hashlib
+    return hashlib.sha1((TESTS / 'pngimg.py').read_bytes() + b'skintest compare 1').hexdigest()[:16]
+
+
+def compare_key(stamp, wa_png, ours_png, rects, opaque):
+    """A Winamp comparison's inputs as one key: both PNGs' contents, the masks, the view (opaque_in_winamp)."""
+    import hashlib
+    h = hashlib.sha1(stamp.encode())
+    for p in (wa_png, ours_png):
+        h.update(hashlib.sha1(file_bytes(p) or b'').digest())
+    h.update(repr((sorted(tuple(r) for r in rects), bool(opaque))).encode())
+    return h.hexdigest()
+
+
+def _harness_skin(skin, rows, out):
     m, res, out = WORKER_M, SkinItems(), Path(out)
     seen = {skin: set()}
+    # Winamp comparisons that found no difference last time, by their inputs (compare_key): not decoded again
+    stamp, cache_file = compare_stamp(), COMPARE_CACHE / (skin + '.txt')
+    cached, clean = set((file_bytes(cache_file) or b'').decode('ascii', 'replace').split()), set()
+    if os.environ.get('SKINTEST_PURE') or os.environ.get('SKINTEST_NO_CACHE'):
+        cached = set()  # everything compared again (the cache is still written)
     clear_sheets(skin, ('golden', 'winamp'))
     if why := broken_capture(skin):
         res.add(skin, 'winamp', '-', 'fail', f'Winamp capture broken: {why}')
@@ -739,14 +861,19 @@ def harness_skin(skin, rows, out):
             continue  # a modern skin's playlist (by its key, as the foobar2000 gate tells them): not compared with Winamp's
         rects = m.masks(skin, 'winamp', key) + animated_masks(skin).get(key, []) + winamp_only_masks(skin, key, winamp_png)
         extra, px = {}, 0
-        if True:  # always from the PNGs: the harness' share is rounded (a pixel in a big window prints as 0)
-            a, b = pngimg.load(winamp_png), winamp_view(skin, key, pngimg.load(ours_png))
+        ck = compare_key(stamp, winamp_png, ours_png, rects, opaque_in_winamp(skin, key))
+        if ck in cached:  # the same inputs found nothing last time
+            clean.add(ck)
+        else:  # always from the PNGs: the harness' share is rounded (a pixel in a big window prints as 0)
+            a, b = load_png(winamp_png), winamp_view(skin, key, load_png(ours_png))
             pts, counted = pngimg.diff_points(a, b, rects)
             # from the PNGs, always: ours is written as the capture tools read a window (modern_harness write_png:
             # a color theme's over-bright premultiplied edges as more alpha), the harness' own share isn't
             px = len(pts)
             if pts:
                 extra['sheet'] = diff_sheet(skin, 'winamp', key, b, a, 'Winamp', rects, pts, counted)
+            else:
+                clean.add(ck)
         score(res, skin, 'winamp', key, px, m.get(skin, 'winamp.' + key), winamp=str(winamp_png), image=str(ours_png),
               compare=str(out / skin / ours_png.name), frame_only=frame_only, **extra)
     for key in m.keys(skin, 'winamp.'):
@@ -758,6 +885,9 @@ def harness_skin(skin, rows, out):
         for g in gdir.glob('*.png'):
             if g.name not in have:
                 res.add(skin, 'golden', g.stem, 'fail', 'golden image has no render any more')
+    if clean != cached:
+        COMPARE_CACHE.mkdir(parents=True, exist_ok=True)
+        cache_file.write_text(''.join(k + '\n' for k in sorted(clean)), encoding='ascii')
     return res.items
 
 
@@ -775,38 +905,79 @@ def batch_block(report_text, skin_file):
     return block
 
 
+BATCH_CHUNK = 40  # skins per modern_harness --batch process
+
+
+def batch_reports(skins, out):
+    """modern_harness --batch over the skins in parallel processes (COMPARE_JOBS), BATCH_CHUNK skins each: {skin: the
+    report text, or the failed run (CompletedProcess), or None (timeout)}. A chunk that fails (crash, exit code,
+    timeout) is run again a skin at a time, so the failure is the skin's own."""
+    from concurrent.futures import ThreadPoolExecutor
+    out.mkdir(parents=True, exist_ok=True)
+
+    def run(name, chunk):
+        rep = out / f'.{name}.txt'
+        rep.unlink(missing_ok=True)
+        r = run_tool('modern_harness', ['--batch', winpath(SKIN_DIRS['modern']), winpath(rep)] + chunk, timeout=120 + 5 * len(chunk))  # a chunk takes seconds: a hang doesn't hold the run long
+        ok = r is not None and r.returncode == 0 and 'CRASH' not in r.stdout and rep.exists()
+        text = rep.read_text(encoding='utf-8', errors='replace') if ok else None
+        rep.unlink(missing_ok=True)
+        return text if ok else r
+    chunks = [skins[i:i + BATCH_CHUNK] for i in range(0, len(skins), BATCH_CHUNK)]
+    reports = {}
+    with ThreadPoolExecutor(max(1, min(len(chunks), COMPARE_JOBS))) as ex:
+        done = list(ex.map(run, [f'chunk{n}' for n in range(len(chunks))], chunks))
+        again = [s for c, r in zip(chunks, done) if not isinstance(r, str) for s in c]
+        for c, r in zip(chunks, done):
+            if isinstance(r, str):
+                reports.update((s, r) for s in c)
+        if len(chunks) == 1 and len(again) == 1:
+            reports[again[0]] = done[0]
+        else:
+            reports.update(zip(again, ex.map(lambda s: run('skin.' + s, [s]), again)))
+    return reports
+
+
 def batch_checks(res, m, skins):
     out = RUNS / 'batch'
     out.mkdir(parents=True, exist_ok=True)
-    for skin in skins:
-        for f in (out / (skin + '.txt'), out / (skin + '.block.txt')):
-            f.unlink(missing_ok=True)
-        rep = out / (skin + '.txt')
-        r = run_tool('modern_harness', ['--batch', winpath(SKIN_DIRS['modern']), winpath(rep), skin], timeout=120)
+    reports = batch_reports(skins, out)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(16) as ex:  # file reads and writes (the workspace's mount: slow each, in parallel)
+        for items in ex.map(lambda s: batch_skin(m, s, reports[s], out), skins):
+            res.items += items
+
+
+def batch_skin(m, skin, r, out):
+    """The batch gate of one skin from its report (batch_reports): Results items."""
+    res = SkinItems()
+    (out / (skin + '.txt')).unlink(missing_ok=True)  # a report of its own, as before batch_reports
+    if r is None or isinstance(r, subprocess.CompletedProcess):
+        (out / (skin + '.block.txt')).unlink(missing_ok=True)
         if r is None:
             res.add(skin, 'batch', '-', 'fail', 'timeout (120 s)')
-            continue
-        if r.returncode != 0 or 'CRASH' in r.stdout:
-            res.add(skin, 'batch', '-', 'fail', f'harness exit code {r.returncode}: ' + ' '.join(r.stdout.split()[-12:]))
-            continue
-        block = batch_block(rep.read_text(encoding='utf-8', errors='replace'), m.get(skin, 'file'))
-        (out / (skin + '.block.txt')).write_text('\n'.join(block) + '\n', encoding='utf-8')
-        if not block or 'FAILED' in block[0]:
-            res.add(skin, 'batch', '-', 'fail', block[0] if block else 'no report', block=str(out / (skin + '.block.txt')))
-            continue
-        base = BATCH_DIR / (skin + '.txt')
-        if not base.exists():
-            res.add(skin, 'batch', '-', 'new', f'no baseline; {block[0]}', block=str(out / (skin + '.block.txt')))
-            continue
-        old = base.read_text(encoding='utf-8').splitlines()
-        added = [x for x in block[1:] if x not in old[1:]]
-        gone = [x for x in old[1:] if x not in block[1:]]
-        if added:
-            res.add(skin, 'batch', '-', 'fail', f'{len(added)} new: ' + ' | '.join(added[:3]), block=str(out / (skin + '.block.txt')))
-        elif gone:
-            res.add(skin, 'batch', '-', 'info', f'{len(gone)} gone (accept to keep): ' + ' | '.join(gone[:3]), block=str(out / (skin + '.block.txt')))
         else:
-            res.add(skin, 'batch', '-', 'pass', block=str(out / (skin + '.block.txt')))
+            res.add(skin, 'batch', '-', 'fail', f'harness exit code {r.returncode}: ' + ' '.join(r.stdout.split()[-12:]))
+        return res.items
+    block = batch_block(r, m.get(skin, 'file'))
+    (out / (skin + '.block.txt')).write_text('\n'.join(block) + '\n', encoding='utf-8')
+    if not block or 'FAILED' in block[0]:
+        res.add(skin, 'batch', '-', 'fail', block[0] if block else 'no report', block=str(out / (skin + '.block.txt')))
+        return res.items
+    base = BATCH_DIR / (skin + '.txt')
+    if not base.exists():
+        res.add(skin, 'batch', '-', 'new', f'no baseline; {block[0]}', block=str(out / (skin + '.block.txt')))
+        return res.items
+    old = base.read_text(encoding='utf-8').splitlines()
+    added = [x for x in block[1:] if x not in old[1:]]
+    gone = [x for x in old[1:] if x not in block[1:]]
+    if added:
+        res.add(skin, 'batch', '-', 'fail', f'{len(added)} new: ' + ' | '.join(added[:3]), block=str(out / (skin + '.block.txt')))
+    elif gone:
+        res.add(skin, 'batch', '-', 'info', f'{len(gone)} gone (accept to keep): ' + ' | '.join(gone[:3]), block=str(out / (skin + '.block.txt')))
+    else:
+        res.add(skin, 'batch', '-', 'pass', block=str(out / (skin + '.block.txt')))
+    return res.items
 
 
 # --- foobar2000 checks (both kinds: fb2k golden, fb2k vs Winamp) ----------------------------------------------
@@ -1152,16 +1323,70 @@ class KeyMasks(dict):
         self.setdefault(key.lower(), []).append(rect)
 
 
+_SKIN_CACHE = None  # while one skin is compared (harness_skin): its masks and side files, read once
+
+
+def skin_cached(fn):
+    """fn's result kept while _SKIN_CACHE is on (harness_skin), keyed by its arguments: the plan and the capture
+    logs don't change while a skin is compared, and other commands (remask, add, accept) rewrite them."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kw):
+        if _SKIN_CACHE is None:
+            return fn(*args, **kw)
+        key = (fn.__name__,) + args + tuple(sorted(kw.items()))
+        if key not in _SKIN_CACHE:
+            _SKIN_CACHE[key] = fn(*args, **kw)
+        return _SKIN_CACHE[key]
+    return wrapper
+
+
+def file_bytes(path):
+    """A file's bytes, or None if it doesn't exist (kept while a skin is compared: a window's PNGs are read once)."""
+    return _file_bytes(str(path))
+
+
+@skin_cached
+def _file_bytes(path):
+    try:
+        with open(path, 'rb') as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def load_png(path):
+    data = file_bytes(path)
+    if data is None:
+        raise FileNotFoundError(path)
+    return pngimg.load(path, data)
+
+
+@skin_cached
+def offscreen_rects(folder):
+    """A capture folder's offscreen.txt (capture_util.h log_offscreen): {png name: [rects]}."""
+    out = {}
+    off = Path(folder) / 'offscreen.txt'
+    if off.exists():
+        for ln in off.read_text(encoding='utf-8', errors='replace').splitlines():
+            f = ln.split('\t')
+            if len(f) == 2:
+                out.setdefault(f[0], []).extend(tuple(int(v) for v in r.split(',')) for r in f[1].split())
+    return out
+
+
+@skin_cached
 def animated_masks(skin, kind='#animated'):
     """Looping animations of the skin (the "#animated" lines of its plan; kinds "#browser"/"#bucket": its embedded web pages
     and component buckets, masked in comparisons with Winamp only) as {window key: [rects]}: masked in
     comparisons with Winamp and in foobar2000 ones, where real time catches them at any frame. Keys: the container
     id ("main" for the main window; "tracks:<id>" too) and "<id>:<layout>" for mode captures."""
-    pf = CAPTURES / skin / 'plan.txt'
-    if not pf.exists():
+    plan = file_bytes(CAPTURES / skin / 'plan.txt')
+    if plan is None:
         return KeyMasks(kind == '#opaque')
     anim, switched, starts = [], set(), {}
-    for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
+    for ln in plan.decode('utf-8', 'replace').splitlines():
         f = plan_row(ln)
         if not ln.startswith('#') and len(f) >= 4:  # a mode entry: the layout its clicks switch to (not the start's)
             switched.add((f[1], f[3]))
@@ -1177,8 +1402,7 @@ def animated_masks(skin, kind='#animated'):
     # the tracks state likewise when its capture was ("#virtual_time" in tracks.txt); the modes (and panel states) too
     # when the start was: each from a fresh start held at its settle time, its clicks on the clock
     def on_clock(log):
-        p = CAPTURES / skin / log
-        return kind == '#animated' and p.exists() and '#virtual_time\t' in p.read_text(encoding='utf-8', errors='replace')
+        return kind == '#animated' and b'#virtual_time\t' in (file_bytes(CAPTURES / skin / log) or b'')
     held, held_tracks = on_clock('windows.txt'), on_clock('tracks.txt')
     out = KeyMasks(kind == '#opaque')
     for cid, layout, rect in anim:
@@ -1205,16 +1429,11 @@ def winamp_only_masks(skin, key, png):
     comparisons with Winamp. They stretch with their window: the plan's rect is for the layout's size, so it grows
     by what the captured window (png) has more."""
     out = []
-    if not png or not Path(png).exists():
+    if not png or file_bytes(png) is None:
         return out
     w, h = png_size(png)
     # the window's part off the screen in Winamp's capture (capture_util.h log_offscreen: offscreen.txt beside it)
-    off = Path(png).with_name('offscreen.txt')
-    if off.exists():
-        for ln in off.read_text(encoding='utf-8', errors='replace').splitlines():
-            f = ln.split('\t')
-            if len(f) == 2 and f[0] == Path(png).name:
-                out += [tuple(int(v) for v in r.split(',')) for r in f[1].split()]
+    out += offscreen_rects(str(Path(png).parent)).get(Path(png).name, [])
     for r in sum((animated_masks(skin, k).get(key, []) for k in ('#browser', '#bucket', '#standin')), []):
         x, y, rw, rh = r[:4]
         lw, lh = r[4:6] if len(r) >= 6 else (w, h)
@@ -1280,8 +1499,13 @@ def track_lines_end(png, idle, rect):
 
 
 def png_size(path):
-    with open(path, 'rb') as f:
-        head = f.read(24)
+    if _SKIN_CACHE is not None:  # read whole (and kept): it's compared next
+        head = file_bytes(path)
+        if head is None:
+            raise FileNotFoundError(path)
+    else:
+        with open(path, 'rb') as f:
+            head = f.read(24)
     return int.from_bytes(head[16:20], 'big'), int.from_bytes(head[20:24], 'big')
 
 
