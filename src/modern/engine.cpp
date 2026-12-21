@@ -2055,10 +2055,12 @@ bool Engine::apply_actuator(Group& g, const XmlNode& c) {
         for (const auto& [k, v] : c.attrs)
             if (k == "hide" || k == "target") ids = v;
     bool all = true;
+    Group* in = actuator_group(g, c);
+    if (!in) return false;
     for (const auto& t : split(ids, ';')) {
         // ObjectActuator::performActions: found as findWindow does, beyond the group too (a frame's content group
         // moving the frame's button: Official_Skinit-net_Winamp_3_Skin's playlist minimize, x=-34)
-        GuiObject* o = g.find_object_chain(trim(t));
+        GuiObject* o = in->find_object_chain(trim(t));
         if (!o) {
             all = false;
             continue;
@@ -2068,13 +2070,22 @@ bool Engine::apply_actuator(Group& g, const XmlNode& c) {
     return all;
 }
 
+Group* Engine::actuator_group(Group& g, const XmlNode& c) {
+    // ObjectActuator::performActions: group= names the group its targets are looked for in (found from the
+    // actuator's group: Winamp_Modern's titlebar sizes each of its two streak instances' pieces), else its own
+    if (!c.has("group")) return &g;
+    GuiObject* o = g.find_object_chain(trim(c.get("group")));
+    if (!o) return &g; // not found: its own group (performActions keeps getParent())
+    return dynamic_cast<Group*>(o);
+}
+
 void Engine::perform_actuator(GuiObject& o, const XmlNode& c) {
     if (c.tag == "hideobject") {
         o.set_visible(false);
         return;
     }
     for (const auto& [k, v] : c.attrs)
-        if (k != "target") o.set_param(k, v);
+        if (k != "target" && k != "group") o.set_param(k, v); // the actuator's own attributes
 }
 
 void Engine::run_actuators(Group& g) {
@@ -2124,8 +2135,9 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
                 if (c.tag == "hideobject")
                     for (const auto& [k, v] : c.attrs)
                         if (k == "hide" || k == "target") ids = v;
-                for (const auto& t : split(ids, ';'))
-                    if (GuiObject* o = g.find_object_chain(trim(t))) d.targets.emplace_back(o);
+                if (Group* in = actuator_group(g, c))
+                    for (const auto& t : split(ids, ';'))
+                        if (GuiObject* o = in->find_object_chain(trim(t))) d.targets.emplace_back(o);
                 g.deferred_actuators.push_back(std::move(d));
             } else if (!apply_actuator(g, c) && !root) g.pending_actuators.push_back(&c);
         } else if (c.tag == "snappoint") {
