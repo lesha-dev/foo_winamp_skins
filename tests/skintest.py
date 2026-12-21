@@ -820,7 +820,7 @@ def container_ids(skin):
         return {}
     ids = {}
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
-        f = ln.split('\t')
+        f = plan_row(ln)
         if f[0] == '#container' and len(f) >= 4:
             ids.setdefault(window_key('', f[3], 0) or 'BaseWindow_RootWnd', []).append(f[2])
     return {t: v[0] for t, v in ids.items() if len(v) == 1}
@@ -833,7 +833,7 @@ def shared_titles(skin):
         return set()
     n = {}
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
-        f = ln.split('\t')
+        f = plan_row(ln)
         if f[0] == '#container' and len(f) >= 4:
             k = window_key('', f[3], 0) or 'BaseWindow_RootWnd'
             n[k] = n.get(k, 0) + 1
@@ -854,6 +854,29 @@ def harness_keys(skin):
     return out
 
 
+WINDOW_RECT = re.compile(r'-?\d+,-?\d+ \d+x\d+')
+
+
+def window_row(line):
+    """A windows.txt / tracks.txt line split at its tabs, a title holding tabs joined back (a container name with
+    %09 and its accelerator: wTunes' "Equalizer<TAB>Alt+G"), so the window's rect is always [3]."""
+    f = line.split('\t')
+    if len(f) > 4 and f[0].isdigit() and not WINDOW_RECT.fullmatch(f[3]):
+        i = next((i for i in range(4, len(f)) if WINDOW_RECT.fullmatch(f[i])), None)
+        if i is not None:
+            f = f[:2] + ['\t'.join(f[2:i])] + f[i:]
+    return f
+
+
+def plan_row(line):
+    """A plan.txt line split at its tabs; a "#container<TAB>skin<TAB>id<TAB>name<TAB>layout" line's name holding tabs
+    (window_row) joined back, so its layout is always [4]."""
+    f = line.split('\t')
+    if f[0] == '#container' and len(f) > 5:
+        f = f[:3] + ['\t'.join(f[3:-1]), f[-1]]
+    return f
+
+
 def blank_playlist_row(f):
     """A windows.txt row (split) of Winamp's untitled window whose child windows' texts (the last column) name the
     playlist editor."""
@@ -864,7 +887,7 @@ def blank_playlist(skin):
     """Whether the skin's untitled window is its playlist editor (in Winamp's capture: blank_playlist_row): the
     foobar2000 capture's untitled window, and Winamp's in tracks.txt (no child texts there), are keyed "pledit" too."""
     p = CAPTURES / skin / 'windows.txt'
-    return p.exists() and any(blank_playlist_row(ln.split('\t'))
+    return p.exists() and any(blank_playlist_row(window_row(ln))
                               for ln in p.read_text(encoding='utf-8', errors='replace').splitlines())
 
 
@@ -889,13 +912,13 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
     if prefix and Path(folder) == CAPTURES / skin and (folder / 'windows.txt').exists():
         hp = harness_keys(skin)
         for ln in (folder / 'windows.txt').read_text(encoding='utf-8', errors='replace').splitlines():
-            g = ln.split('\t')
+            g = window_row(ln)
             if len(g) > 3 and g[0].isdigit() and blank_playlist_row(g) and (m := re.search(r' (\d+x\d+)$', g[3])):
                 for png in folder.glob(g[0] + '_*.png'):
                     if png.name in hp:
                         idle_pl.setdefault(m.group(1), []).append(hp[png.name])
     for line in p.read_text(encoding='utf-8', errors='replace').splitlines():
-        f = line.split('\t')
+        f = window_row(line)
         if len(f) < 6 or not f[0].isdigit():
             continue
         idx, cls, title, rect, ex, state = f[:6]
@@ -954,7 +977,7 @@ def window_places(folder):
         if not p.exists():
             continue
         for z, ln in enumerate(p.read_text(encoding='utf-8', errors='replace').splitlines()):
-            f = ln.split('\t')
+            f = window_row(ln)
             mm = re.match(r'(-?\d+),(-?\d+) ', f[3]) if len(f) > 3 and f[0].isdigit() else None
             if mm:
                 for png in folder.glob(f'{prefix}{f[0]}_*.png'):
@@ -1139,7 +1162,7 @@ def animated_masks(skin, kind='#animated'):
         return KeyMasks(kind == '#opaque')
     anim, switched, starts = [], set(), {}
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
-        f = ln.split('\t')
+        f = plan_row(ln)
         if not ln.startswith('#') and len(f) >= 4:  # a mode entry: the layout its clicks switch to (not the start's)
             switched.add((f[1], f[3]))
         if f[0] == '#container' and len(f) >= 5 and f[4]:  # the layout the window starts in
@@ -1350,7 +1373,7 @@ def own_playlist(skin):
     if not pf.exists():
         return False
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
-        f = ln.split('\t')
+        f = plan_row(ln)
         if f[0] == '#container' and len(f) >= 4 and (f[2].lower() in SKIN_PLAYLIST_IDS or PLAYLIST_TITLE.match(f[3])):
             return True
     return False
@@ -1379,7 +1402,7 @@ def open_all_template(template, dest, m, skins, sa_mode='1'):
         if not own_playlist(s):
             wf = CAPTURES / s / 'windows.txt'
             if wf.exists() and any(len(f) > 2 and PLAYLIST_TITLE.match(f[2]) for f in
-                                   (ln.split('\t') for ln in wf.read_text(encoding='utf-8', errors='replace').splitlines())):
+                                   (window_row(ln) for ln in wf.read_text(encoding='utf-8', errors='replace').splitlines())):
                 store[f'open:{stem}:{FALLBACK_PLAYLIST}'] = '1'
     db = sqlite3.connect(dest / 'config.sqlite')
     db.execute('INSERT OR REPLACE INTO configBlobs(name, value) VALUES(?, ?)', (MODERN_STORE_VAR, store_blob(store)))
