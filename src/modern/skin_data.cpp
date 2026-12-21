@@ -626,6 +626,13 @@ void SkinData::read_elements(const XmlNode& elements) {
             d.w = c.get_int("w", -1);
             d.h = c.get_int("h", -1);
             d.gammagroup = to_lower(c.get("gammagroup"));
+            // Hack for Wasabi's image-cache gamma quirk: an ungrouped scrollbar background takes the gamma group of
+            // its scrollbar's button when both come from the same file, as Winamp ends up drawing it
+            // (Winamp_Modern's color themes). Other ungrouped bitmaps keep the general group only.
+            if (d.gammagroup.empty() && id.rfind("wasabi.scrollbar.", 0) == 0 && id.find(".background") != std::string::npos) {
+                const std::string button = id.substr(0, id.find(".background")) + ".button";
+                if (auto b = m_bitmaps.find(button); b != m_bitmaps.end() && b->second.file == d.file) d.gammagroup = b->second.gammagroup;
+            }
             if (const char* to = system_alias(id)) {
                 m_bitmaps[to] = d;
                 m_aliases.erase(to);
