@@ -1295,18 +1295,13 @@ bool SongTicker::apply_param(const std::string& n, const std::string& v) {
     return Text::apply_param(n, v);
 }
 
-// SongTicker::BuildTitle: "title (m:ss)" (the length in whole seconds, minutes past 59), the title alone without a
-// length; with no current entry the application's version string.
+// The title as the main window song title format in Preferences makes it (by decision, not Winamp's BuildTitle: no
+// " (m:ss)" added, the format has its own length and separator); with no current entry the application's version string.
 std::wstring SongTicker::shown() const {
     if (!m_engine) return {};
     Host& h = m_engine->host();
     std::wstring t = h.title();
     if (t.empty()) return h.version_string();
-    if (const int len = h.length_ms(); len >= 0) {
-        wchar_t buf[32];
-        swprintf(buf, 32, L" (%d:%02d)", len / 1000 / 60, len / 1000 % 60);
-        t += buf;
-    }
     return t;
 }
 
@@ -1315,10 +1310,10 @@ int SongTicker::width_of(const std::wstring& t) const {
 }
 
 // getBufferPaintSource: padded, the title's width with the paddings (what has to fit); cycle, how far a rotation goes
-// (the width of "title *** ").
+// (the width of the title: it scrolls joined to itself, no " *** " added: the title format has its own separator).
 bool SongTicker::place(const std::wstring& disp, int& padded, int& cycle) {
     padded = width_of(disp) + lpadding - rpadding;
-    cycle = width_of(disp + L" *** " + disp) - width_of(disp);
+    cycle = width_of(disp + disp) - width_of(disp);
     const int area = width();
     if (padded <= area) {
         m_position = 0;
@@ -1352,7 +1347,7 @@ void SongTicker::paint(Surface& s, int a) {
     choose_font(disp);
     int padded = 0, cycle = 0;
     const bool rotate = place(disp, padded, cycle);
-    const std::wstring which = rotate ? disp + L" *** " + disp : disp;
+    const std::wstring which = rotate ? disp + disp : disp;
     // the buffer: the box, or the text and paddings when wider; the text drawn leftpadding in, aligned in the rest
     const int text_w = width_of(which) + lpadding - rpadding;
     const int buf_w = std::max(width(), text_w);
