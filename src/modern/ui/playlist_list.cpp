@@ -10,8 +10,9 @@ namespace {
 constexpr wchar_t list_class[] = L"foo_winamp_skins_modern_pllist";
 
 // Whole seconds, truncated like Winamp's track lengths.
+// foobar2000's %length%: rounded to the nearest second (pfc::format_time_ex), as Default UI and the title show it
 std::wstring time_str(double seconds) {
-    const long s = std::max(0L, static_cast<long>(seconds));
+    const long s = std::max(0L, static_cast<long>(pfc::rint64(std::max(0.0, seconds))));
     pfc::string8 t = s >= 3600 ? pfc::format(s / 3600, ":", pfc::format_int((s / 60) % 60, 2), ":", pfc::format_int(s % 60, 2))
                                : pfc::format(s / 60, ":", pfc::format_int(s % 60, 2));
     return pfc::stringcvt::string_wide_from_utf8(t).get_ptr();

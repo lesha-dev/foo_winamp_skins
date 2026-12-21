@@ -2003,18 +2003,19 @@ private:
         const size_t n = pm->activeplaylist_get_item_count();
         pfc::bit_array_bittable sel(n);
         pm->activeplaylist_get_selection_mask(sel);
-        int64_t sel_len = 0, total = 0;
+        // the exact lengths added, rounded once to the nearest second (as foobar2000's own playlist totals)
+        double sel_exact = 0, total_exact = 0;
         bool sel_unknown = false, any_unknown = false;
         for (size_t i = 0; i < n; ++i) {
             const double l = pm->activeplaylist_get_item_handle(i)->get_length();
-            const int64_t s = l > 0 ? int64_t(l) : -1;
             if (sel.get(i)) {
-                if (s < 0) sel_unknown = true;
-                else sel_len += s;
+                if (l <= 0) sel_unknown = true;
+                else sel_exact += l;
             }
-            if (s < 0) any_unknown = true;
-            else total += s;
+            if (l <= 0) any_unknown = true;
+            else total_exact += l;
         }
+        const int64_t sel_len = pfc::rint64(sel_exact), total = pfc::rint64(total_exact);
         auto fmt = [](int64_t t, bool unknown) {
             if (!t && !unknown) return std::wstring(L"0:00");
             if (!t) return std::wstring(L"?");
