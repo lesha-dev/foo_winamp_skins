@@ -522,6 +522,7 @@ void register_object() {
             // resizing Album Art, minimum 300x300, to 258x258); a hidden one shows within them (Moon_Groove's
             // shade, resized to 0x23 while hidden: 210, its minimum, in Winamp)
             l.set_size(A(2).to_int(), A(3).to_int(), !l.shown || l.has_size_enforcers());
+            if (l.shown) l.sized_by_script = true;
             e.layout_changed(&l);
         } else if (e.unplaced(g)) {
             // not inited yet (its group's scripts starting): Wasabi's resize moves only the window
@@ -552,6 +553,7 @@ void register_object() {
             else if (pn == "y") l.screen_y = e.from_script(v);
             else {
                 l.set_size(pn == "w" ? v : l.width(), pn == "h" ? v : l.height());
+                if (l.shown) l.sized_by_script = true;
                 l.set_param(pn, sa(A(1))); // recorded (getXmlParam) after: set_size skips a size it already has
             }
             // x and y recorded too (XmlObjectI::setXmlParam keeps the last value): Cell's notifier slides to its

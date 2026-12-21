@@ -364,6 +364,9 @@ public:
     // container's init and is moved there, the saved place loaded before (Ebonite_2_1's notifier, a dynamic container
     // resized to the screen's corner, then shown)
     bool placed_by_script = false;
+    // a shown window resized by a script (resize(), setXmlParam w/h, a size target: Winamp_Modern's drawer): its size
+    // is saved as a user's (Layout::savePosition always saves the size), so it comes back at it after a restart
+    bool sized_by_script = false;
     bool unlinked = false;         // unlinked="1": a layout switch doesn't move it to the old layout's place
     // linkwidth/linkheight="<layout id>": that layout of the container takes this one's width/height when
     // this one is resized (Wasabi's Layout::onResize), unless either is unlinked

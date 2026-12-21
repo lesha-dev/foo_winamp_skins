@@ -744,7 +744,7 @@ private:
                         x = sx;
                         y = sy;
                     }
-                    // Size only when the user resized it (saved as -1 otherwise).
+                    // Size only when the user or a script resized it (saved as -1 otherwise).
                     if (sw > 0 && sh > 0) {
                         if (l->width() <= 0) l->layout_now();
                         l->clamp_size(sw, sh, true);
@@ -1025,7 +1025,7 @@ private:
     void save_pos(LayoutWindow& w) {
         Layout* l = w.layout;
         wchar_t buf[64];
-        if (w.user_sized) swprintf_s(buf, L"%d,%d,%d,%d", l->screen_x, l->screen_y, l->width(), l->height());
+        if (w.user_sized || l->sized_by_script) swprintf_s(buf, L"%d,%d,%d,%d", l->screen_x, l->screen_y, l->width(), l->height());
         else swprintf_s(buf, L"%d,%d,-1,-1", l->screen_x, l->screen_y);
         m_store.set(pos_key(l), buf);
     }

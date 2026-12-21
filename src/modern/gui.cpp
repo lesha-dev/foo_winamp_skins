@@ -416,7 +416,10 @@ bool GuiObject::step_target(double now) {
         }
         // guiobject_setGuiPosition -> BaseWnd::resize: minimum/maximum size only with min/max enforcers (as the script's
         // resize()): Winamp_Modern's drawer animates from 280 although onBeforeOpeningDrawer set minimum_h 380
-        if (target.has_w || target.has_h) l->set_size(nw, nh, !l->shown || l->has_size_enforcers());
+        if (target.has_w || target.has_h) {
+            l->set_size(nw, nh, !l->shown || l->has_size_enforcers());
+            if (l->shown) l->sized_by_script = true;
+        }
         if (target.has_a) l->alpha = na;
         if (m_engine) m_engine->layout_changed(l);
     } else {
