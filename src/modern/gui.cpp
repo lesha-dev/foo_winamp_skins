@@ -44,9 +44,28 @@ void GuiObject::kill() {
 }
 
 int GuiObject::painting_alpha() const {
-    if (inactive_alpha == alpha || !m_engine) return alpha;
-    const Layout* l = layout();
-    return l && !m_engine->host().layout_active(*l) ? inactive_alpha : alpha;
+    if (!m_engine) return alpha;
+    int a = alpha;
+    if (inactive_alpha != alpha)
+        if (const Layout* l = layout(); l && !m_engine->host().layout_active(*l)) a = inactive_alpha;
+    return is_enabled() ? a : int(a * 0.6);
+}
+
+bool GuiObject::is_enabled() const {
+    if (!m_engine || !m_engine->any_disabled) return true;
+    const GuiObject* o = this;
+    for (int guard = 0; o && guard < 64; ++guard, o = o->m_parent)
+        if (!o->enabled) return false;
+    return true;
+}
+
+void GuiObject::set_enabled(bool on) {
+    if (enabled == on) return;
+    enabled = on;
+    if (m_engine && !on) m_engine->any_disabled = true;
+    invalidate();
+    if (m_parent && !m_parent->is_enabled()) return;
+    fire("onenable", {Value::of_bool(on)});
 }
 
 // Parameters skins give objects that Winamp's don't have (checked in Wasabi's XUI parameter tables): nothing reads them.
@@ -871,6 +890,11 @@ GuiObject* Group::hit_child(POINT p) {
         if (px >> 24) return this;
     }
     return nullptr;
+}
+
+GuiObject* Layout::hit_child(POINT p) {
+    GuiObject* o = Group::hit_child(p);
+    return o && !o->is_enabled() ? this : o;
 }
 
 GuiObject* Group::get_object(const std::string& oid) const {

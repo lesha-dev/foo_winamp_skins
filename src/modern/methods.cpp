@@ -648,8 +648,8 @@ void register_object() {
         return none();
     });
     register_method(cls::GuiObject, "getinactivealpha", FN { UNUSED; return num(gui(self).inactive_alpha); });
-    register_noop(cls::GuiObject, "setenabled", FN { UNUSED; e.note_noop(self, "setenabled"); return none(); });
-    register_noop(cls::GuiObject, "getenabled", FN { UNUSED; e.note_noop(self, "getenabled"); return num(1); });
+    register_method(cls::GuiObject, "setenabled", FN { UNUSED; gui(self).set_enabled(A(0).to_bool()); return none(); });
+    register_method(cls::GuiObject, "getenabled", FN { UNUSED; return num(gui(self).is_enabled() ? 1 : 0); });
     register_method(cls::GuiObject, "settooltip", FN { UNUSED; gui(self).tooltip = A(0).s; return none(); });
     register_method(cls::GuiObject, "findobject", FN {
         UNUSED;

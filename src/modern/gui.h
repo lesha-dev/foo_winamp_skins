@@ -104,6 +104,11 @@ public:
     std::vector<uint8_t> region_mask; // per-pixel drawing clip (setRegion / setRegionFromMap), empty = none
 
     bool is_visible() const; // this and every parent
+    // BaseWnd::setEnabled (scripts only: Winamp reads no enabled= parameter). Disabled, or in a disabled group: drawn
+    // at 60% (painting_alpha), and the mouse goes to the layout instead (Layout::hit_child).
+    bool enabled = true;
+    bool is_enabled() const; // this and every parent
+    void set_enabled(bool on);
     void set_visible(bool v);
 
     // Rendering into the layout surface. Visibility and alpha are applied by the caller.
@@ -311,6 +316,8 @@ public:
 class Layout : public Group {
 public:
     Layout(Engine* e, Container* c);
+    // BaseWnd::handleVirtualChildMsg: a disabled object takes nothing, and nothing under it does: the layout itself
+    GuiObject* hit_child(POINT p) override;
     Container* container = nullptr;
 
     bool resizable = true;

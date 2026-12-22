@@ -216,6 +216,7 @@ public:
     int script_menus = 0;            // PopupMenus a script has shown (counted)
     std::map<std::string, int> winamp_config; // WinampConfigGroup.setBool's values ("group/item"), for this session
     int ui_lock = 0;                 // System.lockUI's count (SkinApi::skin_setLockUI): the windows hold their input
+    bool any_disabled = false; // a script has disabled an object: GuiObject::is_enabled has to look
     bool fx_inited = false; // Layer::fx_setEnabled's static: fx_onInit fired once
     // System events (onPlay, onStop, ...) to every script's System object.
     void fire_system(std::string_view lname, std::initializer_list<Value> args = {});
