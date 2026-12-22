@@ -249,6 +249,7 @@ static std::map<std::wstring, int> g_settle_tracks; // "#settle_tracks": the wai
 static std::map<std::wstring, std::vector<PlanStep>> g_vis_off; // "#vis_off": the clicks that turn the visualizer off
 static std::map<std::wstring, std::map<std::wstring, std::vector<PlanStep>>> g_vis_off_mode; // "#vis_off_mode": a tracks shade's
 static std::map<std::wstring, std::wstring> g_color_theme; // "#colortheme": the gammaset the skin starts in
+static std::map<std::wstring, std::vector<std::pair<std::wstring, std::wstring>>> g_configs; // "#config": script settings
 static std::map<std::wstring, int> g_tracks_pos;    // "#tracks_pos": where the tracks state is paused (ms; else 0:05)
 
 // Added to the plan's waits (after the start and after a click): they're the harness's simulated time, Winamp runs
@@ -392,6 +393,17 @@ static void prepare_settings(const fs::path& settings, const fs::path& skin_src,
     clear_skin_state(settings / L"studio.xnf");
     if (const auto t = g_color_theme.find(skin_src.stem().wstring()); t != g_color_theme.end())
         set_color_theme(settings / L"studio.xnf", skin_src.stem().wstring(), t->second);
+    // the skin's script settings the tests start with (#config): a script's ConfigAttribute is kept by its name
+    // alone in the global section (Attribute::mkTag: its item's prefix, none for a script's newItem, and the name)
+    if (const auto c = g_configs.find(skin_src.stem().wstring()); c != g_configs.end())
+        for (const auto& [name, value] : c->second) {
+            auto esc = [](const std::string& s) {
+                std::string r;
+                for (char ch : s) r += ch == '&' ? "&amp;" : ch == '<' ? "&lt;" : ch == '>' ? "&gt;" : ch == '"' ? "&quot;" : std::string(1, ch);
+                return r;
+            };
+            set_xnf_value(settings / L"studio.xnf", esc(utf8(name)), esc(utf8(value)));
+        }
     open_all(settings, skin_src);
     set_ini_value(settings / L"Plugins" / L"gen_ml.ini", "gen_ml_config", "visible", "0");
     set_winamp_value(settings / L"Winamp.ini", "video_open", "0");
@@ -1618,6 +1630,7 @@ int wmain(int argc, wchar_t** argv) {
             g_settle_tracks = read_settle(argv[i], "#settle_tracks");
             g_tracks_pos = read_settle(argv[i], "#tracks_pos");
             g_color_theme = read_plan_texts(argv[i], "#colortheme");
+            g_configs = read_plan_configs(argv[i]);
             g_vis_off = read_vis_off(argv[i]);
             g_vis_off_mode = read_vis_off_mode(argv[i]);
             std::ifstream pl{fs::path(argv[i])};

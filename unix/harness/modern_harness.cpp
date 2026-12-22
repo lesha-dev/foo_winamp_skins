@@ -50,6 +50,9 @@ namespace {
 // single render's COLORTHEME): every host starts with it as the theme saved for the skin, as the capture tools set it
 // in Winamp's studio.xnf and foobar2000's profile.
 static std::wstring g_color_theme;
+// The skin's script settings the tests start with (the plan's "#config" lines, skins.txt's config.<guid>/<attribute>),
+// as the store keys a ConfigAttribute reads: "config:<guid, lower case>/<attribute>"
+static std::map<std::wstring, std::wstring> g_configs;
 
 class FakeHost : public Host {
 public:
@@ -248,6 +251,8 @@ public:
     std::wstring get_private(const std::wstring& s, const std::wstring& k, const std::wstring& d) override {
         auto it = store.find(s + L"/" + k);
         if (it == store.end() && !g_color_theme.empty() && s == L"foo_winamp_skins" && k.rfind(L"colortheme:", 0) == 0) return g_color_theme;
+        if (it == store.end())
+            if (auto c = g_configs.find(s + L"/" + k); c != g_configs.end()) return c->second;
         return it == store.end() ? d : it->second;
     }
     void set_private(const std::wstring& s, const std::wstring& k, const std::wstring& v) override { store[s + L"/" + k] = v; }
@@ -1164,6 +1169,20 @@ std::wstring plan_color_theme(const std::wstring& plan, const std::wstring& skin
     return {};
 }
 
+// The plan's "#config<TAB>skin<TAB>{guid}<TAB>attribute<TAB>value" lines: the skin's script settings (g_configs).
+std::map<std::wstring, std::wstring> plan_configs(const std::wstring& plan, const std::wstring& skin) {
+    std::map<std::wstring, std::wstring> out;
+    std::ifstream in(plan, std::ios::binary);
+    const std::string key = "#config\t" + narrow(skin) + "\t";
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind(key, 0) != 0) continue;
+        const std::vector<std::string> f = split(line.substr(key.size()), '\t');
+        if (f.size() >= 3) out[L"config:" + widen(to_lower(f[0])) + L"/" + widen(f[1])] = widen(f[2]);
+    }
+    return out;
+}
+
 int plan_settle_ms(const std::wstring& plan, const std::wstring& skin) {
     std::ifstream in(plan);
     const std::string key = "#settle\t" + narrow(skin) + "\t";
@@ -1418,6 +1437,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
         printf("%s\n", narrow(name).c_str());
         fflush(stdout);
         g_color_theme = plan_color_theme(cap_dir + L"\\plan.txt", name);
+        g_configs = plan_configs(cap_dir + L"\\plan.txt", name);
         FakeHost host;
         host.idle = true;
         host.work_area = work_area;

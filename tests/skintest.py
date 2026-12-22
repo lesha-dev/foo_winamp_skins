@@ -1627,6 +1627,9 @@ def open_all_template(template, dest, m, skins, sa_mode='1'):
         # the color theme Winamp was captured in: the modern UI's saved one (Engine::start, Host::get_private)
         if theme := plan_color_theme(s):
             store[f'{stem}:foo_winamp_skins/colortheme:{stem}'] = theme
+        # the skin's script settings Winamp was captured with (ConfigAttributeObject: "config:<guid>/<attribute>")
+        for guid, name, value in plan_configs(s):
+            store[f'{stem}:config:{guid.lower()}/{name}'] = value
         # No playlist window in the skin: Winamp shows its Playlist Editor in the skin's frame; ours is foobar2000's
         # playlist in the generic frame (FALLBACK_PLAYLIST), opened when Winamp had its window open.
         if not own_playlist(s):
@@ -2097,6 +2100,33 @@ def color_theme_lines(m, skins):
     return out
 
 
+CONFIG_KEY = re.compile(r'(\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\})/(.+)')
+
+
+def config_lines(m, skins):
+    """The plan's "#config<TAB>skin<TAB>{guid}<TAB>attribute<TAB>value" lines: skins.txt's config.<item guid>/<attribute>,
+    a setting of the skin's script (Config.newItem's GUID, newAttribute's name) the tests start with (Winamp:
+    winamp_capture's studio.xnf; the harness and foobar2000 read it from the plan stored with the capture)."""
+    out = []
+    for s in skins:
+        stem = Path(m.get(s, 'file')).stem
+        for k, v in sorted(m.keys(s, 'config.').items()):
+            c = CONFIG_KEY.fullmatch(k)
+            if not c or '\t' in k + v:
+                raise SetupError(f'{s}: config.{k}: expected config.{{item guid}}/<attribute> = value')
+            out.append(f'#config\t{stem}\t{c.group(1)}\t{c.group(2)}\t{v}')
+    return out
+
+
+def plan_configs(skin):
+    """The script settings the skin's capture was made with (its stored plan's "#config" lines): (guid, name, value)."""
+    pf = CAPTURES / skin / 'plan.txt'
+    if not pf.exists():
+        return []
+    return [tuple(f[2:5]) for f in (ln.split('\t') for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines())
+            if f[0] == '#config' and len(f) >= 5]
+
+
 def plan_color_theme(skin):
     """The color theme the skin's capture was made in (its stored plan's "#colortheme" line), or None."""
     pf = CAPTURES / skin / 'plan.txt'
@@ -2154,11 +2184,12 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
         if any(tuple(k.split(':', 1)) not in have for k in m.keys(s, 'click.')):
             del stored[s]
     for s, pf in stored.items():
-        lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip() and not ln.startswith('#colortheme\t')]
+        lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip() and not ln.startswith(('#colortheme\t', '#config\t'))]
     fresh = [s for s in modern if s not in stored]
     if fresh:  # every window the skin's clicks open and every layout they switch to (modern_harness --modes)
         lines += make_plans(fresh)
     lines += color_theme_lines(m, modern)
+    lines += config_lines(m, modern)
     if stored:
         print(f'{len(stored)} modern skin(s) replay their stored plans (--new-plans to make them again)', file=sys.stderr)
     if fresh:
@@ -2304,7 +2335,7 @@ def make_plans(skins):
 
 def refresh_plans(m, skins):
     """Rewrites the plan.txt of the skins' Winamp captures from the current harness, keeping their click entries
-    (what Winamp was captured with) and its color theme ("#colortheme"): only the other "#" lines (containers,
+    (what Winamp was captured with), its color theme ("#colortheme") and settings ("#config"): only the other "#" lines (containers,
     animations, about) are updated."""
     modern = [s for s in skins if m.kind(s) == 'modern']
     if not modern:
@@ -2314,7 +2345,7 @@ def refresh_plans(m, skins):
         pf = CAPTURES / s / 'plan.txt'
         old = pf.read_text(encoding='utf-8', errors='replace').splitlines() if pf.exists() else []
         stem = Path(m.get(s, 'file')).stem
-        new = [ln for ln in old if not ln.startswith('#') or ln.startswith('#colortheme\t')] + [ln for ln in lines if ln.startswith('#') and ln.split('\t')[1:2] == [stem]]
+        new = [ln for ln in old if not ln.startswith('#') or ln.startswith(('#colortheme\t', '#config\t'))] + [ln for ln in lines if ln.startswith('#') and ln.split('\t')[1:2] == [stem]]
         pf.write_text('\r\n'.join(new) + '\r\n', encoding='utf-8', newline='')
 
 

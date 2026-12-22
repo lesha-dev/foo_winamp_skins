@@ -454,6 +454,20 @@ inline std::map<std::wstring, std::wstring> read_plan_texts(const std::wstring& 
     return out;
 }
 
+// The plan's "#config<TAB>skin<TAB>{item guid}<TAB>attribute<TAB>value" lines by skin stem (skins.txt's
+// config.<guid>/<attribute>: a skin's script setting the tests start with), as (attribute, value) pairs.
+inline std::map<std::wstring, std::vector<std::pair<std::wstring, std::wstring>>> read_plan_configs(const std::wstring& path) {
+    std::map<std::wstring, std::vector<std::pair<std::wstring, std::wstring>>> out;
+    std::ifstream in(path, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("#config\t", 0) != 0) continue;
+        const std::vector<std::wstring> f = split_w(widen(line), L'\t');
+        if (f.size() >= 5 && !f[3].empty()) out[f[1]].push_back({f[3], f[4]});
+    }
+    return out;
+}
+
 // steps "id|name|kind|x|y|target id|target name|settle ms" joined by ";"
 inline std::vector<PlanStep> parse_steps(const std::wstring& s) {
     std::vector<PlanStep> out;
