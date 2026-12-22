@@ -2854,10 +2854,7 @@ private:
     void show_window_menu(POINT pt, Layout* from) {
         Ref<Layout> keep(from);
         HMENU menu = window_menu(from, 1);
-        HWND owner = main_window();
-        if (!owner) owner = m_app;
-        SetForegroundWindow(owner);
-        const UINT cmd = UINT(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, owner, nullptr));
+        const UINT cmd = track_menu(menu, pt, nullptr, from); // owned by the window it is for, not the main one
         DestroyMenu(menu);
         window_menu_command(keep, cmd, 1);
     }
@@ -2998,9 +2995,14 @@ private:
                         pt, &r);
     }
     // A popup menu at pt (under the exclude rect: a menu bar's entry, kept uncovered), owned by the menu bar's
-    // window while one runs, else the main window
-    UINT track_menu(HMENU menu, POINT pt, const RECT* exclude) {
-        HWND owner = m_bar.active ? m_bar.owner : main_window();
+    // window while one runs, else by the window it was asked from (from), else the main window. The owner comes to
+    // the front: the main window owning a menu opened in the playlist activated the main window.
+    UINT track_menu(HMENU menu, POINT pt, const RECT* exclude, Layout* from = nullptr) {
+        HWND owner = nullptr;
+        if (m_bar.active) owner = m_bar.owner;
+        else if (const auto it = from ? m_windows.find(from) : m_windows.end(); it != m_windows.end() && it->second->wnd)
+            owner = it->second->wnd;
+        if (!owner) owner = main_window();
         if (!owner) owner = m_app;
         SetForegroundWindow(owner);
         UINT flags = TPM_RETURNCMD | TPM_RIGHTBUTTON;
@@ -3142,7 +3144,7 @@ private:
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(menu, MF_STRING, id_exit, L"E&xit");
         }
-        const UINT cmd = track_menu(menu, pt, exclude);
+        const UINT cmd = track_menu(menu, pt, exclude, keep_from.get() ? keep_from.get() : from);
         DestroyMenu(menu);
         if (cmd >= id_skin_first && cmd <= id_skin_last && cmd - id_skin_first < skins.size()) {
             const std::wstring path = skins[cmd - id_skin_first].path;
