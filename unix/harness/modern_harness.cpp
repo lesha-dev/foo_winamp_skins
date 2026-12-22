@@ -549,6 +549,8 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
                                ch->is_visible(), ch->rect().left, ch->rect().top, ch->rect().right, ch->rect().bottom);
                         if (auto* t = dynamic_cast<Text*>(ch.get()))
                             printf("  %*s  text=\"%s\" font=%s wrap=%d\n", d * 2, "", narrow(t->shown_text()).substr(0, 60).c_str(), t->font.c_str(), t->wrap);
+                        if (auto* b = dynamic_cast<Button*>(ch.get()); b && !b->action.empty())
+                            printf("  %*s  action=%s param=%s ghost=%d\n", d * 2, "", b->action.c_str(), b->get_param("param").c_str(), b->ghost);
                         if (auto* sg = dynamic_cast<Group*>(ch.get())) dump(*sg, d + 1);
                     }
                 };

@@ -1915,6 +1915,11 @@ void Button::on_init() {
     // Video's fullscreen, normal and double size (VID_FS, VID_1X, VID_2X): foobar2000 plays no video, so not
     // clickable (no hover or pressed image either): clicks go to what's under them
     if (action == "vid_fs" || action == "vid_1x" || action == "vid_2x") ghost = true;
+    // AVS's fullscreen, previous / next preset (VIS_FS, VIS_Prev, VIS_Next) and its Random toggle (button and LED,
+    // AVS's config item): the hosted vis element has no such interface, so not clickable either
+    if (action == "vis_fs" || action == "vis_prev" || action == "vis_next" ||
+        cfgattrib == "{0000000a-000c-0010-ff7b-01014263450c};random")
+        ghost = true;
     // A cfgattrib= toggle reads its config item when made (Wasabi's onReloadConfig at init): Bio-Nid's "Enable
     // desktop alpha" button, in a frame content built after the start, is on from the start
     if (int v = 0; toggle && !cfgattrib.empty() && m_engine && m_engine->cfg_get(cfgattrib, v)) set_cfg_value(v);

@@ -1230,6 +1230,8 @@ bool is_supported_button_action(const std::string& a) {
         "view_file_info", "trackinfo", "toggle_always_on_top", "volume_up", "volume_down", "reload_skin", "repeat", "shuffle",
         "toggle_repeat", "toggle_shuffle", "pe_add", "pe_rem", "pe_sel", "pe_misc", "pe_list", "rewind_5s", "ffwd_5s",
         "vid_misc", // the video options button: our main menu (foobar2000 plays no video)
+        "vis_menu", // the AVS options button: our main menu too
+        "vis_cfg",  // the same button set to open the configuration: Preferences, the Modern page (the vis element)
         // Button itself (ComponentBucket scrolling) and action_target objects (color themes list)
         "cb_prev", "cb_next", "cb_prevpage", "cb_nextpage", "colorthemes_switch", "colorthemes_next", "colorthemes_previous"};
     return std::any_of(std::begin(known), std::end(known), [&](const char* k) { return a == k; });

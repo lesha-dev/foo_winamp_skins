@@ -2322,9 +2322,12 @@ private:
             });
         } else if (a == "controlmenu") {
             show_window_menu(cursor_pos(), from);
-        } else if (a == "menu" || a == "sysmenu" || a == "windowmenu" || a == "main_menu" || a == "vid_misc") {
+        } else if (a == "menu" || a == "sysmenu" || a == "windowmenu" || a == "main_menu" || a == "vid_misc" || a == "vis_menu") {
             // VID_Misc: Winamp's video options menu; foobar2000 plays no video, so our main menu instead
             show_menu(cursor_pos(), from);
+        } else if (a == "vis_cfg") {
+            // VIS_CFG: Winamp's vis plug-in settings; ours: the page that picks the element the skin's vis window holds
+            ui_control::get()->show_preferences(guids::prefs_modern_skins_page);
         } else if (a == "prefs" || a == "preferences") standard_commands::main_preferences();
         else if (a == "about") standard_commands::main_about();
         else if (a == "eq_toggle") eq::set_enabled(!eq::enabled());
