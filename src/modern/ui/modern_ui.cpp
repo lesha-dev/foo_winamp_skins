@@ -517,6 +517,7 @@ private:
         for (auto& [l, w] : m_windows)
             if (w->wnd) DestroyWindow(w->wnd);
         m_windows.clear();
+        m_redock.clear();
         m_engine.reset();
         m_locked_input.clear(); // the unloaded skin's held input
         clear_cursors();
@@ -965,6 +966,8 @@ private:
         if (m_last_active == it->second->wnd) m_last_active = nullptr;
         destroy_embedded(*it->second);
         if (it->second->wnd) DestroyWindow(it->second->wnd);
+        m_redock.erase({it->first, false});
+        m_redock.erase({it->first, true});
         m_windows.erase(it);
         update_owners();
     }
@@ -1736,6 +1739,23 @@ private:
     void snap_adjust_changed(Layout& l) override {
         if (const auto it = m_windows.find(&l); it != m_windows.end() && it->second->wnd) set_snap_points(*it->second);
     }
+    // Wasabi keeps one record per layout (Layout::redock): redock without beforeRedock does nothing
+    void before_redock(Layout& l, bool target) override {
+        if (const auto it = m_windows.find(&l); it != m_windows.end() && it->second->wnd && l.shown)
+            m_redock[{&l, target}] = docking::before_redock(it->second->wnd);
+    }
+    void redock(Layout& l, bool target) override {
+        const auto rec = m_redock.find({&l, target});
+        if (rec == m_redock.end()) return;
+        const RECT original = rec->second;
+        m_redock.erase(rec);
+        const auto it = m_windows.find(&l);
+        if (it == m_windows.end() || !it->second->wnd) return;
+        for (HWND moved : docking::after_redock(it->second->wnd, original))
+            for (auto& [ml, mw] : m_windows)
+                if (mw->wnd == moved && ml->shown) save_pos(*mw);
+    }
+    std::map<std::pair<const Layout*, bool>, RECT> m_redock;
     void scale_changed(Container* only) override {
         if (only) { // one window's own scale (unlinked)
             for (auto& [l, w] : m_windows) {
@@ -1877,6 +1897,14 @@ private:
         if (m_app && IsIconic(m_app)) return true;
         HWND m = main_window();
         return m && IsIconic(m);
+    }
+    bool is_app_active() override {
+        HWND f = GetForegroundWindow();
+        if (!f) return false;
+        if (f == m_app) return true;
+        for (auto& [l, w] : m_windows)
+            if (w->wnd == f) return true;
+        return false;
     }
     void log(const std::string& msg) override { FB2K_console_formatter() << "foo_winamp_skins (modern): " << msg.c_str(); }
 

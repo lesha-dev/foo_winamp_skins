@@ -60,6 +60,12 @@ void resized(HWND wnd, const RECT& before, const RECT& after, const std::vector<
 // was attached to, at the same side and offset, using the new sizes; offset_scale scales the offsets (a
 // modern skin's scale changing every window by the same factor).
 void begin_relayout(HWND root);
+// Wasabi's WindowTracker::beforeRedock / afterRedock (a modern skin's Layout.beforeRedock / redock around a change
+// of its snap edges): before_redock gives the window's snap-adjusted rect; after_redock finds the visible windows
+// docked to that old rect (on each side, then on along the same axis) and shifts them by how far that edge moved.
+// Returns the windows moved.
+RECT before_redock(HWND wnd);
+std::vector<HWND> after_redock(HWND wnd, const RECT& original);
 void end_relayout(double offset_scale = 1.0);
 bool relayout_active();
 

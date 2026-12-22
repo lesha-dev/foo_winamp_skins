@@ -2288,7 +2288,10 @@ bool Engine::step_targets(double t) {
         DispatchTick in_tick(*this, tick);
         const bool more = o->step_target(t);
         invalidate(o.get());
-        if (!more) o->fire("ontargetreached");
+        if (!more) {
+            o->fire("ontargetreached");
+            if (o->alive() && o->class_id() == cls::Layout) m_host.redock(static_cast<Layout&>(*o), true);
+        }
     }
     return stepped;
 }

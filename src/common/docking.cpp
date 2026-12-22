@@ -371,6 +371,54 @@ void begin_relayout(HWND root) {
 
 bool relayout_active() { return g_relayout; }
 
+RECT before_redock(HWND wnd) { return rect_of(wnd); }
+
+std::vector<HWND> after_redock(HWND wnd, const RECT& original) {
+    if (!IsWindow(wnd) || std::find(g_windows.begin(), g_windows.end(), wnd) == g_windows.end()) return {};
+    std::vector<HWND> sides[4]; // bottom, top, right, left
+    auto has = [](const std::vector<HWND>& v, HWND w) { return std::find(v.begin(), v.end(), w) != v.end(); };
+    // WindowTracker::recursAddToMoveWindows: axis -1 all sides, 1 bottom / top only, 0 right / left only
+    auto collect = [&](auto&& self, HWND from, const RECT& r1, int axis) -> void {
+        for (HWND w : g_windows) {
+            if (w == from || !IsWindowVisible(w) || IsIconic(w)) continue;
+            const RECT r2 = rect_of(w);
+            if (axis != 0 && r2.top == r1.bottom && !has(sides[0], w) && r2.right >= r1.left && r2.left <= r1.right) {
+                sides[0].push_back(w);
+                self(self, w, r2, 1);
+            }
+            if (axis != 1 && r2.left == r1.right && !has(sides[2], w) && r2.bottom >= r1.top && r2.top <= r1.bottom) {
+                sides[2].push_back(w);
+                self(self, w, r2, 0);
+            }
+            if (axis != 1 && r2.right == r1.left && !has(sides[3], w) && r2.bottom >= r1.top && r2.top <= r1.bottom) {
+                sides[3].push_back(w);
+                self(self, w, r2, 0);
+            }
+            if (axis != 0 && r2.bottom == r1.top && !has(sides[1], w) && r2.right >= r1.left && r2.left <= r1.right) {
+                sides[1].push_back(w);
+                self(self, w, r2, 1);
+            }
+        }
+    };
+    collect(collect, wnd, original, -1);
+    const RECT now = rect_of(wnd);
+    const int dy[4] = {now.bottom - original.bottom, now.top - original.top, 0, 0};
+    const int dx[4] = {0, 0, now.right - original.right, now.left - original.left};
+    std::vector<HWND> moved;
+    g_suppress = true;
+    for (int s = 0; s < 4; ++s) {
+        if (!dx[s] && !dy[s]) continue;
+        for (HWND w : sides[s]) {
+            if (w == wnd || !IsWindow(w)) continue;
+            const RECT r = raw_rect(w);
+            SetWindowPos(w, nullptr, r.left + dx[s], r.top + dy[s], 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if (!has(moved, w)) moved.push_back(w);
+        }
+    }
+    g_suppress = false;
+    return moved;
+}
+
 void end_relayout(double offset_scale) {
     g_relayout = false;
     g_suppress = true;

@@ -84,6 +84,11 @@ public:
     virtual void playlist_menu(int /*menu*/, Layout* /*from*/, const RECT& /*at*/) {}
     // The layout's snap_adjust changed.
     virtual void snap_adjust_changed(Layout& /*l*/) {}
+    // Layout.beforeRedock / redock: the windows docked to the layout follow its snap edges' change in between.
+    // target: the layout's own gotoTarget record (GuiObjectI::redock: before at gotoTarget, redock after
+    // onTargetReached or at cancelTarget), apart from the script's (Layout::redock).
+    virtual void before_redock(Layout& /*l*/, bool /*target*/) {}
+    virtual void redock(Layout& /*l*/, bool /*target*/) {}
     // LayoutStatus.callme(name): its command button of that name pushed (StatusBar::fakeButtonPush), if it has one.
     virtual void status_command(GuiObject& /*status*/, const std::wstring& /*name*/) {}
     // The widths of the command button bars the UI puts in a LayoutStatus at its left and right (StatusBar's
@@ -151,6 +156,8 @@ public:
     virtual void play_skin_file(const std::string& /*rel_path*/, const std::vector<uint8_t>& /*data*/) {}
     virtual void message_box(const std::wstring& /*text*/, const std::wstring& /*title*/) {}
     virtual bool is_minimized() { return false; }
+    // System.isAppActive (Winamp: the foreground window is its main window or one of the skin's windows)
+    virtual bool is_app_active() { return true; }
     // System.restoreApplication / activateApplication (Winamp: SW_RESTORE / SetForegroundWindow on its main window)
     virtual void restore_application() {}
     virtual void activate_application() {}

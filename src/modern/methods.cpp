@@ -347,7 +347,7 @@ void register_system() {
     register_method(cls::System, "isminimized", FN { UNUSED; return num(e.host().is_minimized() ? 1 : 0); });
     register_method(cls::System, "isvideo", FN { UNUSED; return num(0); });
     register_method(cls::System, "isvideofullscreen", FN { UNUSED; return num(0); });
-    register_noop(cls::System, "isappactive", FN { UNUSED; e.note_noop(self, "isappactive"); return num(1); });
+    register_method(cls::System, "isappactive", FN { UNUSED; return num(e.host().is_app_active() ? 1 : 0); });
     register_method(cls::System, "isdesktopalphaavailable", FN { UNUSED; return num(1); });
     register_method(cls::System, "istransparencyavailable", FN { UNUSED; return num(1); });
     register_method(cls::System, "iskeydown", FN { UNUSED; return num((GetAsyncKeyState(A(0).to_int()) & 0x8000) ? 1 : 0); });
@@ -591,12 +591,19 @@ void register_object() {
             g.target.y0 = e.to_script(l.screen_y);
             if (!g.target.has_x) g.target.x1 = g.target.x0;
             if (!g.target.has_y) g.target.y1 = g.target.y0;
+            const auto& t = g.target;
+            if (t.x1 != t.x0 || t.y1 != t.y0 || t.w1 != t.w0 || t.h1 != t.h0) e.host().before_redock(l, true);
         } else {
             g.goto_target();
         }
         return none();
     });
-    register_method(cls::GuiObject, "canceltarget", FN { UNUSED; gui(self).cancel_target(); return none(); });
+    register_method(cls::GuiObject, "canceltarget", FN {
+        UNUSED;
+        gui(self).cancel_target();
+        if (gui(self).class_id() == cls::Layout) e.host().redock(static_cast<Layout&>(gui(self)), true);
+        return none();
+    });
     register_method(cls::GuiObject, "reversetarget", FN { UNUSED; gui(self).target.reverse = A(0).to_int() != 0; return none(); });
     register_method(cls::GuiObject, "isgoingtotarget", FN { UNUSED; return num(gui(self).target.active ? 1 : 0); });
     register_method(cls::GuiObject, "setalpha", FN {
@@ -818,8 +825,8 @@ void register_object() {
     register_method(cls::Layout, "getscale", FN { UNUSED; return Value::of_double(e.scale(&static_cast<Layout&>(self))); });
     register_method(cls::Layout, "setscale", FN { UNUSED; e.set_scale(&static_cast<Layout&>(self), A(0).to_double(), true); return none(); });
     register_noop(cls::Layout, "setredrawonresize", FN { UNUSED; e.note_noop(self, "setredrawonresize"); return none(); });
-    register_noop(cls::Layout, "beforeredock", FN { UNUSED; e.note_noop(self, "beforeredock"); return none(); });
-    register_noop(cls::Layout, "redock", FN { UNUSED; e.note_noop(self, "redock"); return none(); });
+    register_method(cls::Layout, "beforeredock", FN { UNUSED; e.host().before_redock(static_cast<Layout&>(self), false); return none(); });
+    register_method(cls::Layout, "redock", FN { UNUSED; e.host().redock(static_cast<Layout&>(self), false); return none(); });
     // As Wasabi: the script's (left, top, right, bottom) reach Layout::snapAdjust(left, right, top, bottom).
     register_method(cls::Layout, "snapadjust", FN {
         UNUSED;
