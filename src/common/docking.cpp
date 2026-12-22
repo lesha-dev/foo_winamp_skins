@@ -373,7 +373,7 @@ bool relayout_active() { return g_relayout; }
 
 RECT before_redock(HWND wnd) { return rect_of(wnd); }
 
-std::vector<HWND> after_redock(HWND wnd, const RECT& original) {
+std::vector<HWND> after_redock(HWND wnd, const RECT& original, const RECT* now_rect) {
     if (!IsWindow(wnd) || std::find(g_windows.begin(), g_windows.end(), wnd) == g_windows.end()) return {};
     std::vector<HWND> sides[4]; // bottom, top, right, left
     auto has = [](const std::vector<HWND>& v, HWND w) { return std::find(v.begin(), v.end(), w) != v.end(); };
@@ -401,7 +401,7 @@ std::vector<HWND> after_redock(HWND wnd, const RECT& original) {
         }
     };
     collect(collect, wnd, original, -1);
-    const RECT now = rect_of(wnd);
+    const RECT now = now_rect ? *now_rect : rect_of(wnd);
     const int dy[4] = {now.bottom - original.bottom, now.top - original.top, 0, 0};
     const int dx[4] = {0, 0, now.right - original.right, now.left - original.left};
     std::vector<HWND> moved;

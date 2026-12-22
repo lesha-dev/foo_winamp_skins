@@ -91,6 +91,9 @@ public:
     // Wasabi's Menu objects (XuiMenu::spawnMenu): the player menu m.menu names, under m, once the click that asked
     // for it is done; close_menu closes the open one; menu_step (Menu.nextMenu / previousMenu: +1 / -1) moves the
     // open menu to its next= / prev= Menu.
+    // A container switched from old to now (Container::switchToLayout's WindowTracker::layoutChanged): the windows
+    // docked to the old layout follow the new one's edges, as a redock from one to the other
+    virtual void layout_switched(Layout& /*old*/, Layout& /*now*/) {}
     virtual void open_menu(Menu& /*m*/) {}
     // A button's MENU:WA5:* action: that menu (menu_supported's name) under r (layout coordinates)
     virtual void player_menu(const std::string& /*menu*/, Layout& /*l*/, const RECT& /*r*/) {}

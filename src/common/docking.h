@@ -65,7 +65,8 @@ void begin_relayout(HWND root);
 // docked to that old rect (on each side, then on along the same axis) and shifts them by how far that edge moved.
 // Returns the windows moved.
 RECT before_redock(HWND wnd);
-std::vector<HWND> after_redock(HWND wnd, const RECT& original);
+// now: the window's snap-adjusted rect to compare with (default: its current one), for a window not placed yet.
+std::vector<HWND> after_redock(HWND wnd, const RECT& original, const RECT* now = nullptr);
 void end_relayout(double offset_scale = 1.0);
 bool relayout_active();
 

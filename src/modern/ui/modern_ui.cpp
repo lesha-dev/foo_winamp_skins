@@ -1788,6 +1788,24 @@ private:
                 if (mw->wnd == moved && ml->shown) save_pos(*mw);
     }
     std::map<std::pair<const Layout*, bool>, RECT> m_redock;
+    // Where a layout's window is (or is to be), snap-adjusted: its screen position and size with its snap adjust
+    RECT snap_rect(const Layout& l) {
+        RECT r{l.screen_x, l.screen_y, l.screen_x + px(&l, l.width()), l.screen_y + px(&l, l.height())};
+        const RECT& a = l.snap_adjust;
+        r.left += px(&l, a.left);
+        r.top += px(&l, a.top);
+        r.right -= px(&l, a.right);
+        r.bottom -= px(&l, a.bottom);
+        return r;
+    }
+    void layout_switched(Layout& old, Layout& now) override {
+        const auto o = m_windows.find(&old), n = m_windows.find(&now);
+        if (o == m_windows.end() || n == m_windows.end() || !o->second->wnd || !n->second->wnd || old.unlinked || now.unlinked) return;
+        const RECT now_rect = snap_rect(now);
+        for (HWND moved : docking::after_redock(n->second->wnd, snap_rect(old), &now_rect))
+            for (auto& [ml, mw] : m_windows)
+                if (mw->wnd == moved && ml->shown) save_pos(*mw);
+    }
     void scale_changed(Container* only) override {
         if (only) { // one window's own scale (unlinked)
             for (auto& [l, w] : m_windows) {

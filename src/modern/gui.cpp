@@ -1151,6 +1151,7 @@ void Container::switch_to(Layout* l) {
             m_engine->hide(old);
         }
         m_engine->show(l);
+        if (old && old->alive() && l->alive()) m_engine->host().layout_switched(*old, *l);
     }
     if (m_engine) { // onSwitchToLayout(Layout newlayout): CCZ_Skateboard reads its id to start its EQ flip
         const Value a = Value::of_object(l);
