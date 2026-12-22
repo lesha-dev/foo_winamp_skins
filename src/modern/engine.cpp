@@ -1234,6 +1234,8 @@ bool is_supported_button_action(const std::string& a) {
         "toggle_repeat", "toggle_shuffle", "pe_add", "pe_rem", "pe_sel", "pe_misc", "pe_list", "rewind_5s", "ffwd_5s",
         "vid_misc", // the video options button: our main menu (foobar2000 plays no video)
         "vis_menu", // the AVS options button: our main menu too
+        "wa5:prefs", // Preferences at Winamp's page dblclickparam= / param= names (ModernUI::action)
+        "eject_dir", "eject_url", "eq_reset", // Add folder, Add location; bands to 0 dB
         "pe_listoflists", // the library's playlists: foobar2000's playlists to switch to
         "vis_cfg",  // the same button set to open the configuration: Preferences, the Modern page (the vis element)
         // Button itself (ComponentBucket scrolling) and action_target objects (color themes list)

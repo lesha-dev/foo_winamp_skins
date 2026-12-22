@@ -783,6 +783,7 @@ public:
     bool is_song_title() const { return display == "songname" || display == "songtitle" || song_ticker; }
     bool song_ticker = false; // a SongTicker
     std::string rclick_action; // rightclickaction=, lowercase
+    bool rclick_ran = false;   // the last right press ran rclick_action (no menu at the release)
     int lpadding = 0, rpadding = 0; // leftpadding= / rightpadding=
     void on_dblclick(POINT p) override;
 

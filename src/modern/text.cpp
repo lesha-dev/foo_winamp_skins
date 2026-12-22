@@ -776,7 +776,8 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
         // As Wasabi's TextBase: the action on a right click; gen_ff's only one used is "trackmenu" (the playing
         // track's menu, which song titles get anyway)
         rclick_action = to_lower(trim(v));
-        if (winamp_knows_action(rclick_action) && rclick_action != "trackmenu") unsupported_value(n, v);
+        if (winamp_knows_action(rclick_action) && rclick_action != "trackmenu" && !is_supported_button_action(rclick_action))
+            unsupported_value(n, v);
     } else if (n == "translate") {
         // Winamp: @VARS@ replaced (we always do) and the Winamp3 locale lookup, which returns the text as it is
         return ignored(n, "no effect in Winamp 5");
@@ -1133,6 +1134,17 @@ void Text::paint_passes(Surface& s, int a) {
 
 bool Text::on_mouse_down(POINT p, MouseButton b) {
     GuiObject::on_mouse_down(p, b);
+    if (b == MouseButton::right) {
+        // As Wasabi's TextBase::onRightButtonDown: rightclickaction runs at the press (trackmenu: our track menu at
+        // the release instead)
+        rclick_ran = false;
+        if (!rclick_action.empty() && rclick_action != "trackmenu" && is_supported_button_action(rclick_action) && m_engine) {
+            rclick_ran = true;
+            Ref<GuiObject> keep(this);
+            m_engine->host().action(rclick_action, "", layout());
+            return true;
+        }
+    }
     if (b == MouseButton::left && (display == "time" || display == "timeelapsed" || display == "timeremaining")) {
         time_remaining = !time_remaining;
         invalidate();

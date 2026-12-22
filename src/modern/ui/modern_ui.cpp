@@ -2348,6 +2348,14 @@ private:
         else if (a == "prev") player::prev_button();
         else if (a == "next") player::next_button();
         else if (a == "eject") player::open_files();
+        // Load directory / Load URL (gen_ff): foobar2000's Add folder / Add location (they add to the playlist)
+        else if (a == "eject_dir") standard_commands::main_add_directory();
+        else if (a == "eject_url") standard_commands::main_add_location();
+        else if (a == "eq_reset") { // gen_ff: the ten bands to 0 dB, the preamp kept
+            eq::Values v = eq::get();
+            v.bands.fill(50);
+            eq::set(v);
+        }
         else if (a == "rewind_5s") standard_commands::run_main(standard_commands::guid_seek_back_5s); // gen_ff's -/+5 s
         else if (a == "ffwd_5s") standard_commands::run_main(standard_commands::guid_seek_ahead_5s);
         else if (a == "close" || a == "close_window") {
@@ -2375,6 +2383,15 @@ private:
         } else if (a == "menu" || a == "sysmenu" || a == "windowmenu" || a == "main_menu" || a == "vid_misc" || a == "vis_menu") {
             // VID_Misc: Winamp's video options menu; foobar2000 plays no video, so our main menu instead
             show_menu(cursor_pos(), from);
+        } else if (a == "wa5:prefs") {
+            // WA5:Prefs: Winamp's Preferences at the page its param numbers (IPC_OPENPREFSTOPAGE; none: nothing).
+            // 42 Playback: foobar2000's Playback page; 33 Visualization: ours that picks the vis element; any other
+            // page: Preferences as they were left.
+            if (p.empty()) return;
+            const int page = atoi(p.c_str());
+            if (page == 42) ui_control::get()->show_preferences(preferences_page::guid_playback);
+            else if (page == 33) ui_control::get()->show_preferences(guids::prefs_modern_skins_page);
+            else standard_commands::main_preferences();
         } else if (a == "vis_cfg") {
             // VIS_CFG: Winamp's vis plug-in settings; ours: the page that picks the element the skin's vis window holds
             ui_control::get()->show_preferences(guids::prefs_modern_skins_page);
@@ -4302,7 +4319,9 @@ private:
                 // too) the common menu.
                 auto* t = dynamic_cast<Text*>(c.get());
                 auto* bt = dynamic_cast<Button*>(c.get());
-                if (t && (t->is_song_title() || t->rclick_action == "trackmenu") && player::show_track_menu(w.wnd, s)) {
+                if (t && t->rclick_ran) {
+                    // the text's rightclickaction ran at the press: no menu
+                } else if (t && (t->is_song_title() || t->rclick_action == "trackmenu") && player::show_track_menu(w.wnd, s)) {
                 } else if (!(bt && player::show_transport_menu(w.wnd, s, bt->action))) {
                     show_menu(s, l);
                 }
