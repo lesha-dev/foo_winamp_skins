@@ -1234,6 +1234,7 @@ bool is_supported_button_action(const std::string& a) {
         "toggle_repeat", "toggle_shuffle", "pe_add", "pe_rem", "pe_sel", "pe_misc", "pe_list", "rewind_5s", "ffwd_5s",
         "vid_misc", // the video options button: our main menu (foobar2000 plays no video)
         "vis_menu", // the AVS options button: our main menu too
+        "pe_listoflists", // the library's playlists: foobar2000's playlists to switch to
         "vis_cfg",  // the same button set to open the configuration: Preferences, the Modern page (the vis element)
         // Button itself (ComponentBucket scrolling) and action_target objects (color themes list)
         "cb_prev", "cb_next", "cb_prevpage", "cb_nextpage", "colorthemes_switch", "colorthemes_next", "colorthemes_previous"};
@@ -1272,6 +1273,10 @@ void Engine::run_action(GuiObject& from, const std::string& action, const std::s
     // MENU:WA5:File...: the menu a Menu object of that name opens, under the button
     if (const std::string la = to_lower(action); la.rfind("menu:", 0) == 0 && menu_supported(la.substr(5))) {
         if (Layout* l = from.layout()) m_host.player_menu(la.substr(5), *l, from.rect());
+        return;
+    }
+    if (iequals(action, "pe_listoflists")) {
+        if (Layout* l = from.layout()) m_host.playlists_popup(*l, from.rect());
         return;
     }
     if (const int m = pe_menu(to_lower(action)); m >= 0) {

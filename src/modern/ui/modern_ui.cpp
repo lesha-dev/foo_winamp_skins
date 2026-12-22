@@ -3047,6 +3047,34 @@ private:
         if (cmd) mgr->execute_command(cmd - 1);
     }
 
+    // foobar2000's playlists as menu items first.., the active one checked (picking one: run_playlists_item)
+    static HMENU playlists_menu(UINT first, UINT last) {
+        auto pm = playlist_manager::get();
+        HMENU m = CreatePopupMenu();
+        const size_t count = std::min<size_t>(pm->get_playlist_count(), last - first + 1);
+        const size_t active = pm->get_active_playlist();
+        for (size_t i = 0; i < count; ++i) {
+            pfc::string8 name;
+            pm->playlist_get_name(i, name);
+            std::wstring label = wide(name);
+            for (size_t at = 0; (at = label.find(L'&', at)) != std::wstring::npos; at += 2) label.insert(at, 1, L'&');
+            AppendMenuW(m, MF_STRING | (i == active ? MF_CHECKED : 0), first + UINT(i), label.c_str());
+        }
+        if (!count) AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"(no playlists)");
+        return m;
+    }
+    // PE_ListOfLists (gen_ff: the library's playlists in a menu at the button's top left): foobar2000's playlists,
+    // picking one makes it active
+    void playlists_popup(Layout& l, const RECT& r) override {
+        if (m_windows.find(&l) == m_windows.end()) return;
+        const RECT s = to_screen(l, r);
+        HMENU m = playlists_menu(1, 0xFFFE);
+        const UINT cmd = track_menu(m, POINT{s.left, s.top}, nullptr, &l);
+        DestroyMenu(m);
+        auto pm = playlist_manager::get();
+        if (cmd && cmd - 1 < pm->get_playlist_count()) pm->set_active_playlist(cmd - 1);
+    }
+
     // middle_only: the menu bar's Options menu, the part between the window's own items and foobar2000's menus
     void show_menu(POINT pt, Layout* from, bool middle_only = false, const RECT* exclude = nullptr) {
         enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF,
@@ -3137,15 +3165,7 @@ private:
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(skins_menu), L"&Skins");
         // fb2k's playlists; picking one makes it active
         auto pm = playlist_manager::get();
-        HMENU playlists = CreatePopupMenu();
-        const size_t pl_count = std::min<size_t>(pm->get_playlist_count(), id_playlist_last - id_playlist_first + 1);
-        const size_t pl_active = pm->get_active_playlist();
-        for (size_t i = 0; i < pl_count; ++i) {
-            pfc::string8 name;
-            pm->playlist_get_name(i, name);
-            AppendMenuW(playlists, MF_STRING | (i == pl_active ? MF_CHECKED : 0), id_playlist_first + UINT(i), wide(name).c_str());
-        }
-        if (!pl_count) AppendMenuW(playlists, MF_STRING | MF_GRAYED, 0, L"(no playlists)");
+        HMENU playlists = playlists_menu(id_playlist_first, id_playlist_last);
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(playlists), L"Pl&aylists");
         if (!middle_only) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         const bool shortcuts = standard_config_objects::query_show_keyboard_shortcuts_in_menus();

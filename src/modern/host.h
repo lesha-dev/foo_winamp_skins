@@ -95,6 +95,8 @@ public:
     // docked to the old layout follow the new one's edges, as a redock from one to the other
     virtual void layout_switched(Layout& /*old*/, Layout& /*now*/) {}
     virtual void open_menu(Menu& /*m*/) {}
+    // PE_ListOfLists: the playlists to switch to, in a menu at r's top left (layout coordinates)
+    virtual void playlists_popup(Layout& /*l*/, const RECT& /*r*/) {}
     // A button's MENU:WA5:* action: that menu (menu_supported's name) under r (layout coordinates)
     virtual void player_menu(const std::string& /*menu*/, Layout& /*l*/, const RECT& /*r*/) {}
     virtual void close_menu() {}
