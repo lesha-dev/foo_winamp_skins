@@ -280,7 +280,7 @@ bool engine_fires(const std::string& lname) {
         "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onuserresize", "onsnapadjustchanged", "onstartup", "onstop",
         "onswitchtolayout", "onbeforeswitchtolayout", "oninfochange", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
-        "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification", "ongetcancelcomponent", "onlookforcomponent"};
+        "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification", "ongetcancelcomponent", "onlookforcomponent", "onopenmenu", "onclosemenu"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
 }
 } // namespace
@@ -1223,6 +1223,7 @@ static int pe_menu(const std::string& a) {
 }
 
 bool is_supported_button_action(const std::string& a) {
+    if (a.rfind("menu:", 0) == 0 && menu_supported(a.substr(5))) return true; // gen_ff's MENU:WA5:* actions
     static const char* const known[] = {
         // the UI (ModernUI::action)
         "play", "pause", "stop", "prev", "next", "eject", "close", "close_window", "minimize", "toggle", "switch", "menu",
@@ -1266,6 +1267,11 @@ void Engine::run_action(GuiObject& from, const std::string& action, const std::s
                 send_action(*t, action, param, to_script(c.x), to_script(c.y), 0, 0, &from);
                 return;
             }
+    // MENU:WA5:File...: the menu a Menu object of that name opens, under the button
+    if (const std::string la = to_lower(action); la.rfind("menu:", 0) == 0 && menu_supported(la.substr(5))) {
+        if (Layout* l = from.layout()) m_host.player_menu(la.substr(5), *l, from.rect());
+        return;
+    }
     if (const int m = pe_menu(to_lower(action)); m >= 0) {
         if (Layout* l = from.layout()) m_host.playlist_menu(m, l, from.rect());
         return;
@@ -1872,6 +1878,8 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o->set_param("param", "guid:pl");
     } else if (tag == "componentbucket") {
         o = new ComponentBucket(this, parent);
+    } else if (tag == "menu") {
+        o = new Menu(this, parent);
     } else if (tag == "guiobject") {
         // Wasabi's plain GuiObject (guiobj.cpp's xml tag): nothing drawn, but clicks (move=, a script's events) and a
         // place scripts find (Ebonite's standardframe mousetrap, tabsheet content)
@@ -2236,8 +2244,9 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
             // definitions, not objects (SysCmds: an id-only Winamp 3 leftover, ignored by Winamp 5 too).
             // A <bitmap> in a layout or group (Barman_y_Ron, Moonkore) is neither: Wasabi's elements reader only
             // takes them under <elements>, and the skin parser has no object of that name, so nothing is made.
-        } else if (c.tag == "menu") {
-            // Wasabi's Menu object (xuimenu.cpp): a menubar entry opening one of gen_ff's menus (menu="wa5:file"...)
+        } else if (c.tag == "menu" && !menu_supported(to_lower(trim(c.get("menu"))))) {
+            // Wasabi's Menu object (xuimenu.cpp): a menubar entry opening one of gen_ff's menus; those we have no
+            // equivalent of (the playlist's and the library's) aren't made
             const std::string m = to_lower(c.get("menu"));
             if (!c.get("id").empty()) m_skipped_ids.insert(to_lower(c.get("id")));
             if (m_unknown_logged.insert("tag:menu:" + m).second) m_skin->warn("unsupported object <menu menu=\"" + m + "\">");

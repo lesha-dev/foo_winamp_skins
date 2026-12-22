@@ -449,6 +449,21 @@ void register_object() {
     register_method(cls::GuiObject, "getleft", FN { UNUSED; return num(e.unplaced(gui(self)) ? 0 : layout_left(gui(self))); });
     register_method(cls::GuiObject, "gettop", FN { UNUSED; return num(e.unplaced(gui(self)) ? 0 : layout_top(gui(self))); });
     {
+        // Wasabi's Menu (xuimenuso.cpp)
+        static const auto menu_of = [](ScriptObject& self) { return dynamic_cast<Menu*>(&self); };
+        register_method(cls::Menu, "getmenu", FN { UNUSED; auto* m = menu_of(self); return str(m ? widen(m->menu) : L""); });
+        register_method(cls::Menu, "setmenu", FN { UNUSED; gui(self).set_param("menu", sa(A(0))); return none(); });
+        register_method(cls::Menu, "getmenugroup", FN { UNUSED; auto* m = menu_of(self); return str(m ? widen(m->menugroup) : L""); });
+        register_method(cls::Menu, "setmenugroup", FN { UNUSED; gui(self).set_param("menugroup", sa(A(0))); return none(); });
+        register_method(cls::Menu, "setnormalid", FN { UNUSED; gui(self).set_param("normal", sa(A(0))); return none(); });
+        register_method(cls::Menu, "sethoverid", FN { UNUSED; gui(self).set_param("hover", sa(A(0))); return none(); });
+        register_method(cls::Menu, "setdownid", FN { UNUSED; gui(self).set_param("down", sa(A(0))); return none(); });
+        register_method(cls::Menu, "spawnmenu", FN { UNUSED; if (auto* m = menu_of(self)) m->spawn(); return none(); });
+        register_method(cls::Menu, "cancelmenu", FN { UNUSED; auto* m = menu_of(self); if (m && m->spawned()) e.host().close_menu(); return none(); });
+        register_method(cls::Menu, "nextmenu", FN { UNUSED; auto* m = menu_of(self); if (m && m->spawned()) e.host().menu_step(1); return none(); });
+        register_method(cls::Menu, "previousmenu", FN { UNUSED; auto* m = menu_of(self); if (m && m->spawned()) e.host().menu_step(-1); return none(); });
+    }
+    {
         register_method(cls::ComponentBucket, "getmaxwidth", FN {
             UNUSED;
             auto* b = dynamic_cast<ComponentBucket*>(&self);

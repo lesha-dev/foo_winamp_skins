@@ -519,6 +519,36 @@ protected:
     bool apply_param(const std::string& name, const std::string& value) override;
 };
 
+// Wasabi's Menu (XuiMenu): a menu bar entry. Its normal=, hover= and down= objects (found from its group) show its
+// state; a left click opens the player menu named by menu= ("wa5:file"...) under it (Host::open_menu). While it is
+// open, the mouse moving onto another Menu of the same menugroup= switches to that one, and Left / Right go to the
+// prev= / next= Menu (the UI's menu loop).
+class Menu : public GuiObject {
+public:
+    Menu(Engine* e, Group* parent);
+    std::string menu, menugroup, next, prev; // menu lowercase
+    bool spawned() const { return m_spawned; }
+    void set_spawned(bool on); // XuiMenu::onOpenMenu / onCloseMenu: the objects, then the script's event
+    void spawn();              // opens it (a click, sendAction("open"), spawnMenu)
+    Menu* sibling(const std::string& id) const; // next= / prev=: a Menu found from its group
+    void update_objects();
+    void on_init() override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+    void on_mouse_enter() override;
+    void on_mouse_leave() override;
+    bool on_action(const std::string& action, const std::string& param) override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    GuiObject* object(const std::string& id) const;
+    std::string m_normal, m_hover, m_down;
+    bool m_spawned = false, m_in_area = false;
+};
+// The menus a Menu object opens here (menu=, lowercase): gen_ff's twelve (main window, playlist, library menu bars).
+bool menu_supported(const std::string& lower_menu);
+
 // Button actions the engine and the UI handle (keep in step with ModernUI::action and Button's own).
 bool is_supported_button_action(const std::string& lower_action);
 // An action Winamp has (built in or registered by gen_ff); others do nothing there, so they are no gap here.

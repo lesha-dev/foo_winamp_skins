@@ -16,6 +16,7 @@ namespace wsz::modern {
 class Container;
 class Layout;
 class GuiObject;
+class Menu;
 
 class Host {
 public:
@@ -87,6 +88,14 @@ public:
     // Layout.beforeRedock / redock: the windows docked to the layout follow its snap edges' change in between.
     // target: the layout's own gotoTarget record (GuiObjectI::redock: before at gotoTarget, redock after
     // onTargetReached or at cancelTarget), apart from the script's (Layout::redock).
+    // Wasabi's Menu objects (XuiMenu::spawnMenu): the player menu m.menu names, under m, once the click that asked
+    // for it is done; close_menu closes the open one; menu_step (Menu.nextMenu / previousMenu: +1 / -1) moves the
+    // open menu to its next= / prev= Menu.
+    virtual void open_menu(Menu& /*m*/) {}
+    // A button's MENU:WA5:* action: that menu (menu_supported's name) under r (layout coordinates)
+    virtual void player_menu(const std::string& /*menu*/, Layout& /*l*/, const RECT& /*r*/) {}
+    virtual void close_menu() {}
+    virtual void menu_step(int /*dir*/) {}
     virtual void before_redock(Layout& /*l*/, bool /*target*/) {}
     virtual void redock(Layout& /*l*/, bool /*target*/) {}
     // LayoutStatus.callme(name): its command button of that name pushed (StatusBar::fakeButtonPush), if it has one.

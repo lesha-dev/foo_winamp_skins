@@ -18,4 +18,13 @@ using TrackMenu = std::function<UINT(HMENU menu, POINT pt)>;
 // at the cursor, owned by `owner`.
 void run(Menu m, int item, HWND owner, const TrackMenu& track);
 
+// Misc > Sort list's menu (sort by title, filename, path; reverse; randomize) at `pt`, then its command.
+void sort_menu(POINT pt, const TrackMenu& track);
+// Its items, as ids first .. first + 5 (a submenu of a modern skin's Misc menu); run_sort runs one (id - first).
+void append_sort_items(HMENU m, UINT first);
+void run_sort(UINT item);
+// Rem > Remove misc's items (remove dead items, remove duplicates), the same way
+void append_remove_misc_items(HMENU m, UINT first);
+void run_remove_misc(UINT item);
+
 } // namespace wsz::playlist_actions

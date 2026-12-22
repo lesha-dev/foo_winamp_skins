@@ -518,6 +518,7 @@ private:
             if (w->wnd) DestroyWindow(w->wnd);
         m_windows.clear();
         m_redock.clear();
+        m_bar.closed = {};
         m_engine.reset();
         m_locked_input.clear(); // the unloaded skin's held input
         clear_cursors();
@@ -2830,7 +2831,173 @@ private:
         window_menu_command(keep, cmd, 1);
     }
 
-    void show_menu(POINT pt, Layout* from) {
+    // --- the skin's menu bar (Wasabi's Menu objects) ---------------------------------------------------------------
+
+    // The open menu bar menu: XuiMenu's state while its menu runs (spawnMenu's monitoring)
+    struct MenuBarState {
+        bool active = false;
+        Ref<GuiObject> menu, next; // the open Menu; the one to open once it's closed (hover, Left / Right)
+        HWND owner = nullptr;      // the Menu's window: the menu's WM_MENUSELECT
+        HHOOK hook = nullptr;
+        POINT origin{};            // the cursor at the opening: no switch before it moves
+        HMENU top = nullptr, cur = nullptr; // the menu itself; the one the selection is in
+        bool sub_selected = false;          // the selection opens a submenu
+        Ref<GuiObject> closed;              // the last one closed, and when: its closing click doesn't reopen it
+        DWORD closed_at = 0;
+    } m_bar;
+
+    void open_menu(Menu& m) override {
+        if (m_bar.active) { // another one asked while one is open (a script): switch to it
+            if (&m != m_bar.menu.get()) {
+                m_bar.next = Ref<GuiObject>(&m);
+                EndMenu();
+            }
+            return;
+        }
+        // XuiMenu's disablespawn: the click that closed its menu doesn't open it again
+        if (m_bar.closed.get() == &m && LONG(DWORD(GetMessageTime()) - m_bar.closed_at) <= 0) return;
+        Ref<GuiObject> keep(&m);
+        in_main_thread([this, keep] { run_menu_bar(keep); }); // after the click: the menu runs its own loop
+    }
+    void close_menu() override {
+        if (m_bar.active) EndMenu();
+    }
+    // XuiMenu::switchToMenu: only a Menu of the same menugroup
+    bool switch_menu(Menu* to) {
+        auto* cur = dynamic_cast<Menu*>(m_bar.menu.get());
+        if (!m_bar.active || !cur || !to || to == cur || !to->alive() || !iequals(to->menugroup, cur->menugroup)) return false;
+        m_bar.next = Ref<GuiObject>(to);
+        EndMenu();
+        return true;
+    }
+    void menu_step(int dir) override {
+        if (auto* cur = dynamic_cast<Menu*>(m_bar.menu.get())) switch_menu(cur->sibling(dir > 0 ? cur->next : cur->prev));
+    }
+    // The Menu object under a screen point, in one of the skin's windows
+    Menu* menu_at(POINT pt) {
+        HWND h = WindowFromPoint(pt);
+        for (auto& [l, w] : m_windows) {
+            if (w->wnd != h || !l->shown) continue;
+            RECT wr;
+            GetWindowRect(h, &wr);
+            for (GuiObject* o = l->hit_child(to_layout({pt.x - wr.left, pt.y - wr.top}, l)); o; o = o->parent())
+                if (auto* m = dynamic_cast<Menu*>(o)) return m;
+            return nullptr;
+        }
+        return nullptr;
+    }
+    // The menu's messages (WH_MSGFILTER): the mouse onto another Menu of the bar, Left / Right along it
+    // (XuiMenu::timerCheck, onTrappedLeft / onTrappedRight). True: eaten.
+    bool menu_bar_message(const MSG& msg) {
+        auto* cur = dynamic_cast<Menu*>(m_bar.menu.get());
+        if (!cur || !cur->alive()) return false;
+        if (msg.message == WM_MOUSEMOVE) {
+            if (msg.pt.x != m_bar.origin.x || msg.pt.y != m_bar.origin.y) switch_menu(menu_at(msg.pt));
+        } else if (msg.message == WM_KEYDOWN) {
+            if (msg.wParam == VK_LEFT && m_bar.cur == m_bar.top) {
+                menu_step(-1);
+                return true;
+            }
+            if (msg.wParam == VK_RIGHT && !m_bar.sub_selected) {
+                menu_step(1);
+                return true;
+            }
+        }
+        return false;
+    }
+    static LRESULT CALLBACK s_menu_bar_hook(int code, WPARAM wp, LPARAM lp) {
+        if (code == MSGF_MENU && g_ui && g_ui->m_bar.active && g_ui->menu_bar_message(*reinterpret_cast<const MSG*>(lp))) return TRUE;
+        return CallNextHookEx(nullptr, code, wp, lp);
+    }
+    // Opens the Menu, then each one the user moves on to.
+    void run_menu_bar(Ref<GuiObject> start) {
+        if (m_bar.active || !m_engine) return;
+        Ref<GuiObject> cur = start;
+        while (cur && cur->alive()) {
+            auto* m = dynamic_cast<Menu*>(cur.get());
+            Layout* l = m ? m->layout() : nullptr;
+            const auto it = l ? m_windows.find(l) : m_windows.end();
+            if (!m || it == m_windows.end() || !it->second->wnd || !l->shown) break;
+            const RECT r = to_screen(*l, m->rect());
+            m_bar.active = true;
+            m_bar.menu = cur;
+            m_bar.next = {};
+            m_bar.owner = it->second->wnd;
+            GetCursorPos(&m_bar.origin);
+            m_bar.hook = SetWindowsHookExW(WH_MSGFILTER, s_menu_bar_hook, nullptr, GetCurrentThreadId());
+            m->set_spawned(true);
+            Ref<Layout> keep_layout(l);
+            open_named_menu(m->menu, l, r);
+            if (m_bar.hook) UnhookWindowsHookEx(m_bar.hook);
+            Ref<GuiObject> next = m_bar.next;
+            m_bar.active = false;
+            m_bar.hook = nullptr;
+            m_bar.menu = {};
+            m_bar.next = {};
+            m_bar.closed = cur;
+            m_bar.closed_at = GetTickCount();
+            if (cur->alive()) m->set_spawned(false);
+            // The menu took the mouse at the button-down: no button-up or leave reached the window, which still had
+            // the Menu captured and hovered (it showed hover after, and nothing else in the window did)
+            if (const auto wi = m_windows.find(keep_layout.get()); wi != m_windows.end()) reset_mouse(*wi->second);
+            cur = next;
+        }
+    }
+    void player_menu(const std::string& menu, Layout& l, const RECT& r) override {
+        if (m_bar.active || m_windows.find(&l) == m_windows.end()) return;
+        Ref<Layout> keep(&l);
+        open_named_menu(menu, &l, to_screen(l, r));
+    }
+    // One of gen_ff's twelve menus (menu_supported's names) under r (screen)
+    void open_named_menu(const std::string& which, Layout* l, const RECT& r) {
+        const POINT pt{r.left, r.bottom};
+        // main window: File, Play(back), Options (our menu's middle), View (Winamp's Windows), Help;
+        // playlist: File, Playlist (foobar2000's Edit), Sort (our playlist Sort list menu), Help;
+        // library: File, View (foobar2000's Library), Help
+        if (which == "wa5:options") show_menu(pt, l, true, &r);
+        else if (which == "wa5:pe_sort")
+            playlist_actions::sort_menu(pt, [&](HMENU menu, POINT p) { return track_menu(menu, p, &r); });
+        else
+            player_menu(which == "wa5:file" || which == "wa5:pe_file" || which == "wa5:ml_file" ? mainmenu_groups::file
+                        : which == "wa5:play"                                                   ? mainmenu_groups::playback
+                        : which == "wa5:windows"                                                ? mainmenu_groups::view
+                        : which == "wa5:ml_view"                                                ? mainmenu_groups::library
+                        : which == "wa5:pe_playlist"                                            ? mainmenu_groups::edit
+                                                                                                : mainmenu_groups::help,
+                        pt, &r);
+    }
+    // A popup menu at pt (under the exclude rect: a menu bar's entry, kept uncovered), owned by the menu bar's
+    // window while one runs, else the main window
+    UINT track_menu(HMENU menu, POINT pt, const RECT* exclude) {
+        HWND owner = m_bar.active ? m_bar.owner : main_window();
+        if (!owner) owner = m_app;
+        SetForegroundWindow(owner);
+        UINT flags = TPM_RETURNCMD | TPM_RIGHTBUTTON;
+        if (m_bar.active) {
+            m_bar.top = m_bar.cur = menu; // WM_MENUSELECT reaches the owner: no TPM_NONOTIFY
+            m_bar.sub_selected = false;
+        } else flags |= TPM_NONOTIFY;
+        TPMPARAMS tp{sizeof(tp), {}};
+        if (exclude) {
+            tp.rcExclude = *exclude;
+            flags |= TPM_LEFTALIGN | TPM_TOPALIGN | TPM_VERTICAL;
+        }
+        return UINT(TrackPopupMenuEx(menu, flags, pt.x, pt.y, owner, exclude ? &tp : nullptr));
+    }
+    // One of foobar2000's main menus (File, Playback, View, Help)
+    void player_menu(const GUID& group, POINT pt, const RECT* exclude) {
+        auto mgr = mainmenu_manager::get();
+        mgr->instantiate(group);
+        HMENU menu = CreatePopupMenu();
+        const bool shortcuts = standard_config_objects::query_show_keyboard_shortcuts_in_menus();
+        mgr->generate_menu_win32(menu, 1, 0xFFFE, shortcuts ? mainmenu_manager::flag_show_shortcuts : 0);
+        const UINT cmd = track_menu(menu, pt, exclude);
+        DestroyMenu(menu);
+        if (cmd) mgr->execute_command(cmd - 1);
+    }
+
+    // middle_only: the menu bar's Options menu, the part between the window's own items and foobar2000's menus
+    void show_menu(POINT pt, Layout* from, bool middle_only = false, const RECT* exclude = nullptr) {
         enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF,
                       id_open_folder = 0x800, id_reload, id_autoscroll,
                       id_view_first = 0x900, id_view_last = 0xFFF, id_close = 0x1000, id_lock_ui, id_toggle_eq,
@@ -2843,7 +3010,7 @@ private:
         };
         HMENU menu = CreatePopupMenu();
         // As in the classic UI: the clicked window's own actions, then Winamp's, then foobar2000's menus.
-        Container* own = from && m_engine ? from->container : nullptr;
+        Container* own = from && m_engine && !middle_only ? from->container : nullptr;
         const std::string own_id = own ? own->id : std::string();
         const bool own_main = own && iequals(own->id, "main");
         Ref<Layout> keep_from(own ? from : nullptr); // the menu runs a message loop
@@ -2929,10 +3096,10 @@ private:
         }
         if (!pl_count) AppendMenuW(playlists, MF_STRING | MF_GRAYED, 0, L"(no playlists)");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(playlists), L"Pl&aylists");
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        if (!middle_only) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         const bool shortcuts = standard_config_objects::query_show_keyboard_shortcuts_in_menus();
         std::vector<mainmenu_manager::ptr> managers;
-        for (size_t i = 0; i < std::size(roots); ++i) {
+        for (size_t i = 0; i < std::size(roots) && !middle_only; ++i) {
             auto mgr = mainmenu_manager::get();
             mgr->instantiate(*roots[i].first);
             HMENU sub = CreatePopupMenu();
@@ -2940,12 +3107,11 @@ private:
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), roots[i].second);
             managers.push_back(std::move(mgr));
         }
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, id_exit, L"E&xit");
-        HWND owner = main_window();
-        if (!owner) owner = m_app;
-        SetForegroundWindow(owner);
-        const UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, owner, nullptr);
+        if (!middle_only) {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_STRING, id_exit, L"E&xit");
+        }
+        const UINT cmd = track_menu(menu, pt, exclude);
         DestroyMenu(menu);
         if (cmd >= id_skin_first && cmd <= id_skin_last && cmd - id_skin_first < skins.size()) {
             const std::wstring path = skins[cmd - id_skin_first].path;
@@ -3180,10 +3346,44 @@ private:
 
     // A playlist editor button menu with its bottom at `at` (its left there, or its right when `right`).
     static void track_playlist_menu(playlist_actions::Menu menu, HWND wnd, POINT at, bool right) {
+        const UINT align = TPM_BOTTOMALIGN | (right ? TPM_RIGHTALIGN : TPM_LEFTALIGN);
+        if (menu == playlist_actions::Menu::rem) {
+            // Winamp's Rem menu in modern skins: Remove misc as a submenu
+            enum : UINT { id_misc = 0x10, id_all = 1, id_crop, id_selected };
+            HMENU m = CreatePopupMenu(), misc = CreatePopupMenu();
+            playlist_actions::append_remove_misc_items(misc, id_misc);
+            AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(misc), playlist_actions::item_label(menu, 0));
+            for (int k = 1; k < 4; ++k) AppendMenuW(m, MF_STRING, UINT(k), playlist_actions::item_label(menu, k));
+            const UINT cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | align, at.x, at.y, 0, wnd, nullptr);
+            DestroyMenu(m);
+            if (cmd >= id_misc) playlist_actions::run_remove_misc(cmd - id_misc);
+            else if (cmd) playlist_actions::run(menu, int(cmd), wnd, {});
+            return;
+        }
+        if (menu == playlist_actions::Menu::misc) {
+            // Winamp's Misc menu in modern skins: Sort list and Misc options as submenus (the latter foobar2000's
+            // context menu of the selection), File info an item
+            enum : UINT { id_info = 1, id_sort = 0x10, id_context = 0x100, id_context_last = 0x7FFF };
+            HMENU m = CreatePopupMenu(), sort = CreatePopupMenu(), context = CreatePopupMenu();
+            playlist_actions::append_sort_items(sort, id_sort);
+            contextmenu_manager::ptr cm;
+            contextmenu_manager::g_create(cm);
+            cm->init_context_playlist(0);
+            cm->win32_build_menu(context, id_context, id_context_last - id_context);
+            if (!GetMenuItemCount(context)) AppendMenuW(context, MF_STRING | MF_GRAYED, 0, L"(nothing selected)");
+            AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sort), playlist_actions::item_label(menu, 0));
+            AppendMenuW(m, MF_STRING, id_info, playlist_actions::item_label(menu, 1));
+            AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(context), playlist_actions::item_label(menu, 2));
+            const UINT cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | align, at.x, at.y, 0, wnd, nullptr);
+            DestroyMenu(m);
+            if (cmd == id_info) playlist_actions::run(menu, 1, wnd, {});
+            else if (cmd >= id_sort && cmd < id_context) playlist_actions::run_sort(cmd - id_sort);
+            else if (cmd >= id_context) cm->execute_by_id(cmd - id_context);
+            return;
+        }
         HMENU m = CreatePopupMenu();
         for (int k = 0; k < playlist_actions::item_count(menu); ++k)
             AppendMenuW(m, MF_STRING, UINT(k + 1), playlist_actions::item_label(menu, k));
-        const UINT align = TPM_BOTTOMALIGN | (right ? TPM_RIGHTALIGN : TPM_LEFTALIGN);
         const UINT cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | align, at.x, at.y, 0, wnd, nullptr);
         DestroyMenu(m);
         if (cmd)
@@ -3802,6 +4002,16 @@ private:
         w.tip.set(w.hover && !w.hover->tooltip.empty() ? w.hover->tooltip.c_str() : nullptr);
     }
 
+    // Forgets the window's mouse state (a modal menu ate its button-up and leave): nothing captured or hovered until
+    // the mouse moves again
+    void reset_mouse(LayoutWindow& w) {
+        w.captured = nullptr;
+        if (GetCapture() == w.wnd) ReleaseCapture();
+        w.tracking = false;
+        set_hover(w, nullptr);
+        update_tooltip(w);
+    }
+
     void set_hover(LayoutWindow& w, GuiObject* o) {
         if (w.hover == o) return;
         Ref<GuiObject> old(w.hover);
@@ -4147,6 +4357,12 @@ private:
             }
             break;
         }
+        case WM_MENUSELECT: // the open menu bar menu's selection: which menu it is in, whether it opens a submenu
+            if (m_bar.active && !(HIWORD(wp) == 0xFFFF && !lp)) {
+                m_bar.cur = reinterpret_cast<HMENU>(lp);
+                m_bar.sub_selected = (HIWORD(wp) & MF_POPUP) != 0;
+            }
+            break;
         case WM_ACTIVATE: // during it the active window isn't settled yet: repainted after it
             PostMessageW(wnd, active_changed_msg, 0, 0);
             if (LOWORD(wp) != WA_INACTIVE) m_last_active = wnd; // the app window passes its activation on to it

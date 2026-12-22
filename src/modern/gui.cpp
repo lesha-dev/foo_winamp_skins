@@ -4192,4 +4192,85 @@ void EditBox::paint(Surface& s, int a) {
     m_engine->draw_text(s, RECT{box.left + 1, box.top, box.right, box.bottom}, shown, style, a, 0);
 }
 
+// --- Menu -------------------------------------------------------------------------------------------------------
+
+bool menu_supported(const std::string& m) {
+    return m == "wa5:file" || m == "wa5:play" || m == "wa5:options" || m == "wa5:windows" || m == "wa5:help" ||
+           m == "wa5:pe_file" || m == "wa5:pe_playlist" || m == "wa5:pe_sort" || m == "wa5:pe_help" || m == "wa5:ml_file" ||
+           m == "wa5:ml_view" || m == "wa5:ml_help";
+}
+
+Menu::Menu(Engine* e, Group* parent) : GuiObject(e, cls::Menu, parent) {}
+
+bool Menu::apply_param(const std::string& n, const std::string& v) {
+    if (n == "menu") menu = to_lower(trim(v));
+    else if (n == "menugroup") menugroup = v;
+    else if (n == "next") next = v;
+    else if (n == "prev") prev = v;
+    else if (n == "normal") m_normal = v;
+    else if (n == "hover") m_hover = v;
+    else if (n == "down") m_down = v;
+    else return GuiObject::apply_param(n, v);
+    if (n == "normal" || n == "hover" || n == "down") update_objects();
+    return true;
+}
+
+// GuiObject::findObject from the Menu: its group's objects, nested groups too
+GuiObject* Menu::object(const std::string& id) const {
+    if (id.empty()) return nullptr;
+    for (Group* g = parent(); g; g = g->parent())
+        if (GuiObject* o = g->find_object(id)) return o;
+    return nullptr;
+}
+
+Menu* Menu::sibling(const std::string& id) const { return dynamic_cast<Menu*>(object(id)); }
+
+// XuiMenu::updateObjects: normal while closed, down while open, hover while closed with the mouse over it
+void Menu::update_objects() {
+    if (GuiObject* o = object(m_normal)) o->set_visible(!m_spawned);
+    if (GuiObject* o = object(m_down)) o->set_visible(m_spawned);
+    if (GuiObject* o = object(m_hover)) o->set_visible(!m_spawned && m_in_area);
+}
+
+void Menu::on_init() { update_objects(); } // XuiMenu's DC_MENU_INIT
+
+void Menu::set_spawned(bool on) {
+    if (m_spawned == on) return;
+    m_spawned = on;
+    if (!on && m_engine) m_in_area = hovered;
+    update_objects();
+    fire(on ? "onopenmenu" : "onclosemenu");
+}
+
+void Menu::spawn() {
+    if (m_engine && menu_supported(menu)) m_engine->host().open_menu(*this);
+}
+
+bool Menu::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    if (b == MouseButton::left && alive()) spawn();
+    return true;
+}
+
+void Menu::on_mouse_enter() {
+    GuiObject::on_mouse_enter();
+    m_in_area = true;
+    update_objects();
+}
+
+void Menu::on_mouse_leave() {
+    GuiObject::on_mouse_leave();
+    m_in_area = false;
+    update_objects();
+}
+
+// XuiMenu::onAction: "open" spawns it (a script's hotkey), "close" closes it
+bool Menu::on_action(const std::string& action, const std::string&) {
+    if (iequals(action, "open")) spawn();
+    else if (iequals(action, "close")) {
+        if (m_engine && m_spawned) m_engine->host().close_menu();
+    } else return false;
+    return true;
+}
+
 } // namespace wsz::modern
