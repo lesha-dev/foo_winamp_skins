@@ -280,7 +280,7 @@ bool engine_fires(const std::string& lname) {
         "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onuserresize", "onsnapadjustchanged", "onstartup", "onstop",
         "onswitchtolayout", "onbeforeswitchtolayout", "oninfochange", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
-        "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification", "ongetcancelcomponent", "onlookforcomponent", "onopenmenu", "onclosemenu"};
+        "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification", "ongetcancelcomponent", "onlookforcomponent", "onopenmenu", "onclosemenu", "onaccelerator"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
 }
 } // namespace
@@ -1299,6 +1299,36 @@ void Engine::fire_system(std::string_view lname, std::initializer_list<Value> ar
         s->fire(s->system(), lname, args.begin(), int(args.size()));
         m_current = prev;
     }
+}
+
+bool Engine::accelerator_key(Layout& l, const std::string& key) {
+    for (const std::string section : {to_lower(l.id), std::string("general")}) {
+        if (section.empty()) continue;
+        const std::string* found = m_skin->accelerator(section, key);
+        if (!found) continue;
+        const std::string action = *found;
+        // SystemObject::onAccelerator: every script's handler until one completes, their int results or'ed
+        int r = 0;
+        const Value args[] = {Value::of_string(widen(action)), Value::of_string(widen(section)), Value::of_string(widen(key))};
+        Ref<Layout> keep(&l);
+        std::vector<Script*> scripts(m_live_scripts.begin(), m_live_scripts.end());
+        for (Script* s : scripts) {
+            if (!m_live_scripts.count(s) || s->disabled) continue;
+            Script* prev = m_current;
+            m_current = s;
+            const Value v = s->fire(s->system(), "onaccelerator", args, 3);
+            m_current = prev;
+            if (v.type == VType::Int || v.type == VType::Bool) r |= v.i;
+            if (s->completed()) break;
+        }
+        // Main::doAction(SkinParser::getAction): a skin action name, as a button's action=
+        if (r == 0 && l.alive()) {
+            const std::string a = to_lower(action);
+            if (is_supported_button_action(a)) m_host.action(a, "", &l);
+        }
+        return true;
+    }
+    return false;
 }
 
 Value Engine::call(Script* s, ScriptObject* self, ClassId declared, const std::string& lname, const MethodSig* sig,

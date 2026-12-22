@@ -796,8 +796,18 @@ void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
             // inside containers: definitions only matter for nested groupdefs
             collect(c, false);
         } else if (c.tag == "accelerators") {
-            // the skin's keyboard shortcuts: not applied
-            if (m_unsupported_tags.insert(c.tag).second) warn("unsupported object <" + c.tag + ">");
+            // the skin's keyboard shortcuts (LocalesManager's accelerators): a later bind of a key in a section
+            // replaces the earlier one
+            const std::string section = to_lower(c.get("section"));
+            for (const auto& a : c.children) {
+                if (!iequals(a->tag, "accelerator")) continue;
+                Accelerator acc{section, to_lower(trim(a->get("bind"))), a->get("action")};
+                if (acc.bind.empty()) continue;
+                m_accelerators.erase(std::remove_if(m_accelerators.begin(), m_accelerators.end(),
+                                                    [&](const Accelerator& o) { return o.section == acc.section && o.bind == acc.bind; }),
+                                     m_accelerators.end());
+                m_accelerators.push_back(std::move(acc));
+            }
         } else {
             collect(c, top);
         }
@@ -1227,6 +1237,12 @@ std::vector<const XmlNode*> SkinData::groupdefs_of_type(const std::string& type)
         out.push_back(latest ? latest : d);
     }
     return out;
+}
+
+const std::string* SkinData::accelerator(const std::string& section, const std::string& key) const {
+    for (const auto& a : m_accelerators)
+        if (iequals(a.section, section) && a.bind == key) return &a.action;
+    return nullptr;
 }
 
 std::string SkinData::xui_group(const std::string& tag) const {

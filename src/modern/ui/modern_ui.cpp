@@ -208,6 +208,37 @@ ModernUI* g_ui = nullptr;
 
 // --- window per layout -------------------------------------------------------------------------
 
+// Wasabi's Keyboard string of the keys held (onForwardOnKeyDown): their names in virtual-key order joined by '+',
+// "alt+f" (letters and digits as themselves, lowercase; keys without a name left out). vk: the key just pressed.
+std::string wasabi_key_string(WPARAM vk) {
+    static const std::pair<int, const char*> names[] = {
+        {0x03, "cancel"}, {0x08, "backspace"}, {0x09, "tab"}, {0x0c, "clear"}, {0x0d, "return"}, {0x10, "shift"},
+        {0x11, "ctrl"}, {0x12, "alt"}, {0x13, "pause"}, {0x14, "capslock"}, {0x1b, "esc"}, {0x20, "space"},
+        {0x21, "pgup"}, {0x22, "pgdn"}, {0x23, "end"}, {0x24, "home"}, {0x25, "left"}, {0x26, "up"}, {0x27, "right"},
+        {0x28, "down"}, {0x29, "select"}, {0x2b, "execute"}, {0x2c, "prtscr"}, {0x2d, "insert"}, {0x2e, "del"},
+        {0x2f, "help"}, {0x5b, "lwin"}, {0x5c, "rwin"}, {0x5d, "mwin"}, {0x60, "n0"}, {0x61, "n1"}, {0x62, "n2"},
+        {0x63, "n3"}, {0x64, "n4"}, {0x65, "n5"}, {0x66, "n6"}, {0x67, "n7"}, {0x68, "n8"}, {0x69, "n9"},
+        {0x6a, "numpad_multiply"}, {0x6b, "numpad_add"}, {0x6c, "separator"}, {0x6d, "numpad_substract"},
+        {0x6e, "numpad_point"}, {0x6f, "numpad_divide"}, {0x70, "f1"}, {0x71, "f2"}, {0x72, "f3"}, {0x73, "f4"},
+        {0x74, "f5"}, {0x75, "f6"}, {0x76, "f7"}, {0x77, "f8"}, {0x78, "f9"}, {0x79, "f10"}, {0x7a, "f11"},
+        {0x7b, "f12"}, {0x90, "numlock"}, {0x91, "scroll"}, {0xbb, "equal"}, {0xbd, "minus"}, {0xbf, "slash"},
+        {0xf6, "attn"}, {0xfe, "clear"}};
+    std::string s;
+    for (int i = 1; i < 256; ++i) {
+        if (i != int(vk) && !(GetKeyState(i) & 0x8000)) continue;
+        std::string n;
+        if (i >= 'A' && i <= 'Z') n = char(i + 0x20);
+        else if (i >= '0' && i <= '9') n = char(i);
+        else
+            for (const auto& [k, name] : names)
+                if (k == i) n = name;
+        if (n.empty()) continue;
+        if (!s.empty()) s += '+';
+        s += n;
+    }
+    return s;
+}
+
 struct LayoutWindow {
     HWND wnd = nullptr;
     int menus_at_down = 0; // the engine's script_menus when a button went down
@@ -4325,7 +4356,25 @@ private:
                 l->fire("onkeydown", {Value::of_int(int(wp))});
                 if (!IsWindow(wnd)) return 0;
             }
+            // the skin's accelerators (Winamp_Modern's Alt+F etc.: System.onAccelerator opens its menu bar's menus)
+            if (m_engine && l && l->alive()) {
+                Ref<Layout> keep(l);
+                if (m_engine->accelerator_key(*l, wasabi_key_string(wp))) {
+                    // The key's character, already queued (TranslateMessage), goes now: a menu the accelerator opens
+                    // (after this message) would take it as typed into it (Alt+I ran View's "Internet Radio", Alt+F beeped)
+                    MSG ch;
+                    while (PeekMessageW(&ch, wnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE) || PeekMessageW(&ch, wnd, WM_SYSCHAR, WM_SYSDEADCHAR, PM_REMOVE)) {
+                    }
+                    return 0;
+                }
+                if (!IsWindow(wnd)) return 0;
+            }
             if (keyboard_shortcut_manager::get()->on_keydown_auto(wp)) return 0;
+            break;
+        case WM_SYSCHAR:
+            // Alt+letter: no beep (DefWindowProc's for a window without a menu bar), as Winamp's windows; Alt+Space
+            // still opens the system menu
+            if (wp != L' ') return 0;
             break;
         case WM_CLOSE:
             action("close", "", l);

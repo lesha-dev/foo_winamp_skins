@@ -171,6 +171,9 @@ public:
     void add_groupdef(std::unique_ptr<XmlNode> def);
     // Groupdef id for a custom XUI tag (<groupdef xuitag="..."/>), or empty.
     std::string xui_group(const std::string& tag) const;
+    // <accelerators section="..."><accelerator bind="Alt+F" action="..."/>: the action bound to a key string (Wasabi's
+    // Keyboard names, "alt+f") in a section (LocalesManager::translateAccelerator, no case); null if none
+    const std::string* accelerator(const std::string& section, const std::string& key) const;
     const std::vector<const XmlNode*>& containers() const { return m_containers; }
     const std::vector<const XmlNode*>& scripts() const { return m_scripts; }
     // The skin's .maki files its XML loads somewhere, at startup or later (dev tools: Engine::check_script).
@@ -205,6 +208,10 @@ private:
     std::unique_ptr<Archive> m_archive;
     std::set<std::string> m_gaps;
     std::set<std::string> m_unsupported_tags;
+    struct Accelerator {
+        std::string section, bind, action; // section and bind lowercase
+    };
+    std::vector<Accelerator> m_accelerators;
     std::wstring m_file_name;
     std::unique_ptr<XmlNode> m_doc;
     SkinInfo m_info;

@@ -219,6 +219,11 @@ public:
     bool fx_inited = false; // Layer::fx_setEnabled's static: fx_onInit fired once
     // System events (onPlay, onStop, ...) to every script's System object.
     void fire_system(std::string_view lname, std::initializer_list<Value> args = {});
+    // A key pressed in a layout's window (Wasabi's Keyboard::onForwardOnKeyDown): key is Wasabi's string of the keys
+    // held, "alt+f". The skin's accelerator for it in the layout's section (its id), else in "general", goes to
+    // System.onAccelerator(action, section, key); if no handler returns non-zero, the action runs as a button's would.
+    // True when an accelerator took the key.
+    bool accelerator_key(Layout& l, const std::string& key);
     // Applies a color theme (gamma set) to every window and remembers it for the skin.
     // force: applied again even when it's the current one (GammaSet.apply after its groups were set)
     void set_color_theme(const std::string& id, bool force = false);
