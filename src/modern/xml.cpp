@@ -132,7 +132,7 @@ std::string normalize_attr_space(std::string s) {
     return out;
 }
 
-// Wasabi URL-decodes attribute values: valid %XX sequences only.
+// Wasabi URL-decodes attribute values: valid %XX sequences, and %% as one % (Url::decode).
 std::string url_decode(std::string s) {
     if (s.find('%') == std::string::npos) return s;
     std::string out;
@@ -146,6 +146,7 @@ std::string url_decode(std::string s) {
                 continue;
             }
         }
+        if (s[i] == '%' && i + 1 < s.size() && s[i + 1] == '%') ++i;
         out += s[i];
     }
     return out;

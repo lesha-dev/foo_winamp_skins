@@ -1035,6 +1035,10 @@ ConfigAttributeObject* script_cfg_attr(Engine& e, const std::string& key) {
     if (sep == std::string::npos) return nullptr;
     ConfigItemObject* item = config_item(e, widen(key.substr(0, sep)), false);
     ConfigAttributeObject* a = item ? item->find(widen(key.substr(sep + 1))) : nullptr;
+    // Winamp_Modern's checkbox names its attribute "... opacity = 100%", its scripts "... opacity < 100%": linked to
+    // the scripts' one (by decision; in Winamp the checkbox doesn't reach the setting)
+    if (item && !a && key.compare(sep + 1, std::string::npos, "animate video/vis drawer (disabled if opacity = 100%)") == 0)
+        a = item->find(L"Animate Video/Vis Drawer (disabled if opacity < 100%)");
     return a && a->declared ? a : nullptr;
 }
 constexpr wchar_t options_menu_item[] = L"{1828d28f-78dd-4647-8532-eba504b8fc04}"; // skin_declares_options
