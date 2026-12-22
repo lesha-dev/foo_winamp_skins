@@ -2757,13 +2757,16 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                     run_for(*p.e, 3.0, true); // a sliding panel (drawer) in place
                     bool found = false;
                     // "<group id>/<id>": the object in that group (Winamp_Modern's options pages, every one's button
-                    // "btn"); "action:<action>": a button by its action (the page list's id-less scroll arrows)
+                    // "btn"); "action:<action>": a button by its action (the page list's id-less scroll arrows), "|" for its
+                    // ";" (a comment in skins.txt)
                     const size_t slash = obj.find('/');
                     const std::string want = slash == std::string::npos ? obj : obj.substr(slash + 1);
                     const std::string in_group = slash == std::string::npos ? std::string() : obj.substr(0, slash);
                     const bool by_action = _strnicmp(obj.c_str(), "action:", 7) == 0;
+                    std::string action = by_action ? obj.substr(7) : std::string();
+                    std::replace(action.begin(), action.end(), '|', ';');
                     auto matches = [&](GuiObject* o) {
-                        if (by_action) return _stricmp(o->get_param("action").c_str(), obj.c_str() + 7) == 0;
+                        if (by_action) return _stricmp(o->get_param("action").c_str(), action.c_str()) == 0;
                         if (_stricmp(o->id.c_str(), want.c_str())) return false;
                         if (in_group.empty()) return true;
                         // the group's id, or its groupdef's (a bucket's entries: id-less groups of their groupdefs)

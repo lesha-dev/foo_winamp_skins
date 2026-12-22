@@ -2042,8 +2042,13 @@ bool Slider::apply_param(const std::string& n, const std::string& v) {
     else if (n == "barmiddle") bar_middle = load(v);
     else if (n == "barright") bar_right = load(v);
     else if (n == "orientation") vertical = !v.empty() && (v[0] == 'v' || v[0] == 'V');
-    else if (n == "low") low = parse_int(v);
-    else if (n == "high") high = parse_int(v, 255);
+    else if (n == "low" || n == "high") {
+        if (n == "low") low = parse_int(v);
+        else high = parse_int(v, 255);
+        // PSliderWnd::setXuiParam: a limit reloads the config item (no event), so a script's onScriptLoaded reads its
+        // value (Winamp_Modern's notification times); cfgattrib= given after the limits waits for the poll
+        if (!cfgattrib.empty()) sync_from_player();
+    }
     else if (n == "action") {
         action = to_lower(v);
         // Wasabi's PSliderWnd factory knows these five, as here; any other action makes a plain slider there too
