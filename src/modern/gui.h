@@ -364,7 +364,7 @@ public:
     int screen_x = 0, screen_y = 0;
     bool placed_by_switch = false; // screen_x/y come from the layout it replaced (Container::switch_to)
     bool placed_at_load = false;   // screen_x/y set by Host::initial_place, then maybe moved by the skin's scripts
-    // screen_x/y and the size set by a script's resize before its window opened: Wasabi's window exists from the
+    // screen_x/y and the size set by a script's resize (or setXmlParam x/y) before its window opened: Wasabi's window exists from the
     // container's init and is moved there, the saved place loaded before (Ebonite_2_1's notifier, a dynamic container
     // resized to the screen's corner, then shown)
     bool placed_by_script = false;
@@ -927,6 +927,7 @@ public:
     bool multiline = false, vscroll = false, autohscroll = true, autoenter = false, password = false;
     bool autoselect = false, idle_enabled = true, autourl = false;
     bool select_all = false; // selectAll(): the UI selects the control's text
+    bool take_focus = false; // setFocus(): the UI gives the control the keyboard focus
     // Wasabi:EditBox is the group wasabi.edit: the skin's wasabi.objectframe.* grid around the edit, 1 px in.
     bool framed = false;
     RECT box_rect() const { return framed ? RECT{m_rect.left + 1, m_rect.top + 1, m_rect.right - 1, m_rect.bottom - 1} : m_rect; }

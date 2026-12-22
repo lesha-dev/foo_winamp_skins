@@ -61,6 +61,17 @@ public:
     virtual std::wstring playlist_item_title(int) { return {}; }
     virtual int playlist_item_length_ms(int) { return -1; }
     virtual std::wstring playlist_item_file(int) { return {}; } // the entry's path (a file system path for local files)
+    // PlEdit of a script that walks the playlist (PlEdit.getNumTracks: a search box, a playlist of the skin's own): the
+    // displayed playlist, the one its rows, moves and removals must match. Winamp has just one; the others above are
+    // the playing one's. Out of range: nothing.
+    virtual int pledit_count() { return 0; }
+    virtual int pledit_index() { return 0; } // -1: the playing track is in another playlist
+    virtual std::wstring pledit_title(int) { return {}; }
+    virtual std::wstring pledit_file(int) { return {}; }
+    virtual void pledit_play(int) {}
+    virtual void pledit_show(int) {}
+    virtual void pledit_remove(int) {}
+    virtual void pledit_move(int /*from*/, int /*to*/) {}
     // The player's playlists (gen_ff's PlDir lists Winamp's): name, item count, total length in seconds.
     struct PlaylistEntry {
         std::wstring name;

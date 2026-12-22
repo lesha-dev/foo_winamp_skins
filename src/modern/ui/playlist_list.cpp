@@ -148,6 +148,10 @@ void PlaylistList::show_playing() {
     t_size pl = 0, item = 0;
     if (!pm->get_playing_item_location(&pl, &item)) return;
     if (pl != pm->get_active_playlist()) pm->set_active_playlist(pl);
+    show_item(item);
+}
+
+void PlaylistList::show_item(size_t item) {
     const size_t r = size_t(std::max(1, rows()));
     if (item >= m_scroll && item < m_scroll + r) return;
     scroll_to((long long)item - (long long)(r / 2));

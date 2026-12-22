@@ -206,6 +206,7 @@ Script::Script(Engine& e, const std::vector<uint8_t>& data, std::string name) : 
         d.name = to_lower(r.str(len));
         d.cls = resolve_type(type);
         d.sig = d.cls >= 0 ? find_signature(d.cls, d.name) : nullptr;
+        if (d.cls == cls::PlEdit && d.name == "getnumtracks") m_walks_playlist = true;
         m_dlfs.push_back(std::move(d));
     }
 
@@ -546,6 +547,7 @@ void Script::call_method(int dlf, int nparams) {
     Slot self = std::move(m_stack.back());
     m_stack.pop_back();
     m_engine.set_self_null_ours(self.v.null_ours);
+    m_engine.set_walks_playlist(m_walks_playlist);
     Value r = m_engine.call(this, self.v.obj(), d.cls, d.name, d.sig, args, na);
     m_stack.push_back({std::move(r), -1});
 }

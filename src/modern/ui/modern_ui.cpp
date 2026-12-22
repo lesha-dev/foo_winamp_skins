@@ -32,6 +32,7 @@
 #include <map>
 #include <deque>
 #include <memory>
+#include <numeric>
 
 namespace wsz::modern_ui {
 
@@ -50,6 +51,7 @@ constexpr wchar_t layout_class[] = L"foo_winamp_skins_modern_layout";
 // Posted to a layout window when it or a window it owns (the playlist's list, an edit) was activated or
 // deactivated: repainted once the active window is settled (objects' inactiveAlpha=).
 constexpr UINT active_changed_msg = WM_APP + 0x51;
+constexpr UINT edit_focus_msg = WM_APP + 0x5e; // an edit's host: its control takes the focus
 constexpr UINT app_activate_msg = WM_APP + 0x52; // app_window_proc: its activation passed on
 // For the skin tests (fb2k_capture), to a layout window: where our stand-in frame texture shows (layout_proc).
 inline UINT fallback_area_msg() {
@@ -1254,10 +1256,13 @@ private:
             const bool show = l->shown && IsWindowVisible(w.wnd) && !IsIconic(w.wnd) && b->is_visible() && r.right > r.left &&
                               r.bottom > r.top;
             if (!show) {
+                b->take_focus = false;
                 if (e->shown) ShowWindow(e->host, SW_HIDE);
                 e->shown = false;
                 continue;
             }
+            // posted: an edit losing the focus can run a script (autoenter), which can remove edits
+            if (std::exchange(b->take_focus, false)) PostMessageW(e->host, edit_focus_msg, 0, 0);
             const RECT target = to_screen(*l, r);
             if (e->shown && EqualRect(&target, &e->placed)) continue;
             SetWindowPos(e->host, nullptr, target.left, target.top, target.right - target.left, target.bottom - target.top,
@@ -1280,6 +1285,9 @@ private:
         EditBox* b = e ? e->box() : nullptr;
         if (!b) return DefWindowProcW(wnd, msg, wp, lp);
         switch (msg) {
+        case edit_focus_msg:
+            if (e->shown) SetFocus(e->edit);
+            return 0;
         case WM_CTLCOLOREDIT:
         case WM_CTLCOLORSTATIC: {
             HDC dc = HDC(wp);
@@ -1952,8 +1960,10 @@ private:
         HWND f = GetForegroundWindow();
         if (!f) return false;
         if (f == m_app) return true;
+        // a layout or a window over it (an edit with the focus, the playlist's bar): in Winamp those are its children
+        const HWND owner = GetWindow(f, GW_OWNER);
         for (auto& [l, w] : m_windows)
-            if (w->wnd == f) return true;
+            if (w->wnd && (w->wnd == f || w->wnd == owner)) return true;
         return false;
     }
     void log(const std::string& msg) override { FB2K_console_formatter() << "foo_winamp_skins (modern): " << msg.c_str(); }
@@ -2258,10 +2268,74 @@ private:
         if (pl == SIZE_MAX) pl = pm->get_active_playlist();
         metadb_handle_ptr h;
         if (i < 0 || pl == SIZE_MAX || !pm->playlist_get_item_handle(h, pl, size_t(i))) return {};
+        return native_path(h);
+    }
+    static std::wstring native_path(const metadb_handle_ptr& h) {
         const char* path = h->get_path();
         pfc::string8 native;
         if (filesystem::g_get_native_path(path, native)) path = native.get_ptr();
         return wide(path);
+    }
+    // PlEdit of a script that walks the playlist: the displayed one
+    static bool pledit_item(int i, size_t& pl) {
+        auto pm = playlist_manager::get();
+        pl = pm->get_active_playlist();
+        return pl != SIZE_MAX && i >= 0 && size_t(i) < pm->playlist_get_item_count(pl);
+    }
+    int pledit_count() override { return int(playlist_manager::get()->activeplaylist_get_item_count()); }
+    // Winamp's current entry: the playing one, stopped the one Play starts (the focused)
+    int pledit_index() override {
+        auto pm = playlist_manager::get();
+        const size_t active = pm->get_active_playlist();
+        if (!playback_control::get()->is_playing()) {
+            const size_t focus = pm->activeplaylist_get_focus_item();
+            return focus < pm->activeplaylist_get_item_count() ? int(focus) : 0;
+        }
+        const size_t playing = pm->get_playing_playlist();
+        return playing == SIZE_MAX || playing == active ? playlist_index() : -1;
+    }
+    // Winamp's title without the number: the scripts put their own before it (so not the playlist format of Options)
+    std::wstring pledit_title(int i) override {
+        size_t pl;
+        if (!pledit_item(i, pl)) return {};
+        if (m_pledit_script.is_empty()) titleformat_compiler::get()->compile_safe(m_pledit_script, "[%artist% - ]%title%");
+        pfc::string8 out;
+        playlist_manager::get()->playlist_item_format_title(pl, size_t(i), nullptr, out, m_pledit_script, nullptr, playback_control::display_level_titles);
+        return wide(out);
+    }
+    std::wstring pledit_file(int i) override {
+        size_t pl;
+        metadb_handle_ptr h;
+        if (!pledit_item(i, pl) || !playlist_manager::get()->playlist_get_item_handle(h, pl, size_t(i))) return {};
+        return native_path(h);
+    }
+    void pledit_play(int i) override {
+        if (size_t pl; pledit_item(i, pl)) playlist_manager::get()->playlist_execute_default_action(pl, size_t(i));
+    }
+    void pledit_show(int i) override {
+        if (size_t pl; !pledit_item(i, pl)) return;
+        for (auto& [l, w] : m_windows)
+            for (auto& e : w->embedded)
+                if (e.list) e.list->show_item(size_t(i));
+    }
+    void pledit_remove(int i) override {
+        size_t pl;
+        if (!pledit_item(i, pl)) return;
+        auto pm = playlist_manager::get();
+        pm->playlist_undo_backup(pl);
+        pm->playlist_remove_items(pl, pfc::bit_array_one(size_t(i)));
+    }
+    // it ends up at `to` (Winamp deletes it, then inserts it there)
+    void pledit_move(int from, int to) override {
+        size_t pl;
+        if (from == to || !pledit_item(from, pl) || !pledit_item(to, pl)) return;
+        auto pm = playlist_manager::get();
+        std::vector<size_t> order(pm->playlist_get_item_count(pl));
+        std::iota(order.begin(), order.end(), size_t(0));
+        order.erase(order.begin() + from);
+        order.insert(order.begin() + to, size_t(from));
+        pm->playlist_undo_backup(pl);
+        pm->playlist_reorder_items(pl, order.data(), order.size());
     }
     // foobar2000's playlists for PlDir lists (Winamp's Media Library playlists there)
     std::vector<PlaylistEntry> playlists() override {
@@ -4532,6 +4606,7 @@ private:
     std::chrono::steady_clock::time_point m_sa_time{};
     bool m_sa_ok = false;
     titleformat_object::ptr m_title_script;
+    titleformat_object::ptr m_pledit_script; // PlEdit.getTitle
     metadb_handle_ptr m_last_played; // shown after playback stops when nothing is focused
     HFONT m_pl_font = nullptr;       // playlist_font()
     std::map<std::string, HCURSOR> m_cursors; // skin_cursor(), lowercase id

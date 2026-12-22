@@ -175,6 +175,8 @@ public:
     // Keyboard names, "alt+f") in a section (LocalesManager::translateAccelerator, no case); null if none
     const std::string* accelerator(const std::string& section, const std::string& key) const;
     const std::vector<const XmlNode*>& containers() const { return m_containers; }
+    // Containers nested in a dynamic one: no windows of their own, but a script can make them (Engine::new_container)
+    const std::vector<const XmlNode*>& nested_containers() const { return m_nested_containers; }
     const std::vector<const XmlNode*>& scripts() const { return m_scripts; }
     // The skin's .maki files its XML loads somewhere, at startup or later (dev tools: Engine::check_script).
     // false: the other ones, leftovers nothing loads.
@@ -233,6 +235,7 @@ private:
     std::vector<std::unique_ptr<XmlNode>> m_added; // add_groupdef
     std::map<std::string, std::string> m_xuitags;
     std::vector<const XmlNode*> m_containers;
+    std::vector<const XmlNode*> m_nested_containers;
     std::vector<const XmlNode*> m_scripts;
     std::vector<GammaSet> m_gamma_sets;
     std::string m_gamma;

@@ -32,6 +32,7 @@ public:
     // The playing track into view, centred when off screen (Winamp's PlDir.showCurrentlyPlayingEntry); its
     // playlist made active first. Selection and focus stay.
     void show_playing();
+    void show_item(size_t item); // the same for an entry of the displayed playlist (PlEdit.showTrack)
 
     // Right-click outside the selection (empty list area): the host's menu, at screen coordinates.
     std::function<void(POINT)> on_menu;

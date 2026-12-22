@@ -161,6 +161,18 @@ public:
     int pl_index = 0, pl_length = 0;
     int playlist_index() override { return pl_index; }
     int playlist_length() override { return pl_length; }
+    // PlEdit: the same test tracks
+    int pledit_count() override { return pl_length; }
+    int pledit_index() override { return pl_index; }
+    std::wstring pledit_title(int i) override {
+        static const wchar_t* const t[] = {L"Sweep 20 Hz - 20 kHz, -12 dBFS, 20 s", L"Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, 0 dBFS, 2 s each",
+                                           L"Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -6 dBFS, 2 s each", L"Tones 50 100 200 500 1k 2k 5k 10k 15k Hz, -12 dBFS, 2 s each"};
+        return i >= 0 && i < std::min(pl_length, 4) ? std::wstring(L"Visualizer test - ") + t[i] : std::wstring();
+    }
+    std::wstring pledit_file(int i) override {
+        static const wchar_t* const f[] = {L"01 Sweep", L"02 Tones", L"03 Tones", L"04 Tones"};
+        return i >= 0 && i < std::min(pl_length, 4) ? std::wstring(L"C:\\Music\\") + f[i] + L".mp3" : std::wstring();
+    }
     std::wstring title_text = L"1. Artist - Song Title (harness)";
     std::wstring title() override { return idle ? L"" : title_text; }
     // the playing file: a skin's own (playFile), else the test tracks' third, an MP3 as Winamp's
@@ -480,6 +492,33 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
             st.font = f[0];
             st.font_size = atoi(f[1].c_str());
             printf("measure %s: w=%d h=%d\n", f[2].c_str(), e->measure_text(widen(f[2]), st), e->text_height(st));
+        }
+    }
+    if (const wchar_t* et = _wgetenv(L"EDIT")) { // EDIT=<edit id>:<text>: typed into those edits, then Enter, with the 4 test tracks listed
+        host.pl_length = 4;
+        const std::wstring v = et;
+        const size_t colon = v.find(L':');
+        std::vector<EditBox*> boxes; // first: Enter can open windows
+        const std::function<void(GuiObject&)> walk = [&](GuiObject& o) {
+            if (auto* b = dynamic_cast<EditBox*>(&o); b && widen(b->id) == v.substr(0, colon)) boxes.push_back(b);
+            if (auto* g = dynamic_cast<Group*>(&o))
+                for (auto& c : g->children) walk(*c);
+        };
+        for (auto& c : e->containers())
+            for (auto& l : c->layouts) walk(*l);
+        for (EditBox* b : boxes) {
+            b->edited(colon == std::wstring::npos ? L"" : v.substr(colon + 1));
+            b->enter();
+            // what a list of the results shows
+            const std::function<void(GuiObject&)> lists = [&](GuiObject& o) {
+                if (auto* gl = dynamic_cast<GuiList*>(&o))
+                    for (int i = 0; i < gl->num_items(); ++i) printf("  list %s %d: %s\n", o.id.c_str(), i, narrow(gl->sub_text(i, 0)).c_str());
+                if (auto* g = dynamic_cast<Group*>(&o))
+                    for (auto& c : g->children) lists(*c);
+            };
+            for (auto& c : e->containers())
+                for (auto& l : c->layouts)
+                    if (l->shown) lists(*l);
         }
     }
     if (const char* lo = getenv("LAYOUT")) // LAYOUT=<container>:<layout>: switches to that layout

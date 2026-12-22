@@ -748,6 +748,9 @@ void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
             // earlier one's groups had no definition yet: an empty Equalizer). Only the later one is kept, when it's
             // the same window again (the same name); another window under that id is kept too (HandComputerV2's
             // "Colors": its Color Themes and its About " ", both shown by Winamp; Engine keys the later one apart).
+            // In a dynamic one it's recorded with the rest (SkinParser: recording_container, guiTree) and
+            // newDynamicContainer finds it there: Winamp_Modern's "searchresults" in its Pledit.
+            if (in_container && node.get_int("dynamic") != 0) m_nested_containers.push_back(&c);
             if (!in_container) {
                 const std::string id = to_lower(c.get("id"));
                 const std::string name = c.get("name");

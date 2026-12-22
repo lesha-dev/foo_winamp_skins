@@ -140,9 +140,9 @@ Container* Engine::new_container(const std::string& id) {
     // layouts and scripts, hidden until shown (Ebonite's sc.alphaframe: a desktop-alpha frame per component
     // window, standardframe.m); none without one
     const XmlNode* tmpl = nullptr;
-    const auto& all = m_skin->containers();
-    for (auto it = all.rbegin(); it != all.rend() && !tmpl; ++it)
-        if (iequals((*it)->get("id"), id)) tmpl = *it;
+    for (const auto* all : {&m_skin->containers(), &m_skin->nested_containers()})
+        for (auto it = all->rbegin(); it != all->rend() && !tmpl; ++it)
+            if (iequals((*it)->get("id"), id)) tmpl = *it;
     if (!tmpl) return nullptr;
     Ref<Container> c = build_container(*tmpl);
     c->dynamic = true;

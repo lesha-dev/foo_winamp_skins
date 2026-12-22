@@ -46,6 +46,7 @@ public:
     std::vector<std::pair<ClassId, std::string>> event_handlers() const;
     // The engine-class functions this script imports (declared class, lowercase name), events excluded.
     std::vector<std::pair<ClassId, std::string>> imported_methods() const;
+    bool walks_playlist() const { return m_walks_playlist; } // it imports PlEdit.getNumTracks
     // Those of them its code calls somewhere (run or not), in code that can run (reach()).
     std::vector<std::pair<ClassId, std::string>> called_methods() const;
 
@@ -95,6 +96,7 @@ private:
     bool m_old_format = false;
     int old_type(int t) const;
     std::vector<Dlf> m_dlfs;
+    bool m_walks_playlist = false;
     std::vector<Var> m_vars;
     // Member variables (OPCODE_UMV: a script's `Member int Layer.pos`), one per object and name (case-insensitive)
     // as Winamp's ScriptObjectI::vcpu_getMember; slot var ids member_var_base + index (a deque: Var references stay)

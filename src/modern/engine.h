@@ -304,6 +304,9 @@ public:
     // Loads and starts scripts of a freshly created subtree (onScriptLoaded).
     void start_scripts(Group& g);
     void set_self_null_ours(bool v) { m_self_null_ours = v; }
+    // The script calling the running method: Script::walks_playlist (which playlist its PlEdit is)
+    void set_walks_playlist(bool v) { m_walks_playlist = v; }
+    bool walks_playlist() const { return m_walks_playlist; }
     bool started() const { return m_started; } // start() ran: the static windows' scripts are live
     void stop_scripts(Group& g);
 
@@ -486,6 +489,7 @@ private:
     std::set<std::string> m_unknown_logged;
     void warn_stub(const std::string& tag);
     std::set<std::string> m_skipped_ids; // ids (lowercase) of the skin's XML objects we don't make
+    bool m_walks_playlist = false;
     bool m_self_null_ours = false;       // the object of the call being made: a null of ours (Value::null_ours)
     std::set<std::string> m_param_gaps;
     // Last EQ values seen, for onEqBandChanged / onEqPreAmpChanged / onEqChanged (bands 0..9, then preamp).

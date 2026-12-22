@@ -564,6 +564,17 @@ void register_object() {
             // As Wasabi's guiobject_setGuiPosition on a root window: the window moves / resizes on screen.
             auto& l = static_cast<Layout&>(g);
             const int v = A(1).to_int();
+            // Not opened yet: Wasabi's window exists since its init, at its saved place and size, and is moved from
+            // there; it opens where the script put it (Winamp_Modern's search results under its playlist's search box)
+            if ((pn == "x" || pn == "y") && !l.shown && !l.shown_once && !l.placed_by_script) {
+                if (!l.placed_at_load && !l.placed_by_switch) e.host().initial_place(l);
+                if (int sw = 0, sh = 0; e.host().saved_size(l, sw, sh)) {
+                    l.clamp_size(sw, sh, true);
+                    l.set_size(sw, sh);
+                    l.sized_by_script = true; // still saved
+                }
+                l.placed_by_script = true;
+            }
             if (pn == "x") l.screen_x = e.from_script(v);
             else if (pn == "y") l.screen_y = e.from_script(v);
             else {
@@ -1175,6 +1186,8 @@ void register_widgets() {
     register_method(cls::Edit, "setidleenabled", FN { UNUSED; if (auto* p = dynamic_cast<EditBox*>(&self)) p->idle_enabled = A(0).i != 0; return none(); });
     register_method(cls::Edit, "getidleenabled", FN { UNUSED; auto* p = dynamic_cast<EditBox*>(&self); return num(p && p->idle_enabled ? 1 : 0); });
     register_method(cls::Edit, "enter", FN { UNUSED; if (auto* p = dynamic_cast<EditBox*>(&self)) p->enter(); return none(); });
+    // EditWnd::onGetFocus: its control takes the keyboard focus (Winamp_Modern's playlist search, on a click)
+    register_method(cls::Edit, "setfocus", FN { UNUSED; if (auto* p = dynamic_cast<EditBox*>(&self)) p->take_focus = true, p->invalidate(); return none(); });
     register_method(cls::Edit, "selectall", FN { UNUSED; if (auto* p = dynamic_cast<EditBox*>(&self)) p->select_all = true; return none(); });
 
     // CheckBox (wasabi stand-in)
@@ -1337,8 +1350,20 @@ void register_utility() {
     // PlDir / PlEdit: Winamp's playlist editor scrolls the playing entry into view (Pledit.cpp WM_USER 666).
     register_method(cls::PlDir, "showcurrentlyplayingentry", FN { UNUSED; e.host().action("show_playing", "", nullptr); return none(); });
     // gen_ff's SPlaylist: Winamp's playlist position (IPC_GETLISTPOS, as System.getPlaylistIndex) and an entry's file
-    register_method(cls::PlEdit, "getcurrentindex", FN { UNUSED; return num(e.host().playlist_index()); });
-    register_method(cls::PlEdit, "getfilename", FN { UNUSED; return str(e.host().playlist_item_file(A(0).to_int())); });
+    // A script that walks the playlist gets the displayed one throughout (Host::pledit_*); one that only reads the
+    // current entry (Ebonite's cover, a notifier's track number) the playing one.
+    register_method(cls::PlEdit, "getcurrentindex", FN { UNUSED; return num(e.walks_playlist() ? e.host().pledit_index() : e.host().playlist_index()); });
+    register_method(cls::PlEdit, "getfilename", FN {
+        UNUSED;
+        const int i = A(0).to_int();
+        return str(e.walks_playlist() ? e.host().pledit_file(i) : e.host().playlist_item_file(i));
+    });
+    register_method(cls::PlEdit, "getnumtracks", FN { UNUSED; return num(e.host().pledit_count()); });
+    register_method(cls::PlEdit, "gettitle", FN { UNUSED; return str(e.host().pledit_title(A(0).to_int())); });
+    register_method(cls::PlEdit, "playtrack", FN { UNUSED; e.host().pledit_play(A(0).to_int()); return none(); });
+    register_method(cls::PlEdit, "showtrack", FN { UNUSED; e.host().pledit_show(A(0).to_int()); return none(); });
+    register_method(cls::PlEdit, "removetrack", FN { UNUSED; e.host().pledit_remove(A(0).to_int()); return none(); });
+    register_method(cls::PlEdit, "moveto", FN { UNUSED; e.host().pledit_move(A(0).to_int(), A(1).to_int()); return none(); });
     register_method(cls::PlEdit, "showcurrentlyplayingtrack", FN { UNUSED; e.host().action("show_playing", "", nullptr); return none(); });
 
     // Region
