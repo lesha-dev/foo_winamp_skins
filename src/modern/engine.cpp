@@ -2476,11 +2476,20 @@ void Engine::tick_at(double t) {
                 tm->lost += double((now_ms - tm->next_ms) / d);
                 const int skip = int(tm->lost);
                 tm->lost -= skip;
+                tm->skipped = skip;
                 tm->next_ms += static_cast<long long>(d) * (skip + 1);
                 ++m_low_res_runs;
             } else {
                 const int k = (d / timer_resolution_ms) % timer_slices;
                 tm->next_tick = n + (k == 0 ? 1 : k);
+                // TimerMultiplexer::runTimer: what the time since its last run is over its delay, in delays. A tick is
+                // longer than the 33 ms it stands for, so a fast timer skips regularly (about.maki moves by it).
+                // (delay 0: Winamp divides by it; none here)
+                const long long late = tm->last_ms < 0 ? 0 : now_ms - tm->last_ms - d;
+                if (late > 0 && d > 0) tm->lost += double(late) / d;
+                tm->last_ms = now_ms;
+                tm->skipped = int(tm->lost);
+                tm->lost -= tm->skipped;
             }
             DispatchTick in_tick(*this, n, d >= timer_max_delay_ms);
             fire(tm, "ontimer", nullptr, 0);

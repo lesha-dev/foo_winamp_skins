@@ -26,9 +26,10 @@ void Timer::start() {
     // low precision ones due delay ms from now.
     const double t = m_engine->now();
     const int d = std::max(delay, 0);
+    lost = 0;
+    last_ms = -1;
     if (d >= Engine::timer_max_delay_ms) {
         next_ms = static_cast<long long>(t * 1000.0) + d;
-        lost = 0;
     } else {
         next_tick = m_engine->first_run_tick(t, (d / Engine::timer_resolution_ms) % Engine::timer_slices);
     }

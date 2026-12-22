@@ -30,7 +30,9 @@ public:
     // tick of the multiplexer's resolution; longer ones are checked every few ticks.
     long long next_tick = 0; // wheel: the multiplexer tick it runs on
     long long next_ms = 0;   // low precision: when it's due (ms of the engine clock)
-    double lost = 0;         // low precision: ticks missed, carried over
+    double lost = 0;         // runs missed, the fraction carried over to the next run
+    long long last_ms = -1;  // wheel: when it last ran since start() (ms of the engine clock), -1: not yet
+    int skipped = 0;         // getSkipped: the whole runs missed before the last one (kept over stop / start)
     void start();
     void stop();
 };

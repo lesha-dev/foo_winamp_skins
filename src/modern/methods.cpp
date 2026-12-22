@@ -1289,7 +1289,7 @@ void register_utility() {
     register_method(cls::Timer, "start", FN { UNUSED; static_cast<modern::Timer&>(self).start(); return none(); });
     register_method(cls::Timer, "stop", FN { UNUSED; static_cast<modern::Timer&>(self).stop(); return none(); });
     register_method(cls::Timer, "isrunning", FN { UNUSED; return num(static_cast<modern::Timer&>(self).running ? 1 : 0); });
-    register_noop(cls::Timer, "getskipped", FN { UNUSED; e.note_noop(self, "getskipped"); return num(0); });
+    register_method(cls::Timer, "getskipped", FN { UNUSED; return num(static_cast<modern::Timer&>(self).skipped); });
 
     // Map
     // with the bitmap definitions the calling script's layout was built with: CLS-JO's volume.maki loads
