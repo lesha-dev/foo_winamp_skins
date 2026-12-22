@@ -73,9 +73,6 @@ public:
     void invalidate();
 
     bool visible = true;
-    // Kept hidden whatever the skin's scripts do: the Detach Video buttons (buttons.video.detach) of Winamp_Modern and
-    // its likes, as foobar2000 plays no video and a detached Video window is never shown (no way back to the drawer)
-    bool declined_hidden = false;
     bool ghost = false;  // ignores the mouse
     bool move = false;   // dragging moves the window
     bool no_left_click = false; // noleftclick="1": see mouse_down

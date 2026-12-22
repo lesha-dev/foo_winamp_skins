@@ -1962,10 +1962,6 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     }
     if (auto* wc = dynamic_cast<WasabiContainer*>(o.get())) wc->build();
     if (auto* dl = dynamic_cast<DropDownListObject*>(o.get())) dl->build();
-    if (iequals(o->id, "buttons.video.detach")) {
-        o->visible = false;
-        o->declined_hidden = true;
-    }
     o->on_init();
     if (parent) parent->children.push_back(o);
     if (frame_margins) {

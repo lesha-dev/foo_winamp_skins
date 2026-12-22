@@ -286,7 +286,6 @@ void GuiObject::notify_children_visible(bool v) {
 }
 
 void GuiObject::set_visible(bool v) {
-    if (v && declined_hidden) return;
     if (visible == v) return;
     visible = v;
     invalidate();
