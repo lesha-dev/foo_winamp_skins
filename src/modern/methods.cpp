@@ -949,6 +949,10 @@ void register_widgets() {
         return none();
     });
     register_method(cls::Layer, "isinvalid", FN { UNUSED; return num(static_cast<Layer&>(self).image ? 0 : 1); });
+    // <albumart> (gen_ff AlbumArt): the now-playing art, drawn by the Album Art element; invalid without art loaded
+    register_method(cls::AlbumArtLayer, "isinvalid", FN { UNUSED; return num(e.host().album_art_state() > 0 ? 0 : 1); });
+    register_method(cls::AlbumArtLayer, "isloading", FN { UNUSED; return num(static_cast<Layer&>(self).art_loading ? 1 : 0); });
+    register_method(cls::AlbumArtLayer, "refresh", FN { UNUSED; e.refresh_album_art(static_cast<Layer&>(self)); return none(); });
     // Layer effects (Layer::fx_*): the settings FxDynamicMove renders with (Layer::fx_paint)
     register_method(cls::Layer, "fx_setenabled", FN { UNUSED; static_cast<Layer&>(self).fx_set_enabled(A(0).to_bool()); return none(); });
     register_method(cls::Layer, "fx_getenabled", FN { UNUSED; return num(static_cast<Layer&>(self).fx.on ? 1 : 0); });

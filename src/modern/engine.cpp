@@ -281,7 +281,7 @@ bool engine_fires(const std::string& lname) {
         "onswitchtolayout", "onbeforeswitchtolayout", "oninfochange", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
         "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification", "ongetcancelcomponent", "onlookforcomponent", "onopenmenu", "onclosemenu",
-        "onenable"};
+        "onenable", "onalbumartloaded"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
 }
 } // namespace
@@ -1199,11 +1199,6 @@ bool declined_script(const std::string& key) {
 }
 
 const char* ignored_script(const std::string& key) {
-    // The skin's album art shows the element chosen in Preferences (Default UI's Album Art), which loads the art itself.
-    static const char* const art = "the Album Art element loads the art";
-    if (_stricmp(key.c_str(), "AlbumArtLayer.refresh") == 0 || _stricmp(key.c_str(), "AlbumArtLayer.isloading") == 0 ||
-        _stricmp(key.c_str(), "AlbumArtLayer.onalbumartloaded") == 0)
-        return art;
     if (_stricmp(key.c_str(), "System.getalbumart") == 0) return "Winamp's online cover lookup, disabled in Winamp since 2012";
     if (_stricmp(key.c_str(), "System.getlanguageid") == 0) return "Winamp's language pack; foobar2000 has none";
     // Winamp's EQ band set (classic or ISO) switched in Preferences; foobar2000's equalizer bands are fixed
@@ -2441,6 +2436,15 @@ void Engine::tick_at(double t) {
                            m_containers.end());
     }
     poll_eq();
+    // album art loads answered (refresh_album_art, on_album_art_loaded); a load still running waits for its art
+    if (!m_art_due.empty() && m_host.album_art_state() >= 0) {
+        const bool art = m_host.album_art_state() > 0;
+        for (const Ref<Layer>& l : std::exchange(m_art_due, {})) {
+            if (!l->alive()) continue;
+            if (art) l->fire("onalbumartloaded", {Value::of_int(1)}); // isLoading still true there, as in gen_ff
+            l->art_loading = false;
+        }
+    }
     // Timers, as Wasabi's multiplexer runs them (TimerMultiplexer::onServerTimer): each tick its slice's timers,
     // each rescheduled delay / resolution slices on (the next one when that is its own slice); every
     // slices / LOW_RES_DIV slices the low precision ones that are due. onTimer once per run (skips only counted).
@@ -2884,6 +2888,30 @@ void Engine::seek(int ms) {
 }
 
 void Engine::on_eq_changed() { poll_eq(); }
+
+// gen_ff's AlbumArt loads the now-playing art on a thread and calls the layer back on the main thread (an APC), on
+// every load: refresh() always, a track change when the layer is shown (not noautorefresh). onAlbumArtLoaded(1)
+// only with art found: without, none comes (Winamp_Modern's notifier then shows by its own 3 s fallback timer).
+void Engine::refresh_album_art(Layer& l) {
+    l.art_loading = true;
+    if (m_host.album_art_state() >= 0) m_art_due.push_back(Ref<Layer>(&l)); // loaded: answered at the next tick
+}
+
+void Engine::on_album_art_loaded() {
+    std::vector<Ref<Layer>> arts;
+    std::function<void(Group&)> walk = [&](Group& g) {
+        for (const auto& c : g.children) {
+            if (auto* l = dynamic_cast<Layer*>(c.get()); l && l->is_a(cls::AlbumArtLayer) &&
+                (l->art_loading || (!l->art_noautorefresh && l->is_visible())))
+                arts.push_back(Ref<Layer>(l));
+            if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+        }
+    };
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts) walk(*l);
+    for (const Ref<Layer>& l : arts)
+        if (std::none_of(m_art_due.begin(), m_art_due.end(), [&](const Ref<Layer>& d) { return d.get() == l.get(); })) m_art_due.push_back(l);
+}
 
 // Core::setEqBand / setEQPreamp (gen_ff wa2core.cpp): the value clamped to -127..127, kept as the current one
 // (the poll after it then sees no change) and sent as onEqBandChanged / onEqPreAmpChanged at once, even when

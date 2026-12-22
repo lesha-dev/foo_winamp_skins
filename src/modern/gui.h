@@ -454,6 +454,10 @@ public:
     bool paint_region_inverted = false;
     std::string inactive_image_id;
     BitmapRef inactive_image;
+    // <albumart> (gen_ff AlbumArt): a load asked for (refresh, isLoading) and not done; noautorefresh: no load of
+    // its own on a track change while shown, refresh only
+    bool art_loading = false;
+    bool art_noautorefresh = false;
     int auto_width() const override { return image.width(); }
     int auto_height() const override { return image.height(); }
     void paint(Surface& s, int alpha) override;

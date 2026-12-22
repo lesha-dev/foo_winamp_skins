@@ -24,6 +24,8 @@ public:
 
     // Player
     virtual int play_status() { return 0; } // 1 playing, -1 paused, 0 stopped
+    // The now-playing track's album art (AlbumArtLayer): 1 loaded, 0 none, -1 still loading
+    virtual int album_art_state() { return 0; }
     virtual int position_ms() { return 0; }
     virtual int length_ms() { return -1; }
     virtual std::wstring title() { return {}; }

@@ -406,6 +406,11 @@ public:
         m_hook = hook;
         m_callbacks = std::make_unique<Callbacks>(*this); // registering needs fb2k services: not before init
         m_playlists_cb = std::make_unique<PlaylistsCallback>(*this);
+        {
+            auto aa = now_playing_album_art_notify_manager::get();
+            m_art_state = aa->current().is_valid() ? 1 : playback_control::get()->is_playing() ? -1 : 0;
+            aa->add(&m_art_notify);
+        }
         eq::set_listener([this] {
             if (m_engine) m_engine->on_eq_changed();
             sync_toggle_buttons();
@@ -453,6 +458,7 @@ public:
         m_app = nullptr;
         m_sa.release();
         m_vu.release();
+        now_playing_album_art_notify_manager::get()->remove(&m_art_notify);
         m_callbacks.reset();
         m_playlists_cb.reset();
         eq::set_listener(nullptr);
@@ -2730,6 +2736,7 @@ private:
 
     void on_playback_new_track(metadb_handle_ptr) {
         m_shown_pos = -1;
+        m_art_state = -1; // its art loading (ArtNotify)
         if (!m_engine) return;
         // as gen_ff (and the harness): the title first, then the status, whose text refresh brings the song info
         // after System.onTitleChange (Prakrit hides its mono/stereo lamps there, relit by the info text's change)
@@ -4581,6 +4588,22 @@ private:
 
     user_interface::HookProc_t m_hook = nullptr;
     std::unique_ptr<Callbacks> m_callbacks;
+    // The now-playing art (Host::album_art_state): foobar2000's loader, shared with the Album Art element, tells when
+    // a track's art is loaded or there is none; the skin's AlbumArtLayers are told then (Engine::on_album_art_loaded)
+    int m_art_state = 0;
+    struct ArtNotify : now_playing_album_art_notify {
+        ModernUI& ui;
+        explicit ArtNotify(ModernUI& u) : ui(u) {}
+        void on_album_art(album_art_data::ptr data) override {
+            const int st = data.is_valid() ? 1 : 0;
+            ModernUI* u = &ui;
+            ui.in_main_thread([u, st] {
+                u->m_art_state = st;
+                if (u->m_engine) u->m_engine->on_album_art_loaded();
+            });
+        }
+    } m_art_notify{*this};
+    int album_art_state() override { return m_art_state; }
     std::unique_ptr<PlaylistsCallback> m_playlists_cb;
     HWND m_app = nullptr;
     HWND m_last_active = nullptr;

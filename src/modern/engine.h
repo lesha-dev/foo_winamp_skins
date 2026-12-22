@@ -195,6 +195,10 @@ public:
     // System.onSeek (foobar2000's own or other seeks don't).
     void seek(int ms);
     void on_eq_changed();
+    // The now-playing art loaded (Host::album_art_state): AlbumArtLayer.onAlbumArtLoaded where gen_ff's AlbumArt sends it
+    void on_album_art_loaded();
+    // AlbumArtLayer.refresh: a load of the now-playing art, its onAlbumArtLoaded when the art is there
+    void refresh_album_art(Layer& l);
     // System.setEqBand / setEqPreAmp: Winamp's Core sends the change callback on every call, changed or not.
     void script_set_eq_band(int band, int value);
     void script_set_eq_preamp(int value);
@@ -404,6 +408,7 @@ private:
     std::vector<Ref<Container>> m_containers;
     std::map<std::string, Ref<GuiObject>> m_component_holders; // hook_component_toggle's, by alias
     std::vector<Ref<Container>> m_doomed; // destroy_container's, until the next tick
+    std::vector<Ref<Layer>> m_art_due;    // refresh_album_art's with the art already loaded: sent at the next tick
     Ref<Layout> m_about; // open_about
     std::vector<std::unique_ptr<Script>> m_skin_scripts;
     // The running scripts in the order they started (Script::live_seq): an event reaches them in that order, as
