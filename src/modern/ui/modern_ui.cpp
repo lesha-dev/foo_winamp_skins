@@ -4356,10 +4356,11 @@ private:
                 l->fire("onkeydown", {Value::of_int(int(wp))});
                 if (!IsWindow(wnd)) return 0;
             }
-            // the skin's accelerators (Winamp_Modern's Alt+F etc.: System.onAccelerator opens its menu bar's menus)
+            // the skin's accelerators (Winamp_Modern's Alt+F etc.: System.onAccelerator opens its menu bar's menus),
+            // else System.onKeyDown (its Alt+G, Alt+A, Ctrl+W); a key they take goes no further
             if (m_engine && l && l->alive()) {
                 Ref<Layout> keep(l);
-                if (m_engine->accelerator_key(*l, wasabi_key_string(wp))) {
+                if (m_engine->key_down(*l, wasabi_key_string(wp))) {
                     // The key's character, already queued (TranslateMessage), goes now: a menu the accelerator opens
                     // (after this message) would take it as typed into it (Alt+I ran View's "Internet Radio", Alt+F beeped)
                     MSG ch;

@@ -280,7 +280,7 @@ bool engine_fires(const std::string& lname) {
         "onabort", "onaction", "onendmove", "onmove", "onscale", "oneditupdate", "onenter", "onidleeditupdate", "onseek", "onsetfinalposition", "onsetposition", "onsetvisible", "onsetxuiparam", "onshowlayout", "onuserresize", "onsnapadjustchanged", "onstartup", "onstop",
         "onswitchtolayout", "onbeforeswitchtolayout", "oninfochange", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
-        "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification", "ongetcancelcomponent", "onlookforcomponent", "onopenmenu", "onclosemenu", "onaccelerator"};
+        "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification", "ongetcancelcomponent", "onlookforcomponent", "onopenmenu", "onclosemenu"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
 }
 } // namespace
@@ -300,8 +300,10 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
         s->set_system(sys.get());
         // Handlers of events we never fire (scripts may still call them themselves): reported as gaps.
         for (const auto& [c, name] : s->event_handlers())
-            // onKeyDown: fired on layouts only (their window's WM_KEYDOWN), not on objects in them
-            if (!engine_fires(name) && !(name == "onkeydown" && c == cls::Layout)) {
+            // onKeyDown: fired on layouts (their window's WM_KEYDOWN) and System (Engine::key_down), not on objects;
+            // onAccelerator on System only (GuiObject's, a window's own accelerator section, is not)
+            if (!engine_fires(name) && !(name == "onkeydown" && (c == cls::Layout || c == cls::System)) &&
+                !(name == "onaccelerator" && c == cls::System)) {
                 const std::string key = std::string(c >= 0 ? class_info(c).name : "?") + "." + name;
                 if (declined_script(key)) continue;
                 if (const char* why = ignored_script(key)) {
@@ -1301,7 +1303,8 @@ void Engine::fire_system(std::string_view lname, std::initializer_list<Value> ar
     }
 }
 
-bool Engine::accelerator_key(Layout& l, const std::string& key) {
+bool Engine::key_down(Layout& l, const std::string& key) {
+    if (key.empty()) return false;
     for (const std::string section : {to_lower(l.id), std::string("general")}) {
         if (section.empty()) continue;
         const std::string* found = m_skin->accelerator(section, key);
@@ -1327,6 +1330,17 @@ bool Engine::accelerator_key(Layout& l, const std::string& key) {
             if (is_supported_button_action(a)) m_host.action(a, "", &l);
         }
         return true;
+    }
+    // SystemObject::onKeyDown: every script's handler until one completes
+    const Value arg = Value::of_string(widen(key));
+    std::vector<Script*> scripts(m_live_scripts.begin(), m_live_scripts.end());
+    for (Script* s : scripts) {
+        if (!m_live_scripts.count(s) || s->disabled) continue;
+        Script* prev = m_current;
+        m_current = s;
+        s->fire(s->system(), "onkeydown", &arg, 1);
+        m_current = prev;
+        if (s->completed()) return true;
     }
     return false;
 }
