@@ -160,8 +160,8 @@ inline void paste(std::vector<BYTE>& dst, int dw, int dh, const std::vector<BYTE
 // would run the skin's own reactions); keep(h) names the ones that are part of this window (foobar2000's hosted
 // elements). A window larger than its monitor (Scattershot's 4000x3000 canvas) is taken over the part on the monitor
 // of its top left corner, the rest fully transparent; that part stops 120 px above the work area's bottom, clear of
-// the system's overlays over all windows ("Activate Windows" over the taskbar's right end). Empty when that corner is off every monitor (the caller falls
-// back to grab()).
+// the system's overlays over all windows ("Activate Windows" over the taskbar's right end). With that corner off every monitor, the monitor showing most of it;
+// empty when none does (the caller falls back to grab()).
 inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::function<bool(HWND)>& keep = {},
                                           RECT* grabbed = nullptr) {
     const int w = r.right - r.left, h = r.bottom - r.top;
@@ -170,6 +170,8 @@ inline std::vector<BYTE> grab_transparent(HWND hwnd, const RECT& r, const std::f
     if (!on_screen(r)) {
         MONITORINFO mi{sizeof(mi)};
         HMONITOR mon = MonitorFromPoint({r.left, r.top}, MONITOR_DEFAULTTONULL);
+        // the corner off every monitor (Braun_CC_50's frame shadow at 264,-10): the monitor showing most of it
+        if (!mon) mon = MonitorFromRect(&r, MONITOR_DEFAULTTONULL);
         if (!mon || !GetMonitorInfoW(mon, &mi)) return {};
         mi.rcWork.bottom -= 120;
         if (!IntersectRect(&rv, &r, &mi.rcWork)) return {};

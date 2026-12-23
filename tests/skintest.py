@@ -1126,6 +1126,9 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
                 key = hk[pngs[idx].name]
         elif (m := re.search(r' (\d+x\d+)$', rect)) and f'{key}_{m.group(1)}' in hk.values():
             key = f'{key}_{m.group(1)}'
+        elif m and not title.strip() and cls == 'foo_winamp_skins_modern_layout' and len(
+                sized := {v for v in hk.values() if v.endswith('_' + m.group(1)) and not v.startswith('tracks:')}) == 1:
+            key = sized.pop()  # an untitled script-made window (Braun_CC_50's frame shadows): the harness's key of its size
         out.append(('tracks:' * bool(prefix) + key, cls, title, pngs.get(idx), state.split()[0]))
     return out
 

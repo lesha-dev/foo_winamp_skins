@@ -1277,6 +1277,19 @@ std::vector<std::pair<const CapturedWindow*, Container*>> open_captured(Engine& 
     for (Container* c : used) {
         if (!c->visible) c->show();
     }
+    // the windows a shown one's script sizes only then (Braun_CC_50's standardframe.m: each frame's shadow,
+    // newGroupAsLayout, sized to it in onSetVisible): matched by size after the others are shown
+    for (size_t i = 0; i < caps.size(); ++i) {
+        const auto& c = caps[i];
+        if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title)) || matched[i] || c.duplicate) continue;
+        if (Container* m = match_container(e, c, used, true)) {
+            matched[i] = m;
+            used.push_back(m);
+            if (!m->visible) m->show();
+            for (auto& p : pairs)
+                if (p.first == &c) p.second = m;
+        }
+    }
     std::set<std::string> open_aliases;
     for (const auto& c : caps)
         if (std::string a = winamp_window_alias(c.title); !a.empty()) open_aliases.insert(a);
