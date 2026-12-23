@@ -2163,7 +2163,23 @@ private:
         return wide(tf(("[%" + f + "%]").c_str()).c_str());
     }
     int volume() override { return int(std::lround(player::db_to_slider(playback_control::get()->get_volume()) * 255)); }
-    void set_volume(int v) override { playback_control::get()->set_volume(float(player::slider_to_db(std::clamp(v, 0, 255) / 255.0))); }
+    // foobar2000 bug-checks a volume set from inside its on_volume_change: one there (a script's onVolumeChanged
+    // moving its slider, whose onSetPosition sets the volume: X-Theme) runs from the main loop after it; the
+    // volume it already has isn't set again
+    void set_volume(int v) override {
+        const float db = float(player::slider_to_db(std::clamp(v, 0, 255) / 255.0));
+        auto pc = playback_control::get();
+        if (pc->get_volume() == db) return;
+        if (m_in_volume_change) {
+            in_main_thread([db] {
+                auto p = playback_control::get();
+                if (p->get_volume() != db) p->set_volume(db);
+            });
+            return;
+        }
+        pc->set_volume(db);
+    }
+    bool m_in_volume_change = false;
     int balance() override { return int(std::lround(balance::get() * 127)); }
     void set_balance(int v) override {
         balance::set(std::clamp(v, -127, 127) / 127.0);
@@ -2806,7 +2822,11 @@ private:
         if (m_engine) m_engine->on_title_changed();
     }
     void on_volume_change(float) {
-        if (m_engine) m_engine->on_volume_changed();
+        if (!m_engine) return;
+        const bool was = m_in_volume_change;
+        m_in_volume_change = true;
+        m_engine->on_volume_changed();
+        m_in_volume_change = was;
     }
 
     // --- playlist view switch --------------------------------------------------------------------
