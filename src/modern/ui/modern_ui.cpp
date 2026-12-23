@@ -4246,6 +4246,10 @@ private:
             SetCapture(w.wnd);
             if (m_engine) w.menus_at_down = m_engine->script_menus;
             GuiObject* o = hit(w, p);
+            // Wasabi's ClickWnd holds the mouse (beginCapture) from entering an object until a move finds it left: one
+            // that hid itself on entering still gets the press (Stargate's DHD panel cover, over the mode crystals,
+            // hides in onEnterArea: the click goes to it, not to the Green crystal now uncovered)
+            if (w.hover && w.hover != o && w.hover->alive() && !w.hover->is_visible() && w.hover->layout() == l) o = w.hover;
             const MouseButton b = msg == WM_LBUTTONDOWN ? MouseButton::left : MouseButton::right;
             bool handled = false;
             if (o) {
