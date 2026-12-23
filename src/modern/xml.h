@@ -16,6 +16,14 @@ struct XmlNode {
     std::vector<std::unique_ptr<XmlNode>> children;
     std::string text; // concatenated character data
     std::string dir;  // directory of the file this node came from (archive-relative, "xml/")
+    // attribute names as written, where that isn't lowercase (a group's scripts get them so in onSetXuiParam:
+    // Minus's GlowButton compares param == "xImage", case-sensitive as Wasabi's string ==)
+    std::vector<std::pair<std::string, std::string>> raw_names;
+    std::string raw_name(const std::string& lower) const {
+        for (const auto& [k, v] : raw_names)
+            if (k == lower) return v;
+        return lower;
+    }
 
     const std::string* attr(std::string_view name) const;
     std::string get(std::string_view name, std::string_view def = {}) const;

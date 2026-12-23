@@ -2087,6 +2087,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     }
     (void)simple;
     o->tag = tag;
+    if (auto* g = dynamic_cast<Group*>(o.get())) g->raw_param_names = n.raw_names;
     for (const auto& [k, v] : n.attrs) o->set_param(k, v);
     if (auto* g = dynamic_cast<Group*>(o.get())) {
         if (content) fill_group(*g, *content);

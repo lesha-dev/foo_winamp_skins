@@ -121,7 +121,14 @@ bool GuiObject::set_param(const std::string& name_in, const std::string& value) 
         else m_engine->note_param_gap("unknown", *this, name);
     }
     if (!known && m_engine)
-        if (auto* g = dynamic_cast<Group*>(this)) m_engine->group_unknown_param(*g, name, value);
+        if (auto* g = dynamic_cast<Group*>(this)) {
+            // Group::onUnknownXuiParam passes the name as given (the XML's, or a script's setXmlParam)
+            std::string raw = name_in;
+            if (raw == name)
+                for (const auto& [k, v] : g->raw_param_names)
+                    if (k == name) raw = v;
+            m_engine->group_unknown_param(*g, raw, value);
+        }
     return known;
 }
 

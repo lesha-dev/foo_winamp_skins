@@ -241,6 +241,8 @@ public:
     // Attributes the group doesn't know, set before its scripts run: they get them as onSetXuiParam
     // (Wasabi's Group::onUnknownXuiParam; later ones go straight to the running scripts).
     std::vector<std::pair<std::string, std::string>> unknown_params;
+    // its XML attributes' names as written (XmlNode::raw_names), for onSetXuiParam
+    std::vector<std::pair<std::string, std::string>> raw_param_names;
 
     // Without w/h: the size based on autowidthsource/autoheightsource's child, else default_w/h, else the
     // background's size, else BaseWnd's suggested 320x200 (Group::getPreferences ends at EmbeddedXuiObject's

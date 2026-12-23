@@ -285,7 +285,9 @@ private:
                 ++i;
                 continue;
             }
-            std::string name = to_lower(s.substr(start, i - start));
+            const std::string raw = s.substr(start, i - start);
+            std::string name = to_lower(raw);
+            if (raw != name && n.raw_name(name) == name) n.raw_names.emplace_back(name, raw);
             while (i < s.size() && is_space(s[i])) ++i;
             std::string value;
             if (i < s.size() && s[i] == '=') {
@@ -344,6 +346,7 @@ std::unique_ptr<XmlNode> XmlNode::clone() const {
     auto n = std::make_unique<XmlNode>();
     n->tag = tag;
     n->attrs = attrs;
+    n->raw_names = raw_names;
     n->text = text;
     n->dir = dir;
     n->children.reserve(children.size());
