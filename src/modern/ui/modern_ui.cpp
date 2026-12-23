@@ -1256,6 +1256,7 @@ private:
                 if (e->brush) DeleteObject(e->brush);
                 e->brush = CreateSolidBrush(bg);
                 e->brush_color = bg;
+                InvalidateRect(e->host, nullptr, TRUE);
                 InvalidateRect(e->edit, nullptr, TRUE);
             }
             const RECT r = b->box_rect();
@@ -1273,7 +1274,9 @@ private:
             if (e->shown && EqualRect(&target, &e->placed)) continue;
             SetWindowPos(e->host, nullptr, target.left, target.top, target.right - target.left, target.bottom - target.top,
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            MoveWindow(e->edit, 0, 0, target.right - target.left, target.bottom - target.top, TRUE);
+            // EditWnd::onResize: the control 1 px inside its window on every side, the border filled with the
+            // background (EditWnd::onPaint; WM_ERASEBKGND here): -MfS3-'s address text 1 px right and down
+            MoveWindow(e->edit, 1, 1, std::max(0, int(target.right - target.left) - 2), std::max(0, int(target.bottom - target.top) - 2), TRUE);
             e->placed = target;
             e->shown = true;
         }
@@ -1294,6 +1297,12 @@ private:
         case edit_focus_msg:
             if (e->shown) SetFocus(e->edit);
             return 0;
+        case WM_ERASEBKGND: {
+            RECT r{};
+            GetClientRect(wnd, &r);
+            FillRect(HDC(wp), &r, e->brush ? e->brush : HBRUSH(GetStockObject(BLACK_BRUSH)));
+            return 1;
+        }
         case WM_CTLCOLOREDIT:
         case WM_CTLCOLORSTATIC: {
             HDC dc = HDC(wp);

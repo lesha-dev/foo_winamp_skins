@@ -147,6 +147,23 @@ void Engine::FontCacheDeleter::operator()(FontCache* f) const { delete f; }
 
 namespace {
 
+// Whether Windows has a font of that face installed (not one of the process's private ones: asked before ours is added;
+// one added for a skin before is removed with its engine's FontCache)
+bool installed_face(const std::wstring& face) {
+    if (face.empty() || face.size() >= LF_FACESIZE) return false;
+    LOGFONTW lf{};
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcsncpy_s(lf.lfFaceName, face.c_str(), _TRUNCATE);
+    HDC dc = GetDC(nullptr);
+    bool found = false;
+    EnumFontFamiliesExW(dc, &lf, [](const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM p) -> int {
+        *reinterpret_cast<bool*>(p) = true;
+        return 0;
+    }, reinterpret_cast<LPARAM>(&found), 0);
+    ReleaseDC(nullptr, dc);
+    return found;
+}
+
 std::wstring face_for(Engine& e, Engine::FontCache& fc, const std::string& font, bool& bitmap, const FontDef*& def) {
     if (font == kEditStockFont) { // the stock font itself (text_font)
         def = nullptr;
@@ -168,9 +185,14 @@ std::wstring face_for(Engine& e, Engine::FontCache& fc, const std::string& font,
             // fonts, stand-ins whose Macintosh name GDI may not know (basic4.ttf's "Basic Regular" for "Basic⁴")
             if (!def->system) face = ttf_winamp_face(*data);
             if (face.empty()) face = ttf_family(*data);
-            DWORD n = 0;
-            if (HANDLE h = AddFontMemResourceEx(const_cast<uint8_t*>(data->data()), DWORD(data->size()), nullptr, &n))
-                fc.resources.push_back(h);
+            // TrueTypeFont_Win32::addFontResource adds it with AddFontResourceW (a temp file), which leaves an
+            // installed font of that face drawn as installed: Braun_CC_50's arial.ttf, an older Arial, doesn't
+            // replace Windows' for its texts. Ours is private (AddFontMemResourceEx), which would: not added then.
+            if (!installed_face(face)) {
+                DWORD n = 0;
+                if (HANDLE h = AddFontMemResourceEx(const_cast<uint8_t*>(data->data()), DWORD(data->size()), nullptr, &n))
+                    fc.resources.push_back(h);
+            }
         }
     }
     // Unknown ids (e.g. Winamp's own "wasabi.font.*") fall back to Arial. A name is a Windows font only when
@@ -381,6 +403,15 @@ int Engine::text_height(const Text& st) {
     GetTextMetricsW(m_fonts->dc, &tm);
     SelectObject(m_fonts->dc, old);
     return int(tm.tmHeight) + 2;
+}
+
+bool Engine::win32_truetype(const Text& st) {
+    if (skin().format_version() < 1.3) return false;
+    if (!m_fonts) m_fonts.reset(new FontCache());
+    bool bitmap = false;
+    const FontDef* def = nullptr;
+    face_for(*this, *m_fonts, st.font, bitmap, def);
+    return !bitmap && ft_font_for(*this, *m_fonts, st.font) < 0 && !(def && def->px > 0);
 }
 
 void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, const Text& st, int alpha, int scroll, bool skin_text) {
@@ -621,7 +652,12 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         GetTextExtentPoint32W(fc.dc, text.c_str(), int(text.size()), &ext);
         SetTextCharacterExtra(fc.dc, extra);
         const int dtw = tw - std::max(0, int(ext.cx - cr.right));
-        x = (centred ? r.left + (rw - dtw) / 2 : r.right - dtw) + st.offset_x;
+        // Text::getBufferPaintSize: the buffer is the box or the text's preferred width (its width with
+        // VERTICAL_RPADDING, + 4) if wider, and DrawTextW aligns in that buffer's width - 2: a skin text that fits but
+        // for a few pixels is aligned in tw + 4 (Braun_CC_50's "cross fade": 45 px in its 50 px box, 2 px in, not 1)
+        // (Win32 renderer only, format 1.3+: Act3scene2_-_prototype's 0.8 README stays centred in its box)
+        const int aw2 = skin_text && !wider && m_skin->format_version() >= 1.3 ? std::max(rw, tw + 4) : rw;
+        x = (centred ? r.left + (aw2 - dtw) / 2 : r.left + aw2 - dtw) + st.offset_x;
     }
     // Wrapped text: Winamp's Text draws it into a buffer as wide as its longest line (+4) when that's wider than
     // the box, so only explicit line breaks break it and the rest of a long line is cut off at the box's edge
@@ -1389,7 +1425,11 @@ void SongTicker::paint(Surface& s, int a) {
     const int text_w = width_of(which) + lpadding - rpadding;
     const int buf_w = std::max(width(), text_w);
     const LONG left = m_rect.left + lpadding - m_position;
-    const RECT r{left, m_rect.top, left + std::max(0, buf_w - lpadding + rpadding), m_rect.bottom};
+    // SongTicker::onBufferPaint draws at y 0 of its buffer, whatever valign says; Wasabi's Win32 TrueType renderer
+    // blits its text VERTICAL_TPADDING (1) px down (TrueTypeFont_Win32::restoreCanvas), bitmap fonts don't
+    // (hm_Touch_m's titles 1 px lower, Winamp_Modern's bitmap ticker where it was)
+    const LONG top = m_rect.top + (m_engine->win32_truetype(*this) ? 1 : 0);
+    const RECT r{left, top, left + std::max(0, buf_w - lpadding + rpadding), m_rect.bottom};
     const COLORREF saved = color;
     if (color_param.empty() || !m_engine->skin().themed_color(color_param, color, "")) color = m_engine->skin().filter_color(saved, "Text");
     s.push_clip(m_rect);

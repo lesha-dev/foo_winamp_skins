@@ -684,6 +684,10 @@ void SkinData::read_elements(const XmlNode& elements) {
             d.uppercase = c.get_int("uppercase") != 0;
             if (c.has("glyphcolor")) d.glyph_color_set = parse_rgb(c.get("glyphcolor"), d.glyph_color);
             d.glyph_gamma = c.get("glyphgamma");
+            // Font::installTrueTypeFont adds no font for a file it can't open, and requestSkinFont takes the last
+            // one installed under the id: an earlier definition stays (Itemskin's notifier redefines "digiface" as
+            // file="Arial", its player keeps digiface.ttf)
+            if (d.face.empty() && !d.system && m_fonts.count(id) && !file(d.file)) continue;
             m_fonts[id] = std::move(d);
         } else if (c.tag == "color") {
             if (id.empty()) continue;

@@ -4232,7 +4232,13 @@ void EditBox::paint(Surface& s, int a) {
         const size_t nl = shown.find_first_of(L"\r\n");
         if (nl != std::wstring::npos) shown.resize(nl);
     }
-    m_engine->draw_text(s, RECT{box.left + 1, box.top, box.right, box.bottom}, shown, style, a, 0);
+    // the control 1 px inside the box (EditWnd::onResize), its text at the control's top and cut at its bottom
+    // (Bubble_Tea's 15 px colour edits lose the digits' last row)
+    const RECT inner{box.left + 1, box.top + 1, box.right - 1, box.bottom - 1};
+    if (IsRectEmpty(&inner)) return;
+    s.push_clip(inner);
+    m_engine->draw_text(s, inner, shown, style, a, 0);
+    s.pop_clip();
 }
 
 // --- Menu -------------------------------------------------------------------------------------------------------

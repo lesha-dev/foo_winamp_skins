@@ -326,6 +326,8 @@ public:
     // Text rendering helpers (fonts.cpp).
     // skin_text: a skin's <text> object, placed as Winamp's Text places TrueType text (see draw_text).
     void draw_text(Surface& s, const RECT& r, const std::wstring& text, const Text& style, int alpha, int offset_x, bool skin_text = false);
+    // the style's text goes through Wasabi's Win32 TrueType renderer (format 1.3+, not a bitmap font)
+    bool win32_truetype(const Text& style);
     int measure_text(const std::wstring& text, const Text& style);
     // Canvas::textOutEllipsed: a text wider than w shortened at its end with "..." (DrawTextW's DT_END_ELLIPSIS for
     // GDI fonts, FreeTypeFont's rule for the others)
