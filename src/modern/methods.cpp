@@ -1626,12 +1626,16 @@ void register_utility() {
             // "Fire Animation" 1, read by its player's flamecontrol.maki: the fire at a track's start)
             if (!a0->declared && a0->data.empty()) a0->data = A(1).s;
             a0->declared = true;
+            e.sync_cfg_sliders(a0->key());
             return obj(a0);
         }
         Ref<ConfigAttributeObject> at(new ConfigAttributeObject(&e, &item, A(0).s));
         if (at->data.empty()) at->data = A(1).s;
         at->declared = true;
         item.attrs.push_back(at);
+        // cfgattrib= sliders made before it (Resurgence's notifier hold time, built before its attribs script
+        // declares it with 2000; Winamp loads that script first): their value now
+        e.sync_cfg_sliders(at->key());
         return obj(at.get());
     });
     register_method(cls::ConfigItem, "getname", FN { UNUSED; return str(static_cast<ConfigItemObject&>(self).name); });
