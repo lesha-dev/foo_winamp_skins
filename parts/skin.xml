@@ -204,6 +204,8 @@
     <bitmap id="wasabi.button.radio.background" file="buttons/radio.background.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.radio" file="buttons/radio.png" gammagroup="Buttons"/>
     <bitmap id="wasabi.button.radio.pressed" file="buttons/radio.pressed.png" gammagroup="Buttons"/>
+    <!-- the check mark of our flat checkbox (skins without wasabi.button.checkbox art: no Winamp id), 8x6 in its box -->
+    <bitmap id="wsz.checkbox.mark" file="buttons/checkbox.mark.png" gammagroup="Buttons"/>
     <!-- the control menu (wasabi.button.sysmenu, 14x9: three lines) and the small app menu / exit buttons (10x9: a
          down arrow / a cross) of skins' own shade bars (AxAmp_patched's) -->
     <bitmap id="wasabi.button.sysmenu" file="buttons/sysmenu.png" gammagroup="Buttons"/>

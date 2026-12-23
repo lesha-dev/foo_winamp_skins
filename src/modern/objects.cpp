@@ -371,7 +371,12 @@ void WasabiObject::paint(Surface& s, int a) {
     } else if (kind == "checkbox") {
         const RECT box{m_rect.left, m_rect.top + 2, m_rect.left + 12, m_rect.top + 14};
         s.fill(box, pm(a, themed(own("wsz.checkbox.box"), "buttons")));
-        if (checked) s.fill(RECT{box.left + 3, box.top + 3, box.right - 3, box.bottom - 3}, pm(a, themed(own("wsz.checkbox.check"), "buttons")));
+        // checked: our check mark (parts' wsz.checkbox.mark, centred), a square without it
+        if (BitmapRef mark = checked && m_engine ? m_engine->skin().bitmap("wsz.checkbox.mark") : BitmapRef{}) {
+            const int mx = box.left + (12 - mark.width()) / 2, my = box.top + (12 - mark.height()) / 2;
+            s.draw(mark, RECT{mx, my, mx + mark.width(), my + mark.height()}, a);
+        } else if (checked)
+            s.fill(RECT{box.left + 3, box.top + 3, box.right - 3, box.bottom - 3}, pm(a, themed(own("wsz.checkbox.check"), "buttons")));
         // only the box is ours (Winamp's is its own art): the text is the checkbox group's, as with the skin's art
         // (Capped: Winamp's Wasabi:Text, Tahoma 14 white)
         if (m_engine) paint_checkbox_text(s, a);
