@@ -708,7 +708,14 @@ void register_object() {
         e.note_noop(self, "setfocus");
         return none();
     });
-    register_method(cls::GuiObject, "ismouseover", FN { UNUSED; return num(gui(self).hovered ? 1 : 0); });
+    // GuiObject.isMouseOver(x, y): the object is the one at the point (rootWndFromPoint), whatever the cursor (the
+    // mouse events' coordinates, Core-X5's hoverglow.maki onLeftButtonUp)
+    register_method(cls::GuiObject, "ismouseover", FN {
+        UNUSED;
+        GuiObject& g = gui(self);
+        Layout* l = g.layout();
+        return num(l && g.is_visible() && l->hit_child(POINT{A(0).to_int(), A(1).to_int()}) == &g ? 1 : 0);
+    });
     // GuiObject::isMouseOverRect: the cursor in the object's window rect on screen, its right and bottom edges included
     register_method(cls::GuiObject, "ismouseoverrect", FN {
         UNUSED;
