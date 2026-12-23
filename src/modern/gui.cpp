@@ -1218,7 +1218,9 @@ void Container::switch_to(Layout* l) {
             }
             m_engine->hide(old);
         }
+        m_engine->switching_layout = true;
         m_engine->show(l);
+        m_engine->switching_layout = false;
         if (old && old->alive() && l->alive()) m_engine->host().layout_switched(*old, *l);
     }
     if (m_engine) { // onSwitchToLayout(Layout newlayout): CCZ_Skateboard reads its id to start its EQ flip
@@ -3791,7 +3793,9 @@ void ThemesList::on_shown(bool v) {
     bool in_titlebox = false;
     for (const Group* g = parent(); g && !in_titlebox; g = g->parent())
         if (auto* wc = dynamic_cast<const WasabiContainer*>(g)) in_titlebox = wc->kind == "titlebox";
-    if (m_engine->showing_layout() && !in_titlebox) m_fill_client = true;
+    // nor one switched to in an open container (Vision_V1's Dummy): Wasabi made all its layouts when it opened, the
+    // list sized then, empty
+    if (m_engine->showing_layout() && !m_engine->switching_layout && !in_titlebox) m_fill_client = true;
     // loadThemes: its addItem calls calcBounds, so a current theme already in view doesn't scroll (Copter's
     // "Default", Palillo, Inducer)
     m_ensure = current();

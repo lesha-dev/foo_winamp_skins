@@ -328,6 +328,7 @@ public:
     void show(Layout* l);
     // while a layout being shown tells its children (show's notify_children_visible)
     bool showing_layout() const { return m_showing_layout; }
+    bool switching_layout = false; // Container::switch_to showing the new layout of a shown container
     void hide(Layout* l);
 
     // Text rendering helpers (fonts.cpp).
