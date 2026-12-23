@@ -1965,6 +1965,10 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         t->wrap = true;
         t->valign = "top";
         t->xui_group_size = true;
+        // wasabi.text.group's h="12" is the instance's h, the tag's own params added to it: a tag with relath="1"
+        // and no h is its parent's height + 12, not one line (Braun_CC_50's Info text, its 13 lines)
+        t->h = 12;
+        t->h_set = true;
         // what the group Winamp makes for the tag gives its text (wasabi.text.group's wasabi.text: the skin's own
         // definition, or its inherit_content="1" one's sendparams), before the tag's own params (embedded XUI)
         for (const auto& [k, v] : groupdef_object_params("wasabi.text.group", "wasabi.text"))
