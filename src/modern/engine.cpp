@@ -533,9 +533,9 @@ Container* Engine::open_component(const std::string& id, const std::wstring& nam
     if (!status) { // a skin template with a status bar anyway: hide it (not a frame's system-buttons one)
         std::function<void(Group&)> hide = [&](Group& g) {
             for (const auto& o : g.children) {
-                if (auto* sub = dynamic_cast<Group*>(o.get())) hide(*sub);
-                else if (o->is_a(cls::LayoutStatus) && to_lower(o->get_param("includeonly")).find("{system}") == std::string::npos)
+                if (o->is_a(cls::LayoutStatus) && to_lower(o->get_param("includeonly")).find("{system}") == std::string::npos)
                     o->set_visible(false);
+                else if (auto* sub = dynamic_cast<Group*>(o.get())) hide(*sub);
             }
         };
         for (const auto& l : c->layouts) hide(*l);
@@ -1922,7 +1922,28 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     } else if (tag == "titlebar") {
         o = new OldTitleBar(this, cls::GuiObject, parent);
     } else if (tag == "layoutstatus") {
-        o = new Placeholder(this, cls::LayoutStatus, parent);
+        // the skin's own wasabi.statusbar group (Framy's statusbar.xml: its studio.statusbar.* bar) as the content,
+        // as Wasabi's StatusBar has it; else Winamp's own, painted by the Placeholder
+        const XmlNode* own = groupdef("wasabi.statusbar");
+        const SkinData* sys = SkinData::system();
+        if (own && !(sys && own == sys->groupdef("wasabi.statusbar"))) {
+            Ref<Group> sb(new StatusBarGroup(this, cls::LayoutStatus, parent));
+            Ref<Group> g(new Group(this, cls::Group, sb.get()));
+            g->groupdef_id = "wasabi.statusbar";
+            g->tag = "group";
+            g->id = "wasabi.statusbar";
+            for (const auto& [k, v] : own->attrs)
+                if (k != "id" && k != "xuitag") g->set_param(k, v);
+            fill_group(*g, *own);
+            for (const char* k : {"x", "y", "w", "h"}) g->set_param(k, "0");
+            g->set_param("relatw", "1");
+            g->set_param("relath", "1");
+            g->on_init();
+            sb->children.push_back(g);
+            o = sb;
+        } else {
+            o = new Placeholder(this, cls::LayoutStatus, parent);
+        }
     } else if (tag == "eqvis") {
         o = new EqVis(this, cls::EqVis, parent);
     } else if (tag == "browser") {

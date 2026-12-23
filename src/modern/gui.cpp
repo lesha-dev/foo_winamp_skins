@@ -596,6 +596,21 @@ void Group::update_rect(const RECT& p) {
     for (auto& c : children) c->update_rect(m_rect);
 }
 
+void StatusBarGroup::update_rect(const RECT& p) {
+    GuiObject::update_rect(p);
+    // the content group (the only child) between the command button bars
+    if (!children.empty() && m_engine) {
+        const auto [bl, br] = m_engine->host().status_button_widths(*this);
+        GuiObject& bg = *children.front();
+        bg.x = bl;
+        bg.rx = 0;
+        bg.w = -(bl + br);
+        bg.rw = 1;
+        bg.w_set = true;
+    }
+    for (auto& c : children) c->update_rect(m_rect);
+}
+
 void TitleBar::update_rect(const RECT& p) {
     GuiObject::update_rect(p);
     // titlebar.maki's resizeObjects: the title as wide as its text, centred on the layout; the streaks up to it

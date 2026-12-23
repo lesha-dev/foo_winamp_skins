@@ -956,6 +956,16 @@ protected:
     bool apply_param(const std::string& n, const std::string& v) override;
 };
 
+// A LayoutStatus of a skin with its own wasabi.statusbar group: Wasabi's StatusBar, that group its content
+// (StatusBar's bg.setContent), between the command button bars (StatusBar::onResize). Without one: a Placeholder,
+// painted as Winamp's own group.
+class StatusBarGroup : public Group {
+public:
+    using Group::Group;
+    bool reports_params() const override { return false; }
+    void update_rect(const RECT& parent) override;
+};
+
 // Unsupported windows (browser, component, windowholder...): an inert placeholder.
 class Placeholder : public GuiObject {
 public:
