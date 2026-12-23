@@ -1717,7 +1717,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     }
                     te.tick();
                 }
-                // the third test track (vis-test "03 Tones -6dB.mp3": 22.5 s, 320 kbps joint stereo 44.1 kHz) as
+                // the third test track (skintest/tracks "03 Tones -6dB.mp3": 22.1 s, 320 kbps joint stereo 44.1 kHz) as
                 // foobar2000's UI shows it in the tests (skintest's MAIN_TITLE_FORMAT for modern skins: [%artist% - ]%title%)
                 th.played = {}; // replaces what a skin's playFile played since the start (Lou_Reed_-_The_Raven's clock)
                 // stopped first, as the capture tools set it up: the tracks added (the first the current entry), then

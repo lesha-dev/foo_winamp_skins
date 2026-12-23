@@ -212,6 +212,39 @@ bool copy_profile(const fs::path& from, const fs::path& to) {
     return false;
 }
 
+// foobar2000 crashed: its crash reports (profile\crash reports\, wiped by the next start's copy_profile) copied to
+// out\crash\, crash.txt ("<state><TAB><call path>") beside the captures, the test foobar2000 terminated. state: what the
+// capture was doing ("start", "tracks", "<id>:<layout>"). The skin's capture then stops; the others go on.
+bool crashed(const fs::path& fb2k, const fs::path& out, const fs::path& skin, const std::wstring& state) {
+    const fs::path dir = fb2k / L"profile" / L"crash reports";
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec) || fs::is_empty(dir, ec)) return false;
+    Sleep(1500); // the report and its dump written to the end
+    fs::create_directories(out / L"crash", ec);
+    std::string call;
+    for (const auto& f : fs::directory_iterator(dir, ec)) {
+        fs::copy_file(f.path(), out / L"crash" / f.path().filename(), fs::copy_options::overwrite_existing, ec);
+        if (f.path().extension() != L".txt" || !call.empty()) continue;
+        std::ifstream in(f.path(), std::ios::binary);
+        bool next = false;
+        for (std::string ln; std::getline(in, ln);) {
+            if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+            if (next) { call = ln; break; }
+            next = ln == "Call path:";
+        }
+    }
+    std::ofstream(out / L"crash.txt", std::ios::binary | std::ios::trunc) << utf8(state) << '\t' << call << "\r\n";
+    fprintf(stderr, "%s: foobar2000 crashed (%s; call path %s): capture stopped\n", utf8(skin.filename().wstring()).c_str(), utf8(state).c_str(),
+            call.empty() ? "unknown" : call.c_str());
+    for (DWORD pid : processes_of(fb2k / L"foobar2000.exe"))
+        if (HANDLE h = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, pid)) {
+            TerminateProcess(h, 1);
+            WaitForSingleObject(h, 5000);
+            CloseHandle(h);
+        }
+    return true;
+}
+
 struct Launched {
     PROCESS_INFORMATION pi{};
     ~Launched() {
@@ -566,13 +599,17 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
     std::error_code ec;
     fs::create_directories(out, ec);
     for (const auto& f : fs::directory_iterator(out, ec))
-        if (f.path().extension() == L".png" || f.path().wstring().ends_with(L".playlist.txt") || f.path().filename() == L"modes.txt" || f.path().filename() == L"dialogs.txt" || f.path().filename() == L"tracks.txt" || f.path().filename() == L"offscreen.txt") fs::remove(f.path(), ec);
+        if (f.path().extension() == L".png" || f.path().wstring().ends_with(L".playlist.txt") || f.path().filename() == L"modes.txt" || f.path().filename() == L"dialogs.txt" || f.path().filename() == L"tracks.txt" || f.path().filename() == L"offscreen.txt" || f.path().filename() == L"crash.txt") fs::remove(f.path(), ec);
+    fs::remove_all(out / L"crash", ec);
     int n = 0, saved = 0, modes = 0, launches = 1;
     const ULONGLONG t0 = GetTickCount64();
     ULONGLONG t_launch = 0, t_about = 0;
+    // foobar2000 crashed (crashed()): the skin's capture stopped there, the run goes on with the next skin
+    auto crash = [&](const std::wstring& state) { return crashed(fb2k, out, skin, state); };
     auto l = std::make_unique<Launched>();
     if (!launch(fb2k, tmpl, skin, wait_ms, *l)) return false;
     t_launch = GetTickCount64() - t0;
+    if (crash(L"start")) return true;
     {
         capture_windows(l->pi, out, L"", L"windows.txt", n, saved);
         // on real time from here: the about page, modes and tracks (as in Winamp)
@@ -581,6 +618,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
         if (g_about.count(skin.stem().wstring())) capture_about(fb2k / L"foobar2000.exe", l->pi.dwProcessId, out);
         t_about = GetTickCount64() - ta;
     }
+    if (crash(L"start")) return true;
     // The plan: each entry's clicks, then the window captured in its new layout. Entries run on in the same
     // foobar2000 while they click only windows no earlier entry changed (Winamp's captures start fresh each
     // time; this gives the same state, faster); otherwise a fresh start.
@@ -603,6 +641,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                 if (!launch(fb2k, tmpl, skin, wait_ms, *l, L"", t >= 0 ? std::wstring(L"start") : m.id + L":" + m.layout)) return false;
                 dirty.clear();
                 ++launches;
+                if (crash(L"start")) return true;
             }
             const DWORD pid = l->pi.dwProcessId;
             bool ok = true;
@@ -610,6 +649,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             const bool panel = m.layout.find(L'@') != std::wstring::npos;
             if (!play_steps(fb2k, skin, pid, m, t, panel, m.id + L":" + m.layout, dirty)) ok = false;
             dirty.insert(m.id);
+            if (crash(m.id + L":" + m.layout)) return true; // before anything is forwarded to it
             if (ok) { // every window back at scale 1 (a click's setScale: LeopardxTNV's shade button), as winamp_capture
                 forward(fb2k, L" /winamp_skin_scale:1");
                 Sleep(150);
@@ -695,6 +735,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
             if (!launch(fb2k, g_tracks_profile.empty() ? tmpl : g_tracks_profile, skin, wait_ms, *l, tracks_arg, L"tracks")) return false;
             ++launches;
         }
+        if (crash(L"tracks")) return true;
         const std::wstring ev_name = L"Local\\skintest_tracks_" + std::to_wstring(l->pi.dwProcessId);
         HANDLE ev = nullptr;
         for (int i = 0; i < 100 && !ev; ++i)
@@ -722,6 +763,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                         printf("  tracks: time display shown %llu ms after the pause (watched from %llu:%s)\n", GetTickCount64() - t_pause, t_watch, trace.c_str());
                         break;
                     }
+            if (crash(L"tracks")) return true;
             capture_windows(l->pi, out, L"T", L"tracks.txt", tn, tsaved, classic_main);
             // classic skins: the playlist editor windowshaded in this state too, as winamp_capture does
             if (HWND pe = classic ? find_window(l->pi.dwProcessId, L"pledit", L"Winamp Playlist Editor") : nullptr; pe && shade_window(pe)) {
@@ -756,6 +798,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                     const bool ok = play_steps(fb2k, skin, pid, with_vis_off_mode(m, skin.stem().wstring(), g_vis_off_mode), t, false,
                                                L"tracks:" + m.id + L":shade", shaded);
                     shaded.insert(m.id);
+                    if (crash(L"tracks:" + m.id + L":shade")) return true;
                     if (ok && _wcsicmp(skin.extension().c_str(), L".wal") == 0) { // back at scale 1, as the modes above
                         forward(fb2k, L" /winamp_skin_scale:1");
                         Sleep(150);
@@ -794,6 +837,7 @@ bool run_skin(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, 
                     steps.empty() ? "none: is it in the profile?" : steps.c_str());
         }
     }
+    if (crash(L"end")) return true;
     printf("%s: %d windows, %d saved, %d modes; %llu ms (first start %llu, about %llu, %d starts)\n", utf8(skin.filename().wstring()).c_str(), n,
            saved, modes, GetTickCount64() - t0, t_launch, t_about, launches);
     return true;

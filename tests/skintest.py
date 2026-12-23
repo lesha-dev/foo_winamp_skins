@@ -42,7 +42,10 @@ DATA = Path(os.environ.get('SKINTEST_DATA', WS / 'skintest'))  # goldens, test i
 CAPTURES = DATA / 'winamp_captures'
 SKIN_DIRS = {'modern': WS / 'skins_modern', 'classic': WS / 'skins_classic'}
 WINAMP = WS / 'winamp-portable'
-TRACKS = Path(os.environ.get('SKINTEST_TRACKS', WS / 'vis-test'))  # the first four .mp3 files: the "tracks" state
+# the first four .mp3 files: the "tracks" state. vis-test's first four, the Tones cut to 22.1 s (from 22.5): Winamp
+# truncates each length to whole seconds and adds those, foobar2000 rounds each and the exact sum: both show 0:22 and
+# a 1:26 playlist total (a Tones track at 22.0 to 22.16 s)
+TRACKS = Path(os.environ.get('SKINTEST_TRACKS', DATA / 'tracks'))
 BUILD = REPO / 'unix' / 'build-x64'
 MANIFEST = DATA / 'skins.txt'
 BATCH_DIR = DATA / 'batch'  # accepted harness reports (they quote skin text: kept out of the repo)
@@ -1246,6 +1249,17 @@ def read_extra(folder):
     return out
 
 
+def fb2k_crash(folder):
+    """foobar2000 crashed while the skin was captured (fb2k_capture crash.txt: "<state><TAB><call path>", its crash
+    reports in crash/ beside it): the fail message, else None."""
+    p = Path(folder) / 'crash.txt'
+    if not p.exists():
+        return None
+    f = (p.read_text(encoding='utf-8', errors='replace').splitlines() or [''])[0].split('\t')
+    call = f[1] if len(f) > 1 and f[1] else 'unknown'
+    return f'foobar2000 crashed in {f[0]} (call path {call}): capture stopped; reports in {Path(folder) / "crash"}'
+
+
 def read_dialogs(folder):
     """The mode entries whose clicks opened a dialog instead (winamp_capture / fb2k_capture dialogs.txt: "id<TAB>layout
     <TAB>the dialog's title"), not captured: {"<id>:<layout>": title}."""
@@ -1521,8 +1535,8 @@ CLASSIC_MASKS = {'main': [(111, 23, 155, 14)], 'main:shade': [(0, 14, 275, 25)],
                  'tracks:pledit': [(12, 37, 243, 1), (12, 51, 243, 1), (12, 37, 1, 15), (254, 37, 1, 15)]}
 
 # Classic skins: where the tracks state is paused ("#tracks_pos", else 0:05). Winamp places the seek thumb from whole
-# seconds (position * 256 / length, the 22.5 s third track as 22), ours from the exact ones: at 3.08 s both give the
-# same pixel (Winamp 3 s; ours anywhere from 2.988 to 3.164 s).
+# seconds (position * 256 / length, the 22.1 s third track as 22), ours from the exact ones: at 3.08 s both give the
+# same pixel (Winamp 3 s; ours anywhere from 2.935 to 3.108 s).
 CLASSIC_TRACKS_POS_MS = 3080
 
 
@@ -1869,6 +1883,10 @@ def fb2k_skin(skin, arch, out):
     m, res, out = WORKER_M, SkinItems(), Path(out)
     gate = f'fb2k:{arch}'
     stem = Path(m.get(skin, 'file')).stem
+    if why := fb2k_crash(out / stem):  # its capture stopped there: what it has isn't compared
+        clear_sheets(skin, (gate + ':golden', gate + ':winamp'))
+        res.add(skin, gate, '-', 'fail', why, arch=arch)
+        return res.items
     ours = all_windows(out / stem, skin)
     wa_all = all_windows(CAPTURES / skin, skin)
     wa = {k: png for k, cls, title, png, state in wa_all}
@@ -2380,6 +2398,9 @@ def cmd_accept(args):
         files = [i[k] for i in mine for k in ('image', 'block') if i.get(k) and (i['gate'].split(':')[0] in gates)]
         if any(not Path(f).exists() for f in files):
             print(f'{skin}: the last run\'s files for it were replaced by a later run: run check {skin} (with --fb2k for fb2k) again')
+            continue
+        if any(i['key'] == '-' and i['state'] == 'fail' and i.get('msg', '').startswith('foobar2000 crashed') for i in mine):
+            print(f'{skin}: foobar2000 crashed in the last run: not accepted')
             continue
         done = []
         if 'golden' in gates and any(i['gate'] == 'golden' for i in mine):
