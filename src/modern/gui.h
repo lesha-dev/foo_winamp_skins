@@ -634,6 +634,7 @@ public:
     int state_cfgval() const;
     void set_cfg_value(int v); // shows a cfgattrib value (Wasabi's setActivatedButton)
     void on_init() override;
+    void reload_images() override;
     // the image's size; without one, its text's (ButtonWnd::getWidth / getHeight: Cyborg_Amp's text buttons)
     int auto_width() const override;
     int auto_height() const override;

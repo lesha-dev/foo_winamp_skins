@@ -1957,6 +1957,12 @@ void Button::on_init() {
         unsupported_value("action", action);
 }
 
+// A color theme's reload re-applies image= etc., the state images' stem: an NStatesButton keeps its state's images
+void Button::reload_images() {
+    GuiObject::reload_images();
+    if (nstates > 1) set_state(state);
+}
+
 void Button::set_state(int n) {
     if (nstates <= 1) return;
     state = n;
