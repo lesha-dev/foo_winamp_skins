@@ -1355,8 +1355,9 @@ bool click_step(Engine& e, const PlanStep& st, bool miss_ok = false) {
         if (o->alive() && !nohover) o->on_mouse_move(st.p);
         if (!o->alive()) return true;
         o->mouse_down(st.p, MouseButton::left);
-        // released with the real pointer parked away: left before its onLeftButtonUp (GuiObject::mouse_up)
-        if (GuiObject* o2 = l->hit_child(st.p)) o2->mouse_up(st.p, MouseButton::left, true);
+        // released with the real pointer parked away: left before its onLeftButtonUp (GuiObject::mouse_up); to the
+        // object pressed, as the UI's capture (not what the press showed over it: Aria_of_the_Soul's seek guide)
+        if (entered->alive()) entered->mouse_up(st.p, MouseButton::left, true);
         if (entered->alive() && entered->hovered) entered->on_mouse_leave();
     }
     return true;
@@ -1712,8 +1713,9 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     if (!o) break;
                     if (st.kind == "dblclick") o->on_dblclick(st.p);
                     else {
+                        Ref<GuiObject> pressed(o);
                         o->mouse_down(st.p, MouseButton::left);
-                        if (GuiObject* o2 = l->hit_child(st.p)) o2->mouse_up(st.p, MouseButton::left);
+                        if (pressed->alive()) pressed->mouse_up(st.p, MouseButton::left); // the pressed one (capture)
                     }
                     te.tick();
                 }
