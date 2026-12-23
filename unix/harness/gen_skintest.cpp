@@ -171,6 +171,20 @@ DWORD WINAPI hook_tick() {
     spin();
     return g_base_tick + g_virtual;
 }
+// Wasabi tells double-clicks from two presses by GetTickCount (BaseWnd::checkDoubleClick: the last press within
+// GetDoubleClickTime, read at every press). With the virtual clock standing still, presses far apart in real time
+// (winamp_capture's "#vis_off" clicks in the held tracks state: EMP_2's lcd.normalvis then expanded its visualizer)
+// would be a double-click: the delay is shortened by the real time the clock stood still since the previous press.
+DWORD g_dbl_real = 0, g_dbl_virtual = 0;
+bool g_dbl_seen = false;
+UINT WINAPI hook_double_click_time() {
+    const UINT delay = GetDoubleClickTime();
+    const DWORD real = real_tick(), virt = g_virtual;
+    long long held = 0;
+    if (g_dbl_seen) held = static_cast<long long>(DWORD(real - g_dbl_real)) - static_cast<long long>(DWORD(virt - g_dbl_virtual));
+    g_dbl_real = real, g_dbl_virtual = virt, g_dbl_seen = true;
+    return held <= 0 ? delay : held >= static_cast<long long>(delay) ? 0 : static_cast<UINT>(delay - held);
+}
 // The time of day on the virtual clock too: gen_ff's _time64 (Maki's getTimeOfDay / getDate, through localtime)
 // and GetSystemTimeAsFileTime read today's 00:00:01 plus the virtual time (start_clock), so a skin's clock stands
 // still with its timers and shows a time the capture tool knows exactly (clock command 4).
@@ -307,6 +321,7 @@ void patch_wasabi() {
             patch_import(m, "GetSystemTimeAsFileTime", reinterpret_cast<void*>(hook_system_time_ft));
             patch_import(m, "rand", reinterpret_cast<void*>(hook_rand));
             patch_import(m, "srand", reinterpret_cast<void*>(hook_srand));
+            patch_import(m, "GetDoubleClickTime", reinterpret_cast<void*>(hook_double_click_time));
         }
         if (lstrcmpiW(name, L"timer.w5s") == 0) {
             patch_import(m, "SetTimer", reinterpret_cast<void*>(hook_set_timer));
