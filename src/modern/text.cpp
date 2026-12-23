@@ -444,7 +444,9 @@ void Engine::draw_text(Surface& s, const RECT& r, const std::wstring& text_in, c
         SelectObject(m_fonts->dc, old);
         if (cr.right > 0) aw = std::min(tw, int(cr.right));
     }
-    const int over_pen = skin_text && wider ? (st.align == "center" ? (gdi_tt ? (tw + 4 - aw) / 2 : 1) : st.align == "right" ? 2 + tw - aw : 0) : 0;
+    // Win32 TrueType right-aligned: its buffer is 2 px wider too, and the line still fits its width - 2 there, so
+    // DT_RIGHT puts it 4 px in (Braun_CC_50's "44100" in its 20 px box)
+    const int over_pen = skin_text && wider ? (st.align == "center" ? (gdi_tt ? (tw + 4 - aw) / 2 : 1) : st.align == "right" ? (gdi_tt ? 4 : 2) + tw - aw : 0) : 0;
     int x;
     const bool centred = !(wider && (st.ticker || skin_text)) && st.align == "center";
     if (st.ticker && tw > rw) x = r.left - scroll + over_pen;
