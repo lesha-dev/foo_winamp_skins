@@ -596,6 +596,15 @@ static std::string clock_time_of_day() {
     return b;
 }
 
+// A modern skin's main window title: "Winamp <version>", or "<song> - Winamp" (" - Winamp" after a layout switch
+// without one; "<song> - Winamp [Paused]" in the tracks state). "Winamp " and a digit only: not a container titled
+// "Winamp Browser" (Framy's, listed before the main window in the tracks state).
+static bool winamp_main_title(const std::wstring& title) {
+    return title == L"Winamp" || (title.rfind(L"Winamp ", 0) == 0 && title.size() > 7 && iswdigit(title[7])) ||
+           (title.size() >= 9 && title.compare(title.size() - 9, 9, L" - Winamp") == 0) ||
+           (title.size() >= 18 && title.compare(title.size() - 18, 18, L" - Winamp [Paused]") == 0);
+}
+
 // The skin's main window shown, faded in or not (with the virtual clock held, Wasabi's fade-in doesn't run).
 static bool main_window_up(DWORD pid) {
     sync_main_title(pid);
@@ -608,7 +617,7 @@ static bool main_window_up(DWORD pid) {
         wchar_t cls[64] = {};
         GetClassNameW(h, cls, 64);
         const std::wstring title = window_text(h);
-        if (wcscmp(cls, L"BaseWindow_RootWnd") == 0 && title.rfind(L"Winamp", 0) == 0) { c.found = true; return FALSE; }
+        if (wcscmp(cls, L"BaseWindow_RootWnd") == 0 && winamp_main_title(title)) { c.found = true; return FALSE; }
         return TRUE;
     }, reinterpret_cast<LPARAM>(&c));
     return c.found;
@@ -828,11 +837,7 @@ static HWND find_window(DWORD pid, const std::wstring& id, const std::wstring& n
         const std::wstring title = window_text(f.hwnd);
         if (_wcsicmp(id.c_str(), L"main") == 0) {
             if (wcscmp(cls, L"Winamp v1.x") == 0 || wcscmp(cls, L"WinampPortable") == 0) return f.hwnd;
-            // its title: "Winamp <version>", or "<song> - Winamp" (" - Winamp" after a layout switch without one;
-            // "<song> - Winamp [Paused]" in the tracks state)
-            const bool winamp_title = title.rfind(L"Winamp", 0) == 0 ||
-                                      (title.size() >= 9 && title.compare(title.size() - 9, 9, L" - Winamp") == 0) ||
-                                      (title.size() >= 18 && title.compare(title.size() - 18, 18, L" - Winamp [Paused]") == 0);
+            const bool winamp_title = winamp_main_title(title); // its title (winamp_main_title)
             // or the container's own name: a layout window sync_main_title didn't reach (Winamp's dialog parent still
             // the layout switched from: Tewnz's shade, "Main Window")
             if (wcscmp(cls, L"BaseWindow_RootWnd") == 0 && (winamp_title || (!name.empty() && title == name))) return f.hwnd;
