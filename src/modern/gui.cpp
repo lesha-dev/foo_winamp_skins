@@ -729,6 +729,15 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
             }
         }
     }
+    // rectrgn="1" (Group::Group has it off): BaseWnd::computeComposedRegion replaces the own region with the group's
+    // rect (reg->setRect of getNonClientRect, offset by the parent again: at twice its place, as other rect objects
+    // below). CoversOnly's Pledit layout group: its frame stays with the playlist holder's sysregion.
+    if (rectrgn && class_id() != cls::Layout) {
+        std::fill(mask.begin(), mask.end(), uint8_t(0));
+        const RECT dr = intersect(RECT{m_rect.left * 2, m_rect.top * 2, m_rect.right + m_rect.left, m_rect.bottom + m_rect.top}, area);
+        for (int py = dr.top; py < dr.bottom; ++py)
+            for (int px = dr.left; px < dr.right; ++px) mask[size_t(py - area.top) * aw + (px - area.left)] = 1;
+    }
     // BaseWnd::computeComposedRegion: the own region ANDed with the visible "and" children's shapes, then
     // the "or" children's added, then the "sub" (-1) children's cut out of this group's shape only (what a sibling
     // adds stays: Winamp_Modern's config drawer cuts its corners, the player over it keeps its edges); "sub2" (-2)
