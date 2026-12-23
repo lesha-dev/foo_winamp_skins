@@ -142,6 +142,8 @@ std::string GuiObject::get_param(const std::string& name) const {
 }
 
 bool GuiObject::apply_param(const std::string& n, const std::string& v) {
+    // its GUI position set (guiobject_setGuiPosition): the window goes back to it
+    if (n.size() <= 6 && (n == "x" || n == "y" || n == "w" || n == "h" || n.rfind("relat", 0) == 0)) m_window_moved = false;
     if (n == "id") id = v;
     else if (n == "x") x = parse_int(v);
     else if (n == "y") y = parse_int(v);
@@ -232,6 +234,13 @@ bool GuiObject::is_mover() const {
 
 void GuiObject::update_rect(const RECT& p) {
     const int pw = p.right - p.left, ph = p.bottom - p.top;
+    if (m_window_moved) {
+        if (pw == m_moved_parent.cx && ph == m_moved_parent.cy) { // moved by resize(): with its parent, not re-placed
+            m_rect = {p.left + m_moved.left, p.top + m_moved.top, p.left + m_moved.right, p.top + m_moved.bottom};
+            return;
+        }
+        m_window_moved = false; // the parent resized: Wasabi re-places its children by their GUI position
+    }
     const int ow = w_set ? w : auto_width();
     const int oh = h_set ? h : auto_height();
     const int orw = w_set ? rw : 0, orh = h_set ? rh : 0;
@@ -251,13 +260,16 @@ void GuiObject::update_rect(const RECT& p) {
 }
 
 void GuiObject::resize(int nx, int ny, int nw, int nh) {
-    x = nx;
-    y = ny;
-    w = nw;
-    h = nh;
-    w_set = h_set = true;
-    rx = ry = rw = rh = 0;
-    if (m_parent) update_rect(m_parent->rect());
+    if (!m_parent) return;
+    const RECT p = m_parent->rect();
+    const RECT old = m_rect;
+    invalidate();
+    m_window_moved = true;
+    m_moved = {nx, ny, nx + std::max(0, nw), ny + std::max(0, nh)};
+    m_moved_parent = {p.right - p.left, p.bottom - p.top};
+    update_rect(p); // a group's children follow
+    if ((old.right - old.left != m_rect.right - m_rect.left || old.bottom - old.top != m_rect.bottom - m_rect.top) && alive() && m_engine)
+        fire("onresize", {Value::of_int(nx), Value::of_int(ny), Value::of_int(std::max(0, nw)), Value::of_int(std::max(0, nh))});
     invalidate();
 }
 
@@ -366,6 +378,7 @@ void GuiObject::on_dblclick(POINT p) {
 }
 
 void GuiObject::goto_target() {
+    m_window_moved = false; // guiobject_gotoTarget: from the GUI position (its timer sets the window there)
     if (!target.has_x && !target.has_y && !target.has_w && !target.has_h && !target.has_a) return;
     target.x0 = x;
     target.y0 = y;

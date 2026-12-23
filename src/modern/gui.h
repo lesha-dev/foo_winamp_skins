@@ -66,10 +66,18 @@ public:
     virtual int auto_height() const { return 0; }
     // Computes m_rect from the parent's client rect (layout coordinates); groups recurse.
     virtual void update_rect(const RECT& parent);
+    bool m_window_moved = false;   // resize(): placed at m_moved (in its parent) while the parent keeps its size
+    RECT m_moved{};
+    SIZE m_moved_parent{};
     const RECT& rect() const { return m_rect; }
     int width() const { return m_rect.right - m_rect.left; }
     int height() const { return m_rect.bottom - m_rect.top; }
-    void resize(int x, int y, int w, int h); // script resize(): absolute values, relat cleared
+    // script resize(): as Wasabi's GuiObject_ScriptMethods::resize, the window only (absolute values in its parent);
+    // the GUI position (x/y/w/h, relat) stays, and the object goes back to it when its parent is resized, its
+    // position is set, or a target animation starts from it (InterPolinfoAMPv141's notifier: coverandbutton resized
+    // to 0,0, then animated from its XML place 30,38)
+    void resize(int x, int y, int w, int h);
+    void drop_window_move() { m_window_moved = false; }
     void invalidate();
 
     bool visible = true;
