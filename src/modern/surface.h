@@ -60,6 +60,9 @@ public:
     // Repeats the bitmap to fill dst.
     void tile(const BitmapRef& b, const RECT& dst, int alpha = 255);
     void fill(const RECT& r, uint32_t argb_premul);
+    // GDI's solid fill on a 32-bit DIB (Wasabi's Canvas::fillRect: ExtTextOut ETO_OPAQUE): the color with alpha 0, not
+    // blended. Under desktop alpha such a pixel adds its color to what's behind the window.
+    void fill_gdi(const RECT& r, COLORREF color);
     // Canvas::fillRectAlpha (nsutil_image_FillRectAlpha_RGB32, Intel IPP), as Winamp's <rect>: alpha 255 sets the
     // color and keeps what's below's alpha; else what's below is scaled by 255 - alpha, its alpha set to 255 - alpha
     // (ippiAlphaPremulC_8u_AC4IR), and the color times alpha added.

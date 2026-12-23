@@ -2150,7 +2150,13 @@ void Slider::paint(Surface& s, int a) {
     if (*t) s.draw(*t, thumb_rect(), a);
     // Wasabi's SliderWnd::onPaint without a thumb name: a red box (fillRect RGB(255,0,0)), clipped to the
     // slider. A skin <Slider> gets no default thumb (PSliderWnd: setNoDefaultBackground). Moonkore's configure.
-    else if (no_thumb_name) s.fill(intersect(thumb_rect(), m_rect), 0xFFFF0000u);
+    // GDI leaves alpha 0: under desktop alpha the red adds to what's behind the window (CELL V3's EQ sCrossfade).
+    else if (no_thumb_name) {
+        const RECT r = intersect(thumb_rect(), m_rect);
+        const Layout* l = layout();
+        if (l && l->desktop_alpha_on()) s.fill_gdi(r, RGB(255, 0, 0));
+        else s.fill(r, 0xFFFF0000u);
+    }
 }
 
 void Slider::set_position(int pos, bool from_user, bool snap) {

@@ -163,6 +163,13 @@ void Surface::fill(const RECT& r, uint32_t argb) {
         for (int x = c.left; x < c.right; ++x) m_px[size_t(y) * m_w + x] = over(m_px[size_t(y) * m_w + x], argb);
 }
 
+void Surface::fill_gdi(const RECT& r, COLORREF color) {
+    const RECT c = intersect(m_clip, r);
+    const uint32_t v = (uint32_t(GetRValue(color)) << 16) | (uint32_t(GetGValue(color)) << 8) | GetBValue(color);
+    for (int y = c.top; y < c.bottom; ++y)
+        for (int x = c.left; x < c.right; ++x) m_px[size_t(y) * m_w + x] = v;
+}
+
 void Surface::fill_rect_alpha(const RECT& r, COLORREF color, int alpha) {
     const RECT c = intersect(m_clip, r);
     alpha = std::clamp(alpha, 0, 255);
