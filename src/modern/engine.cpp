@@ -409,9 +409,10 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
         // no size: its default (a background's size), else Wasabi's suggested 320x200 (BaseWnd; Layout takes it
         // when w or h is unset), then the minimum/maximum
         // a dynamic container's (opened from scratch, Layout::onInit): Group::getPreferences(SUGGESTED_*), its
-        // default_w/default_h, else BaseWnd's 320x200; its background's size only counts for a static one
-        if (!l->w_set) l->w = (made_on_demand ? l->default_w_given : true) && l->default_w > 0 ? l->default_w : 320;
-        if (!l->h_set) l->h = (made_on_demand ? l->default_h_given : true) && l->default_h > 0 ? l->default_h : 200;
+        // default_w/default_h, or its background's size (January_29's playlist: 20x20, so its minimum 310x120), else
+        // BaseWnd's 320x200 (the generic holders, without a background)
+        if (!l->w_set) l->w = (made_on_demand ? (l->default_w_given || l->base_texture()) : true) && l->default_w > 0 ? l->default_w : 320;
+        if (!l->h_set) l->h = (made_on_demand ? (l->default_h_given || l->base_texture()) : true) && l->default_h > 0 ? l->default_h : 200;
         // the layout's own minimum/maximum bound the initial size, a dynamic container's too: Group::getPreferences
         // clamps SUGGESTED_W/H to them (Catwoman's, CocaCola's playlist holders: 320x200 -> 375x270, 320x300)
         if (l->min_w > 0 && l->w < l->min_w) l->w = l->min_w;

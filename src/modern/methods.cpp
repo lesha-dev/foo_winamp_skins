@@ -548,8 +548,16 @@ void register_object() {
             l.placed_by_script = true;
             // BaseWnd::resize: a shown window held to the layout's limits only with min/max enforcers (Ebonite's frame
             // resizing Album Art, minimum 300x300, to 258x258); a hidden one shows within them (Moon_Groove's
-            // shade, resized to 0x23 while hidden: 210, its minimum, in Winamp)
-            l.set_size(A(2).to_int(), A(3).to_int(), !l.shown || l.has_size_enforcers());
+            // shade, resized to 0x23 while hidden: 210, its minimum, in Winamp), not its maximum (NonStep's bar, maximum_w
+            // 1280, resized to the screen's width before it shows: 1920 in Winamp)
+            if (!l.shown && !l.has_size_enforcers()) {
+                int nw = A(2).to_int(), nh = A(3).to_int();
+                if (l.min_w > 0) nw = std::max(nw, l.min_w);
+                if (l.min_h > 0) nh = std::max(nh, l.min_h);
+                l.set_size(nw, nh, false);
+            } else {
+                l.set_size(A(2).to_int(), A(3).to_int(), l.has_size_enforcers());
+            }
             if (l.shown) l.sized_by_script = true;
             e.layout_changed(&l);
         } else if (e.unplaced(g)) {

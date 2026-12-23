@@ -599,8 +599,12 @@ int Group::auto_height() const {
 }
 
 void Group::on_init() {
-    if (default_w == 0 && base_texture()) default_w = base_texture().width();
-    if (default_h == 0 && base_texture()) default_h = base_texture().height();
+    // Group::reloadDefaults: the background's size is the suggested one only with neither w nor h given
+    // (Resurgence's playlist shade, h="29": BaseWnd's 320, then its normal layout through linkwidth); a size of 0
+    // is none (Layout::onInit: the background's size for w or h 0, Ichigo_Mashimaro's w="0" h="0" shades)
+    const bool sized = (w_set && w != 0) || (h_set && h != 0);
+    if (!sized && default_w == 0 && base_texture()) default_w = base_texture().width();
+    if (!sized && default_h == 0 && base_texture()) default_h = base_texture().height();
     // a background whose file is missing: Winamp's "bitmap not found" image (64x64) is its base texture, so it
     // sizes the group (Alfa Romeo's playlist shade, then its normal layout through linkwidth: 275, not 320).
     // Not drawn here: that image is Winamp's art.
