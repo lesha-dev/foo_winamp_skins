@@ -2163,6 +2163,15 @@ RECT Slider::thumb_rect() const {
 
 int Slider::pos_from_point(POINT p) const {
     const int tw = thumb ? thumb.width() : no_thumb_name ? 16 : 0, th = thumb ? thumb.height() : no_thumb_name ? 16 : 0;
+    if (action != "seek") {
+        // SliderWnd::onMouseMove: pos = (p * length) / w in whole steps (rounded down) from the left / top, the point
+        // less the grab offset; getSliderPosition: low + pos, a vertical one high - pos (X-Theme's volume click: 123)
+        const int length = high - low;
+        const int w = std::max(1, vertical ? height() - th : width() - tw);
+        const int q = vertical ? p.y - m_rect.top - drag_offset : p.x - m_rect.left - drag_offset;
+        const int pos = std::clamp(int(int64_t(q) * length / w), std::min(0, length), std::max(0, length));
+        return vertical ? high - pos : low + pos;
+    }
     double f;
     if (vertical) {
         const int span = std::max(1, height() - th);
@@ -2202,9 +2211,9 @@ void Slider::paint(Surface& s, int a) {
     }
 }
 
-void Slider::set_position(int pos, bool from_user, bool snap) {
+void Slider::set_position(int pos, bool from_user, bool snap, bool always) {
     pos = std::clamp(pos, std::min(low, high), std::max(low, high));
-    if (pos == position) return;
+    if (pos == position && !always) return;
     position = pos;
     seek_fine = -1;
     invalidate();
@@ -2281,20 +2290,23 @@ bool Slider::on_mouse_down(POINT p, MouseButton b) {
     if (b != MouseButton::left) return true;
     // Linked to a config item we don't have (e.g. crossfade time): the thumb stays put.
     if (!cfgattrib.empty() && (!m_engine || !m_engine->cfg_known(cfgattrib))) return true;
+    // SliderWnd::onLeftButtonDown's grab offset: a vertical one's always thumbHeight / 2 - 2 (its test commented
+    // out); across, from the thumb's left - 1, unless that's outside it (thumbWidth / 2 - 2)
     const RECT t = thumb_rect();
-    if (vertical ? p.y >= t.top && p.y < t.bottom : p.x >= t.left && p.x < t.right) // grabbed: along the travel only
-        drag_offset = vertical ? p.y - t.top : p.x - t.left;
-    else
-        drag_offset = vertical ? (t.bottom - t.top) / 2 : (t.right - t.left) / 2;
+    if (vertical) drag_offset = (t.bottom - t.top) / 2 - 2;
+    else {
+        drag_offset = p.x - t.left - 1;
+        if (drag_offset < 0 || drag_offset > t.right - t.left) drag_offset = (t.right - t.left) / 2 - 2;
+    }
     dragging = true;
-    set_position(snap_hot(pos_from_point(p)), action != "seek");
+    set_position(snap_hot(pos_from_point(p)), action != "seek", true, true);
     return true;
 }
 
 void Slider::on_mouse_move(POINT p) {
     GuiObject::on_mouse_move(p);
     if (dragging) {
-        set_position(snap_hot(pos_from_point(p)), action != "seek");
+        set_position(snap_hot(pos_from_point(p)), action != "seek", true, true);
         fire("onpostedposition", {Value::of_int(position)});
     }
 }
