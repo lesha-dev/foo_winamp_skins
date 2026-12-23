@@ -349,6 +349,11 @@ std::string SkinData::substitute(const std::string& s) const {
     auto rep = [&](const char* from, const char* to) {
         for (size_t p; (p = out.find(from)) != std::string::npos;) out.replace(p, strlen(from), to);
     };
+    // Winamp 5 leaves @DEFAULTSKINPATH@ as it is (varmgr.cpp): a folder name Windows cancels with a following ".."
+    // (Braun_CC_50's "@DEFAULTSKINPATH@/../about/about_fg.jpg" is its own about/about_fg.jpg); else a file name
+    // that isn't there, for which Winamp falls back to its default skin
+    for (const char* dotdot : {"@DEFAULTSKINPATH@/../", "@DEFAULTSKINPATH@\\..\\", "@DEFAULTSKINPATH@/..\\", "@DEFAULTSKINPATH@\\../"})
+        rep(dotdot, "");
     rep("@DEFAULTSKINPATH@", "@default/");
     return out;
 }
