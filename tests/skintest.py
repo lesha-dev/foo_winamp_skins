@@ -2041,7 +2041,8 @@ def cmd_remask(args):
     started = time.time()
     m = Manifest()
     skins = select(m, args.skins, args.kind)
-    refresh_plans(m, skins)
+    if not args.keep_plans:  # --keep-plans: only skins.txt's masks changed (the plan's "#" lines as stored)
+        refresh_plans(m, skins)
     res = Results(m)
     harness_checks(res, m, [s for s in skins if m.kind(s) == 'modern'], batch=False, reuse=True)
     archs = archs_of(args.fb2k) if args.fb2k else [a for a in ('x64',)
@@ -2839,6 +2840,8 @@ def main():
     p.add_argument('skins', nargs='*')
     p.add_argument('--fb2k', choices=['x64', 'x86', 'both'], help="foobar2000 archs (default: x64, where its last run has the skins' captures)")
     p.add_argument('--kind', choices=['classic', 'modern'], help='only classic or only modern skins')
+    p.add_argument('--keep-plans', action='store_true',
+                   help="keep the stored plans' # lines (no modern_harness --modes): only skins.txt's masks applied again")
     p.add_argument('-v', '--verbose', action='store_true')
     p = sub.add_parser('sandbox', help='write the Windows Sandbox config that runs the capture tools off this desktop')
     p.add_argument('--memory', type=int, default=4096, help='MB')
