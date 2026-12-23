@@ -93,6 +93,10 @@ public:
     // One of Winamp's windows (window_alias: pledit, vis, video, library...) shown: in a visible WindowHolder of a
     // shown layout (hold= / param=, or a script's onLookForComponent one), or as a shown window of its own.
     bool component_visible(const std::string& alias) const;
+    // Container::containerCallback (CONT_CB_VISIBLE / HIDDEN) to every Button (Button::onShowWindow /
+    // onHideWindow): one whose param= is the container's id, or the GUID of a component in it, activated or not
+    // (setActivatedButton: on a change redrawn and onActivate). Nothing when a button is made: -MfS3-'s LEDs.
+    void notify_window_toggled(Container& c, bool shown);
     // Hides it: its holders (as a script's hide()) and its own window.
     void hide_component(const std::string& alias);
     // Winamp's playlist shown in one of the skin's WindowHolders (one in view, in a shown layout): open there, as

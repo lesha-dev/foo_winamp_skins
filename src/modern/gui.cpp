@@ -1223,6 +1223,7 @@ void Container::switch_to(Layout* l) {
 void Container::show() {
     if (video) return;
     if (!current && !layouts.empty()) current = layouts.front().get();
+    const bool was = visible;
     visible = true;
     layout_chosen = true;
     if (current && m_engine) m_engine->show(current);
@@ -1230,12 +1231,15 @@ void Container::show() {
         Value a = Value::of_bool(true);
         m_engine->fire(this, "onshowlayout", nullptr, 0);
         (void)a;
+        if (!was && alive()) m_engine->notify_window_toggled(*this, true);
     }
 }
 
 void Container::hide() {
+    const bool was = visible;
     visible = false;
     if (current && m_engine) m_engine->hide(current);
+    if (was && m_engine && alive()) m_engine->notify_window_toggled(*this, false);
 }
 
 // --- Layer -------------------------------------------------------------------------------------

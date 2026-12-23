@@ -1282,8 +1282,26 @@ std::vector<std::pair<const CapturedWindow*, Container*>> open_captured(Engine& 
         if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title)) || matched[i]) continue;
         Container* m = nullptr;
         if (const std::string a = winamp_window_alias(c.title); !a.empty() && a != "eq")
+        {
             m = e.open_component("fb2k.harness." + a, widen(c.title), a == "pledit");
-        else
+            // as the UI's open_fallback_playlist: its holder shows the playlist (guid:pl), so the buttons whose param
+            // is the playlist's GUID see it open (Engine::notify_window_toggled)
+            if (m && a == "pledit") {
+                std::function<GuiObject*(Group&)> holder = [&](Group& g) -> GuiObject* {
+                    for (const auto& o : g.children) {
+                        if (dynamic_cast<Placeholder*>(o.get()) && o->is_a(cls::WindowHolder)) return o.get();
+                        if (auto* sub = dynamic_cast<Group*>(o.get()))
+                            if (GuiObject* h = holder(*sub)) return h;
+                    }
+                    return nullptr;
+                };
+                for (const auto& l : m->layouts)
+                    if (GuiObject* h = holder(*l)) {
+                        h->set_param("param", "guid:pl");
+                        h->set_param("noshowcmdbar", "1");
+                    }
+            }
+        } else
             m = match_container(e, c, used, true);
         if ((matched[i] = m)) used.push_back(m);
     }

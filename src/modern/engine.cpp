@@ -909,6 +909,64 @@ bool Engine::component_visible(const std::string& alias) const {
     return false;
 }
 
+namespace {
+// SkinParser::getComponentGuid (nsGUID::fromCharW): "{...}", "guid:{...}" or Wasabi's guid: names; lowercase, else ""
+std::string param_guid(std::string p) {
+    p = to_lower(trim(p));
+    if (p.rfind("guid:{", 0) == 0) p = p.substr(5);
+    static const std::pair<const char*, const char*> names[] = {
+        {"guid:avs", "{0000000a-000c-0010-ff7b-01014263450c}"},
+        {"guid:pl", "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}"}, {"guid:playlist", "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}"},
+        {"guid:ml", "{6b0edf80-c9a5-11d3-9f26-00c04f39ffc6}"}, {"guid:musiclibrary", "{6b0edf80-c9a5-11d3-9f26-00c04f39ffc6}"},
+        {"guid:library", "{6b0edf80-c9a5-11d3-9f26-00c04f39ffc6}"},
+    };
+    for (const auto& [from, to] : names)
+        if (p == from) return to;
+    if (p.size() == 38 && p.front() == '{' && p.back() == '}') return p;
+    return {};
+}
+} // namespace
+
+void Engine::notify_window_toggled(Container& c, bool shown) {
+    // its contents' GUIDs: its own component, the ones its layouts' holders show
+    std::vector<std::string> guids;
+    auto add = [&](const std::string& alias) {
+        if (std::string g = to_lower(component_guid(alias)); !g.empty()) guids.push_back(g);
+    };
+    add(c.component);
+    std::function<void(const Group&)> holders = [&](const Group& g) {
+        for (const auto& ch : g.children) {
+            if (auto* sub = dynamic_cast<const Group*>(ch.get())) holders(*sub);
+            else if (ch->is_a(cls::WindowHolder)) add(holder_alias(*ch));
+        }
+    };
+    for (const auto& l : c.layouts) holders(*l);
+    for (const auto& [a, h] : m_component_holders)
+        if (h->alive() && h->layout() && h->layout()->container == &c) add(a);
+    std::vector<Ref<Button>> hit;
+    std::function<void(Group&)> walk = [&](Group& g) {
+        for (const auto& ch : g.children) {
+            if (auto* sub = dynamic_cast<Group*>(ch.get())) walk(*sub);
+            auto* b = dynamic_cast<Button*>(ch.get());
+            if (!b || trim(b->param).empty()) continue;
+            bool match = iequals(trim(b->param), c.id);
+            if (!match) {
+                const std::string g2 = param_guid(b->param);
+                match = !g2.empty() && std::find(guids.begin(), guids.end(), g2) != guids.end();
+            }
+            if (match && b->activated != shown) hit.emplace_back(b);
+        }
+    };
+    for (const auto& k : m_containers)
+        for (const auto& l : k->layouts) walk(*l);
+    for (const auto& b : hit) {
+        if (!b->alive() || b->activated == shown) continue;
+        b->activated = shown;
+        b->invalidate();
+        b->fire("onactivate", {Value::of_int(shown ? 1 : 0)});
+    }
+}
+
 void Engine::hide_component(const std::string& alias) {
     if (alias.empty()) return;
     std::vector<Ref<GuiObject>> holders;

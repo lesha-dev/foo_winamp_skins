@@ -2642,13 +2642,18 @@ private:
     // (Wasabi's Button::onShowWindow/onHideWindow compare only the param). A param naming no window leaves the
     // button as it is (no show/hide ever reaches it: Chicken_Little's TOGGLE leftbt1, lit by its script), unless
     // it's one of Winamp's own windows (ours: a fallback element, off while closed).
+    // A window's button changed fires onActivate (setActivatedButton, as Engine::notify_window_toggled; -MfS3-'s
+    // LEDs), after the walk (its scripts may change the layouts).
     void sync_toggle_buttons() {
         if (!m_engine) return;
         m_engine->sync_cfg_objects(); // cfgattrib= (as Wasabi's onReloadConfig)
+        std::vector<Ref<Button>> changed;
         for (const auto& c : m_engine->containers())
-            for (const auto& l : c->layouts) sync_toggle_buttons(*l);
+            for (const auto& l : c->layouts) sync_toggle_buttons(*l, changed);
+        for (const auto& b : changed)
+            if (b->alive()) b->fire("onactivate", {Value::of_int(b->activated ? 1 : 0)});
     }
-    void sync_toggle_buttons(Group& g) {
+    void sync_toggle_buttons(Group& g, std::vector<Ref<Button>>& changed) {
         for (const auto& o : g.children) {
             if (auto* b = dynamic_cast<Button*>(o.get())) {
                 if (!b->cfgattrib.empty()) continue; // Engine::sync_cfg_objects
@@ -2659,6 +2664,7 @@ private:
                     if (b->activated != on) {
                         b->activated = on;
                         b->invalidate();
+                        changed.emplace_back(b);
                     }
                 } else if (b->action == "eq_toggle" || b->action == "eq_auto") {
                     const bool on = b->action == "eq_toggle" ? eq::enabled() : config::eq_auto.get();
@@ -2677,7 +2683,7 @@ private:
                     }
                 }
             } else if (auto* sub = dynamic_cast<Group*>(o.get())) {
-                sync_toggle_buttons(*sub);
+                sync_toggle_buttons(*sub, changed);
             }
         }
     }
