@@ -1957,10 +1957,13 @@ void Button::on_init() {
         unsupported_value("action", action);
 }
 
-// A color theme's reload re-applies image= etc., the state images' stem: an NStatesButton keeps its state's images
+// A color theme's reload re-applies image= etc., the state images' stem: an NStatesButton keeps its state's images,
+// and its auto size from them (the stem, missing, sized it 0x0: Aria_of_the_Soul's Repeat after a theme switch)
 void Button::reload_images() {
     GuiObject::reload_images();
-    if (nstates > 1) set_state(state);
+    if (nstates <= 1) return;
+    set_state(state);
+    if (m_parent) update_rect(m_parent->rect());
 }
 
 void Button::set_state(int n) {
