@@ -1777,8 +1777,10 @@ bool AnimatedLayer::tick(double now) {
 
 bool AnimatedLayer::step_frames(int skipped, long long tick, bool low_res) {
     const int n = frame_count();
-    const int first = std::clamp(start_frame, 0, std::max(0, n - 1));
-    const int last = end_frame < 0 ? n - 1 : std::clamp(end_frame, 0, std::max(0, n - 1));
+    // getStartFrame / getEndFrame: unset (-1) 0 / the last, else as set, past the last frame too (-MfS3-'s clock at
+    // 12: start = end = 60 of 60 frames, at frame 60 it stops there, drawn as frame 0)
+    const int first = start_frame < 0 ? 0 : start_frame;
+    const int last = end_frame < 0 ? n - 1 : end_frame;
     const int dir = first < last ? 1 : -1; // getDirection
     const int old = frame;
     Engine::DispatchTick in_tick(*m_engine, tick, low_res); // AnimatedLayer::timerCallback: its events run in the tick
