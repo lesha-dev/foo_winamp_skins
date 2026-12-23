@@ -2308,7 +2308,9 @@ bool Grid::apply_param(const std::string& n, const std::string& v) {
         }
     }
     if (n == "orientation") {
-        vertical = !v.empty() && (v[0] == 'v' || v[0] == 'V');
+        orient = iequals(v, "left") ? o_left : iequals(v, "top") ? o_top : iequals(v, "right") ? o_right
+                 : iequals(v, "bottom") ? o_bottom : o_none;
+        invalidate();
         return true;
     }
     return GuiObject::apply_param(n, v);
@@ -2427,8 +2429,14 @@ void Grid::paint(Surface& s, int a) {
     if (progress && m_engine) {
         const int len = m_engine->host().length_ms();
         const double f = len > 0 ? std::clamp(double(m_engine->host().position_ms()) / len, 0.0, 1.0) : 0.0;
-        if (vertical) r.top = r.bottom - int((r.bottom - r.top) * f);
-        else r.right = r.left + int((r.right - r.left) * f);
+        const int h = int((r.bottom - r.top) * f), w = int((r.right - r.left) * f);
+        switch (orient) {
+        case o_left: r.left = r.right - w; break;
+        case o_top: r.top = r.bottom - h; break;
+        case o_right: r.right = r.left + w; break;
+        case o_bottom: r.bottom = r.top + h; break;
+        default: break;
+        }
     }
     paint_grid(s, r, parts, a);
 }

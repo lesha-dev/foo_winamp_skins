@@ -902,7 +902,9 @@ public:
     Grid(Engine* e, ClassId c, Group* parent) : GuiObject(e, c, parent) { rectrgn = true; } // Grid::Grid: setRectRgn(1)
     BitmapRef parts[9]; // tl t tr l m r bl b br
     bool progress = false;
-    bool vertical = false;
+    // ProgressGrid's orientation= (pgorientationvalues, any case): the side it grows from; any other value (-1,
+    // CoversOnly's "up") matches no case of getGridRect, so the whole grid shows whatever the progress
+    enum Orient { o_none = -1, o_left, o_top, o_right, o_bottom } orient = o_right;
     void paint(Surface& s, int alpha) override;
 
 protected:
