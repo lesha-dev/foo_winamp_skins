@@ -2270,11 +2270,17 @@ private:
         eq::set(v);
     }
     // the playing entry's position; on a new track the playlist manager's playing location may not be updated yet
-    // (Ebonite's notifier read 1/N for every track): then the now-playing track found in the playing playlist
+    // (Ebonite's notifier read 1/N for every track): then the now-playing track found in the playing playlist.
+    // Stopped: Winamp's current entry, the one Play starts (the focused: MIPOD's "3/4", written in onTitleChange as
+    // the third becomes current before it plays)
     int playlist_index() override {
         auto pm = playlist_manager::get();
         metadb_handle_ptr now, at;
         const bool playing = playback_control::get()->get_now_playing(now);
+        if (!playing) {
+            const size_t focus = pm->activeplaylist_get_focus_item();
+            return focus < pm->activeplaylist_get_item_count() ? int(focus) : 0;
+        }
         size_t pl, item;
         if (pm->get_playing_item_location(&pl, &item) &&
             (!playing || (pm->playlist_get_item_handle(at, pl, item) && at == now)))
