@@ -982,7 +982,7 @@ bool holds_playlist(const Container& x) {
 // Winamp version or the song), else an unused one with a layout of that size.
 // by_size: else a free container with a layout of the window's size (titles first, for every window: a size alone
 // would give one window's container to another of the same size, Winamp's 320x200 playlist More_Blogz's colorwnd).
-Container* match_container(Engine& e, const CapturedWindow& c, const std::vector<Container*>& used, bool by_size) {
+Container* match_container(Engine& e, const CapturedWindow& c, const std::vector<Container*>& used, bool by_size, bool after_show = false) {
     // (not one without a layout: no window shows it, Mogyoro's "Playlist Editor" container)
     // (a script's newDynamicContainer instance counts: Ebonite's sc.alphaframe frames)
     auto free = [&](Container* x) {
@@ -1049,20 +1049,37 @@ Container* match_container(Engine& e, const CapturedWindow& c, const std::vector
         std::vector<std::pair<Container*, Layout*>> same;
         for (const auto& s : sized)
             if (holds_playlist(*s.first) == c.playlist) same.push_back(s);
-        if (!same.empty()) return closest(same);
-        if (!sized.empty()) return closest(sized);
+        // of those, one a script showed for a window shown before (Radiance's standardframeAVS.m: cont.clear.avs
+        // around the Visualizer; its cont.clear.vd, the same size but for the video, renders nearly as close)
+        auto shown = [](std::vector<std::pair<Container*, Layout*>> v) {
+            std::vector<std::pair<Container*, Layout*>> s;
+            for (const auto& p : v)
+                if (p.first->visible) s.push_back(p);
+            return s.empty() ? v : s;
+        };
+        if (!same.empty()) return closest(shown(same));
+        if (!sized.empty()) return closest(shown(sized));
         // else one of nearly its size, which a script sizes once shown (Steamed up 1.0's pl-ovl: 530x725, its
         // background, until panes.m gives it the 530x723 of pl-undl under it)
-        Container* nearest = nullptr;
+        // Of several as near: one a script showed for a window shown before; else, before the windows are shown
+        // (after_show false), none yet: the pass after they are decides (Radiance's 367x125 frame: cont.clear.avs,
+        // shown by standardframeAVS.m around the Visualizer, not cont.clear.vd, both 365x125)
+        std::vector<Container*> nearest;
         int best = 0;
         for (const auto& x : e.containers())
             if (free(x.get()) && !x->named && holds_playlist(*x) == c.playlist)
                 for (const auto& l : x->layouts)
-                    if (const int d = std::abs(l->width() - c.w) + std::abs(l->height() - c.h); d <= 4 && (!nearest || d < best)) {
-                        nearest = x.get();
+                    if (const int d = std::abs(l->width() - c.w) + std::abs(l->height() - c.h); d <= 4 && (nearest.empty() || d <= best)) {
+                        if (nearest.empty() || d < best) nearest.clear();
+                        if (std::find(nearest.begin(), nearest.end(), x.get()) == nearest.end()) nearest.push_back(x.get());
                         best = d;
                     }
-        if (nearest) return nearest;
+        std::vector<Container*> vis;
+        for (Container* x : nearest)
+            if (x->visible) vis.push_back(x);
+        if (vis.size() == 1 || (!vis.empty() && after_show)) return vis[0];
+        if (nearest.size() == 1 || (!nearest.empty() && after_show)) return nearest[0];
+        if (!nearest.empty()) return nullptr;
     }
     for (const auto& x : e.containers())
         if (free(x.get()))
@@ -1282,7 +1299,7 @@ std::vector<std::pair<const CapturedWindow*, Container*>> open_captured(Engine& 
     for (size_t i = 0; i < caps.size(); ++i) {
         const auto& c = caps[i];
         if (c.png.empty() || is_untested_alias(winamp_window_alias(c.title)) || matched[i] || c.duplicate) continue;
-        if (Container* m = match_container(e, c, used, true)) {
+        if (Container* m = match_container(e, c, used, true, true)) {
             matched[i] = m;
             used.push_back(m);
             if (!m->visible) m->show();
