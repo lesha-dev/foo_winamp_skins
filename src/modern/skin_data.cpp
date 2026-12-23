@@ -1050,11 +1050,16 @@ BitmapRef SkinData::bitmap(const std::string& id_or_file, const std::string& dir
     if (!img) return ref;
     auto it = m_images.find(path + "|" + gamma);
     ref.img = it->second;
-    if (x < -1 && w > 0 && y >= 0) {
-        // As Wasabi: only -1 means 0 (PaletteManager); a sub-bitmap further left reads its rows from
+    if ((x < -1 && w > 0) || y < -1) {
+        // As Wasabi: only -1 means 0 (PaletteManager); a sub-bitmap further left or up reads its rows from
         // y*width + x on (SkinBitmap / alphaToRegionRect: no clipping), so its left columns are the previous
         // row's last ones (Barracuda_Winamp's component.region.top.right, x=-7: the image's top-right corner,
         // one row down). Before the image's first pixel: transparent here (memory in front of Winamp's bits).
+        // Further up: hm_Touch_m_1's bitmapfont.player.BIGNUM, y=-30 h=60 over a 30 px row of digits, which its
+        // bitmap font reads as its second row of characters (the digits' row).
+        if (x == -1) x = 0;
+        if (y == -1) y = 0;
+        if (w < 0) w = img->w - std::max(0, x);
         const int hh = std::min(h < 0 ? img->h - y : h, img->h - y);
         const std::string key = path + "|" + gamma + "|" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(w) + "," + std::to_string(hh);
         auto& sub = m_images[key];
