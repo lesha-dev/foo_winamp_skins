@@ -125,9 +125,21 @@ void register_system() {
     register_method(cls::System, "stringtointeger", FN { UNUSED; return num(A(0).to_int()); });
     register_method(cls::System, "floattostring", FN {
         UNUSED;
-        wchar_t buf[64];
-        swprintf(buf, 64, L"%.*f", std::clamp(A(1).to_int(), 0, 10), A(0).to_double());
-        return str(buf);
+        // SystemObject::vcpu_floatToString: "%f" (C locale), then cut to digits= decimals (not rounded:
+        // Itemskin's 1.40886 MB is "1.40"), zeros added up to it; 0 or less: no dot
+        wchar_t buf[400];
+        _snwprintf_s(buf, 400, _TRUNCATE, L"%f", A(0).to_double());
+        std::wstring s = buf;
+        const int digits = A(1).to_int();
+        const size_t dot = s.find(L'.');
+        if (dot != std::wstring::npos) {
+            if (digits > 0) {
+                const int have = int(s.size() - dot - 1);
+                if (have < digits) s.append(size_t(std::min(digits, 272) - have), L'0');
+                else s.resize(dot + 1 + digits);
+            } else s.resize(dot);
+        } else if (digits > 0) s += L"." + std::wstring(size_t(std::min(digits, 272)), L'0');
+        return str(s);
     });
     register_method(cls::System, "stringtofloat", FN { UNUSED; return Value::of_float(A(0).to_float()); });
     register_method(cls::System, "integertotime", FN { UNUSED; return str(time_str(A(0).to_int() / 1000, false)); });
