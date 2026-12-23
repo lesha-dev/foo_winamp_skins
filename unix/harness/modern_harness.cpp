@@ -1252,9 +1252,16 @@ void startup_playlist(Engine& e, const std::wstring& cap_dir) {
     if (open) e.hook_component_toggle("pledit", false);
 }
 
+// open_captured's deferred containers (a script's, hidden at the start) still hidden after the settle wait: shown
+void show_deferred(const std::vector<Container*>& deferred) {
+    for (Container* c : deferred)
+        if (!c->visible) c->show();
+}
+
 // Winamp's windows only: what the skin opened by default closed, the captured ones (caps) opened; each capture
 // with the container shown for it (none: no match).
-std::vector<std::pair<const CapturedWindow*, Container*>> open_captured(Engine& e, const std::vector<CapturedWindow>& caps) {
+std::vector<std::pair<const CapturedWindow*, Container*>> open_captured(Engine& e, const std::vector<CapturedWindow>& caps,
+                                                                        std::vector<Container*>* deferred = nullptr) {
     std::vector<Container*> used;
     std::vector<std::pair<const CapturedWindow*, Container*>> pairs;
     // by title first for every window, then the rest: Winamp's own windows (its playlist, library, ...) in
@@ -1292,6 +1299,13 @@ std::vector<std::pair<const CapturedWindow*, Container*>> open_captured(Engine& 
     for (const auto& c : e.containers())
         if (c->visible && std::find(used.begin(), used.end(), c.get()) == used.end()) c->hide();
     for (Container* c : used) {
+        // a script's container (newDynamicContainer): its scripts show it (Winamp's capture tool opens only the
+        // declared ones); shown here only if still hidden after the settle wait (deferred), else a script finds it
+        // open already (InterPolinfoAMPv141's notifier: not faded in from alpha 0, as it isn't when visible)
+        if (deferred && c->script_made && !c->visible) {
+            deferred->push_back(c);
+            continue;
+        }
         if (!c->visible) c->show();
     }
     // the windows a shown one's script sizes only then (Braun_CC_50's standardframe.m: each frame's shadow,
@@ -1487,8 +1501,10 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
             e.start();
             startup_playlist(e, cap_dir);
             // Winamp's windows only: close what the skin opened by default, open the captured ones.
-            const std::vector<std::pair<const CapturedWindow*, Container*>> pairs = open_captured(e, caps);
+            std::vector<Container*> deferred;
+            const std::vector<std::pair<const CapturedWindow*, Container*>> pairs = open_captured(e, caps, &deferred);
             run_for(e, start_ms / 1000.0, true); // as long as the capture tools wait
+            show_deferred(deferred);
             const std::wstring skin_out = out + L"\\" + name, ours_dir = skin_out + L"\\ours";
             CreateDirectoryW(skin_out.c_str(), nullptr);
             CreateDirectoryW(ours_dir.c_str(), nullptr);
@@ -1579,8 +1595,10 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                     }
                     pe.start();
                     startup_playlist(pe, cap_dir);
-                    open_captured(pe, caps);
+                    std::vector<Container*> deferred;
+                    open_captured(pe, caps, &deferred);
                     run_for(pe, start_ms / 1000.0, true);
+                    show_deferred(deferred);
                     bool ok = !steps.empty();
                     for (const PlanStep& st : steps) {
                         if (!(ok = click_step(pe, st, true))) break;
@@ -1728,8 +1746,10 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 if (vis.empty()) th.sa_mode = 0;
                 te.start();
                 startup_playlist(te, cap_dir);
-                const auto tpairs = open_captured(te, tcaps);
+                std::vector<Container*> deferred;
+                const auto tpairs = open_captured(te, tcaps, &deferred);
                 run_for(te, t_from / 1000.0, true);
+                show_deferred(deferred);
                 te.tick(); // the ticks up to from= run (run_for stops before its last), as before Winamp's hold there
                 if (vis.empty()) { // gen_skintest's setMode(0), /winamp_skin_vis:off: every Vis, its own mode= too
                     te.cfg_set(cfg_sa_mode, 0);
