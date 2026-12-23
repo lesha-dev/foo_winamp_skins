@@ -1118,6 +1118,17 @@ void Engine::sync_cfg_objects() {
         for (const auto& l : c->layouts) walk(*l);
 }
 
+void Engine::sync_cfg_sliders(const std::string& key) {
+    std::function<void(Group&)> walk = [&](Group& g) {
+        for (const auto& c : g.children) {
+            if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
+            else if (auto* s = dynamic_cast<Slider*>(c.get()); s && s->cfgattrib == key) s->sync_from_player();
+        }
+    };
+    for (const auto& c : m_containers)
+        for (const auto& l : c->layouts) walk(*l);
+}
+
 void Engine::set_every_vis_mode(int mode) {
     std::function<void(Group&)> walk = [&](Group& g) {
         for (const auto& c : g.children) {

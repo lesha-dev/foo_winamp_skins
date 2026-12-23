@@ -272,6 +272,9 @@ public:
         cfg_set(cfg_sa_mode, mode);
     }
     void sync_cfg_objects(); // buttons and checkboxes show their cfgattrib values
+    // The sliders with cfgattrib=key take its value (Wasabi's attribute viewers, told before the scripts'
+    // onDataChanged: InterPolinfoAMPv141's notifier.m reads the slide time slider there)
+    void sync_cfg_sliders(const std::string& key);
     // Every Vis set to mode, its own (mode="", setMode, a click's) too: the test Winamp's gen_skintest setMode on each one.
     void set_every_vis_mode(int mode);
     // Tests: every layout's Layout.setScale(s) (the test Winamp's gen_skintest after the skin's start).

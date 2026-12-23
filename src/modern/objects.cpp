@@ -135,6 +135,7 @@ void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
     if (v == data) {
         if (notify && m_engine && !notifying) {
             Ref<ScriptObject> keep(this);
+            if (declared) m_engine->sync_cfg_sliders(key());
             notifying = true;
             m_engine->fire(this, "ondatachanged", nullptr, 0);
             notifying = false;
@@ -144,6 +145,7 @@ void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
     data = v;
     if (m_engine) {
         m_engine->host().set_private(L"config:" + item->ident(), name, v);
+        if (declared) m_engine->sync_cfg_sliders(key());
         if (notify) {
             Ref<ScriptObject> keep(this);
             const bool was = std::exchange(notifying, true);
