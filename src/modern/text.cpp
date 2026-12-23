@@ -1188,6 +1188,17 @@ void Text::on_mouse_up(POINT p, MouseButton b) {
     if (m_engine) ticker_next = m_engine->now() + 1.0; // a moment before scrolling on from there
 }
 
+// Text::initDisplay: a song or time display takes its text at onInit (setName -> onTextChanged), before the scripts
+// of its group run; later changes only are heard from there (Avalon_Winamp_Modern's timer.maki keeps the "000:00" it
+// sets while stopped: the hidden time source stays "  :  ")
+void Text::on_init() {
+    GuiObject::on_init();
+    if (display == "time" || display == "timeelapsed" || display == "timeremaining" || display == "songname" ||
+        display == "songtitle" || display == "songartist" || display == "songalbum" || display == "songlength" ||
+        display == "songinfo" || display == "songinfo_localise" || display == "songbitrate" || display == "songsamplerate")
+        notify_text_changed();
+}
+
 void Text::notify_text_changed() {
     std::wstring t = shown_text();
     if (t.size() == last_notified.size() &&
