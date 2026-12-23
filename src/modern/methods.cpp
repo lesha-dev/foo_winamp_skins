@@ -171,7 +171,8 @@ void register_system() {
     register_method(cls::System, "strmid", FN {
         UNUSED;
         const std::wstring& s = A(0).s;
-        const int st = std::max(0, A(1).to_int()), len = std::max(0, A(2).to_int());
+        // SOM::mid: a length of -1 is the rest of the string (Azenis_mimi's notifier: strsearch's -1 for none)
+        const int st = std::max(0, A(1).to_int()), l = A(2).to_int(), len = l == -1 ? int(s.size()) : std::max(0, l);
         return str(size_t(st) < s.size() ? s.substr(st, len) : L"");
     });
     // translate: the language pack's string, the text itself without one (foobar2000 has no skin translations)

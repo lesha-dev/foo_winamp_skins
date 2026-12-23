@@ -1127,7 +1127,21 @@ void Text::paint_passes(Surface& s, int a) {
         offset_x += px - 2 - ticker_offset;
         scroll = 0;
     }
-    m_engine->draw_text(s, r, t, *this, a, scroll, true);
+    if (t.find(L'\t') == std::wstring::npos) m_engine->draw_text(s, r, t, *this, a, scroll, true);
+    else {
+        // Text::onBufferPaint: the text in pieces at its tabs (PathParserW "\t"), each drawn alone (DrawTextW: no
+        // tab drawn); the first as aligned, the others right-aligned in the box (Azenis_mimi's notifier: the album
+        // on the left, the format on the right)
+        size_t from = 0;
+        for (int i = 0;; ++i) {
+            const size_t tab = t.find(L'\t', from);
+            const std::wstring piece = t.substr(from, tab == std::wstring::npos ? std::wstring::npos : tab - from);
+            if (i == 1) align = "right";
+            if (!piece.empty()) m_engine->draw_text(s, r, piece, *this, a, i == 0 ? scroll : 0, true);
+            if (tab == std::wstring::npos) break;
+            from = tab + 1;
+        }
+    }
     offset_x = saved_x;
     align = saved_align;
 }
