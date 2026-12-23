@@ -431,7 +431,13 @@ void SkinData::expand(XmlNode& node, int depth) {
         }
         const std::string f = c.get("file");
         std::vector<std::unique_ptr<XmlNode>> repl;
-        const std::string path = resolve(f, c.dir);
+        std::string path = resolve(f, c.dir);
+        // XMLAutoInclude: a relative include is only the including file's folder's (no fall-back to the skin's
+        // root, as for bitmaps): Braun_CC_42's xml/player-normal.xml including "xml/eq.xml" (xml/xml/eq.xml) gets
+        // nothing, so its main container doesn't take the equalizer's layout
+        if (!c.dir.empty() && c.dir.compare(0, 9, "@default/") != 0 && f.find('@') == std::string::npos &&
+            path != join_path(c.dir, f))
+            path.clear();
         // A file of Winamp's (a path with @WINAMPPATH@, @COLORTHEMESPATH@...: its default skin, color themes)
         // isn't available; one in a Winamp plugin's folder (e.g. cPro's @COLORTHEMESPATH@/../../Plugins/
         // classicPro/engine/load.xml) is that plugin's skin part: a gap.
