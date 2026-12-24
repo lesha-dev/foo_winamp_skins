@@ -534,10 +534,16 @@ private:
         if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0)) return;
         const POINT d = m_engine->center_shift(wa, [this](const Layout& l) { return SIZE{px(&l, l.width()), px(&l, l.height())}; });
         const int dx = d.x, dy = d.y;
-        // Unlike Wasabi (which moves every visible container), a window a script moved since the load stays: the
-        // script placed it on the screen itself (Atomic_v1-1's notifier in the work area's corner went off the screen)
+        // As Wasabi, every visible container moves (Layout::move: no onMove), also one a script placed relative to
+        // another (Steamed_up's playlist overlay, on its playlist) - unless the move takes a window a script placed off
+        // the work area: the script put it on the screen itself (Atomic_v1-1's notifier in the work area's corner)
         for (auto& [l, w] : m_windows) {
-            if (!l->shown || !w->wnd || l->moved_by_script) continue;
+            if (!l->shown || !w->wnd) continue;
+            if (l->moved_by_script) {
+                const int x = l->screen_x + dx, y = l->screen_y + dy;
+                if (x < wa.left || y < wa.top || x + px(l, l->width()) > wa.right || y + px(l, l->height()) > wa.bottom)
+                    continue;
+            }
             l->screen_x += dx;
             l->screen_y += dy;
             SetWindowPos(w->wnd, nullptr, l->screen_x, l->screen_y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
