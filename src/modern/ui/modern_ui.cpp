@@ -2544,6 +2544,14 @@ private:
         else if (a == "eject") player::open_files();
         // Load directory / Load URL (gen_ff): foobar2000's Add folder / Add location (they add to the playlist)
         else if (a == "eject_dir") standard_commands::main_add_directory();
+        // gen_ff's ML_SendTo: the library's Send to menu for the current entry, at the click; foobar2000's context menu
+        // of the playing track (else the focused one) there
+        else if (a == "ml_sendto") {
+            POINT pt{};
+            GetCursorPos(&pt);
+            const auto it = from ? m_windows.find(from) : m_windows.end();
+            player::show_track_menu(it != m_windows.end() && it->second->wnd ? it->second->wnd : core_api::get_main_window(), pt);
+        }
         else if (a == "eject_url") standard_commands::main_add_location();
         else if (a == "eq_reset") { // gen_ff: the ten bands to 0 dB, the preamp kept
             eq::Values v = eq::get();

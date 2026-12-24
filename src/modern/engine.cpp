@@ -1312,6 +1312,7 @@ bool is_supported_button_action(const std::string& a) {
         "wa5:prefs", // Preferences at Winamp's page dblclickparam= / param= names (ModernUI::action)
         "eject_dir", "eject_url", "eq_reset", // Add folder, Add location; bands to 0 dB
         "pe_listoflists", // the library's playlists: foobar2000's playlists to switch to
+        "ml_sendto",      // the library's Send to menu for the current entry: foobar2000's context menu of the track
         "vis_cfg",  // the same button set to open the configuration: Preferences, the Modern page (the vis element)
         // Button itself (ComponentBucket scrolling) and action_target objects (color themes list)
         "cb_prev", "cb_next", "cb_prevpage", "cb_nextpage", "colorthemes_switch", "colorthemes_next", "colorthemes_previous"};
