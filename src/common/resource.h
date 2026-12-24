@@ -92,6 +92,7 @@
 #define IDC_OPACITY_VALUE   1150
 #define IDC_OPACITY_MIN     1151
 #define IDC_OPACITY_MAX     1152
+#define IDC_WINDOW_PLAYLISTS 1153
 
 // the modern UI's taskbar preview buttons (scripts/make_thumbbar_png.py): a PNG strip per icon size
 #define IDR_THUMBBAR_16     2016

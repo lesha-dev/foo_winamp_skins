@@ -1284,6 +1284,15 @@ private:
 // ColorThemes:Mgr (NakedColorThemesList over NakedObject): invisible and 0x0 (it hides and shrinks itself when shown);
 // a button's colorthemes_next/previous sent to it (action_target) step the color theme through the skin's themes
 // sorted by name (_wcsicmp), wrapping; nothing when the current theme isn't one of them.
+// gen_ff's PlDir as an object (<PlaylistDirectory>): the UI shows the element chosen for "Playlists" in the Default
+// windows options over it (foobar2000's Playlist Manager by default); nothing of its own is drawn.
+class PlaylistDirectory : public GuiObject {
+public:
+    PlaylistDirectory(Engine* e, Group* parent) : GuiObject(e, cls::PlDir, parent) {}
+    // its ListWnd params (antialias, background, nocolheader...) style a list the element replaces
+    bool reports_params() const override { return false; }
+};
+
 class ColorThemesMgr : public GuiObject {
 public:
     ColorThemesMgr(Engine* e, Group* parent) : GuiObject(e, cls::GuiObject, parent) {}

@@ -509,7 +509,8 @@ private:
         static const std::vector<Slot> s = {{IDC_WINDOW_LIBRARY, "library", &config::modern_window_library, "default"},
                                             {IDC_WINDOW_VIDEO, "video", &config::modern_window_video, ""},
                                             {IDC_WINDOW_VIS, "vis", &config::modern_window_vis, "default"},
-                                            {IDC_WINDOW_ALBUMART, "albumart", &config::modern_window_albumart, "default"}};
+                                            {IDC_WINDOW_ALBUMART, "albumart", &config::modern_window_albumart, "default"},
+                                            {IDC_WINDOW_PLAYLISTS, "playlists", &config::modern_window_playlists, "default"}};
         return s;
     }
     struct Item {

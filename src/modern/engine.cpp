@@ -2043,6 +2043,8 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
     } else if (tag == "frame") {
         o = new Placeholder(this, cls::GuiObject, parent);
         warn_stub(tag);
+    } else if (tag == "playlistdirectory") {
+        o = new PlaylistDirectory(this, parent); // gen_ff's PlDir: an element of foobar2000's shows the playlists
     } else if (tag == "colorthemes:list") {
         o = new ThemesList(this, parent);
     } else if (tag == "colorthemes:mgr") {

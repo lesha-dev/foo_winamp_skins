@@ -343,6 +343,10 @@ void find_alias_holders(Group& g, const char* alias, std::vector<GuiObject*>& ou
             find_alias_holders(*sub, alias, out);
             continue;
         }
+        if (strcmp(alias, "playlists") == 0) { // a <PlaylistDirectory>
+            if (dynamic_cast<PlaylistDirectory*>(c.get())) out.push_back(c.get());
+            continue;
+        }
         if (!dynamic_cast<Placeholder*>(c.get()) || !c->is_a(cls::WindowHolder)) continue;
         if (strcmp(alias, "video") != 0 && trim(c->get_param("autoopen")) == "0") continue;
         for (const char* p : {"hold", "param", "component"})
@@ -1480,10 +1484,10 @@ private:
             }
         }
         // Video, Media Library and AVS holders in any window (Winamp_Modern's video drawer, in its static main window;
-        // Bento's Media Library and Visualization tabs): the element chosen in Preferences, shown and hidden with the
-        // holder (made when it first shows)
+        // Bento's Media Library and Visualization tabs) and <PlaylistDirectory> objects (Bento's Stored Playlists): the
+        // element chosen in Preferences, shown and hidden with the holder (made when it first shows)
         if (l->shown && !m_unloading)
-            for (const char* alias : {"video", "library", "vis"}) {
+            for (const char* alias : {"video", "library", "vis", "playlists"}) {
                 std::vector<GuiObject*> holders;
                 find_alias_holders(*l, alias, holders);
                 for (GuiObject* h : holders) {
@@ -2483,6 +2487,28 @@ private:
     void activate_playlist(int i) override {
         auto pm = playlist_manager::get();
         if (i >= 0 && size_t(i) < pm->get_playlist_count()) pm->set_active_playlist(size_t(i));
+    }
+    // Winamp's playFile of a Media Library playlist: the current list, played from its start
+    void play_playlist(int i) override {
+        auto pm = playlist_manager::get();
+        if (i < 0 || size_t(i) >= pm->get_playlist_count()) return;
+        pm->set_active_playlist(size_t(i));
+        if (pm->playlist_get_item_count(size_t(i)) > 0) pm->playlist_execute_default_action(size_t(i), 0);
+    }
+    // enqueueFile: its entries added to the end of the active playlist (not to itself)
+    void enqueue_playlist(int i) override {
+        auto pm = playlist_manager::get();
+        const size_t active = pm->get_active_playlist();
+        if (i < 0 || size_t(i) >= pm->get_playlist_count() || active == SIZE_MAX || active == size_t(i)) return;
+        metadb_handle_list items;
+        pm->playlist_get_all_items(size_t(i), items);
+        if (items.get_count()) pm->playlist_add_items(active, items, pfc::bit_array_false());
+    }
+    void rename_playlist(int i, const std::wstring& name) override {
+        auto pm = playlist_manager::get();
+        if (i < 0 || size_t(i) >= pm->get_playlist_count()) return;
+        const pfc::string8 n = pfc::stringcvt::string_utf8_from_wide(name.c_str()).get_ptr();
+        pm->playlist_rename(size_t(i), n, n.length());
     }
     // Fetched once per analyser frame time for all Vis objects (fb2k only buffers once a stream exists).
     bool sa_data(int* spec, int* scope) override {
@@ -4925,6 +4951,7 @@ GUID window_default(const char* which) {
     const std::string w = which;
     if (w == "library") return find_element_of(ui_element_subclass_media_library_viewers, "Album List");
     if (w == "vis") return find_element_of(ui_element_subclass_playback_visualisation, "Spectrum");
+    if (w == "playlists") return find_element("Playlist Manager"); // Default UI's playlist switcher
     if (w == "albumart") {
         const GUID g = find_element("Album Art");
         return g != pfc::guid_null ? g : find_element_of(ui_element_subclass_selection_information, "Album Art");
@@ -4941,6 +4968,7 @@ GUID window_element(const char* which) {
     cfg_string& cfg = w == "library" ? config::modern_window_library
                       : w == "vis"   ? config::modern_window_vis
                       : w == "albumart" ? config::modern_window_albumart
+                      : w == "playlists" ? config::modern_window_playlists
                                         : config::modern_window_video;
     const pfc::string8 v = cfg.get();
     if (v.is_empty()) return pfc::guid_null;

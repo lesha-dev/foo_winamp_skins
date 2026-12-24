@@ -91,6 +91,11 @@ public:
     virtual int playlists_revision() { return 0; }
     virtual int active_playlist() { return -1; }
     virtual void activate_playlist(int) {}
+    // gen_ff's PlDir: playItem / a double-click (Winamp's playFile of the playlist: it becomes the current list and
+    // plays from its start), enqueueItem (enqueueFile: its entries added to the current list), renameItem
+    virtual void play_playlist(int) {}
+    virtual void enqueue_playlist(int) {}
+    virtual void rename_playlist(int, const std::wstring&) {}
     // Spectrum (75 bands, 0..1) and waveform (576 samples, -1..1); false when not playing.
     // Winamp's analyser data (export_sa_get): 75 spectrum values 0..255 plus the first scope value again
     // (spec[75]), and 75 scope values (-16..16). False (all 0) while stopped.

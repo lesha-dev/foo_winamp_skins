@@ -20,6 +20,7 @@ extern cfg_string modern_window_video;
 extern cfg_string modern_window_vis;
 // What the skin's album art (<albumart> objects) shows: as modern_window_*, "default" being Album Art.
 extern cfg_string modern_window_albumart;
+extern cfg_string modern_window_playlists; // <PlaylistDirectory>: the element shown in it ("default": Playlist Manager)
 // Modern skins' window scale (prefs Modern > Scale): one for every window (Winamp's "Link all windows in all
 // skins"), in thousandths, else each window's own (Engine::scale).
 extern cfg_bool modern_scale_link;

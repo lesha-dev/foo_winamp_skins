@@ -1392,6 +1392,18 @@ void register_utility() {
 
     // PlDir / PlEdit: Winamp's playlist editor scrolls the playing entry into view (Pledit.cpp WM_USER 666).
     register_method(cls::PlDir, "showcurrentlyplayingentry", FN { UNUSED; e.host().action("show_playing", "", nullptr); return none(); });
+    // gen_ff's PlDirScriptObjectController: Winamp's Media Library playlists by position, foobar2000's here
+    register_method(cls::PlDir, "getnumitems", FN { UNUSED; return num(int(e.host().playlists().size())); });
+    register_method(cls::PlDir, "getitemname", FN {
+        UNUSED;
+        const auto pls = e.host().playlists();
+        const int i = A(0).to_int();
+        return str(i >= 0 && i < int(pls.size()) ? pls[i].name : std::wstring());
+    });
+    register_method(cls::PlDir, "refresh", FN { UNUSED; return none(); }); // the element follows foobar2000 itself
+    register_method(cls::PlDir, "playitem", FN { UNUSED; e.host().play_playlist(A(0).to_int()); return none(); });
+    register_method(cls::PlDir, "enqueueitem", FN { UNUSED; e.host().enqueue_playlist(A(0).to_int()); return none(); });
+    register_method(cls::PlDir, "renameitem", FN { UNUSED; e.host().rename_playlist(A(0).to_int(), A(1).s); return none(); });
     // gen_ff's SPlaylist: Winamp's playlist position (IPC_GETLISTPOS, as System.getPlaylistIndex) and an entry's file
     // A script that walks the playlist gets the displayed one throughout (Host::pledit_*); one that only reads the
     // current entry (Ebonite's cover, a notifier's track number) the playing one.
