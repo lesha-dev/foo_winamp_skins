@@ -25,7 +25,7 @@
 - [ ] Hacks for Default UI and Columns UI
       - Pick up current Playlist layout for Default UI's Playlist
       - Force fonts and colors to Columns UI
-          - force transparent background to panel
+      - force transparent background to panel
       - force set border to nested panel
 - [ ] Rename default panels
 - [ ] Show classic windows as default panels

@@ -1042,6 +1042,7 @@ private:
             }
             for (auto& e : w->embedded) {
                 if (e.list) e.list->set_colors(colors);
+                if (e.element) style_element(*e.element, e.playlist);
                 if (e.bar) InvalidateRect(e.bar, nullptr, FALSE);
                 if (e.sb) InvalidateRect(e.sb, nullptr, FALSE);
             }
@@ -1170,6 +1171,7 @@ private:
             e.wnd = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, w.wnd, nullptr,
                                     core_api::get_my_instance(), nullptr);
             e.element = std::make_unique<HostedElement>(g, unhex(m_store.get(element_key(g), L"")));
+            style_element(*e.element, false);
             w.embedded.push_back(std::move(e));
         }
     }
@@ -1392,6 +1394,7 @@ private:
                     // created once its window is shown at its size (below), as in the classic skin's
                     // element windows: the Console didn't lay out its controls when created hidden
                     e.element = std::make_unique<HostedElement>(g, unhex(m_store.get(element_key(g), L"")));
+                    style_element(*e.element, false);
                     w.embedded.push_back(std::move(e));
                 }
         if (no_content() && l->shown && !m_unloading) {
@@ -1405,7 +1408,7 @@ private:
                                         core_api::get_my_instance(), nullptr);
                 if (view != pfc::guid_null) {
                     e.element = std::make_unique<HostedElement>(view, unhex(m_store.get(L"plview", L"")));
-                    e.element->set_list_font(config::playlist_view_skin_font.get() ? playlist_font() : nullptr);
+                    style_element(*e.element, true);
                     if (!e.element->create(e.wnd)) e.element.reset();
                 } else {
                     e.list = std::make_unique<PlaylistList>();
@@ -1488,6 +1491,7 @@ private:
                     e.wnd = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, w.wnd, nullptr,
                                             core_api::get_my_instance(), nullptr);
                     e.element = std::make_unique<HostedElement>(g, unhex(m_store.get(element_key(g), L"")));
+                    style_element(*e.element, false);
                     w.embedded.push_back(std::move(e));
                 }
         }
@@ -3014,11 +3018,18 @@ private:
     }
     void update_playlist_view_font() {
         HFONT old = std::exchange(m_pl_font, nullptr);
-        HFONT f = config::playlist_view_skin_font.get() ? playlist_font() : nullptr;
         for (auto& [l, w] : m_windows)
             for (auto& e : w->embedded)
-                if (e.playlist && e.element) e.element->set_list_font(f);
+                if (e.element) style_element(*e.element, e.playlist);
         if (old) DeleteObject(old); // after the views moved to the new one
+    }
+    // foobar2000's elements in the skin's windows (Default UI's; a Columns UI panel keeps its own), as in classic
+    // skins: the skin's list colors (as Winamp's Media Library takes the modern skin's, gen_ff's doplaylistcolors);
+    // a hosted playlist view also the playlist font of the Font options with "Set font settings to Default UI"
+    void style_element(HostedElement& el, bool playlist) {
+        const ListColors c = list_colors();
+        el.set_colors(HostColors{c.background, c.text, c.current, c.selected_bg});
+        if (playlist) el.set_list_font(config::playlist_view_skin_font.get() ? playlist_font() : nullptr);
     }
 
     // --- menu ------------------------------------------------------------------------------------
