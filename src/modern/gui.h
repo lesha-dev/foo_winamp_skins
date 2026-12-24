@@ -160,6 +160,8 @@ public:
     virtual bool on_wheel(POINT /*p*/, int /*delta*/) { return false; } // true when handled
     virtual bool wants_hand_cursor(POINT /*p*/) const { return false; } // a link under the mouse
     virtual bool wants_capture() const { return false; }
+    // A size cursor over a split frame's divider: 1 east-west, 2 north-south, 0 none (Frame)
+    virtual int size_cursor(POINT /*p*/) const { return 0; }
     // A button's action sent to this object through action_target; true when handled.
     virtual bool on_action(const std::string& /*action*/, const std::string& /*param*/) { return false; }
     // Resolves the image parameters again (after a color theme change).
@@ -1519,6 +1521,44 @@ public:
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;
+};
+
+// Wasabi:Frame (ScriptFrame over FrameWnd): two groups (left= / top=, right= / bottom=) side by side or one above
+// the other, split at a position kept from one side (from=) with a divider between them that can be dragged
+// (resizable=, default 1). The position is in pixels (width= / height=, Frame.setPosition), within minwidth= /
+// maxwidth= (negative or "null": from the far side) while dragging; it is kept in the config under the frame's id.
+class Frame : public Group {
+public:
+    Frame(Engine* e, Group* parent) : Group(e, cls::Frame, parent) {}
+    bool vertical = true;  // orientation="v": side by side, the divider upright
+    bool from_right = false; // from="r" / "b": the position counts from the right / bottom
+    bool resizable = true;
+    int pos = 128;         // FrameWnd's pullbarpos
+    int min_px = 0, max_px = 0;
+    bool no_max = false;   // maxwidth="null"
+    std::string left_id, right_id;
+    std::string v_bitmap = "wasabi.framewnd.verticaldivider", v_grabber = "wasabi.framewnd.verticalgrabber";
+    Group* side[2] = {nullptr, nullptr};
+    bool shaded[2] = {false, false}; // dragged below the minimum from the right: that side hidden (windowshade)
+    RECT sizer{};
+    bool dragging = false;
+    int snap_off = 0;
+    void build(); // makes the two groups (ScriptFrame::onInit)
+    void set_position(int p, bool save); // FrameWnd::setDividerPosNoCfg
+    void update_rect(const RECT& parent) override;
+    void paint(Surface& s, int alpha) override;
+    GuiObject* hit_child(POINT p) override;
+    bool on_mouse_down(POINT p, MouseButton b) override;
+    void on_mouse_move(POINT p) override;
+    void on_mouse_up(POINT p, MouseButton b) override;
+    bool wants_capture() const override { return true; }
+    int size_cursor(POINT p) const override;
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    std::wstring config_key() const;
 };
 
 } // namespace wsz::modern

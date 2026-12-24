@@ -1249,6 +1249,14 @@ void register_widgets() {
     register_method(cls::DropDownList, "deleteallitems", DD(d->delete_all(); return none();));
     register_method(cls::DropDownList, "setnoitemtext", DD(d->set_no_item_text(A(0).s); return none();));
 #undef DD
+    // Frame (ScriptFrame): the divider position as FrameWnd keeps it (pixels from its from= side), set kept in the config
+    register_method(cls::Frame, "getposition", FN { UNUSED; auto* f = dynamic_cast<Frame*>(&self); return num(f ? f->pos : 0); });
+    register_method(cls::Frame, "setposition", FN {
+        UNUSED;
+        if (auto* f = dynamic_cast<Frame*>(&self)) f->set_position(A(0).to_int(), true);
+        return none();
+    });
+
 #define GL(body) FN { UNUSED; auto* l = dynamic_cast<GuiList*>(&self); if (!l) return none(); body }
     register_method(cls::GuiList, "getnumitems", GL(return num(l->num_items());));
     register_method(cls::GuiList, "getitemcount", GL(return num(l->num_items());));

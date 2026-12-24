@@ -2032,7 +2032,9 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         o = new GradientObject(this, cls::GuiObject, parent);
     } else if (tag == "groupxfade") {
         o = new GroupXFade(this, parent);
-    } else if (tag == "wasabi:frame" || tag == "frame") {
+    } else if (tag == "wasabi:frame") {
+        o = new Frame(this, parent);
+    } else if (tag == "frame") {
         o = new Placeholder(this, cls::GuiObject, parent);
         warn_stub(tag);
     } else if (tag == "colorthemes:list") {
@@ -2118,6 +2120,7 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         if (!g->h_set) g->h = g->default_h;
     }
     if (auto* wc = dynamic_cast<WasabiContainer*>(o.get())) wc->build();
+    if (auto* fr = dynamic_cast<Frame*>(o.get())) fr->build();
     if (auto* dl = dynamic_cast<DropDownListObject*>(o.get())) dl->build();
     o->on_init();
     if (parent) parent->children.push_back(o);

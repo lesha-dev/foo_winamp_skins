@@ -4498,11 +4498,16 @@ private:
                 ScreenToClient(wnd, &cp);
                 cp = to_layout(cp, l);
                 GuiObject* top = hit(w, cp);
-                for (GuiObject* o = top; o && o != l; o = o->parent())
+                for (GuiObject* o = top; o && o != l; o = o->parent()) {
                     if (o->wants_hand_cursor(cp)) {
                         SetCursor(LoadCursorW(nullptr, IDC_HAND));
                         return TRUE;
                     }
+                    if (const int sc = o->size_cursor(cp)) { // a split frame's divider
+                        SetCursor(LoadCursorW(nullptr, sc == 1 ? IDC_SIZEWE : IDC_SIZENS));
+                        return TRUE;
+                    }
+                }
                 // The nearest cursor= up from the hovered object (groups set it for their contents),
                 // else a resize layer's size cursor.
                 for (GuiObject* o = top; o && o != l; o = o->parent()) {

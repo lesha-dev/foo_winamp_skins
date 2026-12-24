@@ -957,4 +957,222 @@ bool WasabiContainer::on_mouse_down(POINT p, MouseButton b) {
     return true;
 }
 
+// --- Frame (Wasabi:Frame) ---
+
+namespace {
+BitmapRef frame_bmp(const GuiObject* o, const std::string& id) { return o->engine()->skin().bitmap(id, {}, o->bmp_limit); }
+} // namespace
+
+bool Frame::apply_param(const std::string& n, const std::string& v) {
+    // ScriptFrame::setXuiParam (top= / bottom=, height=, maxheight=, minheight= are the same parameters)
+    if (n == "orientation") {
+        if (iequals(v, "v") || iequals(v, "vertical")) vertical = true;
+        if (iequals(v, "h") || iequals(v, "horizontal")) vertical = false;
+    } else if (n == "left" || n == "top") {
+        left_id = v;
+    } else if (n == "right" || n == "bottom") {
+        right_id = v;
+    } else if (n == "from") {
+        if (iequals(v, "l") || iequals(v, "left") || iequals(v, "t") || iequals(v, "top")) from_right = false;
+        if (iequals(v, "r") || iequals(v, "right") || iequals(v, "b") || iequals(v, "bottom")) from_right = true;
+    } else if (n == "width" || n == "height") {
+        pos = parse_int(v);
+    } else if (n == "resizable") {
+        resizable = parse_int(v) != 0;
+    } else if (n == "maxwidth" || n == "maxheight") {
+        max_px = iequals(trim(v), "null") ? 0 : parse_int(v); // FrameWnd::setMaxWidth: 0 is no limit
+        no_max = max_px == 0;
+    } else if (n == "minwidth" || n == "minheight") {
+        min_px = parse_int(v);
+    } else if (n == "vbitmap") {
+        v_bitmap = v;
+    } else if (n == "vgrabber") {
+        v_grabber = v;
+    } else {
+        return Group::apply_param(n, v);
+    }
+    if (side[0] || side[1]) {
+        if (m_parent) update_rect(m_parent->rect());
+        invalidate();
+    }
+    return true;
+}
+
+std::wstring Frame::config_key() const { return widen(id) + L",p"; }
+
+void Frame::build() {
+    if (!m_engine) return;
+    // FrameWnd::setDividerPos: the position kept under the frame's id, else width=
+    if (!id.empty()) {
+        const std::wstring v = m_engine->host().get_private(L"FrameWnd", config_key(), std::to_wstring(pos));
+        pos = std::clamp(int(wcstol(v.c_str(), nullptr, 10)), 0, 65536);
+    }
+    // ScriptFrame::onInit: the groups by their groupdef ids (group_create: findObject finds them by it)
+    for (int i = 0; i < 2; ++i) {
+        const std::string gid = trim(i ? right_id : left_id);
+        const XmlNode* def = gid.empty() ? nullptr : m_engine->groupdef(gid);
+        if (!def) continue;
+        Ref<Group> g(new Group(m_engine, cls::Group, this));
+        g->groupdef_id = to_lower(gid);
+        g->tag = "group";
+        g->id = gid;
+        for (const auto& [k, v] : def->attrs)
+            if (k != "id" && k != "xuitag") g->set_param(k, v);
+        m_engine->fill_group(*g, *def);
+        for (const char* k : {"x", "y", "w", "h", "relatx", "relaty", "relatw", "relath"}) g->set_param(k, "0");
+        g->on_init();
+        side[i] = g.get();
+        children.push_back(g);
+    }
+    // FrameWnd::onInit: the side the position counts from in front
+    if (side[0] && side[1] && !from_right) std::swap(children[0], children[1]);
+}
+
+void Frame::set_position(int p, bool save) {
+    pos = std::max(0, p);
+    if (m_parent) update_rect(m_parent->rect());
+    invalidate();
+    if (save && m_engine && !id.empty()) m_engine->host().set_private(L"FrameWnd", config_key(), std::to_wstring(pos));
+}
+
+void Frame::update_rect(const RECT& p) {
+    GuiObject::update_rect(p);
+    // FrameWnd::onResize (squish mode), in the frame's own coordinates
+    const int fw = width(), fh = height();
+    auto place = [](Group* g, int gx, int gy, int gw, int gh) {
+        if (!g) return;
+        g->drop_window_move();
+        g->x = gx, g->y = gy, g->w = gw, g->h = gh;
+        g->rx = g->ry = g->rw = g->rh = 0;
+        g->w_set = g->h_set = true;
+    };
+    sizer = {};
+    if (!side[0] || !side[1]) {
+        place(side[0] ? side[0] : side[1], 0, 0, fw, fh);
+    } else {
+        const int sw = resizable ? 8 : 0; // SIZERWIDTH
+        const int whole = vertical ? fw : fh;
+        int w = pos;
+        switch (pos) { // FrameWnd's PULLBAR_* proportions
+        case 65536: w = whole; break;
+        case 32768: w = whole / 2; break;
+        case 16384: w = whole / 4; break;
+        case 49152: w = whole - whole / 4; break;
+        case 8192: w = whole / 8; break;
+        default: break;
+        }
+        if (from_right) {
+            w = whole - w;
+            if (max_px < 1 && w < -max_px) w = -max_px;
+        } else {
+            if (max_px < 1 && w > whole + max_px) w = whole + max_px;
+            if (w < min_px) w = min_px;
+        }
+        const int l = m_rect.left, t = m_rect.top;
+        if (!vertical) {
+            place(side[0], 0, 0, fw, w);
+            place(side[1], 0, w + sw, fw, fh - (w + sw));
+            sizer = {l, t + w, l + fw, t + w + sw};
+        } else if (!from_right) {
+            place(side[0], 0, 0, w, fh);
+            place(side[1], w + sw, 0, fw - (w + sw), fh);
+            sizer = {l + w, t, l + w + sw, t + fh};
+        } else {
+            place(side[0], 0, 0, w - sw, fh);
+            place(side[1], w, 0, fw - w, fh);
+            sizer = {l + w - sw, t, l + w, t + fh};
+        }
+    }
+    for (auto& c : children) c->update_rect(m_rect);
+}
+
+void Frame::paint(Surface& s, int a) {
+    // FrameWnd::onPaint: the divider over the sizer (2 px past its ends), its grabber centred on it, under the groups
+    if (resizable && side[0] && side[1] && m_engine) {
+        RECT r = sizer;
+        if (vertical) r.top -= 2, r.bottom += 2;
+        else r.left -= 2, r.right += 2;
+        if (BitmapRef d = frame_bmp(this, vertical ? v_bitmap : "wasabi.framewnd.horizontaldivider")) s.draw(d, r, a);
+        if (BitmapRef g = frame_bmp(this, vertical ? v_grabber : "wasabi.framewnd.horizontalgrabber")) {
+            RECT rr = sizer;
+            if (vertical) {
+                const int h = sizer.bottom - sizer.top, gh = g.height();
+                if (h > gh) {
+                    rr.top += (h - gh) / 2;
+                    rr.bottom -= (h - gh) / 2;
+                    s.draw(g, rr, a);
+                }
+            } else {
+                const int w = sizer.right - sizer.left, gw = g.width();
+                if (w > gw) {
+                    rr.left += (w - gw) / 2;
+                    rr.right -= (w - gw) / 2;
+                    s.draw(g, rr, a);
+                }
+            }
+        }
+    }
+    Group::paint(s, a);
+}
+
+GuiObject* Frame::hit_child(POINT p) {
+    if (!visible) return nullptr;
+    if (resizable && side[0] && side[1] && PtInRect(&sizer, p)) return this;
+    return Group::hit_child(p);
+}
+
+int Frame::size_cursor(POINT p) const {
+    // FrameWnd::getCursorType
+    if (!resizable || !side[0] || !side[1] || !PtInRect(&sizer, p)) return 0;
+    return vertical ? 1 : 2;
+}
+
+bool Frame::on_mouse_down(POINT p, MouseButton b) {
+    GuiObject::on_mouse_down(p, b);
+    if (b != MouseButton::left || !resizable || !side[0] || !side[1] || !PtInRect(&sizer, p)) return false;
+    dragging = true;
+    snap_off = vertical ? p.x - m_rect.left : p.y - m_rect.top;
+    return true;
+}
+
+void Frame::on_mouse_move(POINT p) {
+    GuiObject::on_mouse_move(p);
+    if (!dragging || !alive()) return;
+    // FrameWnd::onMouseMove (snap 1)
+    const int size = vertical ? width() : height();
+    int m = vertical ? p.x - m_rect.left : p.y - m_rect.top;
+    if (m == snap_off || size <= 0) return;
+    snap_off = m;
+    m = std::clamp(m, 0, size);
+    int np = from_right ? size - m : m;
+    // the minimum: minwidth= (negative: from the frame's height, as Wasabi has it either way), else an eighth
+    const int real_min = min_px ? (min_px < 0 ? height() + min_px : min_px) : size / 8;
+    auto shade = [&](int which, bool on) {
+        if (shaded[which] == on || !side[which]) return;
+        shaded[which] = on;
+        side[which]->set_visible(!on);
+    };
+    if (!from_right) {
+        if (np < real_min) np = real_min; // a group never offers to windowshade
+    } else if (np < real_min) {
+        np = 0;
+        shade(1, true);
+    } else {
+        shade(1, false);
+    }
+    if (!shaded[0] && !shaded[1]) {
+        int real_max = size / 2;
+        if (max_px || no_max) real_max = max_px < 0 || no_max ? size + max_px : max_px;
+        if (np > real_max) np = real_max;
+    }
+    if (np != pos) set_position(np, false);
+}
+
+void Frame::on_mouse_up(POINT p, MouseButton b) {
+    GuiObject::on_mouse_up(p, b);
+    if (!dragging) return;
+    dragging = false;
+    if (m_engine && !id.empty()) m_engine->host().set_private(L"FrameWnd", config_key(), std::to_wstring(pos));
+}
+
 } // namespace wsz::modern
