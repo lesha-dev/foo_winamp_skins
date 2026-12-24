@@ -10,7 +10,6 @@
 - Quinto_5.4
 - Check what we do when a skin has script errors
 - paddings in About window
-- When there are too many skins, there's no way to fit them into menu
 - fix pink selection and header separator
 - find info on Modern Skin Plus Pack
 - install skin through preferences (install button + drag-n-drop)
@@ -25,8 +24,6 @@
 - [ ] Hacks for Default UI and Columns UI
       - Pick up current Playlist layout for Default UI's Playlist
       - Force fonts and colors to Columns UI
-      - force transparent background to panel
-      - force set border to nested panel
 - [ ] Rename default panels
 - [ ] Show classic windows as default panels
 

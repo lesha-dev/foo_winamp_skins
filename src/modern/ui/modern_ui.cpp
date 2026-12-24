@@ -3351,7 +3351,7 @@ private:
         HMENU skins_menu = CreatePopupMenu();
         for (size_t i = 0; i < skins.size() && i <= id_skin_last - id_skin_first; ++i) {
             const bool cur = _wcsicmp(skins[i].path.c_str(), m_skin_path.c_str()) == 0;
-            AppendMenuW(skins_menu, MF_STRING | (cur ? MF_CHECKED : 0) | ((i && i % 40 == 0) ? MF_MENUBARBREAK : 0),
+            AppendMenuW(skins_menu, MF_STRING | (cur ? MF_CHECKED : 0),
                         id_skin_first + UINT(i), skins[i].name.c_str());
         }
         if (skins.empty()) AppendMenuW(skins_menu, MF_STRING | MF_GRAYED, 0, L"(skins folder is empty)");
@@ -3417,7 +3417,7 @@ private:
         for (size_t i = 0; i < themes.size() && i <= id_theme_last - id_theme_first; ++i) {
             std::wstring label = themes[i];
             for (size_t at = 0; (at = label.find(L'&', at)) != std::wstring::npos; at += 2) label.insert(at, 1, L'&');
-            AppendMenuW(themes_menu, MF_STRING | (themes[i] == current_theme ? MF_CHECKED : 0) | ((i && i % 40 == 0) ? MF_MENUBARBREAK : 0),
+            AppendMenuW(themes_menu, MF_STRING | (themes[i] == current_theme ? MF_CHECKED : 0),
                         id_theme_first + UINT(i), label.c_str());
         }
         AppendMenuW(menu, MF_POPUP | (themes.empty() ? MF_GRAYED : 0), reinterpret_cast<UINT_PTR>(themes_menu), L"Color T&heme");
