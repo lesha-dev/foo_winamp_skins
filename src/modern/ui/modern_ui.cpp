@@ -334,16 +334,18 @@ GuiObject* find_window_holder(Group& g) {
     return nullptr;
 }
 
-// A layout's WindowHolders for Winamp's video (hold= / param= / component=).
-void find_video_holders(Group& g, std::vector<GuiObject*>& out) {
+// A layout's WindowHolders for one of Winamp's windows (hold= / param= / component=): "video", or "library" (only
+// those that open it themselves, WindowHolderWnd's autoopen, 1 by default: Bento's Media Library tab).
+void find_alias_holders(Group& g, const char* alias, std::vector<GuiObject*>& out) {
     for (const auto& c : g.children) {
         if (auto* sub = dynamic_cast<Group*>(c.get())) {
-            find_video_holders(*sub, out);
+            find_alias_holders(*sub, alias, out);
             continue;
         }
         if (!dynamic_cast<Placeholder*>(c.get()) || !c->is_a(cls::WindowHolder)) continue;
+        if (strcmp(alias, "video") != 0 && trim(c->get_param("autoopen")) == "0") continue;
         for (const char* p : {"hold", "param", "component"})
-            if (window_alias(c->get_param(p)) == "video") {
+            if (window_alias(c->get_param(p)) == alias) {
                 out.push_back(c.get());
                 break;
             }
@@ -1467,25 +1469,27 @@ private:
                 SetWindowLongPtrW(e.sb, GWLP_USERDATA, LONG_PTR(&w));
             }
         }
-        // Video holders in any window (Winamp_Modern's video drawer, in its static main window): the Video element
-        // chosen in Preferences, shown and hidden with the holder (made when it first shows)
-        if (l->shown && !m_unloading) {
-            std::vector<GuiObject*> videos;
-            find_video_holders(*l, videos);
-            for (GuiObject* h : videos) {
-                if (std::any_of(w.embedded.begin(), w.embedded.end(), [h](const LayoutWindow::Embedded& x) { return x.holder.get() == h; }))
-                    continue;
-                const GUID g = window_element("video");
-                if (g == pfc::guid_null) break;
-                LayoutWindow::Embedded e;
-                e.holder = h;
-                e.playlist = false;
-                e.guid = g;
-                e.wnd = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, w.wnd, nullptr,
-                                        core_api::get_my_instance(), nullptr);
-                e.element = std::make_unique<HostedElement>(g, unhex(m_store.get(element_key(g), L"")));
-                w.embedded.push_back(std::move(e));
-            }
+        // Video and Media Library holders in any window (Winamp_Modern's video drawer, in its static main window;
+        // Bento's Media Library tab): the element chosen in Preferences, shown and hidden with the holder (made when it
+        // first shows)
+        if (l->shown && !m_unloading)
+            for (const char* alias : {"video", "library"}) {
+                std::vector<GuiObject*> holders;
+                find_alias_holders(*l, alias, holders);
+                for (GuiObject* h : holders) {
+                    if (std::any_of(w.embedded.begin(), w.embedded.end(), [h](const LayoutWindow::Embedded& x) { return x.holder.get() == h; }))
+                        continue;
+                    const GUID g = window_element(alias);
+                    if (g == pfc::guid_null) break;
+                    LayoutWindow::Embedded e;
+                    e.holder = h;
+                    e.playlist = false;
+                    e.guid = g;
+                    e.wnd = CreateWindowExW(WS_EX_TOOLWINDOW, host_class, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, w.wnd, nullptr,
+                                            core_api::get_my_instance(), nullptr);
+                    e.element = std::make_unique<HostedElement>(g, unhex(m_store.get(element_key(g), L"")));
+                    w.embedded.push_back(std::move(e));
+                }
         }
         sync_album_art(w);
         const SbArt art = sb_art();
