@@ -3,11 +3,10 @@
 - [~] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.
 
 ## Now
-- Winamp_Modern (+ easter egg visualization with lamas)
+- Bento_patched
 
 
 ## Next
-- Bento_patched
 - Quinto_5.4
 - Check what we do when a skin has script errors
 - paddings in About window
