@@ -154,7 +154,7 @@ for l in open(sys.argv[1],encoding='utf-8',errors='replace'):
         continue
     if cur and l.startswith('  '): skins[cur].append(l.strip())
 # objects drawn as empty placeholders (albumart: no longer, it hosts the Album Art element)
-stubs={'tree':'tree','frame':r'wasabi:frame|frame|groupxfade','mouseredir':'mouseredir'}
+stubs={'tree':'tree','mouseredir':'mouseredir'}  # Wasabi:Frame and GroupXFade are implemented
 rx={k:re.compile(r'<\s*(?:'+v+r')[\s/>]',re.I) for k,v in stubs.items()}
 # keep the Manual/Shot marks of an existing SKINS.txt (columns located by its header line)
 manual=set();shot=set()
