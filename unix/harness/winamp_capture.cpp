@@ -407,6 +407,9 @@ static void prepare_settings(const fs::path& settings, const fs::path& skin_src,
     open_all(settings, skin_src);
     set_ini_value(settings / L"Plugins" / L"gen_ml.ini", "gen_ml_config", "visible", "0");
     set_winamp_value(settings / L"Winamp.ini", "video_open", "0");
+    // no video support (In.cpp: no_video clears g_has_video_plugin), as foobar2000 has none: System.hasVideoSupport 0,
+    // so skins lay out without their video parts (Bento's Video tab, before Visualization)
+    set_winamp_value(settings / L"Winamp.ini", "no_video", "1");
     set_winamp_value(settings / L"Winamp.ini", "visplugin_autoexec", "0");
     set_winamp_value(settings / L"Winamp.ini", "autoscrollname", "0");
     // The visualizer (foobar2000's test profiles the same): the spectrum without tracks, off with them: starting a
