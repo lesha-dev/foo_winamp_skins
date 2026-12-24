@@ -3309,7 +3309,8 @@ private:
         enum : UINT { id_skin_first = 1, id_skin_last = 0x3FF,
                       id_open_folder = 0x800, id_reload, id_autoscroll,
                       id_view_first = 0x900, id_view_last = 0xFFF, id_close = 0x1000, id_lock_ui, id_toggle_eq,
-                      id_toggle_pl, id_window_settings = 0x400 /* + window_menu_ids */, id_exit = 0x100F, id_window_first = 0x1010, id_window_last = 0x10FF, id_playlist_first = 0x1100, id_playlist_last = 0x1FFF };
+                      id_toggle_pl, id_window_settings = 0x400 /* + window_menu_ids */, id_exit = 0x100F, id_window_first = 0x1010, id_window_last = 0x10FF, id_playlist_first = 0x1100, id_playlist_last = 0x17FF,
+                      id_option_first = 0x1800, id_option_last = 0x1BFF, id_theme_first = 0x1C00, id_theme_last = 0x1FFF };
         constexpr UINT stride = 0x1000; // foobar2000's menus from 2 * stride
         static const std::pair<const GUID*, const wchar_t*> roots[] = {
             {&mainmenu_groups::file, L"&File"},         {&mainmenu_groups::edit, L"&Edit"},
@@ -3391,6 +3392,35 @@ private:
             else DestroyMenu(cui_menu);
         }
         AppendMenuW(menu, MF_STRING | (config::lock_ui.get() ? MF_CHECKED : 0), id_lock_ui, L"Loc&k UI");
+        // The skin's options and color themes, as Winamp's Options > Skin Options / Color Themes menus (the Options
+        // and Themes pages of Preferences); grayed when the skin has none
+        HMENU options_menu = CreatePopupMenu();
+        const std::function<void(HMENU, const std::vector<SkinOption>&)> add_options = [&](HMENU to, const std::vector<SkinOption>& opts) {
+            for (const SkinOption& o : opts) {
+                std::wstring label = o.name;
+                for (size_t at = 0; (at = label.find(L'&', at)) != std::wstring::npos; at += 2) label.insert(at, 1, L'&');
+                if (o.folder) {
+                    HMENU sub = CreatePopupMenu();
+                    add_options(sub, o.children);
+                    AppendMenuW(to, MF_POPUP | (o.children.empty() ? MF_GRAYED : 0), reinterpret_cast<UINT_PTR>(sub), label.c_str());
+                } else if (o.id >= 0 && UINT(o.id) <= id_option_last - id_option_first) {
+                    AppendMenuW(to, MF_STRING | (!o.command && o.checked ? MF_CHECKED : 0), id_option_first + UINT(o.id), label.c_str());
+                }
+            }
+        };
+        const std::vector<SkinOption> options = m_engine ? modern_ui::skin_options() : std::vector<SkinOption>();
+        add_options(options_menu, options);
+        AppendMenuW(menu, MF_POPUP | (options.empty() ? MF_GRAYED : 0), reinterpret_cast<UINT_PTR>(options_menu), L"Skin &Options");
+        std::wstring current_theme;
+        const std::vector<std::wstring> themes = m_engine ? modern_ui::color_themes(current_theme) : std::vector<std::wstring>();
+        HMENU themes_menu = CreatePopupMenu();
+        for (size_t i = 0; i < themes.size() && i <= id_theme_last - id_theme_first; ++i) {
+            std::wstring label = themes[i];
+            for (size_t at = 0; (at = label.find(L'&', at)) != std::wstring::npos; at += 2) label.insert(at, 1, L'&');
+            AppendMenuW(themes_menu, MF_STRING | (themes[i] == current_theme ? MF_CHECKED : 0) | ((i && i % 40 == 0) ? MF_MENUBARBREAK : 0),
+                        id_theme_first + UINT(i), label.c_str());
+        }
+        AppendMenuW(menu, MF_POPUP | (themes.empty() ? MF_GRAYED : 0), reinterpret_cast<UINT_PTR>(themes_menu), L"Color T&heme");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(skins_menu), L"&Skins");
         // fb2k's playlists; picking one makes it active
         auto pm = playlist_manager::get();
@@ -3437,6 +3467,12 @@ private:
         } else if (own && window_menu_command(keep_from, cmd, id_window_settings)) {
         } else if (cmd == id_lock_ui) {
             config::lock_ui = !config::lock_ui.get(); // shared with the classic skins
+        } else if (cmd >= id_option_first && cmd <= id_option_last) {
+            const int id = int(cmd - id_option_first);
+            in_main_thread([id] { modern_ui::toggle_skin_option(id); });
+        } else if (cmd >= id_theme_first && cmd <= id_theme_last && cmd - id_theme_first < themes.size()) {
+            const std::wstring id = themes[cmd - id_theme_first];
+            in_main_thread([id] { modern_ui::set_color_theme(id); });
         } else if (cmd == id_toggle_eq) {
             toggle_container("eq");
         } else if (cmd == id_toggle_pl) {
