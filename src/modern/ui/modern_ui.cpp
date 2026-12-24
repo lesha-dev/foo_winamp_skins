@@ -2056,6 +2056,25 @@ private:
         }
         return h;
     }
+    // As Winamp's CanPlay("hi.<arg>"): the first enabled decoder, in the user's decoder priority order (Preferences >
+    // Playback > Decoding), that takes that name; its name as listed there
+    std::wstring decoder_name(const std::wstring& arg) override {
+        const pfc::string8 path = pfc::stringcvt::string_utf8_from_wide((L"hi." + arg).c_str()).get_ptr();
+        const pfc::string8 ext = pfc::string_extension(path);
+        pfc::list_t<input_entry::ptr> inputs;
+        if (auto im = input_manager_v3::tryGet(); im.is_valid()) im->get_enabled_inputs(inputs);
+        else for (auto e : input_entry::enumerate()) inputs.add_item(e);
+        for (size_t i = 0; i < inputs.get_count(); ++i) {
+            try {
+                if (!inputs[i]->is_our_path(path, ext)) continue;
+                input_entry_v2::ptr v2;
+                if (!(v2 &= inputs[i])) continue; // a legacy decoder has no name
+                return wide(v2->get_name());
+            } catch (const std::exception&) {
+            }
+        }
+        return {};
+    }
     std::wstring play_item_string() override {
         const metadb_handle_ptr h = current_item();
         if (!h.is_valid()) return {};

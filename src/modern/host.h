@@ -31,6 +31,9 @@ public:
     virtual std::wstring title() { return {}; }
     // System.getPlayItemString (gen_ff core_getCurrent): the current item's playstring, its file path or URL
     virtual std::wstring play_item_string() { return {}; }
+    // System.getDecoderName (gen_ff core_getDecoderName): the name of the decoder that plays "hi.<arg>" (an extension
+    // or a file name); empty when none does
+    virtual std::wstring decoder_name(const std::wstring& /*ext_or_file*/) { return {}; }
     // The application's name and version (gen_ff's main_getVersionString: a SongTicker with no current entry).
     virtual std::wstring version_string() { return L"Winamp 5.9.2 Build 10042"; }
     virtual std::wstring song_info() { return {}; } // "128kbps stereo 44.1kHz"
