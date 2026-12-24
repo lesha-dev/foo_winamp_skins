@@ -1273,6 +1273,9 @@ const char* ignored_script(const std::string& key) {
     if (_stricmp(key.c_str(), "System.getlanguageid") == 0) return "Winamp's language pack; foobar2000 has none";
     // Winamp's EQ band set (classic or ISO) switched in Preferences; foobar2000's equalizer bands are fixed
     if (_stricmp(key.c_str(), "System.oneqfreqchanged") == 0) return "foobar2000 has no EQ frequency setting";
+    // SystemObject::browsercb_onOpenURL: Winamp's browser service asked to open a page (Media Library online
+    // services, menu links), which a script may take over (Bento's Browser panel); foobar2000 has no player browser
+    if (_stricmp(key.c_str(), "System.onopenurl") == 0) return "foobar2000 has no player browser to open pages in";
     // BaseWnd::setFocus: the keyboard focus to the vis's window; SAWnd takes no keys
     if (_stricmp(key.c_str(), "Vis.setfocus") == 0) return "no effect in Winamp 5";
     return nullptr;
