@@ -208,6 +208,10 @@ private:
     const Bitmap* image(const std::string& path, const std::string& gammagroup) const;
 
     std::unique_ptr<Archive> m_archive;
+    // @SKINSPATH@ (Winamp's skins folder): the folder this skin was loaded from, and the other skins opened there for
+    // a file of theirs ("@skins/<name>/<path>"; null when that skin isn't there)
+    std::wstring m_skins_dir;
+    mutable std::map<std::string, std::unique_ptr<Archive>> m_other_skins;
     std::set<std::string> m_gaps;
     std::set<std::string> m_unsupported_tags;
     struct Accelerator {

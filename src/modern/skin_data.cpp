@@ -1,5 +1,6 @@
 #include "modern/skin_data.h"
 #include "modern/parts.h"
+#include "modern/script_object.h"
 
 #include <algorithm>
 #include <cmath>
@@ -285,7 +286,10 @@ std::unique_ptr<SkinData> SkinData::load_archive(const std::wstring& path) {
         std::wstring n = path;
         while (!n.empty() && (n.back() == L'\\' || n.back() == L'/')) n.pop_back();
         const size_t slash = n.find_last_of(L"\\/");
-        if (slash != std::wstring::npos) n = n.substr(slash + 1);
+        if (slash != std::wstring::npos) {
+            s->m_skins_dir = n.substr(0, slash + 1);
+            n = n.substr(slash + 1);
+        }
         const size_t dot = n.find_last_of(L'.');
         if (dot != std::wstring::npos && dot > 0) {
             const std::wstring ext = n.substr(dot);
@@ -360,12 +364,52 @@ std::string SkinData::substitute(const std::string& s) const {
 
 const std::vector<uint8_t>* SkinData::raw(const std::string& path) const {
     if (path.compare(0, 9, "@default/") == 0) return nullptr; // Winamp's default skin
+    if (path.compare(0, 7, "@skins/") == 0) {
+        // another skin's file (@SKINSPATH@): that skin as Winamp's skins folder has it, a folder of its name, else
+        // a .wal / .zip of it (spaces as underscores too, as our test skins are named)
+        const size_t slash = path.find('/', 7);
+        if (slash == std::string::npos || m_skins_dir.empty()) return nullptr;
+        const std::string name = path.substr(7, slash - 7);
+        auto it = m_other_skins.find(name);
+        if (it == m_other_skins.end()) {
+            std::unique_ptr<Archive> a;
+            std::string under = name;
+            std::replace(under.begin(), under.end(), ' ', '_');
+            for (const std::string& n : {name, name + ".wal", under + ".wal", name + ".zip", under + ".zip"}) {
+                try {
+                    a = Archive::load(m_skins_dir + widen(n));
+                    break;
+                } catch (const std::exception&) {
+                }
+            }
+            it = m_other_skins.emplace(name, std::move(a)).first;
+        }
+        return it->second ? it->second->find(path.substr(slash + 1)) : nullptr;
+    }
     return m_archive->find(path);
 }
 
 std::string SkinData::resolve(const std::string& file, const std::string& dir) const {
     const bool in_default = dir.compare(0, 9, "@default/") == 0;
     std::string f = substitute(file);
+    // @SKINSPATH@ is Winamp's skins folder (varmgr.cpp): "@SKINSPATH@\\Big Bento\\scripts\\notifier.maki" is a file of the
+    // skin installed as "Big Bento" (Big Bento's notifier.xml; Defix - Yukon 080 borrows it). This skin's own name
+    // (its file's, underscores as spaces) is its own root.
+    if (f.compare(0, 11, "@SKINSPATH@") == 0) {
+        std::string rest = f.substr(11);
+        while (!rest.empty() && (rest.front() == '\\' || rest.front() == '/')) rest.erase(0, 1);
+        const size_t sep = rest.find_first_of("\\/");
+        if (sep != std::string::npos) {
+            auto key = [](std::string n) {
+                n = to_lower(trim(n));
+                std::replace(n.begin(), n.end(), '_', ' ');
+                return n;
+            };
+            const std::string name = rest.substr(0, sep), inner = normalize_path(rest.substr(sep + 1));
+            if (key(name) == key(narrow(m_file_name))) return inner;
+            return "@skins/" + key(name) + "/" + inner;
+        }
+    }
     {
         // @SKINPATH@ is the skin the XML belongs to.
         const std::string root = in_default ? "@default/" : "/";
