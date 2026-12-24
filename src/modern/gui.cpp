@@ -451,6 +451,7 @@ bool GuiObject::step_target(double now) {
         if (target.has_x || target.has_y || target.reverse) { // script coordinates (Engine::to_script)
             l->screen_x = m_engine ? m_engine->from_script(nx) : nx;
             l->screen_y = m_engine ? m_engine->from_script(ny) : ny;
+            l->moved_by_script = true;
         }
         // guiobject_setGuiPosition -> BaseWnd::resize: minimum/maximum size only with min/max enforcers (as the script's
         // resize()): Winamp_Modern's drawer animates from 280 although onBeforeOpeningDrawer set minimum_h 380

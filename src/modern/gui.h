@@ -378,6 +378,9 @@ public:
     // container's init and is moved there, the saved place loaded before (Ebonite_2_1's notifier, a dynamic container
     // resized to the screen's corner, then shown)
     bool placed_by_script = false;
+    // moved by a script (resize, setXmlParam x/y, a position target) since the skin loaded: center_skin leaves it
+    // where the script put it (Atomic_v1-1's notifier, placed in the work area's corner, was shifted off the screen)
+    bool moved_by_script = false;
     // a shown window resized by a script (resize(), setXmlParam w/h, a size target: Winamp_Modern's drawer): its size
     // is saved as a user's (Layout::savePosition always saves the size), so it comes back at it after a restart
     bool sized_by_script = false;

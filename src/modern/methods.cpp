@@ -546,6 +546,7 @@ void register_object() {
             l.screen_x = e.from_script(A(0).to_int());
             l.screen_y = e.from_script(A(1).to_int());
             l.placed_by_script = true;
+            l.moved_by_script = true;
             // BaseWnd::resize: a shown window held to the layout's limits only with min/max enforcers (Ebonite's frame
             // resizing Album Art, minimum 300x300, to 258x258); a hidden one shows within them (Moon_Groove's
             // shade, resized to 0x23 while hidden: 210, its minimum, in Winamp), not its maximum (NonStep's bar, maximum_w
@@ -596,6 +597,7 @@ void register_object() {
                 }
                 l.placed_by_script = true;
             }
+            if (pn == "x" || pn == "y") l.moved_by_script = true;
             if (pn == "x") l.screen_x = e.from_script(v);
             else if (pn == "y") l.screen_y = e.from_script(v);
             else {

@@ -532,8 +532,10 @@ private:
         if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0)) return;
         const POINT d = m_engine->center_shift(wa, [this](const Layout& l) { return SIZE{px(&l, l.width()), px(&l, l.height())}; });
         const int dx = d.x, dy = d.y;
+        // Unlike Wasabi (which moves every visible container), a window a script moved since the load stays: the
+        // script placed it on the screen itself (Atomic_v1-1's notifier in the work area's corner went off the screen)
         for (auto& [l, w] : m_windows) {
-            if (!l->shown || !w->wnd) continue;
+            if (!l->shown || !w->wnd || l->moved_by_script) continue;
             l->screen_x += dx;
             l->screen_y += dy;
             SetWindowPos(w->wnd, nullptr, l->screen_x, l->screen_y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
