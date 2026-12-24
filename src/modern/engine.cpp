@@ -1275,6 +1275,8 @@ const char* ignored_script(const std::string& key) {
     if (_stricmp(key.c_str(), "System.oneqfreqchanged") == 0) return "foobar2000 has no EQ frequency setting";
     // SystemObject::browsercb_onOpenURL: Winamp's browser service asked to open a page (Media Library online
     // services, menu links), which a script may take over (Bento's Browser panel); foobar2000 has no player browser
+    // declared in std.mi ("Requires 5.5") but not among Wasabi's System events (systemobj.cpp): Winamp never fires it
+    if (_stricmp(key.c_str(), "System.oncurrenttrackrated") == 0) return "never fired by Winamp";
     if (_stricmp(key.c_str(), "System.onopenurl") == 0) return "foobar2000 has no player browser to open pages in";
     // BaseWnd::setFocus: the keyboard focus to the vis's window; SAWnd takes no keys
     if (_stricmp(key.c_str(), "Vis.setfocus") == 0) return "no effect in Winamp 5";

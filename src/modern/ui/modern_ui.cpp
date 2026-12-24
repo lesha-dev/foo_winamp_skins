@@ -2056,6 +2056,54 @@ private:
         }
         return h;
     }
+    // Ratings: those of foobar2000's Playback Statistics component (foo_playcount, %rating% 1-5, set from its context
+    // menu). Without it there are none: 0, and setting one does nothing (a RATING tag isn't read or written).
+    static bool playback_statistics() {
+        static const bool has = [] {
+            for (auto cv : componentversion::enumerate()) {
+                pfc::string8 n;
+                cv->get_file_name(n);
+                if (!stricmp_utf8(n, "foo_playcount.dll") || !stricmp_utf8(n, "foo_playcount")) return true;
+            }
+            return false;
+        }();
+        return has;
+    }
+    int track_rating() override {
+        if (!playback_statistics()) return 0;
+        const metadb_handle_ptr h = current_item();
+        if (h.is_empty()) return 0;
+        titleformat_object::ptr obj;
+        titleformat_compiler::get()->compile_safe(obj, "%rating%");
+        pfc::string8 out;
+        h->format_title(nullptr, out, obj, nullptr);
+        const int r = atoi(out);
+        return r >= 1 && r <= 5 ? r : 0;
+    }
+    void set_track_rating(int r) override {
+        if (!playback_statistics()) return;
+        const metadb_handle_ptr h = current_item();
+        if (h.is_empty()) return;
+        // its context menu's Playback Statistics > Rating > 1..5 / <not set>
+        auto cm = contextmenu_manager::g_create();
+        cm->init_context(pfc::list_single_ref_t<metadb_handle_ptr>(h), contextmenu_manager::flag_view_full);
+        auto same = [](const char* a, const char* b) {
+            pfc::string8 x;
+            for (const char* p = a; *p; ++p)
+                if (*p != '&') x.add_byte(*p);
+            return !stricmp_utf8(x, b);
+        };
+        contextmenu_node* node = cm->get_root();
+        for (const char* part : {"Playback Statistics", "Rating", r ? nullptr : "<not set>"}) {
+            const std::string want = part ? part : std::to_string(r);
+            contextmenu_node* next = nullptr;
+            for (size_t i = 0; node && i < node->get_num_children(); ++i)
+                if (contextmenu_node* c = node->get_child(i); c && c->get_name() && same(c->get_name(), want.c_str())) next = c;
+            node = next;
+            if (!node) return;
+        }
+        if (node->get_type() == contextmenu_item_node::type_command) node->execute();
+    }
     // As Winamp's CanPlay("hi.<arg>"): the first enabled decoder, in the user's decoder priority order (Preferences >
     // Playback > Decoding), that takes that name; its name as listed there
     std::wstring decoder_name(const std::wstring& arg) override {

@@ -34,6 +34,10 @@ public:
     // System.getDecoderName (gen_ff core_getDecoderName): the name of the decoder that plays "hi.<arg>" (an extension
     // or a file name); empty when none does
     virtual std::wstring decoder_name(const std::wstring& /*ext_or_file*/) { return {}; }
+    // System.getCurrentTrackRating / setCurrentTrackRating (Winamp's IPC_GETRATING / IPC_SETRATING): the current
+    // track's rating, 0 (none) to 5
+    virtual int track_rating() { return 0; }
+    virtual void set_track_rating(int) {}
     // The application's name and version (gen_ff's main_getVersionString: a SongTicker with no current entry).
     virtual std::wstring version_string() { return L"Winamp 5.9.2 Build 10042"; }
     virtual std::wstring song_info() { return {}; } // "128kbps stereo 44.1kHz"

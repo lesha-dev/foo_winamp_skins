@@ -25,20 +25,22 @@ The component doesn't include any skins. You can download them from:
 
 Put them into the skins folder (*Preferences → Display → Winamp Skins*; `<profile>\winamp-skins` by default).
 
+
 Now you can finally kick a llama's ass in foobar2000!
 
 ## Feedback
 
 Bugs, crashes, differences, quirks and feedback are welcome here: https://github.com/lesha-dev/foo_winamp_skins/issues
 
-## Not supported by decision
+## Features and differences
 
+- **Winamp's Media Library and AVS.** Their windows show the foobar2000 UI element you choose in *Preferences → Display → Winamp Skins → Modern → Default windows*.
+- **Track ratings** (e.g. Bento's stars) are those of the [Playback Statistics](https://www.foobar2000.org/components/view/foo_playcount) component. Without it, tracks show no rating and setting one does nothing.
 - **EQ Auto mode.** The AUTO button only switches on and off; no per-track EQ presets are saved or loaded.
 - **Crossfading.** foobar2000 has no crossfade between tracks: crossfade buttons stay off and crossfade time sliders don't move.
-- **Embedded web pages.** A skin's browser panel shows the page's address as a link that opens in your default browser.
+- **Embedded web pages.** A skin's browser panel shows the page's address as a link that opens in default browser.
 - **Video.** foobar2000 plays no video: a skin's Video window is never shown, and its video buttons and options do nothing.
 - **Docked toolbars.** Winamp could dock some skin windows to a screen edge as a desktop toolbar; Windows' own window snapping replaced that, so these windows stay ordinary windows.
-- **Winamp's Media Library and AVS.** Their windows show the foobar2000 UI element you choose in *Preferences → Display → Winamp Skins → Modern → Default windows*.
 
 ## Building
 

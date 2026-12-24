@@ -281,8 +281,8 @@ void register_system() {
     register_noop(cls::System, "getmonitorleft", FN { UNUSED; e.note_noop(self, "getmonitorleft"); return num(0); });
     register_noop(cls::System, "getmonitortop", FN { UNUSED; e.note_noop(self, "getmonitortop"); return num(0); });
     register_method(cls::System, "debugstring", FN { UNUSED; return none(); });
-    register_noop(cls::System, "getcurrenttrackrating", FN { UNUSED; e.note_noop(self, "getcurrenttrackrating"); return num(0); });
-    register_noop(cls::System, "setcurrenttrackrating", FN { UNUSED; e.note_noop(self, "setcurrenttrackrating"); return none(); });
+    register_method(cls::System, "getcurrenttrackrating", FN { UNUSED; return num(e.host().track_rating()); });
+    register_method(cls::System, "setcurrenttrackrating", FN { UNUSED; e.host().set_track_rating(std::clamp(A(0).to_int(), 0, 5)); return none(); });
     register_method(cls::System, "getvisband", FN {
         UNUSED;
         // As Wasabi: the analyser value * 16 for channel 0; channel 1 reads past Winamp's data (0).
