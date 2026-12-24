@@ -334,8 +334,9 @@ GuiObject* find_window_holder(Group& g) {
     return nullptr;
 }
 
-// A layout's WindowHolders for one of Winamp's windows (hold= / param= / component=): "video", or "library" (only
-// those that open it themselves, WindowHolderWnd's autoopen, 1 by default: Bento's Media Library tab).
+// A layout's WindowHolders for one of Winamp's windows (hold= / param= / component=): "video", or "library" / "vis"
+// (only those that open it themselves, WindowHolderWnd's autoopen, 1 by default: Bento's Media Library tab, its
+// Visualization tab and info panel holding AVS).
 void find_alias_holders(Group& g, const char* alias, std::vector<GuiObject*>& out) {
     for (const auto& c : g.children) {
         if (auto* sub = dynamic_cast<Group*>(c.get())) {
@@ -1478,11 +1479,11 @@ private:
                 SetWindowLongPtrW(e.sb, GWLP_USERDATA, LONG_PTR(&w));
             }
         }
-        // Video and Media Library holders in any window (Winamp_Modern's video drawer, in its static main window;
-        // Bento's Media Library tab): the element chosen in Preferences, shown and hidden with the holder (made when it
-        // first shows)
+        // Video, Media Library and AVS holders in any window (Winamp_Modern's video drawer, in its static main window;
+        // Bento's Media Library and Visualization tabs): the element chosen in Preferences, shown and hidden with the
+        // holder (made when it first shows)
         if (l->shown && !m_unloading)
-            for (const char* alias : {"video", "library"}) {
+            for (const char* alias : {"video", "library", "vis"}) {
                 std::vector<GuiObject*> holders;
                 find_alias_holders(*l, alias, holders);
                 for (GuiObject* h : holders) {
