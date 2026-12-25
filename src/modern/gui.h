@@ -1140,6 +1140,8 @@ public:
 class ListWnd : public GuiObject {
 public:
     ListWnd(Engine* e, Group* parent);
+    // ListWnd's own XML params (antialias), under ScriptList's and ColorThemesList's
+    bool apply_param(const std::string& n, const std::string& v) override;
     void paint(Surface& s, int alpha) override;
     bool own_window() const override { return true; } // a ListWnd: LabelWnd is never virtual
     bool on_mouse_down(POINT p, MouseButton b) override;

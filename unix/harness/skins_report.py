@@ -178,7 +178,6 @@ for s in sorted(skins,key=str.lower):
         elif e.startswith('not implemented: '): add(e[len('not implemented: '):])
         elif 'called on a null object' in e: add('script errors')
         elif 'unsupported MAKI version' in e: add('old MAKI')
-        elif e.startswith('switchSkin()'): add('switchSkin')
         elif e=='load failed': add('load failed')
         elif e.startswith('param unknown: ') and not typo(e[len('param unknown: '):]): add(e[len('param unknown: '):])
         elif e.startswith('param value: '): add(e[len('param value: '):])
@@ -216,7 +215,6 @@ f"{ok} have API ok.","",
 "           name (stub)    object accepted but drawn as an empty placeholder",
 "           script errors  the skin's scripts call methods on null objects of ours (an object or",
 "                          function we lack; those Winamp's are null too aren't listed)",
-"           switchSkin     the skin's scripts switch skins (ignored)",
 "           old MAKI       a script in a MAKI version we can't run",
 "           tag.attribute  XML attribute not implemented",
 "           tag.attr=value attribute value not handled",

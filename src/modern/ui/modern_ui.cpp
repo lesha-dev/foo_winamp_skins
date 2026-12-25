@@ -2152,6 +2152,23 @@ private:
     std::wstring version_string() override {
         return wide(core_version_info::g_get_version_string()); // "foobar2000 v2.26.2"
     }
+    // As Winamp's IPC_SETSKINW: the skin named so in the skins folder (a folder, or a file without its extension),
+    // else one named with its spaces as underscores (Bento's "Big Bento" found as Big_Bento.wal); loaded once the
+    // script calling it has returned
+    void switch_skin_named(const std::wstring& name) override {
+        if (name.empty()) return;
+        std::wstring underscored = name;
+        std::replace(underscored.begin(), underscored.end(), L' ', L'_');
+        const auto skins = skins_folder::list();
+        for (const std::wstring& want : {name, underscored})
+            for (const auto& s : skins)
+                if (_wcsicmp(s.name.c_str(), want.c_str()) == 0) {
+                    const std::wstring path = s.path;
+                    fb2k::inMainThread([path] { ui_host::select_skin(path); });
+                    return;
+                }
+        console::print(("Winamp Skins: switchSkin: no skin named \"" + narrow(name) + "\" in the skins folder").c_str());
+    }
     std::wstring song_info() override {
         if (!playback_control::get()->is_playing()) return {};
         // gen_ff's Core::getSongInfoText: "<br>kbps", " mono" / " stereo" / " <n> Channels", " <sr/1000, 1 decimal>kHz";

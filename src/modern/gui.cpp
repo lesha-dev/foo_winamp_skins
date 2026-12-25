@@ -3285,6 +3285,13 @@ namespace {
 constexpr int list_header_h = 12, list_y_shift = 2, list_x_shift = 2;
 }
 
+bool ListWnd::apply_param(const std::string& n, const std::string& v) {
+    if (n != "antialias") return GuiObject::apply_param(n, v);
+    m_style->antialias = parse_int(v) != 0;
+    invalidate();
+    return true;
+}
+
 int ListWnd::row_h() const {
     if (!m_engine) return 14;
     // the default size through FreeType: 14; format 1.3+ skins measure with Wasabi's Win32 renderer
@@ -3948,8 +3955,7 @@ bool GuiList::apply_param(const std::string& n, const std::string& v) {
         const auto l = param_items(m_labels, L';');
         for (size_t i = 0; i < l.size() && i < cols.size(); ++i) cols[i].c.name = l[i];
     } else if (n == "nocolheader") m_headers = parse_int(v) == 0;
-    else if (n == "antialias") m_style->antialias = parse_int(v) != 0;
-    else return GuiObject::apply_param(n, v);
+    else return ListWnd::apply_param(n, v);
     invalidate();
     return true;
 }

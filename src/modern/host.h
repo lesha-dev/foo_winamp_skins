@@ -40,6 +40,9 @@ public:
     virtual void set_track_rating(int) {}
     // The application's name and version (gen_ff's main_getVersionString: a SongTicker with no current entry).
     virtual std::wstring version_string() { return L"Winamp 5.9.2 Build 10042"; }
+    // System.switchSkin (gen_ff: IPC_SETSKINW with the name): the skin of that name in the skins folder replaces this
+    // one, after the script returns; nothing when there's none
+    virtual void switch_skin_named(const std::wstring& /*name*/) {}
     virtual std::wstring song_info() { return {}; } // "128kbps stereo 44.1kHz"
     virtual int bitrate() { return 0; }    // kbps
     virtual int samplerate() { return 0; } // Hz

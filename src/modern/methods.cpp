@@ -444,7 +444,7 @@ void register_system() {
     register_method(cls::System, "systemmenu", FN { UNUSED; e.host().action("menu", "", nullptr); return none(); });
     register_method(cls::System, "restoreapplication", FN { UNUSED; e.host().restore_application(); return none(); });
     register_method(cls::System, "activateapplication", FN { UNUSED; e.host().activate_application(); return none(); });
-    register_method(cls::System, "switchskin", FN { UNUSED; e.log("switchSkin() ignored"); return none(); });
+    register_method(cls::System, "switchskin", FN { UNUSED; e.host().switch_skin_named(A(0).s); return none(); });
 }
 
 void register_object() {
