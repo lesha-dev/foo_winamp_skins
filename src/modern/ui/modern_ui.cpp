@@ -4938,6 +4938,17 @@ void set_test_scale_one() {
     if (Engine* e = g_ui ? g_ui->engine() : nullptr) e->set_every_scale(1.0); // the running skin too (after a mode's clicks)
 }
 
+bool set_test_config(const std::string& spec) {
+    const size_t slash = spec.find('/'), eq = slash == std::string::npos ? std::string::npos : spec.find('=', slash);
+    Engine* e = g_ui ? g_ui->engine() : nullptr;
+    if (!e || eq == std::string::npos) return false;
+    std::wstring now;
+    const std::string key = spec.substr(0, slash) + ";" + spec.substr(slash + 1, eq - slash - 1);
+    if (!e->cfg_get_string(key, now)) return false;
+    e->cfg_set_string(key, pfc::stringcvt::string_wide_from_utf8(spec.c_str() + eq + 1).get_ptr());
+    return true;
+}
+
 void set_test_vis_off() {
     // the setting, and every Vis with a mode of its own too (a layout's made at start, a click's): as gen_skintest's
     // setMode(0) on each Vis in the test Winamp

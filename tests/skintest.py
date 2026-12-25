@@ -209,6 +209,24 @@ SANDBOX_TOOLS = ('fb2k_capture', 'winamp_capture')
 _sandbox_said = set()
 
 
+def capture_work_area(skin):
+    """The work area ("l,t,r,b") the skin's captures run in, for its plan (modern_harness --modes --workarea): skins
+    size their windows to it (Bento_patched's main window: 0.85 of its height), so the click points and masks are made
+    for the windows at that size. The sandbox's (skintest.wsb -WorkArea) when it runs, else the skin's last Winamp
+    capture's ("#workarea" in windows.txt); None: the harness's default (1920x1080)."""
+    wsb = SANDBOX / 'skintest.wsb'
+    if sandbox_on() and wsb.exists():
+        if w := re.search(r'-WorkArea (\d+,\d+,\d+,\d+)', wsb.read_text(encoding='utf-8', errors='replace')):
+            return w.group(1)
+    wf = CAPTURES / skin / 'windows.txt'
+    if wf.exists():
+        for ln in wf.read_text(encoding='utf-8', errors='replace').splitlines():
+            f = ln.split('\t')
+            if f[0] == '#workarea' and len(f) > 1 and re.fullmatch(r'-?\d+,-?\d+,\d+,\d+', f[1]):
+                return f[1]
+    return None
+
+
 def sandbox_on():
     want = os.environ.get('SKINTEST_SANDBOX', '')
     if want == '0':
@@ -2346,6 +2364,8 @@ def make_plans(skins):
         i, s = job
         f = out / f'{i}.txt'
         given = [f'--state={k}={",".join(v.split())}' for k, v in m.keys(by_stem.get(s, s), 'click.').items()]
+        wa = capture_work_area(by_stem.get(s, s))
+        given += [f'--workarea={wa}'] if wa else []
         r = run_tool('modern_harness', ['--modes', winpath(SKIN_DIRS['modern']), winpath(f), s] + given, timeout=PLAN_TIMEOUT)
         if r is None or r.returncode != 0 or not f.exists():
             why = f'timeout ({PLAN_TIMEOUT} s)' if r is None else ' '.join((r.stdout + r.stderr).split()[-12:])

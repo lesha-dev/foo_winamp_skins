@@ -32,6 +32,10 @@ void set_test_tickers_off();
 // Tests: every window at scale 1 (Engine::set_every_scale): the running skin's now, and the next skin load's once its
 // scripts have started, as the test Winamp's gen_skintest sets them.
 void set_test_scale_one();
+// Tests: "{item guid}/<attribute>=<value>" set in the running skin, as its script's ConfigAttribute.setData would
+// (onDataChanged sent): a plan's "config" step, a setting a script's popup menu changes (Bento's top panel content).
+// false: a bad spec or no running modern skin.
+bool set_test_config(const std::string& spec);
 // Tests: the visualizer off in the running skin (Wasabi's spectrum analyzer mode 0), as the tracks state is captured.
 void set_test_vis_off();
 // The modern engine runs.

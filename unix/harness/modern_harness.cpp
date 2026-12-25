@@ -1387,6 +1387,15 @@ std::vector<PlanStep> plan_mode_steps(const std::wstring& plan, const std::wstri
 bool click_step(Engine& e, const PlanStep& st, bool miss_ok = false) {
     Container* c = e.find_container(st.id);
     if (!c || !c->visible || !c->current) return false;
+    if (st.kind == "config") { // "{item guid}/<attribute>=<value>": a skin setting, as gen_skintest sets it in Winamp
+        const size_t slash = st.target.find('/'), eq = slash == std::string::npos ? std::string::npos : st.target.find('=', slash);
+        if (eq == std::string::npos) return false;
+        const std::string key = st.target.substr(0, slash) + ";" + st.target.substr(slash + 1, eq - slash - 1);
+        std::wstring now;
+        if (!e.cfg_get_string(key, now)) return false;
+        e.cfg_set_string(key, widen(st.target.substr(eq + 1)));
+        return true;
+    }
     if (st.kind == "open")
         if (Container* t = e.find_container(st.target); t && t->visible) return true;
     Layout* l = c->current;
@@ -2293,6 +2302,9 @@ int settle_wait(Engine& e) {
 // the capture tools hold a start there and only then click: a click point found earlier misses where a start
 // animation moves its object (Scion's radio slides down from y=60 to 165: the shade button's 293,97 hit nothing).
 static double g_probe_start_wait = 0.5;
+// --modes --workarea=l,t,r,b: the work area the captures run in (skins sizing their windows to it: Bento's main
+// window, 0.85 of its height); the click points and masks of the plan are for the windows at that size
+static RECT g_probe_work_area{0, 0, 1920, 1080};
 
 struct Probe {
     FakeHost host;
@@ -2302,6 +2314,7 @@ struct Probe {
     void start(const std::wstring& path) {
         host.idle = true;
         host.quiet = true;
+        host.work_area = g_probe_work_area;
         e = std::make_unique<Engine>(host, SkinData::load(path));
         host.engine = e.get();
         e->use_simulated_clock();
@@ -2584,10 +2597,17 @@ std::string shown_signature(const std::vector<Probe::Shown>& v, const std::vecto
 }
 
 int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<std::wstring>& names) {
-    // "--state=<id>:<layout>@<name>=<object id>,..." after a skin: a panel state given for it (below)
+    // "--state=<id>:<layout>@<name>=<object id>,..." after a skin: a panel state given for it (below); "--workarea=l,t,r,b"
+    // anywhere: g_probe_work_area
     std::vector<std::wstring> skins;
     std::map<std::wstring, std::vector<std::string>> given;
     for (const auto& a : names) {
+        if (a.rfind(L"--workarea=", 0) == 0) {
+            RECT r{};
+            if (swscanf_s(a.c_str() + 11, L"%ld,%ld,%ld,%ld", &r.left, &r.top, &r.right, &r.bottom) == 4 && r.right > r.left && r.bottom > r.top)
+                g_probe_work_area = r;
+            continue;
+        }
         if (a.rfind(L"--state=", 0) == 0) {
             if (!skins.empty()) given[skins.back()].push_back(narrow(a.substr(8)));
         } else skins.push_back(a);
@@ -2858,7 +2878,8 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                 }
                 frontier = std::move(next);
             }
-            // Given panel states (skintest: skins.txt "click.<id>:<layout>@<name> = <object id> ..."): a panel our engine
+            // Given panel states (skintest: skins.txt "click.<id>:<layout>@<name> = <object id> ..."; a "config:" one sets a
+            // skin setting instead, see below): a panel our engine
             // doesn't show on its clicks, which the search above can't find then (IPHONE_THEME_ALBUM_ART_SUPPORT's EQ
             // drawer): its objects clicked in turn, each where it's on top after the clicks before it; Winamp shows the
             // panel, foobar2000 is compared with it
@@ -2881,6 +2902,20 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                 std::vector<PlanStep> steps;
                 std::string why;
                 for (const std::string& obj : objs) {
+                    // "config:{item guid}/<attribute>=<value>" (%XX escapes: skins.txt splits at spaces): a "config" step,
+                    // the skin setting set as gen_skintest sets it in Winamp (Bento's top panel content, which a script's
+                    // popup menu chooses)
+                    if (_strnicmp(obj.c_str(), "config:", 7) == 0) {
+                        std::string spec;
+                        for (size_t i = 7; i < obj.size(); ++i)
+                            if (obj[i] == '%' && i + 2 < obj.size() && isxdigit(static_cast<unsigned char>(obj[i + 1])) && isxdigit(static_cast<unsigned char>(obj[i + 2]))) {
+                                spec += static_cast<char>(std::stoi(obj.substr(i + 1, 2), nullptr, 16));
+                                i += 2;
+                            } else spec += obj[i];
+                        steps.push_back({id, narrow(names_of[id]), "config", spec, "", POINT{0, 0}});
+                        if (Probe q; !q.run(path, steps, 3.0)) { why = "no setting " + spec + " in the skin"; break; }
+                        continue;
+                    }
                     Probe p;
                     if (!p.run(path, steps, 3.0)) { why = "the clicks before " + obj + " failed"; break; }
                     run_for(*p.e, 3.0, true); // a sliding panel (drawer) in place

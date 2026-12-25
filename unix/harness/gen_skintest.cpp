@@ -27,6 +27,12 @@
 //     click point is where our tabs are, not Winamp's. Returns 2 when set, 10 not a Wasabi window, 13 no such
 //     sheet.
 //
+//   WM_COPYDATA, dwData 5, data SetConfig {window, "{item guid}/<attribute>=<value>"}
+//     sets that attribute of a script's config item (Config.newItem: registered with Wasabi's config service, so found
+//     by its GUID) as the script's ConfigAttribute.setData does, its onDataChanged sent: a "config" step of the plan
+//     (Bento's top panel content, chosen from a script's popup menu). Returns 2 when set, 10 a bad spec, 11 no service
+//     API, 12 no config service, 13 no config API, 14 no such item, 15 no such attribute or not changed.
+//
 //   SendMessage(that window, WM_APP + 3, 0, 0): every Text of the skin's windows stops scrolling (ticker="0" through
 //     setXmlParam; SongTickers too, ticker="off": see each_window)
 //     its setXmlParam, as a script's would: Text::setTickering, which also puts the text back at its start), so
@@ -61,6 +67,7 @@
 
 #include <cwchar>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace {
@@ -116,6 +123,18 @@ struct SwitchLayout {
     unsigned int window;
     wchar_t layout[64];
 };
+
+// WM_COPYDATA payload of a config step (dwData 5)
+struct SetConfig {
+    unsigned int window;
+    wchar_t spec[256];
+};
+
+constexpr int kSvcGetServiceByGuid = 50;     // api_service
+constexpr int kFactoryGetInterface = 300;    // waServiceFactory
+constexpr int kConfigGetCfgItemByGuid = 50;  // api_config
+constexpr int kCfgItemSetData = 820;         // CfgItem
+constexpr GUID kConfigApiGuid = {0x470b890c, 0x4747, 0x4113, {0xab, 0xa5, 0xa8, 0xf8, 0xf4, 0xf8, 0xab, 0x7e}}; // configApiServiceGuid
 
 struct Plugin {
     int version;
@@ -680,6 +699,31 @@ int set_tab(HWND layout_wnd, const wchar_t* spec) {
     return 2;
 }
 
+// "{item guid}/<attribute>=<value>": see the header (dwData 5)
+int set_config(const wchar_t* spec) {
+    const wchar_t* slash = wcschr(spec, L'/');
+    const wchar_t* eq = slash ? wcschr(slash, L'=') : nullptr;
+    GUID g{};
+    unsigned int d[11]{};
+    if (!eq || swscanf_s(spec, L"{%8x-%4x-%4x-%2x%2x-%2x%2x%2x%2x%2x%2x}", &d[0], &d[1], &d[2], &d[3], &d[4], &d[5], &d[6], &d[7], &d[8],
+                         &d[9], &d[10]) != 11)
+        return 10;
+    g.Data1 = d[0];
+    g.Data2 = static_cast<unsigned short>(d[1]);
+    g.Data3 = static_cast<unsigned short>(d[2]);
+    for (int i = 0; i < 8; ++i) g.Data4[i] = static_cast<unsigned char>(d[3 + i]);
+    void* svc = reinterpret_cast<void*>(SendMessageW(g_plugin.hwnd_parent, WM_USER, 0, 3025)); // IPC_GET_API_SERVICE
+    if (!svc || svc == reinterpret_cast<void*>(1)) return 11;
+    void* factory = call(svc, kSvcGetServiceByGuid, static_cast<void*>(nullptr), kConfigApiGuid);
+    if (!factory) return 12;
+    void* config = call(factory, kFactoryGetInterface, static_cast<void*>(nullptr), 1);
+    if (!config) return 13;
+    void* item = call(config, kConfigGetCfgItemByGuid, static_cast<void*>(nullptr), g);
+    if (!item) return 14;
+    const std::wstring attr(slash + 1, eq);
+    return call(item, kCfgItemSetData, 0, attr.c_str(), eq + 1) > 0 ? 2 : 15;
+}
+
 LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_APP + 1) return set_vis_mode(int(wp));
     if (msg == WM_APP + 2) return clock_command(wp, lp);
@@ -705,6 +749,11 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             SwitchLayout s = *static_cast<const SwitchLayout*>(cd->lpData);
             s.layout[63] = 0;
             return set_tab(reinterpret_cast<HWND>(static_cast<UINT_PTR>(s.window)), s.layout);
+        }
+        if (cd->dwData == 5 && cd->cbData == sizeof(SetConfig)) {
+            SetConfig s = *static_cast<const SetConfig*>(cd->lpData);
+            s.spec[255] = 0;
+            return set_config(s.spec);
         }
         return 0;
     }

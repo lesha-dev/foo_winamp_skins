@@ -562,7 +562,8 @@ bool play_steps(const fs::path& fb2k, const fs::path& skin, DWORD pid, const Pla
         const HWND before = find_window(pid, id, name);
         RECT rb{};
         if (before) GetWindowRect(before, &rb);
-        post_click(w, st);
+        if (st.kind == L"config") forward(fb2k, L" \"/winamp_skin_config:" + st.target + L"\""); // a skin setting (winamp_capture's)
+        else post_click(w, st);
         if (t >= 0) { // the time for the click's effects first: it stands still otherwise
             t += st.settle_ms + kRealTimeMargin;
             forward(fb2k, L" /winamp_skin_time:" + std::to_wstring(t));

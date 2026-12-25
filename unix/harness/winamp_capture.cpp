@@ -874,8 +874,19 @@ static int ensure_layout(HWND w, const std::wstring& layout) {
 // A plan step's click. "leftclick" (modern_harness --modes: a button without an image, which Winamp's mouse doesn't
 // reach: Official_Midnight_Club_2_skin's vistoggle): gen_skintest clicks the object (st.target) as a script's
 // Button.leftClick; without the plug-in or the object, the mouse click as for any other step. "tab" (a TabSheet page,
-// target "<sheet>:<page>"): gen_skintest's TabSheet.setCurPage, the click point being where our tab is.
+// target "<sheet>:<page>"): gen_skintest's TabSheet.setCurPage, the click point being where our tab is. "config"
+// (target "{item guid}/<attribute>=<value>", a skin setting a script's popup menu changes: Bento's top panel content):
+// gen_skintest sets it; no click.
 static void click_step(HWND w, const PlanStep& st, const fs::path& skin_src) {
+    if (st.kind == L"config") {
+        HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
+        struct { unsigned int window; wchar_t spec[256]; } s{static_cast<unsigned int>(reinterpret_cast<UINT_PTR>(w)), {}};
+        wcsncpy_s(s.spec, st.target.c_str(), _TRUNCATE);
+        COPYDATASTRUCT cd{5, sizeof(s), &s};
+        const LRESULT r = h ? SendMessageW(h, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cd)) : -1;
+        if (r != 2) fwprintf(stderr, L"%ls: config %ls not set by gen_skintest (%d)\n", skin_src.filename().c_str(), st.target.c_str(), int(r));
+        return;
+    }
     if (st.kind == L"leftclick") {
         HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
         struct { unsigned int window; wchar_t id[64]; } s{static_cast<unsigned int>(reinterpret_cast<UINT_PTR>(w)), {}};
