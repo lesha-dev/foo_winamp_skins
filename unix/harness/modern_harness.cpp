@@ -181,6 +181,11 @@ public:
     // the playing file: a skin's own (playFile), else the test tracks' third, an MP3 as Winamp's
     std::wstring play_item_string() override { return idle ? L"" : played.on ? played_path : L"C:\\Music\\03 Tones.mp3"; }
     std::wstring played_path;
+    // System.getDecoderName: Winamp's MP3 decoder (in_mp3) for an .mp3 name, as Winamp lists it; none for others
+    std::wstring decoder_name(const std::wstring& arg) override {
+        const size_t dot = arg.rfind(L'.');
+        return dot != std::wstring::npos && _wcsicmp(arg.c_str() + dot, L".mp3") == 0 ? L"Nullsoft MPEG Audio Decoder v4.6" : L"";
+    }
     // the playing track's tags (getPlayItemMetaDataString): none unless a state sets them
     std::wstring tag_artist, tag_album, tag_title;
     std::wstring metadata(const std::wstring& field) override {
