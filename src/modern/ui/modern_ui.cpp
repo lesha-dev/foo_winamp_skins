@@ -59,6 +59,7 @@ inline UINT fallback_area_msg() {
     return m;
 }
 constexpr UINT_PTR tick_timer = 1;
+constexpr UINT_PTR viewport_timer = 2; // System.onViewPortChanged, 100 ms after the change (gen_ff's VIEWPORT timer)
 constexpr UINT tick_ms = 15;
 
 // --- persistent key/value store (scripts' private settings, window positions) ------------------
@@ -4220,7 +4221,24 @@ private:
             return true;
         case WM_SETTINGCHANGE: // the taskbar's light or dark theme: the glyphs' colour
             if (lp && wcscmp(reinterpret_cast<const wchar_t*>(lp), L"ImmersiveColorSet") == 0) m_thumb_buttons.theme_changed();
+            if (wp == SPI_SETWORKAREA) { // as gen_ff: the work area changed (the taskbar moved or resized), -1 x -1
+                m_viewport = {-1, -1};
+                SetTimer(wnd, viewport_timer, 100, nullptr);
+            }
             return false;
+        case WM_DISPLAYCHANGE: // as gen_ff: the screen's new resolution (none given: not reported)
+            if (wp && lp) {
+                m_viewport = {LOWORD(lp), HIWORD(lp)};
+                SetTimer(wnd, viewport_timer, 100, nullptr);
+            }
+            return false;
+        case WM_TIMER:
+            if (wp != viewport_timer) return false;
+            KillTimer(wnd, viewport_timer);
+            if (m_engine && !m_unloading && m_viewport.x && m_viewport.y)
+                m_engine->fire_system("onviewportchanged", {Value::of_int(m_viewport.x), Value::of_int(m_viewport.y)});
+            r = 0;
+            return true;
         case WM_ACTIVATE: // from the taskbar or Alt+Tab: on to the skin window last active (it has no size)
             if (LOWORD(wp) != WA_INACTIVE && !m_unloading) PostMessageW(wnd, app_activate_msg, 0, 0);
             return false;
@@ -4863,6 +4881,7 @@ private:
     std::map<std::string, HCURSOR> m_cursors; // skin_cursor(), lowercase id
     bool m_sync_pending = false;
     bool m_unloading = false;
+    POINT m_viewport{}; // the last viewport change, for System.onViewPortChanged
     // Elements are made from a pass of their own (create_elements_later), never inside sync_embedded's caller: it
     // may be a playback callback, where an element registering its play_callback is a bug check (Album Art at a
     // new track).

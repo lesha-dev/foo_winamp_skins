@@ -281,7 +281,7 @@ bool engine_fires(const std::string& lname) {
         "onswitchtolayout", "onbeforeswitchtolayout", "oninfochange", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
         "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification", "ongetcancelcomponent", "onlookforcomponent", "onopenmenu", "onclosemenu",
-        "onenable", "onalbumartloaded"};
+        "onenable", "onalbumartloaded", "onviewportchanged"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
 }
 } // namespace
