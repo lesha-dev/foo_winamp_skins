@@ -1391,9 +1391,9 @@ bool click_step(Engine& e, const PlanStep& st, bool miss_ok = false) {
         const size_t slash = st.target.find('/'), eq = slash == std::string::npos ? std::string::npos : st.target.find('=', slash);
         if (eq == std::string::npos) return false;
         const std::string key = st.target.substr(0, slash) + ";" + st.target.substr(slash + 1, eq - slash - 1);
-        std::wstring now;
-        if (!e.cfg_get_string(key, now)) return false;
-        e.cfg_set_string(key, widen(st.target.substr(eq + 1)));
+        // a setting the engine doesn't have (Winamp's own: AVS random presets, gen_ff's "Avs" item): nothing to set,
+        // its button showing off as it does here
+        if (std::wstring now; e.cfg_get_string(key, now)) e.cfg_set_string(key, widen(st.target.substr(eq + 1)));
         return true;
     }
     if (st.kind == "open")
@@ -2643,6 +2643,11 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
             for (const auto& [id, lay] : start_state)
                 if (!lay.empty()) seen.insert(id + ":" + lay);
             std::set<std::string> panel_names; // "id:layout@name" given
+            // the given states' names ("id:layout@name"): one the search below finds too is the given one (its own steps:
+            // Bento_patched's Visualization tab with the AVS random setting turned off)
+            std::set<std::string> given_names;
+            for (const std::string& spec : given[name])
+                if (const size_t eq = spec.find('='); eq != std::string::npos) given_names.insert(spec.substr(0, eq));
             std::set<std::string> start_points; // "id|x|y": the start's click points
             {   // the start's panels (what each window shows as it starts), so a click back to them isn't a state
                 Probe settled;
@@ -2840,6 +2845,10 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             for (int k = 2; panel_names.count(id + ":" + name_l); ++k) name_l = lay + "@" + label + std::to_string(k);
                             panel_names.insert(id + ":" + name_l);
                             std::vector<PlanStep> s2 = steps;
+                            if (given_names.count(id + ":" + name_l)) { // given in skins.txt: written there (below)
+                                next.push_back(s2);
+                                continue;
+                            }
                             const std::vector<int> waits = Probe().settle(path, s2);
                             for (size_t k = 0; k < s2.size(); ++k) s2[k].settle_ms = k + 1 < waits.size() ? waits[k + 1] : 100;
                             // the last click: at least as long as the panel was watched for here (a panel can start
@@ -2913,9 +2922,12 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                                 i += 2;
                             } else spec += obj[i];
                         steps.push_back({id, narrow(names_of[id]), "config", spec, "", POINT{0, 0}});
-                        if (Probe q; !q.run(path, steps, 3.0)) { why = "no setting " + spec + " in the skin"; break; }
+                        if (Probe q; !q.run(path, steps, 3.0)) { why = "the clicks before " + spec + " failed"; break; }
                         continue;
                     }
+                    // "hover:<object>": the mouse left resting on it (a "hover" step), not a click
+                    const bool hover = _strnicmp(obj.c_str(), "hover:", 6) == 0;
+                    const std::string obj_spec = hover ? obj.substr(6) : obj;
                     Probe p;
                     if (!p.run(path, steps, 3.0)) { why = "the clicks before " + obj + " failed"; break; }
                     run_for(*p.e, 3.0, true); // a sliding panel (drawer) in place
@@ -2923,11 +2935,11 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                     // "<group id>/<id>": the object in that group (Winamp_Modern's options pages, every one's button
                     // "btn"); "action:<action>": a button by its action (the page list's id-less scroll arrows), "|" for its
                     // ";" (a comment in skins.txt)
-                    const size_t slash = obj.find('/');
-                    const std::string want = slash == std::string::npos ? obj : obj.substr(slash + 1);
-                    const std::string in_group = slash == std::string::npos ? std::string() : obj.substr(0, slash);
-                    const bool by_action = _strnicmp(obj.c_str(), "action:", 7) == 0;
-                    std::string action = by_action ? obj.substr(7) : std::string();
+                    const size_t slash = obj_spec.find('/');
+                    const std::string want = slash == std::string::npos ? obj_spec : obj_spec.substr(slash + 1);
+                    const std::string in_group = slash == std::string::npos ? std::string() : obj_spec.substr(0, slash);
+                    const bool by_action = _strnicmp(obj_spec.c_str(), "action:", 7) == 0;
+                    std::string action = by_action ? obj_spec.substr(7) : std::string();
                     std::replace(action.begin(), action.end(), '|', ';');
                     auto matches = [&](GuiObject* o) {
                         if (by_action) return _stricmp(o->get_param("action").c_str(), action.c_str()) == 0;
@@ -2944,7 +2956,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                             POINT pt{};
                             if (found || !matches(o) || !o->is_visible() || o->ghost || !click_point(*c->current, o, pt)) return;
                             const bool no_image = unreachable_button(o);
-                            steps.push_back({c->id, narrow(c->name), no_image ? "leftclick" : "click", no_image ? o->id : "", "", pt});
+                            steps.push_back({c->id, narrow(c->name), hover ? "hover" : no_image ? "leftclick" : "click", !hover && no_image ? o->id : "", "", pt});
                             found = true;
                         });
                     }
