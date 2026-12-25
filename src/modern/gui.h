@@ -605,6 +605,9 @@ bool declined_script(const std::string& key);
 // Script events and functions skipped by decision ("Class.name"): the reason, reported as "ignored"; else null.
 const char* ignored_script(const std::string& key);
 constexpr char cfg_always_on_top[] = "{280876cf-48c0-40bc-8e86-73ce6bb462e5};always on top";
+// Wasabi's Options "Find open rect" (options.cpp, FALSE): a window shown later placed off the others. Kept as a
+// setting only: gen_ff offers no switch for it and skins only turn it off (Bento's and the notifier scripts' load)
+constexpr char cfg_find_open_rect[] = "{280876cf-48c0-40bc-8e86-73ce6bb462e5};find open rect";
 constexpr char cfg_repeat[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};repeat";   // 0 off, 1 all, -1 track
 constexpr char cfg_shuffle[] = "{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d};shuffle"; // 0/1
 // Wasabi's UIOptions: the mode all Vis objects follow (0 off, 1 spectrum, 2 oscilloscope)

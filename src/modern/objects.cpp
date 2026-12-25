@@ -159,6 +159,7 @@ void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
 std::wstring ConfigAttributeObject::get() const {
     if (key() == cfg_desktop_alpha) return L"1";
     if (key() == cfg_text_ticker_speed) return L"0.333333";
+    if (key() == cfg_find_open_rect && data.empty()) return L"0"; // Wasabi's default
     int v = 0;
     if (m_engine && cfg_attrib_supported(key()) && m_engine->host().cfg_attrib(key(), v)) return std::to_wstring(v);
     return data;
