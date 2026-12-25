@@ -40,6 +40,16 @@ namespace {
 RECT viewport_at(Engine& e, const Value* a, int n) {
     return e.host().viewport_at(POINT{e.from_script(arg(a, n, 0).to_int()), e.from_script(arg(a, n, 1).to_int())});
 }
+// System.getMonitor*FromPoint(x, y)
+RECT monitor_at(Engine& e, const Value* a, int n) {
+    return e.host().monitor_at(POINT{e.from_script(arg(a, n, 0).to_int()), e.from_script(arg(a, n, 1).to_int())});
+}
+// System.getViewport*FromGuiObject / getMonitor*FromGuiObject(obj): the monitor of obj's window (Wasabi::Std::
+// getViewport on its root window's handle); no object: the monitor at 0,0
+RECT screen_of(Engine& e, const Value* a, int n, bool full) {
+    auto* g = dynamic_cast<GuiObject*>(arg(a, n, 0).obj());
+    return e.host().screen_of(g ? g->layout() : nullptr, full);
+}
 } // namespace
 
 Value str(std::wstring s) { return Value::of_string(std::move(s)); }
@@ -278,8 +288,17 @@ void register_system() {
     register_method(cls::System, "getskinname", FN { UNUSED; return str(e.skin().file_name()); });
     register_method(cls::System, "getmonitorwidth", FN { UNUSED; return num(e.to_script(GetSystemMetrics(SM_CXSCREEN))); });
     register_method(cls::System, "getmonitorheight", FN { UNUSED; return num(e.to_script(GetSystemMetrics(SM_CYSCREEN))); });
-    register_noop(cls::System, "getmonitorleft", FN { UNUSED; e.note_noop(self, "getmonitorleft"); return num(0); });
-    register_noop(cls::System, "getmonitortop", FN { UNUSED; e.note_noop(self, "getmonitortop"); return num(0); });
+    // getMonitorLeft/Top: Wasabi's getMonitorLeftFromGuiObject without an object, the monitor at 0,0
+    register_method(cls::System, "getmonitorleft", FN { UNUSED; return num(e.to_script(e.host().screen_of(nullptr, true).left)); });
+    register_method(cls::System, "getmonitortop", FN { UNUSED; return num(e.to_script(e.host().screen_of(nullptr, true).top)); });
+    register_method(cls::System, "getmonitorleftfromguiobject", FN { UNUSED; return num(e.to_script(screen_of(e, a, n, true).left)); });
+    register_method(cls::System, "getmonitortopfromguiobject", FN { UNUSED; return num(e.to_script(screen_of(e, a, n, true).top)); });
+    register_method(cls::System, "getmonitorwidthfromguiobject", FN { UNUSED; const RECT r = screen_of(e, a, n, true); return num(e.to_script(r.right) - e.to_script(r.left)); });
+    register_method(cls::System, "getmonitorheightfromguiobject", FN { UNUSED; const RECT r = screen_of(e, a, n, true); return num(e.to_script(r.bottom) - e.to_script(r.top)); });
+    register_method(cls::System, "getmonitorleftfrompoint", FN { UNUSED; return num(e.to_script(monitor_at(e, a, n).left)); });
+    register_method(cls::System, "getmonitortopfrompoint", FN { UNUSED; return num(e.to_script(monitor_at(e, a, n).top)); });
+    register_method(cls::System, "getmonitorwidthfrompoint", FN { UNUSED; const RECT r = monitor_at(e, a, n); return num(e.to_script(r.right) - e.to_script(r.left)); });
+    register_method(cls::System, "getmonitorheightfrompoint", FN { UNUSED; const RECT r = monitor_at(e, a, n); return num(e.to_script(r.bottom) - e.to_script(r.top)); });
     register_method(cls::System, "debugstring", FN { UNUSED; return none(); });
     register_method(cls::System, "getcurrenttrackrating", FN { UNUSED; return num(e.host().track_rating()); });
     register_method(cls::System, "setcurrenttrackrating", FN { UNUSED; e.host().set_track_rating(std::clamp(A(0).to_int(), 0, 5)); return none(); });
@@ -328,10 +347,10 @@ void register_system() {
     register_method(cls::System, "getviewporttopfrompoint", FN { UNUSED; return num(e.to_script(viewport_at(e, a, n).top)); });
     register_method(cls::System, "getviewportwidthfrompoint", FN { UNUSED; const RECT r = viewport_at(e, a, n); return num(e.to_script(r.right) - e.to_script(r.left)); });
     register_method(cls::System, "getviewportheightfrompoint", FN { UNUSED; const RECT r = viewport_at(e, a, n); return num(e.to_script(r.bottom) - e.to_script(r.top)); });
-    register_method(cls::System, "getviewportwidthfromguiobject", FN { UNUSED; const RECT r = e.host().viewport(); return num(e.to_script(r.right) - e.to_script(r.left)); });
-    register_method(cls::System, "getviewportheightfromguiobject", FN { UNUSED; const RECT r = e.host().viewport(); return num(e.to_script(r.bottom) - e.to_script(r.top)); });
-    register_method(cls::System, "getviewportleftfromguiobject", FN { UNUSED; return num(e.to_script(e.host().viewport().left)); });
-    register_method(cls::System, "getviewporttopfromguiobject", FN { UNUSED; return num(e.to_script(e.host().viewport().top)); });
+    register_method(cls::System, "getviewportwidthfromguiobject", FN { UNUSED; const RECT r = screen_of(e, a, n, false); return num(e.to_script(r.right) - e.to_script(r.left)); });
+    register_method(cls::System, "getviewportheightfromguiobject", FN { UNUSED; const RECT r = screen_of(e, a, n, false); return num(e.to_script(r.bottom) - e.to_script(r.top)); });
+    register_method(cls::System, "getviewportleftfromguiobject", FN { UNUSED; return num(e.to_script(screen_of(e, a, n, false).left)); });
+    register_method(cls::System, "getviewporttopfromguiobject", FN { UNUSED; return num(e.to_script(screen_of(e, a, n, false).top)); });
     register_method(cls::System, "getmouseposx", FN { UNUSED; return num(e.to_script(e.host().cursor_pos().x)); });
     register_method(cls::System, "getmouseposy", FN { UNUSED; return num(e.to_script(e.host().cursor_pos().y)); });
     register_method(cls::System, "navigateurl", FN { UNUSED; e.host().navigate_url(A(0).s); return none(); });

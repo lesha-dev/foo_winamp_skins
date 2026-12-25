@@ -1901,6 +1901,23 @@ private:
         if (GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi)) return mi.rcWork;
         return viewport();
     }
+    RECT monitor_at(POINT p) override {
+        MONITORINFO mi{sizeof(mi)};
+        if (GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi)) return mi.rcMonitor;
+        return viewport();
+    }
+    // The monitor of the layout's window (nearest), else of its place before its window opened; no layout: at 0,0
+    RECT screen_of(const Layout* l, bool full) override {
+        HMONITOR m = nullptr;
+        if (l) {
+            if (const auto it = m_windows.find(const_cast<Layout*>(l)); it != m_windows.end() && it->second->wnd)
+                m = MonitorFromWindow(it->second->wnd, MONITOR_DEFAULTTONEAREST);
+            else m = MonitorFromPoint(POINT{l->screen_x, l->screen_y}, MONITOR_DEFAULTTONEAREST);
+        } else m = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi{sizeof(mi)};
+        if (!GetMonitorInfoW(m, &mi)) return viewport();
+        return full ? mi.rcMonitor : mi.rcWork;
+    }
     void navigate_url(const std::wstring& url) override {
         if (url.rfind(L"http://", 0) == 0 || url.rfind(L"https://", 0) == 0)
             ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);

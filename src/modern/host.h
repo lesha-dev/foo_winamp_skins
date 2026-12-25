@@ -170,6 +170,11 @@ public:
     virtual POINT cursor_pos() { return {0, 0}; }
     virtual RECT viewport() { return {0, 0, 1920, 1080}; }
     virtual RECT viewport_at(POINT) { return viewport(); } // the work area of the monitor at (nearest to) a point
+    // the whole monitor at (nearest to) a point (Wasabi::Std::getViewport with full=1)
+    virtual RECT monitor_at(POINT) { return viewport(); }
+    // the monitor of a layout's window (nearest to it), its work area or (full) the whole monitor; no layout: the
+    // monitor at 0,0 (System.getViewport*/getMonitor*FromGuiObject)
+    virtual RECT screen_of(const Layout* /*l*/, bool /*full*/) { return viewport(); }
     // Windows' display scaling (1.0 at 100%, 1.5 at 150%): the windows are drawn that much larger, and the
     // scripts see screen coordinates divided by it, as Winamp sees them when Windows enlarges it.
     virtual double dpi_scale() { return 1.0; }
