@@ -3149,7 +3149,11 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                     for (const std::string& k : seen) any |= k.rfind(id + ":", 0) == 0;
                     if (!any) out << "#unreachable\t" << narrow(name) << '\t' << id << "\r\n";
                 }
-        } catch (const std::exception&) {
+        } catch (const std::exception& ex) {
+            // the skin's plan cut short (no "#" lines: settle, containers, vis off): a failure, not a shorter plan
+            // (skintest.py would store it with the capture, its states then replayed at the default settle time)
+            fprintf(stderr, "%s: plan not finished: %s\n", narrow(name).c_str(), ex.what());
+            ++failed;
         }
     }
     printf("%d plan entries\n", n);
