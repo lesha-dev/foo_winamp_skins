@@ -2153,8 +2153,9 @@ int Slider::snap_hot(int pos) const {
 }
 
 RECT Slider::thumb_rect() const {
-    // no thumb name: SliderWnd::thumbWidth/thumbHeight's DEFAULT_THUMBWIDTH/HEIGHT (16)
-    const int tw = thumb ? thumb.width() : no_thumb_name ? 16 : 0, th = thumb ? thumb.height() : no_thumb_name ? 16 : 0;
+    // no thumb name: SliderWnd::thumbWidth/thumbHeight's DEFAULT_THUMBWIDTH/HEIGHT (16); a name that doesn't load:
+    // SkinBitmap's "bitmap not found" image (64x64, not drawn: Winamp's art), Bingo!'s HiddenVolume
+    const int tw = thumb ? thumb.width() : no_thumb_name ? 16 : 64, th = thumb ? thumb.height() : no_thumb_name ? 16 : 64;
     int range = std::max(1, high - low);
     int pos = std::clamp(position - low, 0, range);
     if (action == "seek") { // SSeeker: limits 0..65535
@@ -2176,12 +2177,15 @@ RECT Slider::thumb_rect() const {
 }
 
 int Slider::pos_from_point(POINT p) const {
-    const int tw = thumb ? thumb.width() : no_thumb_name ? 16 : 0, th = thumb ? thumb.height() : no_thumb_name ? 16 : 0;
+    const int tw = thumb ? thumb.width() : no_thumb_name ? 16 : 64, th = thumb ? thumb.height() : no_thumb_name ? 16 : 64;
     if (action != "seek") {
         // SliderWnd::onMouseMove: pos = (p * length) / w in whole steps (rounded down) from the left / top, the point
-        // less the grab offset; getSliderPosition: low + pos, a vertical one high - pos (X-Theme's volume click: 123)
+        // less the grab offset; getSliderPosition: low + pos, a vertical one high - pos (X-Theme's volume click: 123).
+        // w not clamped there: a thumb bigger than the slider makes it negative, a click the low end (Bingo!'s 3 px
+        // wide HiddenVolume: volume 0); 0 only kept from dividing
         const int length = high - low;
-        const int w = std::max(1, vertical ? height() - th : width() - tw);
+        int w = vertical ? height() - th : width() - tw;
+        if (w == 0) w = 1;
         const int q = vertical ? p.y - m_rect.top - drag_offset : p.x - m_rect.left - drag_offset;
         const int pos = std::clamp(int(int64_t(q) * length / w), std::min(0, length), std::max(0, length));
         return vertical ? high - pos : low + pos;
@@ -2269,9 +2273,16 @@ void Slider::sync_from_player() {
     bool posted = false; // SSeeker / SVolBar / SPanBar report player changes with onPostedPosition
     if (!cfgattrib.empty()) {
         if (!m_engine->cfg_get(cfgattrib, v)) return;
-    } else if (action == "volume") v = host.volume();
-    else if (action == "pan") v = host.balance() + 127;
-    else if (action == "seek") {
+    } else if (action == "volume" || action == "pan") {
+        v = action == "volume" ? host.volume() : host.balance() + 127;
+        // SVolBar / SPanBar::corecb_onVolumeChange: every change of the player's value is posted, also one the slider
+        // made itself and already shows (gen_ff's IPC_CB_MISC_VOLUME, after the click: Bingo!'s HiddenVolume
+        // animation goes to its volume's frame)
+        if (v != seen_player) {
+            seen_player = v;
+            posted = true;
+        }
+    } else if (action == "seek") {
         // As Winamp's seeker: hidden while there's nothing to seek (stopped, or no length).
         const int len = host.length_ms();
         const bool seekable = host.play_status() != 0 && len > 0 && host.position_ms() >= 0;

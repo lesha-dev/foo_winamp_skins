@@ -700,6 +700,7 @@ public:
     // Wasabi's seeker (SSeeker) runs 0..65535 and shows scripts that / 256 (scriptDivisor): the thumb is
     // placed from this finer value, set from the playback position; -1: from position (set by a script or drag)
     int seek_fine = -1;
+    int seen_player = INT_MIN; // the player's volume / pan last seen (sync_from_player)
     std::string action, param;
     int drag_offset = 0;
     // Wasabi's hot position: a drag that ends within hot_range of it snaps there (hotpos=/hotrange=;
