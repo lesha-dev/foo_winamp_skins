@@ -1467,7 +1467,10 @@ def winamp_only_masks(skin, key, png):
     out = []
     if not png or file_bytes(png) is None:
         return out
-    w, h = png_size(png)
+    # the window's size (its name's "_WxH"): the png is cut where the window was off the screen (Nitrous_Audio_CTI's
+    # bottom 140 px), its stand-ins still as tall as the window
+    m = re.search(r'_(\d+)x(\d+)\.png$', str(png))
+    w, h = (int(m[1]), int(m[2])) if m else png_size(png)
     # the window's part off the screen in Winamp's capture (capture_util.h log_offscreen: offscreen.txt beside it)
     out += offscreen_rects(str(Path(png).parent)).get(Path(png).name, [])
     for r in sum((animated_masks(skin, k).get(key, []) for k in ('#browser', '#bucket', '#standin')), []):
