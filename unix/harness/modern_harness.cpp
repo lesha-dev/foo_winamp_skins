@@ -1786,6 +1786,7 @@ int compare(const std::wstring& skins, const std::wstring& captures, const std::
                 if (vis.empty()) { // gen_skintest's setMode(0), /winamp_skin_vis:off: every Vis, its own mode= too
                     te.cfg_set(cfg_sa_mode, 0);
                     te.sync_cfg_objects();
+                    te.set_every_vis_mode(0);
                 }
                 for (const PlanStep& st : vis) {
                     Container* c = te.find_container(st.id);
