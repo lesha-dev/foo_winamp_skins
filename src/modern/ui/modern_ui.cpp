@@ -518,6 +518,9 @@ private:
                 if (g_test_clock >= 0) m_engine->set_wall_clock(g_test_clock);
                 if (g_test_time != -1) m_engine->use_virtual_time();
                 for (const auto& w : m_engine->skin().warnings()) FB2K_console_formatter() << "foo_winamp_skins (modern): " << w.c_str();
+#ifdef _DEBUG
+                for (const auto& w : m_engine->skin().debug_warnings()) log_debug(w);
+#endif
                 // As Wasabi: a skin whose main window has no saved position is moved onto the screen
                 // as a whole once loaded (SkinParser::centerSkin).
                 // (the main container's id with any case, as Wasabi's isMainContainer: ZDL_GOLD_STACK's "Main" was
@@ -2036,6 +2039,12 @@ private:
         return false;
     }
     void log(const std::string& msg) override { FB2K_console_formatter() << "foo_winamp_skins (modern): " << msg.c_str(); }
+    // Host::log_debug: a debug build's console only
+    void log_debug([[maybe_unused]] const std::string& msg) override {
+#ifdef _DEBUG
+        FB2K_console_formatter() << "foo_winamp_skins (modern, debug): " << msg.c_str();
+#endif
+    }
 
     std::wstring get_private(const std::wstring& section, const std::wstring& key, const std::wstring& def) override {
         return m_store.get(skin_key() + section + L"/" + key, def);

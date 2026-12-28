@@ -213,6 +213,9 @@ public:
 
     // Script support.
     void log(const std::string& msg);
+    void log_debug(const std::string& msg); // Host::log_debug
+    // A gap line: log_debug when Winamp 5 does nothing with it either (winamp_inert_script), else log.
+    void log_gap(const std::string& key, const std::string& msg);
     Value call(Script* s, ScriptObject* self, ClassId declared, const std::string& lname, const MethodSig* sig,
                const Value* args, int nargs);
     ScriptObject* instantiate(ClassId c, Script* owner);

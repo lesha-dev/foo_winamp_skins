@@ -221,6 +221,10 @@ public:
     virtual void bucket_click(const std::string& /*id*/) {}
 
     virtual void log(const std::string&) {}
+    // What only explains Winamp's own behaviour (a gap skipped by decision, a null Winamp's scripts get too, a tag or
+    // function Winamp 5 has nothing for either): no use in a release build's console; the harness reports it
+    // (skins_report.py: ignored, inert, typo in UNSUPPORTED.txt).
+    virtual void log_debug(const std::string&) {}
 };
 
 } // namespace wsz::modern

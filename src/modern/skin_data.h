@@ -88,6 +88,11 @@ public:
     // <WinampAbstractionLayer version=...> of skin.xml (Winamp's skin_getVersion()); 0 when absent.
     double format_version() const { return m_format_version; }
     const std::vector<std::string>& warnings() const { return m_warnings; }
+    // Warnings that only tell what Winamp does too (a tag it doesn't make either): Host::log_debug's kind.
+    const std::vector<std::string>& debug_warnings() const { return m_debug_warnings; }
+    void warn_debug(std::string w) {
+        if (m_debug_warnings.size() < 500) m_debug_warnings.push_back(std::move(w));
+    }
     void warn(std::string w);
     // Definitions we don't apply ("param unknown: tag.attr", "param value: tag.attr=value"), merged into
     // the engine's report.
@@ -221,7 +226,7 @@ private:
     std::wstring m_file_name;
     std::unique_ptr<XmlNode> m_doc;
     SkinInfo m_info;
-    std::vector<std::string> m_warnings;
+    std::vector<std::string> m_warnings, m_debug_warnings;
     std::map<std::string, BitmapDef> m_bitmaps;
     // ids defined more than once: every definition, with its node (start position in m_doc_pos)
     std::map<std::string, std::vector<std::pair<const XmlNode*, BitmapDef>>> m_bitmap_history;

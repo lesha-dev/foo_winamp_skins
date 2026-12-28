@@ -295,6 +295,7 @@ public:
         if (engine) engine->sync_cfg_objects(); // every Vis follows, as in the real UI
     }
     void log(const std::string& m) override { log_lines.push_back(m); }
+    void log_debug(const std::string& m) override { log_lines.push_back(m); } // reported as the rest (UNSUPPORTED.txt)
     // SWITCH and TOGGLE as the real UI does them (the rest are player actions: ignored)
     Engine* engine = nullptr;
     void action(const std::string& action, const std::string& param, Layout* from) override;
@@ -540,6 +541,7 @@ int single(const std::wstring& skin, const std::wstring& out, double secs) {
                     if (Layout* l = c->get_layout(v[1])) c->switch_to(l);
     run_for(*e, secs);
     for (const auto& w : e->skin().warnings()) printf("warn: %s\n", w.c_str());
+    for (const auto& w : e->skin().debug_warnings()) printf("warn: %s\n", w.c_str());
     for (const auto& l : host.log_lines) printf("log: %s\n", l.c_str());
     CreateDirectoryW(out.c_str(), nullptr);
     for (const auto& c : e->containers()) {
@@ -670,6 +672,7 @@ int scan(const std::wstring& path, bool dead) {
     for (const auto& s : e.skin().script_files())
         if (!e.check_script(s)) printf("unreadable: %s\n", s.c_str());
     for (const auto& w : e.skin().warnings()) printf("warn: %s\n", w.c_str());
+    for (const auto& w : e.skin().debug_warnings()) printf("warn: %s\n", w.c_str());
     for (const auto& l : host.log_lines) printf("%s\n", l.c_str());
     if (dead) {
         host.log_lines.clear();
@@ -725,9 +728,11 @@ int batch(const std::wstring& dir, const std::wstring& report, const std::vector
                     Surface s;
                     e.render(*l, s);
                 }
-            rep << narrow(file) << ": shown=" << shown << " warnings=" << e.skin().warnings().size()
+            std::vector<std::string> warnings = e.skin().warnings(); // debug ones too: the report's
+            warnings.insert(warnings.end(), e.skin().debug_warnings().begin(), e.skin().debug_warnings().end());
+            rep << narrow(file) << ": shown=" << shown << " warnings=" << warnings.size()
                 << " log=" << host.log_lines.size() << "\n"; // then warnings, log lines, unsupported parameters
-            for (const auto& w : e.skin().warnings()) {
+            for (const auto& w : warnings) {
                 rep << "  warn: " << w << "\n";
                 counts["warn: " + w.substr(0, std::min(w.size(), size_t(80)))]++;
             }

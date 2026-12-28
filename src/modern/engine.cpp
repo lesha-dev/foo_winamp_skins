@@ -128,6 +128,11 @@ double Engine::real_now() const {
 }
 
 void Engine::log(const std::string& msg) { m_host.log(msg); }
+void Engine::log_debug(const std::string& msg) { m_host.log_debug(msg); }
+void Engine::log_gap(const std::string& key, const std::string& msg) {
+    if (winamp_inert_script(key)) log_debug(msg);
+    else log(msg);
+}
 
 Container* Engine::find_container(const std::string& id) const {
     for (const auto& c : m_containers)
@@ -308,10 +313,10 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
                 const std::string key = std::string(c >= 0 ? class_info(c).name : "?") + "." + name;
                 if (declined_script(key)) continue;
                 if (const char* why = ignored_script(key)) {
-                    if (m_unknown_logged.insert("ignored:" + key).second) log("ignored: " + key + " (" + why + ")");
+                    if (m_unknown_logged.insert("ignored:" + key).second) log_debug("ignored: " + key + " (" + why + ")");
                     continue;
                 }
-                if (m_unknown_logged.insert("event:" + key).second && m_unknown_logged.size() < 600) log("event not fired: " + key);
+                if (m_unknown_logged.insert("event:" + key).second && m_unknown_logged.size() < 600) log_gap(key, "event not fired: " + key);
             }
         // Functions we don't have that code of it which can run calls (a call reports the same key); events
         // called like methods fire the handlers.
@@ -319,9 +324,9 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
             if (name.compare(0, 2, "on") != 0 && name.compare(0, 5, "fx_on") != 0 && !method_implemented(c, name)) {
                 const std::string key = std::string(class_info(c).name) + "." + name;
                 if (const char* why = ignored_script(key)) {
-                    if (m_unknown_logged.insert("ignored:" + key).second) log("ignored: " + key + " (" + why + ")");
+                    if (m_unknown_logged.insert("ignored:" + key).second) log_debug("ignored: " + key + " (" + why + ")");
                 } else if (!declined_script(key) && m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600) {
-                    log("not implemented: " + key);
+                    log_gap(key, "not implemented: " + key);
                 }
             }
         // No-ops its code calls, run or not (note_noop reports those that run, by the object's class).
@@ -329,9 +334,9 @@ std::unique_ptr<Script> Engine::load_script(const XmlNode& node, Group* group) {
             if (method_noop(c, name)) {
                 const std::string key = std::string(class_info(c).name) + "." + name;
                 if (const char* why = ignored_script(key)) {
-                    if (m_unknown_logged.insert("ignored:" + key).second) log("ignored: " + key + " (" + why + ")");
+                    if (m_unknown_logged.insert("ignored:" + key).second) log_debug("ignored: " + key + " (" + why + ")");
                 } else if (!declined_script(key) && m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 600)
-                    log("no-op: " + key);
+                    log_gap(key, "no-op: " + key);
             }
         return s;
     } catch (const std::exception& e) {
@@ -1243,9 +1248,9 @@ void Engine::note_cfg_gaps() {
 void Engine::note_noop(const ScriptObject& self, const char* lname) {
     const std::string key = std::string(self.class_name()) + "." + lname;
     if (const char* why = ignored_script(key)) {
-        if (m_unknown_logged.insert("ignored:" + key).second) log("ignored: " + key + " (" + why + ")");
+        if (m_unknown_logged.insert("ignored:" + key).second) log_debug("ignored: " + key + " (" + why + ")");
     } else if (!declined_script(key) && m_unknown_logged.insert("noop:" + key).second && m_unknown_logged.size() < 400)
-        log("no-op: " + key);
+        log_gap(key, "no-op: " + key);
 }
 
 std::string cfg_key(const std::string& item, const std::string& attr) {
@@ -1274,6 +1279,26 @@ bool declined_script(const std::string& key) {
         "Layout.ondock", "Layout.onundock"};
     if (_strnicmp(key.c_str(), "Browser.", 8) == 0) return true;
     return std::any_of(std::begin(declined), std::end(declined), [&](const char* d) { return _stricmp(key.c_str(), d) == 0; });
+}
+
+bool winamp_inert_script(const std::string& key) {
+    // nothing in Winamp 5 calls SystemObject::onQuit; no QueryList in Winamp 5; init: a method, never fired as an
+    // event; Wac.sendCommand: a dummy (wacobj.cpp); System.getWac: null (no WASABI_COMPILE_COMPONENTS);
+    // System.setMenuTransparency: Winamp 3 only (WA3COMPATIBILITY); Slider.lock/unlock: empty (PSliderWnd::lock)
+    static const char* const inert[] = {"System.onquit", "QueryList.onresetquery", "Wac.sendcommand", "System.getwac",
+                                        "System.setmenutransparency", "Slider.lock", "Slider.unlock"};
+    if (key.size() > 5 && _stricmp(key.c_str() + key.size() - 5, ".init") == 0) return true;
+    return std::any_of(std::begin(inert), std::end(inert), [&](const char* i) { return _stricmp(key.c_str(), i) == 0; });
+}
+
+bool winamp_lacks_tag(const std::string& tag) {
+    const std::string t = to_lower(tag);
+    // no such tag in Winamp (LayoutStatus misspelt; its browser is <browser>); Wasabi's SvcWnd and media library
+    // database widgets, not built into Winamp 5; a plug-in's objects, not Winamp's
+    static const char* const none[] = {"layoutstatu", "winamp:browser", "svc", "querydrag", "queryline", "queryresults",
+                                       "filterlist", "modernsongticker", "medialibrary:addmusic", "shoutcast:add"};
+    if (std::any_of(std::begin(none), std::end(none), [&](const char* n) { return t == n; })) return true;
+    return t.rfind("sc:", 0) == 0 || t.rfind("centro:", 0) == 0 || t.rfind("classicpro2:", 0) == 0;
 }
 
 const char* ignored_script(const std::string& key) {
@@ -1442,7 +1467,11 @@ Value Engine::call(Script* s, ScriptObject* self, ClassId declared, const std::s
         // ours: the null came from something we lack (report: script errors); else the skin's own, Winamp's too
         const bool ours = self == nullptr && std::exchange(m_self_null_ours, false);
         if (m_unknown_logged.insert((ours ? "null:" : "nullw:") + lname).second && m_unknown_logged.size() < 600)
-            log("script " + (s ? s->name() : std::string()) + ": " + lname + "() called on a null object" + (ours ? "" : " (Winamp's too)"));
+        {
+            const std::string m = "script " + (s ? s->name() : std::string()) + ": " + lname + "() called on a null object";
+            if (ours) log(m);
+            else log_debug(m + " (Winamp's too)");
+        }
         return default_value(sig);
     }
     m_self_null_ours = false;
@@ -1455,9 +1484,9 @@ Value Engine::call(Script* s, ScriptObject* self, ClassId declared, const std::s
     if (!fn) {
         const std::string key = std::string(self->class_name()) + "." + lname;
         if (const char* why = ignored_script(key)) {
-            if (m_unknown_logged.insert("ignored:" + key).second) log("ignored: " + key + " (" + why + ")");
+            if (m_unknown_logged.insert("ignored:" + key).second) log_debug("ignored: " + key + " (" + why + ")");
         } else if (!declined_script(key) && m_unknown_logged.insert(key).second && m_unknown_logged.size() < 600) {
-            log("not implemented: " + key);
+            log_gap(key, "not implemented: " + key);
         }
         Value d = default_value(sig ? sig : find_signature(self->class_id(), lname));
         d.null_ours = d.type == VType::Object;
@@ -1760,7 +1789,10 @@ Group* Engine::add_group(const XmlNode& def, Group& parent) {
 // An object made only as a stand-in (a Placeholder that draws and does nothing: scripts find it, its params and
 // script calls go nowhere): reported once as unsupported, as a tag we don't make at all.
 void Engine::warn_stub(const std::string& tag) {
-    if (m_unknown_logged.insert("tag:" + tag).second) m_skin->warn("unsupported object <" + tag + ">");
+    if (m_unknown_logged.insert("tag:" + tag).second) {
+        if (winamp_lacks_tag(tag)) m_skin->warn_debug("unsupported object <" + tag + ">");
+        else m_skin->warn("unsupported object <" + tag + ">");
+    }
 }
 
 GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
@@ -2419,7 +2451,10 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
         } else {
             if (!create_object(c, &g)) {
                 if (!c.get("id").empty()) m_skipped_ids.insert(to_lower(c.get("id")));
-                if (m_unknown_logged.insert("tag:" + c.tag).second) m_skin->warn("unsupported object <" + c.tag + ">");
+                if (m_unknown_logged.insert("tag:" + c.tag).second) {
+                    if (winamp_lacks_tag(c.tag)) m_skin->warn_debug("unsupported object <" + c.tag + ">");
+                    else m_skin->warn("unsupported object <" + c.tag + ">");
+                }
             }
         }
     }
