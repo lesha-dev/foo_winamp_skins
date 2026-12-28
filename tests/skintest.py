@@ -1110,6 +1110,9 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
                 for png in folder.glob(g[0] + '_*.png'):
                     if png.name in hp:
                         idle_pl.setdefault(m.group(1), []).append(hp[png.name])
+    # several windows of one key in Winamp's capture of this state (Date_a_Live's two notifiers: the one shown at start
+    # and the one notifier.maki makes on the track events): each by its size, as the harness keyed Winamp's
+    dup_sized = dup_window_keys(skin, log, prefix)
     for line in p.read_text(encoding='utf-8', errors='replace').splitlines():
         f = window_row(line)
         if len(f) < 6 or not f[0].isdigit():
@@ -1147,8 +1150,41 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
         elif m and not title.strip() and cls == 'foo_winamp_skins_modern_layout' and len(
                 sized := {v for v in hk.values() if v.endswith('_' + m.group(1)) and not v.startswith('tracks:')}) == 1:
             key = sized.pop()  # an untitled script-made window (Braun_CC_50's frame shadows): the harness's key of its size
+        if title.strip() and (sz := re.search(r' (\d+x\d+)$', rect)) and (window_key(cls, title, ex), sz.group(1)) in dup_sized:
+            key = dup_sized[(window_key(cls, title, ex), sz.group(1))]
         out.append(('tracks:' * bool(prefix) + key, cls, title, pngs.get(idx), state.split()[0]))
     return out
+
+
+def dup_window_keys(skin, log, prefix):
+    """Winamp's titled windows of a state that share a key (by title): {(key, "<w>x<h>"): the harness's key of the one
+    of that size}, from its pairing (results.tsv); empty when no key repeats or the harness hasn't paired them.
+    (Untitled ones are paired by read_windows' own rules: script frames by the harness's "<id>_<w>x<h>" keys.)"""
+    p = CAPTURES / skin / log
+    if not p.exists():
+        return {}
+    rows = []
+    for ln in p.read_text(encoding='utf-8', errors='replace').splitlines():
+        f = window_row(ln)
+        if len(f) >= 6 and f[0].isdigit() and f[2].strip() and (m := re.search(r' (\d+x\d+)$', f[3])):
+            ex = int(f[4][3:], 16) if f[4].startswith('ex=') else 0
+            rows.append((f[0], window_key(f[1], f[2], ex), m.group(1)))
+    count = {}
+    for _, k, _ in rows:
+        count[k] = count.get(k, 0) + 1
+    hk = harness_keys(skin)
+    out = {}
+    for idx, k, size in rows:
+        if count[k] < 2:
+            continue
+        for png in (CAPTURES / skin).glob(prefix + idx + '_*.png'):
+            if v := hk.get(png.name):
+                out[(k, size)] = v[len('tracks:'):] if v.startswith('tracks:') else v
+    # two of one size: not told apart
+    sizes = {}
+    for (k, size) in out:
+        sizes[(k, size)] = sum(1 for _, kk, s in rows if kk == k and s == size)
+    return {ks: v for ks, v in out.items() if sizes[ks] == 1}
 
 
 def all_windows(folder, skin):

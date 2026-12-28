@@ -989,9 +989,11 @@ bool holds_playlist(const Container& x) {
 // would give one window's container to another of the same size, Winamp's 320x200 playlist More_Blogz's colorwnd).
 Container* match_container(Engine& e, const CapturedWindow& c, const std::vector<Container*>& used, bool by_size, bool after_show = false) {
     // (not one without a layout: no window shows it, Mogyoro's "Playlist Editor" container)
-    // (a script's newDynamicContainer instance counts: Ebonite's sc.alphaframe frames)
+    // (a script's newDynamicContainer instance counts: Ebonite's sc.alphaframe frames; so does a dynamic one open,
+    // shown at start by its default_visible: Kitties' notifier)
     auto free = [&](Container* x) {
-        return std::find(used.begin(), used.end(), x) == used.end() && (!x->dynamic || x->script_made) && !x->layouts.empty();
+        return std::find(used.begin(), used.end(), x) == used.end() && (!x->dynamic || x->script_made || x->visible) &&
+               !x->layouts.empty();
     };
     // of several candidates of the window's size, the one whose render is closest to the capture (both trimmed:
     // trimmed_size)
@@ -1019,6 +1021,15 @@ Container* match_container(Engine& e, const CapturedWindow& c, const std::vector
     std::vector<std::pair<Container*, Layout*>> named;
     for (const auto& x : e.containers())
         if (free(x.get()) && !x->name.empty() && narrow(x->name) == c.title) named.push_back({x.get(), nullptr});
+    // (a dynamic one open since the start, default_visible, only for a window of its size: Winamp's other window of
+    // that name is a script's instance the track events open, later (Date_a_Live's notifier: the 128x80 one shown
+    // at start, the 158x80 "Playback Paused" one made by notifier.maki))
+    auto fits = [&](const Container* x) {
+        for (const auto& cand : x->layouts)
+            if (cand->width() == c.w && cand->height() == c.h) return true;
+        return false;
+    };
+    std::erase_if(named, [&](const auto& p) { return p.first->dynamic && !p.first->script_made && !fits(p.first); });
     if (named.size() == 1) return named[0].first;
     if (!named.empty()) {
         std::vector<std::pair<Container*, Layout*>> sized;

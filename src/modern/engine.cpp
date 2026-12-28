@@ -380,7 +380,13 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
     // "Pledit"). Ours: a window of its own like a static one, built as a dynamic one (made_on_demand).
     c->dynamic = made_on_demand && c->component != "pledit";
     c->video = window_alias(c->id) == "video" || c->component == "video";
-    c->default_visible = iequals(c->id, "main") || (!c->dynamic && parse_bool(cn.get("default_visible", "1"), true));
+    // A dynamic one only with default_visible="1": Wasabi makes it when the skin loads, the first time
+    // (SkinParser: "never been created, create it now since it has default_visible"; later its saved state, as ours);
+    // Kitties' notifier, shown at start with its XML's default texts. Not one holding a component (guid:): that
+    // window follows its component (Quinto's and Washed's Media Library, closed at Winamp's start)
+    c->default_visible = iequals(c->id, "main") ||
+        (c->dynamic ? c->component.empty() && parse_bool(cn.get("default_visible", "0"), false)
+                    : parse_bool(cn.get("default_visible", "1"), true));
     // its layouts, and those of containers nested in it (Wasabi: not containers of their own, SkinData::collect)
     std::vector<const XmlNode*> layouts;
     auto gather = [&](auto&& self, const XmlNode& n) -> void {
