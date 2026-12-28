@@ -398,8 +398,8 @@ void register_system() {
     register_method(cls::System, "getplayitemdisplaytitle", FN { UNUSED; return str(e.host().title()); });
     register_method(cls::System, "getplayitemmetadatastring", FN { UNUSED; return str(e.host().metadata(A(0).s)); });
     register_method(cls::System, "getmetadatastring", FN { UNUSED; return str(e.host().metadata(A(1).s)); });
-    register_method(cls::System, "getsonginfotext", FN { UNUSED; return str(e.host().song_info()); });
-    register_method(cls::System, "getsonginfotexttranslated", FN { UNUSED; return str(e.host().song_info()); });
+    register_method(cls::System, "getsonginfotext", FN { UNUSED; return str(e.info_pending() ? std::wstring() : e.host().song_info()); });
+    register_method(cls::System, "getsonginfotexttranslated", FN { UNUSED; return str(e.info_pending() ? std::wstring() : e.host().song_info()); });
     register_method(cls::System, "getposition", FN { UNUSED; return num(e.host().play_status() == 0 ? -1 : e.host().position_ms()); });
     register_method(cls::System, "seekto", FN { UNUSED; e.seek(A(0).to_int()); return none(); });
     register_method(cls::System, "getstatus", FN { UNUSED; return num(e.host().play_status()); });

@@ -194,6 +194,9 @@ public:
     // System.onShowNotification (Winamp's "Show notification" global hotkey): true if a script took it
     bool show_notification();
     void on_info_changed(); // System.onInfoChange when the bit rate, sample rate or channels changed
+    // from a play start to the next tick: the track's info not known yet (getSongInfoText empty), as in Winamp, where
+    // onPlay comes before the input plug-in sets it (gen_ff's IPC_CB_MISC_INFO, later)
+    bool info_pending() const { return m_info_pending; }
     void on_volume_changed();
     // A seek the skin makes (seeker, System.seekTo): as gen_ff's Core::setPosition, the only seeks that send
     // System.onSeek (foobar2000's own or other seeks don't).
@@ -526,6 +529,7 @@ private:
     mutable std::map<std::string, int> m_opacities; // unlinked: by lowercase "container/layout" id (loaded on use)
     int m_last_status = 0;
     int m_last_info[3] = {}; // bit rate, sample rate, channels as onInfoChange last reported them
+    bool m_info_pending = false; // info_pending()
 
 public:
     struct FontCache;

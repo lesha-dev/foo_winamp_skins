@@ -2551,6 +2551,12 @@ void Engine::tick_at(double t) {
                            m_containers.end());
     }
     poll_eq();
+    if (m_info_pending) { // the play start's info, now known: INFOCHANGE (gen_ff's IPC_CB_MISC_INFO)
+        m_info_pending = false;
+        std::fill(std::begin(m_last_info), std::end(m_last_info), -1);
+        on_info_changed();
+        notify_texts();
+    }
     // album art loads answered (refresh_album_art, on_album_art_loaded); a load still running waits for its art
     if (!m_art_due.empty() && m_host.album_art_state() >= 0) {
         const bool art = m_host.album_art_state() > 0;
@@ -2936,6 +2942,10 @@ void Engine::on_play_status_changed() {
     const int st = m_host.play_status();
     const int prev = std::exchange(m_last_status, st);
     if (st == prev) return;
+    // a play start: its info comes on the next tick (Graviton_1.1's displaycontent.maki writes its own bit rate and
+    // sample rate text when onPlay finds getSongInfoText set, else retries on a timer its onPause stops; Winamp shows
+    // the songinfo display's "320kbps stereo 44.1kHz" in the paused tracks state)
+    m_info_pending = st == 1 && prev == 0;
     if (st == 1) fire_system(prev == -1 ? "onresume" : "onplay");
     else if (st == -1) fire_system("onpause");
     else fire_system("onstop");
@@ -2975,6 +2985,7 @@ void Engine::on_title_changed(bool force, const std::wstring* title) {
 
 // gen_ff's IPC_CB_MISC_INFO (wa2core.cpp): INFOCHANGE with the song info text when any of the three changed
 void Engine::on_info_changed() {
+    if (m_info_pending) return; // announced once known (tick_at)
     const int now[3] = {m_host.bitrate(), m_host.samplerate(), m_host.channels()};
     if (std::equal(now, now + 3, m_last_info)) return;
     std::copy(now, now + 3, m_last_info);
