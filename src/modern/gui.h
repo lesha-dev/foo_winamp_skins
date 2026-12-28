@@ -147,12 +147,21 @@ public:
     // after the press is handled and before the script's onLeft/RightButtonUp (GuiObjectWnd::onLeftButtonUp runs
     // ClickWnd's first): Inducer's module buttons show their hover image in onLeftButtonUp, kept after the click
     void mouse_up(POINT p, MouseButton b, bool pointer_off = false) {
+        pointer_off = pointer_off && !stays_entered_on_release();
         release_off = pointer_off;
         if (!(b == MouseButton::left && no_left_click)) on_mouse_up(p, b);
         release_off = false;
         if (pointer_off && alive() && hovered) on_mouse_leave(); // an override not reaching GuiObject's
     }
     bool release_off = false; // during mouse_up: pointer_off
+    // Not left at the release with the pointer off it (mouse_up's pointer_off): only a later mouse move off it
+    // leaves it. Wasabi's SliderWnd isn't a ClickWnd: its onLeftButtonUp ends the capture and nothing else, its
+    // hilite (and the script's area) kept until an onMouseMove finds the pointer elsewhere (X-Theme's EQ and volume
+    // overlays, shown by onEnterArea, stay after a click with the pointer parked away).
+    virtual bool stays_entered_on_release() const { return false; }
+    // entered by a press even if no move entered it (a slider: X-Theme's EQ sliders under the Main Window); a
+    // button isn't (GrayZ's EQ button keeps its normal image after the click)
+    virtual bool enters_on_press() const { return false; }
     virtual void on_mouse_move(POINT p);
     virtual void on_mouse_enter();
     virtual void on_mouse_leave();
@@ -690,6 +699,8 @@ public:
     // it (Official_Hot_Action_Cop_Skin's volume handcuff: a vertical thumb centred in 320 px from x=-142).
     int auto_width() const override { return 320; }
     int auto_height() const override { return 200; }
+    bool stays_entered_on_release() const override { return true; } // SliderWnd::onLeftButtonUp
+    bool enters_on_press() const override { return true; }
     BitmapRef thumb, thumb_down, thumb_hover, bar_left, bar_middle, bar_right;
     // no thumb= (or an empty one): Wasabi's AutoSkinBitmap has no name, so getBitmap() is NULL and SliderWnd uses
     // its 16x16 default and paints it red. A named thumb that isn't found (Troy's "fake") is an empty bitmap.

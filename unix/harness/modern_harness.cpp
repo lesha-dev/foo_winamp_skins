@@ -1434,7 +1434,7 @@ bool click_step(Engine& e, const PlanStep& st, bool miss_ok = false) {
         // released with the real pointer parked away: left before its onLeftButtonUp (GuiObject::mouse_up); to the
         // object pressed, as the UI's capture (not what the press showed over it: Aria_of_the_Soul's seek guide)
         if (entered->alive()) entered->mouse_up(st.p, MouseButton::left, true);
-        if (entered->alive() && entered->hovered) entered->on_mouse_leave();
+        if (entered->alive() && entered->hovered && !entered->stays_entered_on_release()) entered->on_mouse_leave();
     }
     return true;
 }

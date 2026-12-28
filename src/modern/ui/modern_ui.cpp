@@ -258,6 +258,9 @@ struct LayoutWindow {
     GuiObject* hover = nullptr;
     GuiObject* captured = nullptr;
     bool tracking = false;
+    // the hovered object released with the pointer already off the window (a Slider: stays_entered_on_release):
+    // kept entered past WM_MOUSELEAVE, as Wasabi (no WM_MOUSELEAVE) keeps it until a mouse move reaches the window
+    bool hover_kept = false;
     bool in_onmove = false; // firing the layout's onMove (its handler may move the window again)
     enum class Drag { none, move, resize, scale } drag = Drag::none;
     POINT drag_start{};
@@ -4470,6 +4473,14 @@ private:
             // hides in onEnterArea: the click goes to it, not to the Green crystal now uncovered)
             if (w.hover && w.hover != o && w.hover->alive() && !w.hover->is_visible() && w.hover->layout() == l) o = w.hover;
             const MouseButton b = msg == WM_LBUTTONDOWN ? MouseButton::left : MouseButton::right;
+            // A pressed slider entered first, if a move hasn't: in Winamp the press brings its window to the front
+            // and enters the slider (a click posted where another window covers it: X-Theme's EQ sliders under the
+            // Main Window show their hover overlay, Sliders.maki's onEnterArea); a button isn't entered
+            if (o && w.hover != o && o->enters_on_press()) {
+                w.hover_kept = false;
+                set_hover(w, o);
+                update_tooltip(w);
+            }
             bool handled = false;
             if (o) {
                 w.captured = o;
@@ -4506,6 +4517,7 @@ private:
             return 0;
         }
         case WM_MOUSEMOVE: {
+            w.hover_kept = false;
             if (!w.tracking) {
                 TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, w.wnd, 0};
                 TrackMouseEvent(&t);
@@ -4589,7 +4601,7 @@ private:
         }
         case WM_MOUSELEAVE:
             w.tracking = false;
-            if (!w.captured) set_hover(w, nullptr);
+            if (!w.captured && !w.hover_kept) set_hover(w, nullptr);
             return 0;
         case WM_LBUTTONUP:
         case WM_RBUTTONUP: {
@@ -4639,7 +4651,10 @@ private:
                     ScreenToClient(w.wnd, &cur);
                     off = hit(w, to_layout(cur, w.layout)) != c.get();
                 }
-                if (off && w.hover == c.get()) w.hover = nullptr; // left by mouse_up
+                if (off && w.hover == c.get()) {
+                    if (c->stays_entered_on_release()) w.hover_kept = true;
+                    else w.hover = nullptr; // left by mouse_up
+                }
                 c->mouse_up(p, b, off);
                 script_complete = m_engine && m_engine->last_fire_complete;
             }
@@ -4668,9 +4683,11 @@ private:
             // As Wasabi's ClickWnd::onButtonUp: hovered by where the pointer is now (the push may have run a message
             // loop, or the press came from elsewhere): off this window, nothing is (buffy_the_vampire_slayer's button
             // swaps its image back in its onLeaveArea).
+            // (not a Slider released off it: hover_kept, SliderWnd isn't a ClickWnd)
             POINT now{};
             GetCursorPos(&now);
-            if (WindowFromPoint(now) != w.wnd) set_hover(w, nullptr);
+            if (w.hover_kept) {
+            } else if (WindowFromPoint(now) != w.wnd) set_hover(w, nullptr);
             else {
                 ScreenToClient(w.wnd, &now);
                 set_hover(w, hit(w, to_layout(now, w.layout)));
