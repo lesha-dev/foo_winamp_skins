@@ -1663,6 +1663,15 @@ void register_utility() {
         UNUSED;
         auto& item = static_cast<ConfigItemObject&>(self);
         if (ConfigAttributeObject* a0 = item.find(A(0).s)) {
+            // set by a script through an earlier getAttribute: null in Winamp, so that set did nothing; the stored
+            // value or this default, announced (Kitties' notifier preferences: timecontrol.maki writes the hold
+            // time it read, 0, before notifier.maki declares it with 2000; Winamp shows 2.0s)
+            if (!a0->declared && a0->set_undeclared) {
+                a0->declared = true;
+                a0->set_undeclared = false;
+                a0->set(a0->loaded.empty() ? A(1).s : a0->loaded, true);
+                return obj(a0);
+            }
             // one only an earlier getAttribute made (null in Winamp, where skin.xml's <scripts> load before the
             // windows' scripts that read it): its default as nothing is stored (The_Submachine_Gun's makeConfigs.maki
             // "Fire Animation" 1, read by its player's flamecontrol.maki: the fire at a track's start)

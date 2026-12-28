@@ -114,6 +114,7 @@ ConfigAttributeObject::ConfigAttributeObject(Engine* e, ConfigItemObject* i, std
     data = m_engine->host().get_private(L"config:" + item->ident(), name, L"");
     // kept under the item's name before it was keyed by GUID
     if (data.empty() && item->ident() != item->name) data = m_engine->host().get_private(L"config:" + item->name, name, L"");
+    loaded = data;
 }
 
 std::string ConfigAttributeObject::key() const { return cfg_key(narrow(item->ident()), narrow(name)); }
@@ -143,6 +144,7 @@ void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
         return;
     }
     data = v;
+    if (!declared) set_undeclared = true;
     if (m_engine) {
         m_engine->host().set_private(L"config:" + item->ident(), name, v);
         if (declared) m_engine->sync_cfg_sliders(key());
