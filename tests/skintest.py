@@ -1019,7 +1019,12 @@ def container_ids(skin):
         f = plan_row(ln)
         if f[0] == '#container' and len(f) >= 4:
             ids.setdefault(window_key('', f[3], 0) or 'BaseWindow_RootWnd', []).append(f[2])
-    return {t: v[0] for t, v in ids.items() if len(v) == 1}
+    # not a playlist container titled as Winamp's playlist that the harness passed over for its generic frame (built
+    # empty, modern_harness empty_playlist_container: Jessica_Alba_Modern_Skin_ver_1's Pledit): keyed by that title,
+    # as the frame. (One of another title, LCD_hm1_m's "Playlisteditor", is never matched by title: kept.)
+    pl = window_key('', 'Playlist Editor', 0)
+    fallback = pl in ids and 'fb2k.harness.pledit' in harness_keys(skin).values()
+    return {t: v[0] for t, v in ids.items() if len(v) == 1 and not (fallback and t == pl and v[0].lower() in SKIN_PLAYLIST_IDS)}
 
 
 def shared_titles(skin):
@@ -1205,7 +1210,10 @@ def dup_window_keys(skin, log, prefix):
             continue
         for png in (CAPTURES / skin).glob(prefix + idx + '_*.png'):
             if v := hk.get(png.name):
-                out[(k, size)] = v[len('tracks:'):] if v.startswith('tracks:') else v
+                v = v[len('tracks:'):] if v.startswith('tracks:') else v
+                # paired with our stand-in frame (Jessica_Alba_Modern_Skin_ver_1's playlist beside its empty Pledit):
+                # its title, as a skin's without a window of its own (Circlo_T_roniC's Playlist_Editor)
+                out[(k, size)] = k if v.startswith('fb2k.harness.') else v
     # two of one size: not told apart
     sizes = {}
     for (k, size) in out:

@@ -985,6 +985,31 @@ bool holds_playlist(const Container& x) {
     return false;
 }
 
+// A playlist container by its id (as the UI's find_toggle_target: not by name, X-Theme's plsedt "Playlist Editor" draws
+// its own list) that can't show the playlist: no layout holds it (the UI's shows_playlist). Jessica_Alba_Modern_Skin_ver_1's Pledit, built empty (its Wasabi:PlaylistFrame:NoStatus is
+// defined by the skin after it): Winamp's playlist opens in the skin's generic frame, as the UI's fallback playlist.
+bool empty_playlist_container(const Container& c) {
+    if (c.component == "pledit" || !(iequals(c.id, "pledit") || iequals(c.id, "pl") || iequals(c.id, "playlist") ||
+                                     iequals(c.id, "playlisteditor")))
+        return false;
+    std::function<bool(const Group&)> holds = [&](const Group& g) {
+        for (const auto& o : g.children) {
+            if (auto* sub = dynamic_cast<const Group*>(o.get())) {
+                if (holds(*sub)) return true;
+                continue;
+            }
+            if (!dynamic_cast<const Placeholder*>(o.get()) || !o->is_a(cls::WindowHolder)) continue;
+            const std::string ref = to_lower(o->get_param("param") + ";" + o->get_param("hold") + ";" + o->get_param("component"));
+            if (ref.find("{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}") != std::string::npos || ref.find("guid:pl") != std::string::npos)
+                return true;
+        }
+        return false;
+    };
+    for (const auto& l : c.layouts)
+        if (holds(*l)) return false;
+    return true;
+}
+
 // The container for a captured window: same name, else Winamp's main window (titled with the
 // Winamp version or the song), else an unused one with a layout of that size.
 // by_size: else a free container with a layout of the window's size (titles first, for every window: a size alone
@@ -995,7 +1020,7 @@ Container* match_container(Engine& e, const CapturedWindow& c, const std::vector
     // shown at start by its default_visible: Kitties' notifier)
     auto free = [&](Container* x) {
         return std::find(used.begin(), used.end(), x) == used.end() && (!x->dynamic || x->script_made || x->visible) &&
-               !x->layouts.empty();
+               !x->layouts.empty() && !empty_playlist_container(*x);
     };
     // of several candidates of the window's size, the one whose render is closest to the capture (both trimmed:
     // trimmed_size)
@@ -1258,7 +1283,7 @@ bool is_playlist_container(const Container& c) {
 // (Engine::hook_component_toggle): Tuneup_v1 shows its hidden playlist group from onLookForComponent. As the UI's.
 void startup_playlist(Engine& e, const std::wstring& cap_dir) {
     for (const auto& c : e.containers())
-        if (!c->layouts.empty() && (is_playlist_container(*c) || c->component == "pledit")) return;
+        if (!c->layouts.empty() && (is_playlist_container(*c) || c->component == "pledit") && !empty_playlist_container(*c)) return;
     bool open = false;
     std::ifstream w(cap_dir + L"\\windows.txt");
     for (std::string line; !open && std::getline(w, line);) {
