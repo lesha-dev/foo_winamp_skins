@@ -831,6 +831,8 @@ void Group::add_shape(std::vector<uint8_t>& out, const RECT& area, int min_alpha
                 for (int px = dr.left; px < dr.right; ++px) m[size_t(py - area.top) * aw + (px - area.left)] = 1;
             return;
         }
+        // a "bitmap not found" one adds nothing: none of its 64x64 (Tuneup_v1's LCDhighlight, sysregion="1")
+        if (l->image_missing) return;
         for (int py = cr.top; py < cr.bottom; ++py)
             for (int px = cr.left; px < cr.right; ++px)
                 // a layer with a region op is shaped by its image (Layer::setRegionOp)
@@ -1304,6 +1306,7 @@ bool Layer::apply_param(const std::string& n, const std::string& v) {
 void Layer::set_image(const std::string& iid) {
     image_id = iid;
     image = load_bmp(this, iid);
+    image_missing = !image && m_engine && m_engine->skin().bitmap_missing(iid);
     if (m_parent) update_rect(m_parent->rect());
     invalidate();
 }

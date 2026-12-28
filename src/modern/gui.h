@@ -482,8 +482,11 @@ public:
     // its own on a track change while shown, refresh only
     bool art_loading = false;
     bool art_noautorefresh = false;
-    int auto_width() const override { return image.width(); }
-    int auto_height() const override { return image.height(); }
+    // An image whose file doesn't load: SkinBitmap's "bitmap not found" image (wasabi.bitmapnotfound), 64x64, sizes
+    // the layer; not drawn (Winamp's art), but its rect takes clicks (Nokia_X6's display.back.line over the Vis)
+    bool image_missing = false;
+    int auto_width() const override { return image ? image.width() : image_missing ? 64 : 0; }
+    int auto_height() const override { return image ? image.height() : image_missing ? 64 : 0; }
     void paint(Surface& s, int alpha) override;
     void paint_layer(Surface& s, int alpha);
     void on_init() override;
