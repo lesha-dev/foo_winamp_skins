@@ -707,6 +707,7 @@ def split_results(skins, text):
     for line in text.splitlines():
         f = line.split('\t')
         if len(f) >= 6 and f[0] in lines:
+            f[1] = f[1].strip()  # a container id with spaces around (Core-X5's "Skin Consortium "): skins.txt keys are trimmed
             lines[f[0]].append(f)
     return lines
 
@@ -787,6 +788,7 @@ def harness_compare(res, m, skins, out, batch, reuse=False):
     for line in (l for s in skins for l in read(out / s / 'results.tsv')) if reuse else read(out / 'results.tsv'):
         f = line.split('\t')
         if len(f) >= 6 and f[0] in lines:
+            f[1] = f[1].strip()  # as split_results
             lines[f[0]].append(f)
     if not reuse:
         def keep(s):
@@ -1051,7 +1053,7 @@ def harness_keys(skin):
         for ln in p.read_text(encoding='utf-8', errors='replace').splitlines():
             f = ln.split('\t')
             if len(f) >= 3 and f[2] and not f[1].startswith('#'):
-                out[f[2].replace('\\', '/').rsplit('/', 1)[-1]] = f[1]
+                out[f[2].replace('\\', '/').rsplit('/', 1)[-1]] = f[1].strip()  # as split_results
     return out
 
 
@@ -1075,6 +1077,10 @@ def plan_row(line):
     f = line.split('\t')
     if f[0] == '#container' and len(f) > 5:
         f = f[:3] + ['\t'.join(f[3:-1]), f[-1]]
+    # the container id trimmed, as the harness results' keys (split_results: Core-X5's "Skin Consortium ")
+    i = 2 if f[0].startswith('#') else 1
+    if len(f) > i:
+        f[i] = f[i].strip()
     return f
 
 
