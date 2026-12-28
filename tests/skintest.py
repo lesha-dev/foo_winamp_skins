@@ -450,7 +450,10 @@ class Manifest:
         return {k[len(prefix):]: v[0] for k, v in self.skins.get(skin, {}).get('values', {}).items() if k.startswith(prefix)}
 
     def masks(self, skin, gate, key):
-        v = next((x for x in (self.get(skin, f'mask.{gate}.{k}') for k in panel_keys(key)) if x), None)
+        # a tracks-state window without masks of its own takes its idle window's: it differs from Winamp where
+        # that one does, and its sheet isn't drawn while the idle window's shows the same (as_idle)
+        keys = panel_keys(key) + (panel_keys(key[len('tracks:'):]) if key.startswith('tracks:') else [])
+        v = next((x for x in (self.get(skin, f'mask.{gate}.{k}') for k in keys) if x), None)
         if not v:
             return []
         return [tuple(int(n) for n in r.split(',')) for r in v.split()]
