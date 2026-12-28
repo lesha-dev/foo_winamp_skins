@@ -189,12 +189,22 @@ void save_playlist_parts(HWND hwnd, const RECT& r, const std::vector<Found>& all
     std::ofstream(fs::path(png).replace_extension(L".playlist.txt"), std::ios::binary | std::ios::trunc) << lines;
 }
 
-// Retried for up to 5 s: a just-closed foobar2000's files can stay locked a moment (in Windows Sandbox the mapped
-// folder keeps a deleted file pending until its last handle closes).
+// Retried for up to 15 s: a just-closed foobar2000's files can stay locked a moment (in Windows Sandbox the mapped
+// folder keeps a deleted file pending until its last handle closes). After 2 s a foobar2000 of the install still
+// running (one that outlived its termination wait: Nitrous_Audio_CTI's run, its DLLs "Access is denied") is ended.
 bool copy_profile(const fs::path& from, const fs::path& to) {
     std::string why; // the last attempt's failure, printed when all of them failed
-    for (int attempt = 0; attempt < 20; ++attempt) {
+    const fs::path exe = to.parent_path() / L"foobar2000.exe";
+    for (int attempt = 0; attempt < 60; ++attempt) {
         if (attempt) Sleep(250);
+        if (attempt == 8)
+            for (DWORD pid : processes_of(exe))
+                if (HANDLE h = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, pid)) {
+                    fprintf(stderr, "the profile is held: ending a test foobar2000 still running (PID %lu)\n", pid);
+                    TerminateProcess(h, 1);
+                    WaitForSingleObject(h, 10000);
+                    CloseHandle(h);
+                }
         std::error_code ec;
         fs::remove_all(to, ec);
         if (fs::exists(to)) {
