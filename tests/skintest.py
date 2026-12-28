@@ -1721,9 +1721,15 @@ def open_all_template(template, dest, m, skins, sa_mode='1'):
         pf = CAPTURES / s / 'plan.txt'
         stem = Path(m.get(s, 'file')).stem
         if pf.exists():
+            # an unnamed one only when Winamp showed it (the harness paired a window of its capture with it):
+            # winamp_capture can't key it, so Winamp has it as the skin makes it - shown by a script (Steamed_up's
+            # pl-undl and pl-ovl) or not (Windows_Media_Player_12_Basic's Vol, default_visible="0": its toggle
+            # button lit while it's open)
+            shown = {re.sub(r'_\d+x\d+$', '', k.split(':')[1] if k.startswith('tracks:') else k.split(':')[0]).lower()
+                     for k in harness_keys(s).values()}
             for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
                 f = ln.split('\t')
-                if f[0] == '#container' and len(f) >= 4:
+                if f[0] == '#container' and len(f) >= 4 and (f[3].strip() or f[2].lower() in shown):
                     store[f'open:{stem}:{f[2]}'] = '1'
         # the color theme Winamp was captured in: the modern UI's saved one (Engine::start, Host::get_private)
         if theme := plan_color_theme(s):
