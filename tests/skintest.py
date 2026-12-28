@@ -1116,6 +1116,9 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
     # several windows of one key in Winamp's capture of this state (Date_a_Live's two notifiers: the one shown at start
     # and the one notifier.maki makes on the track events): each by its size, as the harness keyed Winamp's
     dup_sized = dup_window_keys(skin, log, prefix)
+    # ours of a size Winamp had unseen when it showed another of that title (Jessica_Alba_Modern_Skin_ver_1's Pledit,
+    # built empty, beside the frame holding Winamp's playlist): not compared, as Winamp's
+    unseen = unseen_twins(skin, log) if Path(folder) != CAPTURES / skin else set()
     for line in p.read_text(encoding='utf-8', errors='replace').splitlines():
         f = window_row(line)
         if len(f) < 6 or not f[0].isdigit():
@@ -1127,6 +1130,8 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
             continue
         ex = int(ex[3:], 16) if ex.startswith('ex=') else 0
         key = window_key(cls, title, ex)
+        if title.strip() and (sz := re.search(r' (\d+x\d+)$', rect)) and (key, sz.group(1)) in unseen:
+            continue
         # (not one the harness paired with a container when several unnamed ones share the empty title: Steamed up 1.0's
         # pl-undl, holding the list, and pl-ovl, the frame over it, compared as those containers)
         if not title.strip() and (blank_playlist_row(f) or blank_playlist(skin)) and not (
@@ -1157,6 +1162,24 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
             key = dup_sized[(window_key(cls, title, ex), sz.group(1))]
         out.append(('tracks:' * bool(prefix) + key, cls, title, pngs.get(idx), state.split()[0]))
     return out
+
+
+def unseen_twins(skin, log):
+    """Winamp's titled windows of a state skipped as unseen while another of that key was captured: {(key, "<w>x<h>")}
+    of the unseen ones whose size none of the captured ones has."""
+    p = CAPTURES / skin / log
+    if not p.exists():
+        return set()
+    seen, hidden = {}, set()
+    for ln in p.read_text(encoding='utf-8', errors='replace').splitlines():
+        f = window_row(ln)
+        if len(f) >= 6 and f[0].isdigit() and f[2].strip() and (m := re.search(r' (\d+x\d+)$', f[3])):
+            k = window_key(f[1], f[2], int(f[4][3:], 16) if f[4].startswith('ex=') else 0)
+            if f[5].startswith('skipped (unseen)'):
+                hidden.add((k, m.group(1)))
+            elif not f[5].startswith('skipped'):
+                seen.setdefault(k, set()).add(m.group(1))
+    return {(k, s) for k, s in hidden if k in seen and s not in seen[k]}
 
 
 def dup_window_keys(skin, log, prefix):
@@ -1669,18 +1692,19 @@ SKIN_PLAYLIST_IDS = ('pledit', 'pl', 'playlist', 'playlisteditor')
 FALLBACK_PLAYLIST = 'fb2k.playlist'
 
 
-def own_playlist(skin):
-    """Whether a modern skin has its own playlist window: a "#container" of its plan by its id, or by its window's
-    title (another id for the playlist component: Barracuda_Winamp's "normal"). Without one Winamp shows its Playlist
-    Editor in its own frame, and ours is foobar2000's playlist in the generic frame (FALLBACK_PLAYLIST)."""
+def own_playlists(skin):
+    """How many playlist windows of its own a modern skin has: "#container"s of its plan by their id, or by their
+    window's title (another id for the playlist component: Barracuda_Winamp's "normal"). Without one Winamp shows its
+    Playlist Editor in its own frame, and ours is foobar2000's playlist in the generic frame (FALLBACK_PLAYLIST)."""
     pf = CAPTURES / skin / 'plan.txt'
     if not pf.exists():
-        return False
+        return 0
+    n = 0
     for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines():
         f = plan_row(ln)
         if f[0] == '#container' and len(f) >= 4 and (f[2].lower() in SKIN_PLAYLIST_IDS or PLAYLIST_TITLE.match(f[3])):
-            return True
-    return False
+            n += 1
+    return n
 
 
 def open_all_template(template, dest, m, skins, sa_mode='1'):
@@ -1708,12 +1732,14 @@ def open_all_template(template, dest, m, skins, sa_mode='1'):
         for guid, name, value in plan_configs(s):
             store[f'{stem}:config:{guid.lower()}/{name}'] = value
         # No playlist window in the skin: Winamp shows its Playlist Editor in the skin's frame; ours is foobar2000's
-        # playlist in the generic frame (FALLBACK_PLAYLIST), opened when Winamp had its window open.
-        if not own_playlist(s):
-            wf = CAPTURES / s / 'windows.txt'
-            if wf.exists() and any(len(f) > 2 and PLAYLIST_TITLE.match(f[2]) for f in
-                                   (window_row(ln) for ln in wf.read_text(encoding='utf-8', errors='replace').splitlines())):
-                store[f'open:{stem}:{FALLBACK_PLAYLIST}'] = '1'
+        # playlist in the generic frame (FALLBACK_PLAYLIST), opened when Winamp had its window open. So too when
+        # Winamp had more playlist windows than the skin's (Jessica_Alba_Modern_Skin_ver_1's Pledit, built empty:
+        # the playlist in the frame besides it; the modern UI opens the frame only when no window of the skin's
+        # holds the playlist)
+        wf = CAPTURES / s / 'windows.txt'
+        if wf.exists() and sum(1 for f in (window_row(ln) for ln in wf.read_text(encoding='utf-8', errors='replace').splitlines())
+                               if len(f) > 2 and PLAYLIST_TITLE.match(f[2])) > own_playlists(s):
+            store[f'open:{stem}:{FALLBACK_PLAYLIST}'] = '1'
     db = sqlite3.connect(dest / 'config.sqlite')
     db.execute('INSERT OR REPLACE INTO configBlobs(name, value) VALUES(?, ?)', (MODERN_STORE_VAR, store_blob(store)))
     db.commit()

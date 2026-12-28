@@ -409,6 +409,18 @@ void find_playlist_holders(Group& g, std::vector<GuiObject*>& out) {
     }
 }
 
+// A container of the playlist's ids that can show it: a layout holding it. Not one built empty (Jessica_Alba_Modern_
+// Skin_ver_1's Pledit: its Wasabi:PlaylistFrame:NoStatus is defined by the skin after it, so nothing is made there);
+// Winamp's playlist then opens in the skin's generic frame (SkinEmbedder::create: no holder takes it).
+bool shows_playlist(const Container& c) {
+    for (const auto& l : c.layouts) {
+        std::vector<GuiObject*> hs;
+        find_playlist_holders(*l, hs);
+        if (!hs.empty()) return true;
+    }
+    return false;
+}
+
 // The modern engine, run by the user interface (common/ui_host.cpp) while a modern skin is selected.
 class ModernUI : private Host {
 public:
@@ -2693,7 +2705,7 @@ private:
             // not one without a layout (Mogyoro's "playlist", component="guid:pl", only bitmaps and a groupdef): no
             // window can show it; Winamp's playlist then opens in the skin's generic frame (open_fallback_playlist)
             for (const char* id : {"pledit", "pl", "playlist", "playlisteditor"})
-                if (Container* c = m_engine->find_container(id); c && !c->layouts.empty()) return c;
+                if (Container* c = m_engine->find_container(id); c && !c->layouts.empty() && shows_playlist(*c)) return c;
             // a container of another id for Winamp's playlist component, holding it (Barracuda_Winamp's "normal";
             // not Fiery_Gear's browser, component="guid:pl" around a web page: Winamp shows its own playlist too)
             for (const auto& c : m_engine->containers()) {
@@ -2731,7 +2743,7 @@ private:
         for (const auto& c : m_engine->containers()) {
             if (c->id == fallback_playlist_id) continue;
             for (const char* id : {"pledit", "pl", "playlist", "playlisteditor"})
-                if (iequals(c->id, id) && !c->layouts.empty()) own = true;
+                if (iequals(c->id, id) && !c->layouts.empty() && shows_playlist(*c)) own = true;
             for (const auto& l : c->layouts) {
                 std::vector<GuiObject*> hs;
                 find_playlist_holders(*l, hs);
