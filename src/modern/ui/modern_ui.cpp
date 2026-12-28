@@ -932,6 +932,23 @@ private:
         }
     }
 
+    // The app window's title (the taskbar button, Alt+Tab), as the classic skins' main window (and Default UI): the
+    // playing track's "[%artist% - ]%title% - foobar2000", else "foobar2000" (not the skin's main window's name,
+    // "Main Window" in many skins)
+    void update_app_title() {
+        if (!m_app) return;
+        auto pc = playback_control::get();
+        pfc::string8 title = "foobar2000";
+        if (metadb_handle_ptr track; pc->get_now_playing(track)) {
+            if (!m_app_title_script.is_valid())
+                titleformat_compiler::get()->compile_safe(m_app_title_script, "[%artist% - ]%title%");
+            pfc::string8 t;
+            pc->playback_format_title(nullptr, t, m_app_title_script, nullptr, playback_control::display_level_titles);
+            title = pfc::format(t, " - foobar2000");
+        }
+        uSetWindowText(m_app, title);
+    }
+
     // The app window with the taskbar button while a skin is shown: titled as the main window, at its place and
     // size (the minimize animation; the taskbar's thumbnail takes its shape from it: fit_app_window), transparent
     // and click-through; hidden while no skin is (the placeholder has its own button).
@@ -941,11 +958,9 @@ private:
             ShowWindow(m_app, SW_HIDE);
             return;
         }
+        update_app_title();
         for (const auto& [l, w] : m_windows)
             if (l->shown && w->wnd && l->container && iequals(l->container->id, "main")) {
-                wchar_t title[256] = {};
-                GetWindowTextW(w->wnd, title, 256);
-                SetWindowTextW(m_app, title[0] ? title : L"foobar2000");
                 RECT r{};
                 GetWindowRect(w->wnd, &r);
                 SetWindowPos(m_app, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -2985,6 +3000,7 @@ private:
     void on_playback_new_track(metadb_handle_ptr) {
         m_shown_pos = -1;
         m_art_state = -1; // its art loading (ArtNotify)
+        update_app_title();
         if (!m_engine) return;
         // as gen_ff (and the harness): the title first, then the status, whose text refresh brings the song info
         // after System.onTitleChange (Prakrit hides its mono/stereo lamps there, relit by the info text's change)
@@ -2992,6 +3008,7 @@ private:
         post_play_status();
     }
     void on_playback_stop(play_control::t_stop_reason reason) {
+        update_app_title();
         if (m_engine && reason != playback_control::stop_reason_starting_another) post_play_status();
     }
     void on_playback_pause(bool) {
@@ -4232,7 +4249,7 @@ private:
         wc.lpfnWndProc = s_app_proc;
         wc.hInstance = core_api::get_my_instance();
         wc.lpszClassName = app_class;
-        wc.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
+        wc.hIcon = ui_control::get()->get_main_icon(); // as the classic skins' main window
         RegisterClassExW(&wc);
         WNDCLASSEXW lc{};
         lc.cbSize = sizeof(lc);
@@ -4241,7 +4258,7 @@ private:
         lc.hInstance = core_api::get_my_instance();
         lc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         lc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
-        lc.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
+        lc.hIcon = ui_control::get()->get_main_icon();
         lc.lpszClassName = layout_class;
         RegisterClassExW(&lc);
         WNDCLASSEXW hc{};
@@ -4941,6 +4958,7 @@ private:
     int album_art_state() override { return m_art_state; }
     std::unique_ptr<PlaylistsCallback> m_playlists_cb;
     HWND m_app = nullptr;
+    titleformat_object::ptr m_app_title_script; // update_app_title
     HWND m_last_active = nullptr;
     TaskbarButtons m_thumb_buttons; // the app window's thumbnail toolbar
     ULONGLONG m_thumb_invalidated = 0; // present: DwmInvalidateIconicBitmaps of the app window, throttled // the skin window last active (app_proc: the app window's activation goes there)
