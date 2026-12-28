@@ -478,13 +478,14 @@ public:
     }
     fb2k::hwnd_t get_wnd() override { return m_wnd; }
     void apply() override {
-        bool art = false;
+        bool art = false, windows = false;
         for (const auto& slot : slots()) {
             const pfc::string8 v = chosen(slot);
-            if (v != slot.cfg->get().c_str() && slot.cfg == &config::modern_window_albumart) art = true;
+            if (v != slot.cfg->get().c_str()) (slot.cfg == &config::modern_window_albumart ? art : windows) = true;
             *slot.cfg = v.c_str();
         }
         if (art) modern_ui::album_art_changed();
+        if (windows) modern_ui::window_elements_changed();
         m_cb->on_state_changed();
     }
     void reset() override {

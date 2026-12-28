@@ -85,5 +85,7 @@ GUID window_element(const char* which);
 GUID window_default(const char* which);
 // The album art choice changed: the shown <albumart> objects take it.
 void album_art_changed();
+// The choice for Winamp's library, video, vis or playlists window changed: the shown holders take it.
+void window_elements_changed();
 
 } // namespace wsz::modern_ui

@@ -686,6 +686,40 @@ public:
     Engine* engine() const { return m_engine.get(); }
     // Preferences: another element for the album art.
     void art_element_changed() { album_art_changed(); }
+    // Preferences: another element for Winamp's library, video, vis or playlists window: the holders showing one
+    // that is no longer the choice (Bento's Media Library and Visualization tabs, its Stored Playlists, a Winamp
+    // window's own frame) get the new one, as if first shown
+    void window_elements_changed() {
+        for (auto& [l, w] : m_windows) {
+            Layout* lay = w->layout;
+            if (!lay || !m_engine) continue;
+            std::map<const GuiObject*, GUID> want; // what sync_embedded would make for each holder now
+            for (const char* alias : {"video", "library", "vis", "playlists"}) {
+                std::vector<GuiObject*> hs;
+                find_alias_holders(*lay, alias, hs);
+                for (GuiObject* h : hs) want.emplace(h, window_element(alias));
+            }
+            auto stale = [&](const LayoutWindow::Embedded& e) {
+                if (e.art || e.playlist || !e.holder) return false;
+                const auto it = want.find(e.holder.get());
+                return (it != want.end() ? it->second : holder_element(m_engine.get(), *lay, *e.holder)) != e.guid;
+            };
+            auto& v = w->embedded;
+            bool any = false;
+            for (auto& e : v)
+                if (stale(e)) {
+                    if (e.element) {
+                        m_store.set(element_key(e.guid), hex(e.element->config()));
+                        e.element->release();
+                    }
+                    if (e.wnd) DestroyWindow(e.wnd);
+                    any = true;
+                }
+            if (!any) continue;
+            v.erase(std::remove_if(v.begin(), v.end(), stale), v.end());
+            sync_embedded(*w);
+        }
+    }
 
 private:
     void switch_skin(const std::wstring& path) {
@@ -5063,6 +5097,10 @@ GUID window_default(const char* which) {
 
 void album_art_changed() {
     if (g_ui) g_ui->art_element_changed();
+}
+
+void window_elements_changed() {
+    if (g_ui) g_ui->window_elements_changed();
 }
 
 GUID window_element(const char* which) {
