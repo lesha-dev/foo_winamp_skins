@@ -241,7 +241,9 @@ public:
     int eq_band(int b) override { return b >= 0 && b < 10 ? eq[b] : 0; }
     void set_eq_band(int b, int v) override { if (b >= 0 && b < 10) eq[b] = v; }
     int eq_preamp() override { return eq[10]; }
-    void set_eq_preamp(int v) override { eq[10] = v; }
+    // as gen_ff (and foobar2000's host): the preamp reads back its level's value (Winamp's levels 0..63, 31 = 0 dB),
+    // not the one set (X-Theme's preamp thumb, placed from it)
+    void set_eq_preamp(int v) override { eq[10] = (63 - std::clamp(63 - (std::clamp(v, -127, 127) + 127) / 4, 0, 63)) * 4 - 127; }
     std::vector<BucketItem> bucket_items() override {
         return {{"pledit", L"Playlist Editor", true}, {"library", L"Album List", false}, {"vis", L"Spectrum", false}};
     }
