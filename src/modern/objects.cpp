@@ -1001,6 +1001,8 @@ bool Frame::apply_param(const std::string& n, const std::string& v) {
         v_bitmap = v;
     } else if (n == "vgrabber") {
         v_grabber = v;
+    } else if (n == "image") {
+        return ignored(n, "not a Frame parameter: vbitmap is"); // Quinto_5.4's, the default divider named
     } else {
         return Group::apply_param(n, v);
     }
