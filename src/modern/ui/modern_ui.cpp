@@ -277,6 +277,7 @@ struct LayoutWindow {
     std::vector<uint8_t> shape;
     // mouse
     GuiObject* hover = nullptr;
+    Ref<GuiObject> left; // the object the last hover change left (GuiObject::check_state)
     GuiObject* captured = nullptr;
     bool tracking = false;
     // the hovered object released with the pointer already off the window (a Slider: stays_entered_on_release):
@@ -4586,6 +4587,7 @@ private:
         if (w.hover == o) return;
         Ref<GuiObject> old(w.hover);
         w.hover = o;
+        if (old) w.left = old;
         if (old && old->alive()) old->on_mouse_leave();
         if (o) o->on_mouse_enter();
     }
@@ -4738,6 +4740,8 @@ private:
             // posted under another window on top, GrayZ's Notifier over its main window in the tests, enters nothing)
             POINT sp = raw;
             ClientToScreen(w.wnd, &sp);
+            if (w.hover && w.hover->alive()) w.hover->check_state();
+            if (w.left && w.left->alive()) w.left->check_state();
             set_hover(w, WindowFromPoint(sp) == w.wnd ? hit(w, p) : nullptr);
             if (w.hover) w.hover->on_mouse_move(p);
             update_tooltip(w);

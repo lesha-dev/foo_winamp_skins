@@ -133,6 +133,9 @@ public:
 
     // Hit testing in layout coordinates.
     virtual bool hit(POINT p) const;
+    // A mouse move reaching it (hovered, or just left: Wasabi's ClickWnd keeps the mouse captured), before it's hit
+    // again: Wasabi's ButtonWnd::checkState, the region for its state as the last event left it (Button)
+    virtual void check_state() {}
     virtual GuiObject* hit_child(POINT p) { return hit(p) ? this : nullptr; }
     // The object a script gets when it assigns this one to a variable of a class it isn't (Group::script_cast,
     // EmbeddedXuiScriptController::cast): an embed_xui group's or an EmbeddedXuiObject's embedded object; else none.
@@ -680,6 +683,8 @@ public:
     void on_mouse_enter() override;
     void on_mouse_leave() override;
     bool hit(POINT p) const override;
+    void check_state() override;
+    bool rgn_hover = false; // check_state: hit by the hover image's region
     bool wants_capture() const override { return true; }
     void click();
 

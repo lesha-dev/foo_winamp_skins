@@ -1455,6 +1455,18 @@ bool click_step(Engine& e, const PlanStep& st, bool miss_ok = false) {
         if (auto* h = dynamic_cast<FakeHost*>(&e.host())) h->cursor = POINT{l->screen_x + st.p.x, l->screen_y + st.p.y};
         o->on_mouse_enter();
         if (o->alive()) o->on_mouse_move(st.p);
+        // and a second move there (SetCursorPos's own WM_MOUSEMOVE, then the posted one): an object no longer hit
+        // once entered (a button's empty hover region: AquaNox_2's ttv.toggle) is left for the one under it now
+        if (o->alive()) o->check_state();
+        if (o->alive() && l->hit_child(st.p) != o) {
+            GuiObject* under = l->hit_child(st.p);
+            Ref<GuiObject> keep(under);
+            o->on_mouse_leave();
+            if (under && under->alive()) {
+                under->on_mouse_enter();
+                if (under->alive()) under->on_mouse_move(st.p);
+            }
+        }
     } else if (st.kind == "dblclick") {
         o->on_dblclick(st.p);
     } else {

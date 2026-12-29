@@ -1969,11 +1969,20 @@ void WasabiButton::paint(Surface& s, int a) {
 
 bool Button::hit(POINT p) const {
     if (!GuiObject::hit(p)) return false;
-    if (rectrgn || !image) return true;
-    const int lx = (p.x - m_rect.left) * image.width() / std::max(1, width());
-    const int ly = (p.y - m_rect.top) * image.height() / std::max(1, height());
-    return (image.pixel(lx, ly) >> 24) != 0;
+    if (rectrgn) return true;
+    // Wasabi's ButtonWnd::checkState: hovered, its region is the hover image's, an empty one where hoverImage names
+    // no bitmap (a SkinBitmap all the same): the next mouse move leaves it, the one after enters it again
+    // (AquaNox_2's ttv.toggle, whose onEnterArea lights the plate under it: Winamp's two moves end outside). Set
+    // as a move begins (check_state), so a click right after the move that entered it still reaches it.
+    if (rgn_hover && !hover) return false;
+    const BitmapRef& b = rgn_hover ? hover : image;
+    if (!b) return true;
+    const int lx = (p.x - m_rect.left) * b.width() / std::max(1, width());
+    const int ly = (p.y - m_rect.top) * b.height() / std::max(1, height());
+    return (b.pixel(lx, ly) >> 24) != 0;
 }
+
+void Button::check_state() { rgn_hover = hovered && !hover_id.empty(); }
 
 bool Button::on_mouse_down(POINT p, MouseButton b) {
     GuiObject::on_mouse_down(p, b);
