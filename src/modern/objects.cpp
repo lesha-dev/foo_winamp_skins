@@ -792,15 +792,24 @@ void WasabiContainer::paint(Surface& s, int a) {
     if (kind == "titlebox" && m_engine) {
         std::string lfont = "Tahoma", lcolor = "wasabi.text.color";
         int lsize = 14;
+        bool has_h = false;
         // its content as Winamp builds it (inherit_content="1" redefinitions passing sendparams to it: 666HIM666's)
         for (const auto& [k, v] : m_engine->groupdef_object_params("wasabi.titlebox.center.group", "titlebox.text")) {
             if (k == "font") lfont = v;
             else if (k == "fontsize") lsize = parse_int(v);
             else if (k == "color") lcolor = v;
             else if (k == "y") ly = parse_int(v);
+            else if (k == "h" || k == "relath") has_h = true;
+            else if (k == "bold" || k == "italic" || k == "shadowcolor" || k == "shadowx" || k == "shadowy") style.set_param(k, v); // Quinto_5.4's bold titles
         }
         style.font = lfont;
         style.font_size = lsize;
+        // a redefinition whose Text has no h (Quinto_5.4's): as tall as its text (Wasabi's Win32 renderer: the cell + 2),
+        // so not centred in the 13 px group, and drawn 1 px below its y as that renderer does
+        if (!has_h && !m_engine->groupdef_object_params("wasabi.titlebox.center.group", "titlebox.text").empty()) {
+            style.valign = "top";
+            ++ly;
+        }
         COLORREF tc = RGB(0, 0, 0);
         if (!m_engine->skin().themed_color(lcolor, tc, "text")) {
             tc = RGB(0, 0, 0);
@@ -825,9 +834,10 @@ void WasabiContainer::paint(Surface& s, int a) {
         put("bottom.left", RECT{r.left, r.bottom - 3, r.left + bl.width(), r.bottom - 3 + bl.height()});
         put("bottom.right", RECT{r.right - 3, r.bottom - 3, r.right - 3 + br.width(), r.bottom - 3 + br.height()});
         const int tw = label.empty() ? 0 : m_engine->measure_text(label, style);
-        // wasabi.titlebox.center.group: 6 px in, as wide as its Text wants (the text + 4), the Text 1 px above
-        // the box and 13 px tall, drawing 2 px in from its left.
-        const int title_l = r.left + 6, title_r = tw > 0 ? title_l + tw + 4 : title_l;
+        // wasabi.titlebox.center.group: 6 px in, as wide as its Text wants (Text::getPreferences: the text + 4, the
+        // Win32 renderer's text 2 px wider: Quinto_5.4's), the Text 1 px above the box and 13 px tall, drawing 2 px
+        // in from its left.
+        const int title_l = r.left + 6, title_r = tw > 0 ? title_l + tw + 4 + m_engine->win32_width_pad(style) : title_l;
         put("top.left", RECT{r.left, r.top + 6, r.left + tl.width(), r.top + 6 + tl.height()});
         put("top", RECT{r.left + 3, r.top + 6, r.left + 6, r.top + 6 + tp.height()});
         put("top", RECT{title_r, r.top + 6, r.right - 3, r.top + 6 + tp.height()});
