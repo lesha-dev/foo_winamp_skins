@@ -3,11 +3,10 @@
 - [~] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.
 
 ## Now
-- Bento_patched
+- Quinto_5.4
 
 
 ## Next
-- Quinto_5.4
 - Check what we do when a skin has script errors
 - paddings in About window
 - fix pink selection and header separator
@@ -15,6 +14,9 @@
 - install skin through preferences (install button + drag-n-drop)
 - add Lock UI to preferences
 - write help to items in preferences
+- set classic panel without generic frame the same size as with it
+- make zero gaps
+- support classicpro
 
 
 ## Backlog
