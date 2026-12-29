@@ -158,6 +158,9 @@ public:
     // of its video/vis drawer from that first onResize (taller than 280: open). False: its own size.
     virtual bool saved_size(Layout&, int& /*w*/, int& /*h*/) { return false; }
     virtual void invalidate(Layout*) {}
+    // Only that area of the layout (its coordinates) to draw again (Engine::invalidate_area, Engine::render_area);
+    // a host that draws whole layouts takes it as the layout.
+    virtual void invalidate_area(Layout* l, const RECT&) { invalidate(l); }
     // Whether the layout's window is the active one (Wasabi's BaseWnd::isActive): its objects then paint with
     // their active alpha, else with their inactive one (inactiveAlpha=).
     virtual bool layout_active(const Layout&) { return true; }

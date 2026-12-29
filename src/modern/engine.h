@@ -163,6 +163,12 @@ public:
 
     // Draws a layout (premultiplied ARGB, layout size; at most max_w x max_h when given, its top left part).
     void render(Layout& l, Surface& s, int max_w = 0, int max_h = 0);
+    // Draws again only the area (layout coordinates) of a surface render last drew of the layout at its size: the
+    // same pixels there as a whole render. False (nothing drawn) when the surface isn't at the layout's size.
+    bool render_area(Layout& l, Surface& s, const RECT& area);
+    // An object's own area to draw again (its rect: what it draws stays inside it), not the whole window: for
+    // objects redrawn many times a second (visualizers, a seeker's thumb). See Host::invalidate_area.
+    void invalidate_area(GuiObject* o);
     // For the skin tests: where our stand-ins for Winamp's own art show in the layout: the frame texture
     // (the system skin's wasabi.frame.basetexture, for a skin without one) and the system skin's fonts
     // (text drawn with them, as its box), as rectangles (rows of equal runs merged). Rendered with those
@@ -380,6 +386,8 @@ public:
     bool check_script(const std::string& file);
 
 private:
+    // render's drawing of the pixels in bounds (render_area's area, also the clip; else the whole surface)
+    void paint_layout(Layout& l, Surface& s, const RECT& bounds);
     // gen_ff's core callbacks update the song texts at once (Text::onTextChanged during the callback, with the player
     // status of that moment), not at the next timer tick
     void notify_texts();

@@ -1051,10 +1051,14 @@ void Text::paint(Surface& s, int a) {
     // (a left-aligned time always has one) doesn't darken it twice (Nokia_6600_AWK's alpha 50 colon)
     const bool time = display == "time" || display == "timeelapsed" || display == "timeremaining";
     if (a < 255 && (shadow || shadow_x || shadow_y || (time && align == "left"))) {
-        Surface buf;
-        buf.resize(s.width(), s.height());
-        buf.clear();
-        buf.push_clip(s.clip());
+        // kept (a time redrawn under a visualizer's every frame: allocating and clearing a whole window's buffer
+        // each time was most of the frame); only the clip is drawn, cleared and blended
+        thread_local Surface buf;
+        if (buf.width() != s.width() || buf.height() != s.height()) buf.resize(s.width(), s.height());
+        const RECT k = s.clip();
+        for (int y = std::max<int>(k.top, 0); y < std::min<int>(k.bottom, buf.height()); ++y)
+            if (k.right > k.left) std::fill_n(buf.data() + size_t(y) * buf.width() + std::max<int>(k.left, 0), std::max(0, std::min<int>(k.right, buf.width()) - std::max<int>(k.left, 0)), 0u);
+        buf.push_clip(k);
         paint_passes(buf, 255);
         buf.pop_clip();
         s.blend(buf, 0, 0, a);

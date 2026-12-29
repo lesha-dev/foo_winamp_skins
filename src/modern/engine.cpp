@@ -1570,6 +1570,11 @@ void Engine::register_timer(Timer* t) {
 
 void Engine::unregister_timer(Timer* t) { m_timers.erase(std::remove(m_timers.begin(), m_timers.end(), t), m_timers.end()); }
 
+void Engine::invalidate_area(GuiObject* o) {
+    if (!o) return;
+    if (Layout* l = o->layout(); l && l->shown) m_host.invalidate_area(l, o->rect());
+}
+
 void Engine::invalidate(GuiObject* o) {
     if (!o) return;
     if (Layout* l = o->layout(); l && l->shown) m_host.invalidate(l);
@@ -2507,7 +2512,7 @@ bool Engine::step_targets(double t) {
 void Engine::tick_object(GuiObject& o, double t) {
     if (!o.alive()) return;
     // the object's type, found once (dynamic_casts on every object every 10 ms were most of a tick)
-    enum { other, animated, text, vis, eqvis, slider, bucket, playlists, songticker };
+    enum { other, animated, text, vis, eqvis, slider, bucket, playlists, songticker, progressgrid };
     if (o.tick_kind < 0) {
         o.tick_layer = dynamic_cast<Layer*>(&o) != nullptr;
         o.tick_group = dynamic_cast<Group*>(&o) != nullptr;
@@ -2519,13 +2524,14 @@ void Engine::tick_object(GuiObject& o, double t) {
                       : dynamic_cast<Slider*>(&o)      ? slider
                       : dynamic_cast<ComponentBucket*>(&o) ? bucket
                       : dynamic_cast<PlaylistsList*>(&o)   ? playlists
+                      : dynamic_cast<Grid*>(&o) && static_cast<Grid*>(&o)->progress ? progressgrid
                                                            : other;
     }
     if (o.tick_layer)
         if (auto* ly = static_cast<Layer*>(&o); ly->fx_tick(t)) invalidate(ly); // fx_setRealtime's FX_TIMER
     switch (o.tick_kind) {
     case animated:
-        if (auto* a = static_cast<AnimatedLayer*>(&o); a->tick(t)) invalidate(a);
+        if (auto* a = static_cast<AnimatedLayer*>(&o); a->tick(t)) invalidate_area(a); // a frame: its own rect
         break;
     case text:
         if (auto* tx = static_cast<Text*>(&o); tx->tick(t)) invalidate(tx);
@@ -2533,11 +2539,11 @@ void Engine::tick_object(GuiObject& o, double t) {
     case songticker:
         if (auto* st = static_cast<SongTicker*>(&o); st->tick(t)) invalidate(st);
         break;
-    case vis:
-        if (auto* v = static_cast<Vis*>(&o); v->tick(t)) invalidate(v);
+    case vis: // many times a second: only its own area drawn again
+        if (auto* v = static_cast<Vis*>(&o); v->tick(t)) invalidate_area(v);
         break;
     case eqvis:
-        if (auto* ev = static_cast<EqVis*>(&o); ev->tick()) invalidate(ev);
+        if (auto* ev = static_cast<EqVis*>(&o); ev->tick()) invalidate_area(ev);
         break;
     case slider:
         if (auto* s = static_cast<Slider*>(&o); !s->dragging) s->sync_from_player();
@@ -2547,6 +2553,9 @@ void Engine::tick_object(GuiObject& o, double t) {
         break;
     case playlists:
         if (auto* pl = static_cast<PlaylistsList*>(&o); pl->tick()) invalidate(pl);
+        break;
+    case progressgrid: // drawn from the position (Grid::paint): again when its length changes, only its own area
+        if (auto* g = static_cast<Grid*>(&o); g->tick()) invalidate_area(g);
         break;
     }
     if (o.tick_group) {
@@ -2757,12 +2766,30 @@ std::vector<RECT> Engine::fallback_texture_area(Layout& l, const std::function<v
     return out;
 }
 
+bool Engine::render_area(Layout& l, Surface& s, const RECT& area) {
+    if (s.width() != std::max(1, l.width()) || s.height() != std::max(1, l.height())) return false;
+    const RECT b{std::max<LONG>(area.left, 0), std::max<LONG>(area.top, 0), std::min<LONG>(area.right, s.width()), std::min<LONG>(area.bottom, s.height())};
+    if (b.right <= b.left || b.bottom <= b.top) return true;
+    for (int y = b.top; y < b.bottom; ++y) std::fill_n(s.data() + size_t(y) * s.width() + b.left, b.right - b.left, 0u);
+    s.push_clip(b);
+    s.area_render = true;
+    paint_layout(l, s, b);
+    s.area_render = false;
+    s.pop_clip();
+    return true;
+}
+
 void Engine::render(Layout& l, Surface& s, int max_w, int max_h) {
     int w = std::max(1, l.width()), h = std::max(1, l.height());
     if (max_w > 0) w = std::min(w, max_w);
     if (max_h > 0) h = std::min(h, max_h);
     if (s.width() != w || s.height() != h) s.resize(w, h);
     else s.clear();
+    paint_layout(l, s, RECT{0, 0, s.width(), s.height()});
+}
+
+// render's drawing, of the pixels in bounds (the whole surface, or render_area's area, which is also the clip)
+void Engine::paint_layout(Layout& l, Surface& s, const RECT& bounds) {
     l.paint(s, 255);
     // Objects that are real child windows in Wasabi (GuiObject::own_window) go on top of everything else.
     std::function<void(Group&, int)> windows = [&](Group& g, int a) {
@@ -2807,8 +2834,8 @@ void Engine::render(Layout& l, Surface& s, int max_w, int max_h) {
             const int iw = layer->image.width(), ih = layer->image.height();
             if (lw == 0 || lh == 0 || iw <= 0 || ih <= 0) continue;
             if (layer->tile && (lw < 0 || lh < 0)) continue; // Wasabi's tiling loop doesn't run: the bitmap's region, clipped away
-            const int x_lo = std::max<int>(std::min<int>(r.left, r.left + lw), 0), x_hi = std::min<int>(std::max<int>(r.left, r.left + lw), s.width());
-            const int y_lo = std::max<int>(std::min<int>(r.top, r.top + lh), 0), y_hi = std::min<int>(std::max<int>(r.top, r.top + lh), s.height());
+            const int x_lo = std::max<int>(std::min<int>(r.left, r.left + lw), bounds.left), x_hi = std::min<int>(std::max<int>(r.left, r.left + lw), bounds.right);
+            const int y_lo = std::max<int>(std::min<int>(r.top, r.top + lh), bounds.top), y_hi = std::min<int>(std::max<int>(r.top, r.top + lh), bounds.bottom);
             // Layer::getRegion: a stretched layer's bitmap region is scaled with RegionI::scale(w, h, TRUE) - each
             // rect's left/top (int)(v * s - 1), right/bottom (int)(v * s + 0.99999), on both axes even when only
             // one is stretched - then clipped to the layer; at its own size (or tiled) it is the bitmap's.
@@ -2858,33 +2885,33 @@ void Engine::render(Layout& l, Surface& s, int max_w, int max_h) {
     // Children with a region op (sysregion) add their shapes (BaseWnd::computeComposedRegion). A detached group
     // (skin.about.group in Preferences: no container) is a Group, not a Layout: its region is its whole rect
     // (BaseWnd's rectrgn, on by default) plus its children's, so nothing is cut (Media_Whore's about page).
+    const RECT area = bounds;
+    const int aw = area.right - area.left;
+    // a pixel of bounds in the surface, from its index in a mask over bounds
+    const auto at = [&](size_t i) -> uint32_t& { return s.data()[size_t(area.top + int(i) / aw) * s.width() + area.left + int(i) % aw]; };
     if (!l.desktop_alpha_on() && l.container) {
-        const RECT area{0, 0, s.width(), s.height()};
-        std::vector<uint8_t> mask(size_t(s.width()) * s.height(), 0);
+        std::vector<uint8_t> mask(size_t(aw) * (area.bottom - area.top), 0);
         l.add_shape(mask, area, 255);
-        uint32_t* d = s.data();
         const bool shaped = l.base_texture() || std::any_of(l.children.begin(), l.children.end(), [](const auto& c) { return c->region_op() != 0; });
         if (shaped) {
             composed = true;
-            for (size_t i = 0; i < mask.size(); ++i) d[i] = mask[i] ? d[i] | 0xFF000000u : 0;
+            for (size_t i = 0; i < mask.size(); ++i) at(i) = mask[i] ? at(i) | 0xFF000000u : 0;
         } else {
             // neither a background nor children with a region op: no window region, the whole window drawn opaque (what's drawn may
             // leave its alpha below 255: Canvas::fillRectAlpha keeps or replaces it, Surface::fill_rect_alpha)
-            for (size_t i = 0; i < mask.size(); ++i) d[i] |= 0xFF000000u;
+            for (size_t i = 0; i < mask.size(); ++i) at(i) |= 0xFF000000u;
         }
     } else if (l.container && l.alpha_background_bmp && l.has_web_page()) {
         // drawn opaque by Winamp (Layout::has_web_page): our alpha kept, but only within the window region Winamp gives
         // it, the background's fully opaque pixels and its children's region ops (Styx's main window: its background's
         // soft left edge isn't shown). Only with alphabackground= (seen in Winamp): a desktopalpha="1" layout isn't cut
         // so (Capped's and Cell's notifiers, The_WB_Winamp_5_Skin's browser, Boarding_House_Winamp3_Skin's normal2)
-        const RECT area{0, 0, s.width(), s.height()};
-        std::vector<uint8_t> mask(size_t(s.width()) * s.height(), 0);
+        std::vector<uint8_t> mask(size_t(aw) * (area.bottom - area.top), 0);
         l.add_shape(mask, area, 255);
-        uint32_t* d = s.data();
         if (l.base_texture() || std::any_of(l.children.begin(), l.children.end(), [](const auto& c) { return c->region_op() != 0; })) {
             composed = true;
             for (size_t i = 0; i < mask.size(); ++i)
-                if (!mask[i]) d[i] = 0;
+                if (!mask[i]) at(i) = 0;
         }
     }
     cut(l); // subtracted last (BaseWnd::updateWindowRegion)

@@ -300,6 +300,10 @@ void GuiObject::invalidate() {
     if (m_engine) m_engine->invalidate(this);
 }
 
+void GuiObject::invalidate_area() {
+    if (m_engine) m_engine->invalidate_area(this);
+}
+
 bool GuiObject::is_visible() const {
     const GuiObject* o = this;
     for (int guard = 0; o && guard < 64; ++guard) {
@@ -668,6 +672,12 @@ bool TitleBar::apply_param(const std::string& n, const std::string& v) {
     return true;
 }
 
+static RECT intersect(const RECT& a, const RECT& b) {
+    RECT r{};
+    IntersectRect(&r, &a, &b);
+    return r;
+}
+
 void Group::paint_children(Surface& s, int a) {
     for (auto& c : children) {
         // BaseWnd::paintTree paints every visible child whatever its alpha (the widgets' blits draw nothing at
@@ -683,6 +693,7 @@ void Group::paint_children(Surface& s, int a) {
             // region, so what lies left of or above the group (an off-screen slider at x=-100) is cut.
             const RECT& gr = g->rect();
             if (gr.right <= gr.left || gr.bottom <= gr.top) continue;
+            if (const RECT k = intersect(s.clip(), gr); s.area_render && (k.right <= k.left || k.bottom <= k.top)) continue; // as below
             s.push_clip(gr);
             g->paint(s, a * ca / 255);
             s.pop_clip();
@@ -690,6 +701,12 @@ void Group::paint_children(Surface& s, int a) {
         }
         const RECT& r = c->rect();
         if (r.right <= r.left || r.bottom <= r.top) continue;
+        // outside the area Engine::render_area draws again: a group, whose children are cut to it, or a layer draws
+        // nothing (texts may draw past their rect, within their parent's: Engine::draw_text). Whole renders paint
+        // everything still: painting has effects a skin's animation shows (Bento's about box credits, off by some px)
+        if (const RECT k = intersect(s.clip(), r);
+            s.area_render && (k.right <= k.left || k.bottom <= k.top) && (dynamic_cast<Group*>(c.get()) || dynamic_cast<Layer*>(c.get())))
+            continue;
         s.push_clip(r);
         if (c->region_mask.empty()) {
             c->paint(s, a * ca / 255);
@@ -710,12 +727,6 @@ void Group::paint_children(Surface& s, int a) {
         }
         s.pop_clip();
     }
-}
-
-static RECT intersect(const RECT& a, const RECT& b) {
-    RECT r{};
-    IntersectRect(&r, &a, &b);
-    return r;
 }
 
 bool Group::background_has_holes() {
@@ -2294,8 +2305,12 @@ void Slider::sync_from_player() {
         // sseeker.cpp: (int)(((double)playpos / (double)len) * 65535.f), scripts see it / 256
         const int fine = int(double(host.position_ms()) / double(len) * 65535.f);
         if (fine != seek_fine) {
+            // redrawn only when the thumb moves (its rect is all a seeker's look takes from the position): every
+            // tick's step otherwise redrew the whole window, a core's worth for Bento's 1536x918 one while playing
+            const RECT before = thumb_rect();
             seek_fine = fine;
-            invalidate();
+            const RECT after = thumb_rect();
+            if (!EqualRect(&before, &after)) invalidate_area();
             posted = true;
         }
         v = fine / 256;
@@ -2307,7 +2322,7 @@ void Slider::sync_from_player() {
     v = std::clamp(v, std::min(low, high), std::max(low, high));
     if (v != position) {
         position = v;
-        invalidate();
+        if (action != "seek") invalidate(); // a seeker's thumb follows seek_fine (above)
         posted = posted || action == "volume" || action == "pan";
     }
     if (posted && cfgattrib.empty()) fire("onpostedposition", {Value::of_int(position)});
@@ -2508,6 +2523,18 @@ void draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down,
 }
 
 void Grid::paint(Surface& s, int a) {
+    const RECT r = progress_rect();
+    m_shown_rect = r;
+    paint_grid(s, r, parts, a);
+}
+
+bool Grid::tick() {
+    if (!progress || !is_visible()) return false;
+    const RECT r = progress_rect();
+    return !EqualRect(&r, &m_shown_rect);
+}
+
+RECT Grid::progress_rect() const {
     RECT r = m_rect;
     if (progress && m_engine) {
         const int len = m_engine->host().length_ms();
@@ -2521,7 +2548,7 @@ void Grid::paint(Surface& s, int a) {
         default: break;
         }
     }
-    paint_grid(s, r, parts, a);
+    return r;
 }
 
 bool OldTitleBar::apply_param(const std::string& n, const std::string& v) {

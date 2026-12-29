@@ -79,6 +79,8 @@ public:
     void resize(int x, int y, int w, int h);
     void drop_window_move() { m_window_moved = false; }
     void invalidate();
+    // only the object's own rect to draw again (Engine::invalidate_area): for what changes there alone, often
+    void invalidate_area();
 
     bool visible = true;
     bool ghost = false;  // ignores the mouse
@@ -944,8 +946,12 @@ public:
     // CoversOnly's "up") matches no case of getGridRect, so the whole grid shows whatever the progress
     enum Orient { o_none = -1, o_left, o_top, o_right, o_bottom } orient = o_right;
     void paint(Surface& s, int alpha) override;
+    // A progress grid's drawn rect follows the playback position: true when it moved since the last call
+    bool tick();
 
 protected:
+    RECT progress_rect() const;
+    RECT m_shown_rect{-1, -1, -1, -1};
     bool apply_param(const std::string& name, const std::string& value) override;
 };
 

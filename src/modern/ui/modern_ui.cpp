@@ -251,6 +251,27 @@ struct LayoutWindow {
     Surface scaled;    // the window's pixels when the factor isn't 1 (ModernUI::factor), else empty
     const Surface& shown() const { return scaled.width() ? scaled : surface; }
     bool dirty = true;
+    // only this area (layout coordinates) to draw again (Engine::invalidate_area: a visualizer): no whole render
+    bool area_dirty = false;
+    RECT area{};
+    // the bitmap UpdateLayeredWindow takes the window's pixels from, kept: an area drawn again copies only its rows
+    HDC dib_dc = nullptr;
+    HBITMAP dib = nullptr;
+    HGDIOBJ dib_old = nullptr;
+    void* dib_bits = nullptr;
+    int dib_w = 0, dib_h = 0;
+    void free_dib() {
+        if (dib_dc) {
+            SelectObject(dib_dc, dib_old);
+            DeleteDC(dib_dc);
+        }
+        if (dib) DeleteObject(dib);
+        dib_dc = nullptr;
+        dib = nullptr;
+        dib_bits = nullptr;
+        dib_w = dib_h = 0;
+    }
+    ~LayoutWindow() { free_dib(); }
     // Where the window shows, per layout pixel (1: drawn), before our playlist area is painted in: the popups over
     // it are clipped to it as Windows clips Winamp's child windows (ModernUI::clip_popup).
     std::vector<uint8_t> shape;
@@ -1108,6 +1129,15 @@ private:
         auto it = m_windows.find(l);
         if (it != m_windows.end()) it->second->dirty = true;
     }
+    void invalidate_area(Layout* l, const RECT& r) override {
+        auto it = m_windows.find(l);
+        if (it == m_windows.end() || r.right <= r.left || r.bottom <= r.top) return;
+        LayoutWindow& w = *it->second;
+        if (w.dirty) return; // drawn whole anyway
+        if (!w.area_dirty) w.area = r;
+        else UnionRect(&w.area, &w.area, &r);
+        w.area_dirty = true;
+    }
 
     // Our windows over the skin: the playlist bar and scrollbar copy its (now recolored) art, the list
     // takes its colors from it.
@@ -1691,7 +1721,8 @@ private:
         return changed;
     }
 
-    void present(LayoutWindow& w) {
+    // area_only: only w.area drawn again (tick, when nothing asked for the whole window)
+    void present(LayoutWindow& w, bool area_only = false) {
         if (!m_engine || !w.wnd) return;
         // Redrawing moves the window (UpdateLayeredWindow takes the position): a minimized one would pop
         // back on screen. It's redrawn on restore.
@@ -1700,46 +1731,81 @@ private:
             return;
         }
         Layout* l = w.layout;
-        m_engine->render(*l, w.surface);
+        const RECT area = w.area;
+        const bool partial = area_only && w.area_dirty && m_engine->render_area(*l, w.surface, area);
+        if (!partial) m_engine->render(*l, w.surface);
         w.dirty = false;
-        update_shape(w);
+        w.area_dirty = false;
+        if (partial) update_shape(w, area);
+        else update_shape(w);
         paint_playlist_area(w);
         // Scaled (the skin's scale times Windows' display scaling): the window's own pixels.
         if (std::abs(factor(w.layout) - 1.0) > 1e-6) w.scaled.scaled_from(w.surface, std::max(1, px(w.layout, w.surface.width())), std::max(1, px(w.layout, w.surface.height())));
         else w.scaled.resize(0, 0);
         const Surface& out = w.shown();
         const int sw = out.width(), sh = out.height();
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-        bi.bmiHeader.biWidth = sw;
-        bi.bmiHeader.biHeight = -sh;
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
         HDC screen = GetDC(nullptr);
-        HDC mem = CreateCompatibleDC(screen);
-        void* bits = nullptr;
-        HBITMAP dib = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (dib) {
-            memcpy(bits, out.data(), size_t(sw) * sh * 4);
-            HGDIOBJ old = SelectObject(mem, dib);
+        // only the area's pixels changed: copied and shown alone (unscaled, into the bitmap of the last present)
+        const bool area_upload = partial && !w.scaled.width() && w.dib && w.dib_w == sw && w.dib_h == sh;
+        if (!area_upload && (!w.dib || w.dib_w != sw || w.dib_h != sh)) {
+            w.free_dib();
+            BITMAPINFO bi{};
+            bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+            bi.bmiHeader.biWidth = sw;
+            bi.bmiHeader.biHeight = -sh;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            w.dib_dc = CreateCompatibleDC(screen);
+            w.dib = CreateDIBSection(w.dib_dc, &bi, DIB_RGB_COLORS, &w.dib_bits, nullptr, 0);
+            if (w.dib) {
+                w.dib_old = SelectObject(w.dib_dc, w.dib);
+                w.dib_w = sw;
+                w.dib_h = sh;
+            }
+        }
+        const RECT up{std::max<LONG>(area.left, 0), std::max<LONG>(area.top, 0), std::min<LONG>(area.right, sw), std::min<LONG>(area.bottom, sh)};
+        if (w.dib) {
+            if (area_upload) {
+                // an area wholly outside the layout (an object beyond a shrunk or shaded one) copies nothing
+                if (up.right > up.left)
+                    for (int y = up.top; y < up.bottom; ++y)
+                        memcpy(static_cast<uint32_t*>(w.dib_bits) + size_t(y) * sw + up.left, out.data() + size_t(y) * sw + up.left, size_t(up.right - up.left) * 4);
+            } else {
+                memcpy(w.dib_bits, out.data(), size_t(sw) * sh * 4);
+            }
             POINT src{0, 0}, dst{l->screen_x, l->screen_y};
             SIZE size{sw, sh};
             BLENDFUNCTION bf{AC_SRC_OVER, 0, BYTE(std::clamp(m_engine->opacity(l), 0, 255)), AC_SRC_ALPHA};
-            // The hosted windows first: Windows shows a layered window's update at once and moved
-            // windows a frame later, so placing them after the skin left them a frame behind.
-            sync_embedded(w);
-            // ...and faded with the layout (Ebonite's notifier fading out with its cover)
-            for (auto& e : w.embedded)
-                for (HWND h : {e.wnd, e.bar, e.sb}) set_host_alpha(h, bf.SourceConstantAlpha);
-            for (auto& e : w.edits) set_host_alpha(e->host, bf.SourceConstantAlpha);
+            if (!partial) {
+                // The hosted windows first: Windows shows a layered window's update at once and moved
+                // windows a frame later, so placing them after the skin left them a frame behind.
+                // (Not for an area drawn again: nothing moved, showed or hid - that redraws the whole window.)
+                sync_embedded(w);
+                // ...and faded with the layout (Ebonite's notifier fading out with its cover)
+                for (auto& e : w.embedded)
+                    for (HWND h : {e.wnd, e.bar, e.sb}) set_host_alpha(h, bf.SourceConstantAlpha);
+                for (auto& e : w.edits) set_host_alpha(e->host, bf.SourceConstantAlpha);
+            }
             // The bar and scrollbar copy the skin under them: repainted when it changed (a status bar's
             // background drawn anew once the playlist's buttons are in it, a script's change).
+            RECT ir;
+            const auto touched = [&](const RECT& r) { return !partial || IntersectRect(&ir, &r, &up); };
             for (auto& e : w.embedded) {
-                if (e.bar && e.bar_shown && art_changed(w.surface, e.bar_layout, e.bar_art)) InvalidateRect(e.bar, nullptr, FALSE);
-                if (e.sb && e.sb_shown && art_changed(w.surface, e.sb_layout, e.sb_art)) InvalidateRect(e.sb, nullptr, FALSE);
-                if (e.list && e.list->paint_backdrop && e.shown && art_changed(w.surface, e.list_layout, e.list_art)) InvalidateRect(e.list->hwnd(), nullptr, FALSE);
+                if (e.bar && e.bar_shown && touched(e.bar_layout) && art_changed(w.surface, e.bar_layout, e.bar_art)) InvalidateRect(e.bar, nullptr, FALSE);
+                if (e.sb && e.sb_shown && touched(e.sb_layout) && art_changed(w.surface, e.sb_layout, e.sb_art)) InvalidateRect(e.sb, nullptr, FALSE);
+                if (e.list && e.list->paint_backdrop && e.shown && touched(e.list_layout) && art_changed(w.surface, e.list_layout, e.list_art))
+                    InvalidateRect(e.list->hwnd(), nullptr, FALSE);
             }
-            UpdateLayeredWindow(w.wnd, screen, &dst, &size, mem, &src, 0, &bf, ULW_ALPHA);
+            UPDATELAYEREDWINDOWINFO info{sizeof(info)};
+            info.hdcDst = screen;
+            info.pptDst = &dst;
+            info.psize = &size;
+            info.hdcSrc = w.dib_dc;
+            info.pptSrc = &src;
+            info.pblend = &bf;
+            info.dwFlags = ULW_ALPHA;
+            info.prcDirty = area_upload ? &up : nullptr;
+            UpdateLayeredWindowIndirect(w.wnd, &info);
             // the app window's thumbnail is the main window's (main_image): asked again, at most once a second
             if (m_app && l->container && iequals(l->container->id, "main")) {
                 fit_app_window(w);
@@ -1749,10 +1815,7 @@ private:
                     DwmInvalidateIconicBitmaps(m_app);
                 }
             }
-            SelectObject(mem, old);
-            DeleteObject(dib);
         }
-        DeleteDC(mem);
         ReleaseDC(nullptr, screen);
     }
 
@@ -1797,6 +1860,15 @@ private:
         w.shape.assign(size_t(s.width()) * s.height(), 1);
         if (w.layout->desktop_alpha_on()) return;
         for (size_t i = 0; i < w.shape.size(); ++i) w.shape[i] = (s.data()[i] >> 24) ? 1 : 0;
+    }
+    // ...of an area drawn again (Engine::render_area)
+    void update_shape(LayoutWindow& w, const RECT& r) {
+        const Surface& s = w.surface;
+        if (w.shape.size() != size_t(s.width()) * s.height()) return update_shape(w);
+        if (w.layout->desktop_alpha_on()) return;
+        for (int y = std::max<int>(r.top, 0); y < std::min<int>(r.bottom, s.height()); ++y)
+            for (int x = std::max<int>(r.left, 0); x < std::min<int>(r.right, s.width()); ++x)
+                w.shape[size_t(y) * s.width() + x] = (s.data()[size_t(y) * s.width() + x] >> 24) ? 1 : 0;
     }
     static void fill_shown(const LayoutWindow& w, Surface& s, const RECT& r, uint32_t fill) {
         if (w.shape.size() != size_t(s.width()) * s.height()) {
@@ -4421,7 +4493,7 @@ private:
         m_vu.update();
         m_engine->tick();
         for (auto& [l, w] : m_windows)
-            if (w->dirty && l->shown) present(*w);
+            if ((w->dirty || w->area_dirty) && l->shown) present(*w, !w->dirty);
         if (std::exchange(m_sync_pending, false))
             for (auto& [l, w] : m_windows) sync_embedded(*w);
     }

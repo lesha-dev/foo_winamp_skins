@@ -1112,7 +1112,8 @@ void register_widgets() {
         const int to = A(0).to_int();
         if (to != l.frame) {
             l.frame = to;
-            l.invalidate();
+            // only its own rect changes (Bento's beat meters, set many times a second): no whole-window redraw
+            l.invalidate_area();
             l.fire("onframe", {Value::of_int(to)});
         }
         return none();

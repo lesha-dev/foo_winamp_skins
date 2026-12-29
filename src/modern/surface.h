@@ -52,6 +52,8 @@ public:
     // the clip before the last push_clip (the parent's), and setting the clip outright
     const RECT& outer_clip() const { return m_clips.empty() ? m_clip : m_clips.back(); }
     void set_clip(const RECT& r) { m_clip = r; }
+    // drawn by Engine::render_area: what lies outside the clip is skipped (Group::paint_children)
+    bool area_render = false;
 
     // Draws src into dst, stretching (nearest) when sizes differ. alpha 0..255 multiplies.
     void draw(const BitmapRef& b, const RECT& dst, int alpha = 255);
