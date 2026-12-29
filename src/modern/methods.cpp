@@ -286,8 +286,8 @@ void register_system() {
     });
     register_method(cls::System, "getruntimeversion", FN { UNUSED; return str(L"5.666"); });
     register_method(cls::System, "getskinname", FN { UNUSED; return str(e.skin().file_name()); });
-    register_method(cls::System, "getmonitorwidth", FN { UNUSED; return num(e.to_script(GetSystemMetrics(SM_CXSCREEN))); });
-    register_method(cls::System, "getmonitorheight", FN { UNUSED; return num(e.to_script(GetSystemMetrics(SM_CYSCREEN))); });
+    register_method(cls::System, "getmonitorwidth", FN { UNUSED; return num(e.to_script(e.host().screen_size().cx)); });
+    register_method(cls::System, "getmonitorheight", FN { UNUSED; return num(e.to_script(e.host().screen_size().cy)); });
     // getMonitorLeft/Top: Wasabi's getMonitorLeftFromGuiObject without an object, the monitor at 0,0
     register_method(cls::System, "getmonitorleft", FN { UNUSED; return num(e.to_script(e.host().screen_of(nullptr, true).left)); });
     register_method(cls::System, "getmonitortop", FN { UNUSED; return num(e.to_script(e.host().screen_of(nullptr, true).top)); });

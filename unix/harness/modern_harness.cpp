@@ -62,6 +62,8 @@ public:
     bool idle = false; // nothing loaded, as in the Winamp captures
     RECT work_area{0, 0, 1920, 1080};
     RECT viewport() override { return work_area; }
+    // the Winamp captures' screen (the sandbox's), not the desktop the harness runs on
+    SIZE screen_size() override { return {1920, 1200}; }
     int play_status() override { return idle ? 0 : status; }
     bool quiet = false; // probes for the click plan: no prints
     // System.getMousePosX/Y: the screen point a "hover" plan step put the mouse on (else 0,0, as before)

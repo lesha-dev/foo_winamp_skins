@@ -172,6 +172,8 @@ public:
     virtual int balance_snap() { return 0; }         // % around center a dragged balance snaps to it
     virtual POINT cursor_pos() { return {0, 0}; }
     virtual RECT viewport() { return {0, 0, 1920, 1080}; }
+    // the primary screen's size (System.getMonitorWidth/Height: GetSystemMetrics in Wasabi)
+    virtual SIZE screen_size() { return {GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)}; }
     virtual RECT viewport_at(POINT) { return viewport(); } // the work area of the monitor at (nearest to) a point
     // the whole monitor at (nearest to) a point (Wasabi::Std::getViewport with full=1)
     virtual RECT monitor_at(POINT) { return viewport(); }
