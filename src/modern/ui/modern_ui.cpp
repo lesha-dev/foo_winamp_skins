@@ -2490,9 +2490,19 @@ private:
     // the script goes on: Quinto_5.4's bookmarks play a track and seek to its time at once) is made once it plays
     int m_pending_seek_ms = -1;
     bool m_track_starting = false; // PlEdit.playTrack asked for a track that hasn't started yet
+    bool m_in_new_track = false; // inside on_playback_new_track (the scripts' onTitleChange etc. run there)
     void seek_ms(int ms) override {
         if (m_track_starting) {
             m_pending_seek_ms = ms;
+            return;
+        }
+        // seeking from inside on_playback_new_track is a bug check of the core (a crash): Quinto_5.4's Intro Mix
+        // seeks to its start time in System.onTitleChange. Made right after the callback.
+        if (m_in_new_track) {
+            in_main_thread([ms] {
+                auto pc = playback_control::get();
+                if (pc->is_playing()) pc->playback_seek(ms / 1000.0);
+            });
             return;
         }
         playback_control::get()->playback_seek(ms / 1000.0);
@@ -3121,6 +3131,8 @@ private:
     int m_playlists_rev = 0;
 
     void on_playback_new_track(metadb_handle_ptr) {
+        m_in_new_track = true;
+        struct Leave { bool& b; ~Leave() { b = false; } } leave{m_in_new_track};
         m_track_starting = false;
         if (m_pending_seek_ms >= 0) {
             const int ms = m_pending_seek_ms;
