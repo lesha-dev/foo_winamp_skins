@@ -271,6 +271,21 @@ void register_system() {
     register_method(cls::System, "lockui", FN { UNUSED; ++e.ui_lock; return num(0); });
     register_method(cls::System, "unlockui", FN { UNUSED; if (e.ui_lock > 0) --e.ui_lock; return num(0); });
     register_method(cls::System, "translate", FN { UNUSED; return str(A(0).s); });
+    // SystemObject::getFileSize: the file's size in bytes, 0 when it can't be opened. A path in the skin (a script param's
+    // "@SKINPATH@...", which Winamp has as its unpacked folder: Quinto_5.4's component check) is its file in the
+    // archive; any other one on disk (Quinto_5.4's CUE Player: the music file a cue sheet names).
+    register_method(cls::System, "getfilesize", FN {
+        UNUSED;
+        const std::wstring f = A(0).type == VType::String ? A(0).s : A(0).to_string();
+        if (f.empty()) return num(0);
+        if (f[0] == L'@') { // @SKINPATH@ (unsubstituted in script params), @SKINSPATH@...
+            const auto* d = e.skin().file(narrow(f));
+            return num(d ? int(d->size()) : 0);
+        }
+        WIN32_FILE_ATTRIBUTE_DATA fa{};
+        if (!GetFileAttributesExW(f.c_str(), GetFileExInfoStandard, &fa) || (fa.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return num(0);
+        return num(int(fa.nFileSizeLow));
+    });
     register_method(cls::System, "strlen", FN { UNUSED; return num(int(A(0).s.size())); });
     register_method(cls::System, "strsearch", FN {
         UNUSED;
