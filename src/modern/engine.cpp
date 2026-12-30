@@ -286,7 +286,7 @@ bool engine_fires(const std::string& lname) {
         "onswitchtolayout", "onbeforeswitchtolayout", "oninfochange", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
         "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification", "ongetcancelcomponent", "onlookforcomponent", "onopenmenu", "onclosemenu",
-        "onenable", "onalbumartloaded", "onviewportchanged"};
+        "onenable", "onalbumartloaded", "onviewportchanged", "parser_oncallback", "parser_onclosecallback"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
 }
 } // namespace
@@ -1539,6 +1539,7 @@ ScriptObject* Engine::instantiate(ClassId c, Script*) {
     case cls::Map: o = new MapObject(this); break;
     case cls::Region: o = new RegionObject(this); break;
     case cls::List: o = new ListObject(this); break;
+    case cls::XmlDoc: o = new XmlDocObject(this); break;
     case cls::BitList: o = new BitListObject(this); break;
     case cls::PopupMenu: o = new PopupMenuObject(this); break;
     default: o = new GenericObject(this, c); break;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <fstream>
 #include <locale.h>
 
 namespace wsz::modern {
@@ -83,6 +84,51 @@ int winamp_config_value(Engine& e, ScriptObject& self, const std::string& item) 
 
 SystemObject& sys(ScriptObject& s) { return static_cast<SystemObject&>(s); }
 GuiObject& gui(ScriptObject& s) { return static_cast<GuiObject&>(s); }
+
+// nu/regexp's Match, as Winamp's XML reader tests a callback's pattern against the whole element path: '*' any run
+// (across elements too), '?' any one character ([sets] aside)
+bool glob_match(const wchar_t* p, const wchar_t* t) {
+    for (; *p; ++p, ++t) {
+        if (*p == L'*') {
+            while (p[1] == L'*') ++p;
+            if (!p[1]) return true;
+            for (; *t; ++t)
+                if (glob_match(p + 1, t)) return true;
+            return false;
+        }
+        if (!*t || (*p != L'?' && *p != *t)) return false;
+    }
+    return !*t;
+}
+
+// SXmlDoc::startParsing: each element whose path (uppercase, Winamp's case-insensitive reader) a pattern matches
+// gets parser_onCallback(path, tag, names, values) at its start and parser_onCloseCallback(path, tag) at its end; the
+// path with '/' between elements, as the script gave its patterns
+void xmldoc_walk(Engine& e, XmlDocObject& doc, const XmlNode& n, std::wstring path) {
+    for (const auto& c : n.children) {
+        if (!c || c->tag.empty() || c->tag[0] == '#') continue;
+        std::wstring p = path.empty() ? widen(c->tag) : path + L"/" + widen(c->tag);
+        for (auto& ch : p) ch = towupper(ch);
+        const bool hit = std::any_of(doc.patterns.begin(), doc.patterns.end(), [&](const std::wstring& m) { return glob_match(m.c_str(), p.c_str()); });
+        const std::wstring tag = widen(c->tag); // our reader keeps tags lowercase
+        if (hit) {
+            Ref<ListObject> names(new ListObject(&e)), values(new ListObject(&e));
+            for (const auto& [k, v] : c->attrs) {
+                names->items.push_back(Value::of_string(widen(c->raw_name(k))));
+                values->items.push_back(Value::of_string(widen(v)));
+            }
+            const Value args[4] = {Value::of_string(p), Value::of_string(tag), Value::of_object(names.get()), Value::of_object(values.get())};
+            e.fire(&doc, "parser_oncallback", args, 4);
+        }
+        if (!doc.alive()) return;
+        xmldoc_walk(e, doc, *c, p);
+        if (hit && doc.alive()) {
+            const Value args[2] = {Value::of_string(p), Value::of_string(tag)};
+            e.fire(&doc, "parser_onclosecallback", args, 2);
+        }
+        if (!doc.alive()) return;
+    }
+}
 
 std::wstring time_str(int secs, bool long_form) {
     wchar_t buf[48];
@@ -1533,6 +1579,33 @@ void register_utility() {
         return num(-1);
     });
     register_method(cls::List, "getnumitems", FN { UNUSED; return num(int(static_cast<ListObject&>(self).items.size())); });
+    // XmlDoc: a file on disk (Quinto_5.4's imported color theme, its path from the skin's file dialog page), or one
+    // of the skin's ("@SKINPATH@...")
+    register_method(cls::XmlDoc, "load", FN { UNUSED; static_cast<XmlDocObject&>(self).file = A(0).type == VType::String ? A(0).s : A(0).to_string(); return none(); });
+    register_method(cls::XmlDoc, "parser_addcallback", FN {
+        UNUSED;
+        std::wstring m = A(0).type == VType::String ? A(0).s : A(0).to_string();
+        for (auto& ch : m) ch = ch == L'\\' ? L'/' : towupper(ch);
+        static_cast<XmlDocObject&>(self).patterns.push_back(m);
+        return none();
+    });
+    register_method(cls::XmlDoc, "parser_start", FN {
+        UNUSED;
+        auto& doc = static_cast<XmlDocObject&>(self);
+        if (doc.patterns.empty() || doc.file.empty()) return none();
+        std::vector<uint8_t> data;
+        if (doc.file[0] == L'@') {
+            if (const auto* d = e.skin().file(narrow(doc.file))) data = *d;
+        } else {
+            std::ifstream f(doc.file, std::ios::binary);
+            data.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        }
+        if (data.empty()) return none();
+        Ref<ScriptObject> keep(&doc);
+        if (auto root = parse_xml(data, "")) xmldoc_walk(e, doc, *root, L"");
+        return none();
+    });
+    register_method(cls::XmlDoc, "parser_destroy", FN { UNUSED; static_cast<XmlDocObject&>(self).patterns.clear(); return none(); });
     register_method(cls::List, "removeall", FN { UNUSED; static_cast<ListObject&>(self).items.clear(); return none(); });
 
     // BitList

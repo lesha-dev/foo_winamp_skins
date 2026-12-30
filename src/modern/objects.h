@@ -63,6 +63,14 @@ public:
     std::vector<Value> items;
 };
 
+// Wasabi's XmlDoc (SXmlDoc): load names a file, parser_addCallback adds a path pattern, parser_start reads it
+class XmlDocObject : public ScriptObject {
+public:
+    explicit XmlDocObject(Engine* e) : ScriptObject(e, cls::XmlDoc) {}
+    std::wstring file;
+    std::vector<std::wstring> patterns; // uppercase, '/' between elements as the script gives them
+};
+
 class BitListObject : public ScriptObject {
 public:
     explicit BitListObject(Engine* e) : ScriptObject(e, cls::BitList) {}
