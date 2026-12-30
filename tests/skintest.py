@@ -1751,6 +1751,9 @@ def open_all_template(template, dest, m, skins, sa_mode='1'):
         # the skin's script settings Winamp was captured with (ConfigAttributeObject: "config:<guid>/<attribute>")
         for guid, name, value in plan_configs(s):
             store[f'{stem}:config:{guid.lower()}/{name}'] = value
+        # and its private values (Host::get_private: "<skin>:<section>/<item>")
+        for sec, item, value in plan_privates(s):
+            store[f'{stem}:{sec}/{item}'] = value
         # No playlist window in the skin: Winamp shows its Playlist Editor in the skin's frame; ours is foobar2000's
         # playlist in the generic frame (FALLBACK_PLAYLIST), opened when Winamp had its window open. So too when
         # Winamp had more playlist windows than the skin's (Jessica_Alba_Modern_Skin_ver_1's Pledit, built empty:
@@ -2246,6 +2249,31 @@ def config_lines(m, skins):
     return out
 
 
+def private_lines(m, skins):
+    """The plan's "#private<TAB>skin<TAB>section<TAB>item<TAB>value" lines: skins.txt's private.<section>/<item>, a value
+    of the skin's script (System.setPrivateString/Int; the section is the script's, up to the last "/") the tests start
+    with (Winamp: winamp_capture's studio.xnf, "<section>_<item>"; the harness and foobar2000 read it from the plan
+    stored with the capture). A skin's variants (one .wal copy each) can so start in other states of its script."""
+    out = []
+    for s in skins:
+        stem = Path(m.get(s, 'file')).stem
+        for k, v in sorted(m.keys(s, 'private.').items()):
+            sec, _, item = k.rpartition('/')
+            if not sec or not item or '\t' in k + v:
+                raise SetupError(f'{s}: private.{k}: expected private.<section>/<item> = value')
+            out.append(f'#private\t{stem}\t{sec}\t{item}\t{v}')
+    return out
+
+
+def plan_privates(skin):
+    """The private values the skin's capture was made with (its stored plan's "#private" lines): (section, item, value)."""
+    pf = CAPTURES / skin / 'plan.txt'
+    if not pf.exists():
+        return []
+    return [tuple(f[2:5]) for f in (ln.split('\t') for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines())
+            if f[0] == '#private' and len(f) >= 5]
+
+
 def plan_configs(skin):
     """The script settings the skin's capture was made with (its stored plan's "#config" lines): (guid, name, value)."""
     pf = CAPTURES / skin / 'plan.txt'
@@ -2312,12 +2340,13 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
         if any(tuple(k.split(':', 1)) not in have for k in m.keys(s, 'click.')):
             del stored[s]
     for s, pf in stored.items():
-        lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip() and not ln.startswith(('#colortheme\t', '#config\t'))]
+        lines += [ln for ln in pf.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip() and not ln.startswith(('#colortheme\t', '#config\t', '#private\t'))]
     fresh = [s for s in modern if s not in stored]
     if fresh:  # every window the skin's clicks open and every layout they switch to (modern_harness --modes)
         lines += make_plans(fresh)
     lines += color_theme_lines(m, modern)
     lines += config_lines(m, modern)
+    lines += private_lines(m, modern)
     if stored:
         print(f'{len(stored)} modern skin(s) replay their stored plans (--new-plans to make them again)', file=sys.stderr)
     if fresh:
@@ -2373,8 +2402,9 @@ def winamp_capture(m, skins, wait, new_plans=False, stored_plans=False):
 
 
 def unfinished_add(m, skin):
-    """A skins.txt section an interrupted add left: only file and status, and no Winamp capture."""
-    return set(m.skins[skin]['values']) <= {'file', 'status'} and not any((CAPTURES / Path(m.get(skin, 'file', skin)).stem).glob('*.png'))
+    """A skins.txt section an interrupted add left (or one written for an add: a variant's note and private.* values):
+    only file, status, note and private.*, and no Winamp capture."""
+    return {k for k in m.skins[skin]['values'] if not k.startswith('private.')} <= {'file', 'status', 'note'} and not any((CAPTURES / Path(m.get(skin, 'file', skin)).stem).glob('*.png'))
 
 
 def cmd_add(args):
@@ -2454,6 +2484,8 @@ def make_plans(skins):
         given = [f'--state={k}={",".join(v.split())}' for k, v in m.keys(by_stem.get(s, s), 'click.').items()]
         wa = capture_work_area(by_stem.get(s, s))
         given += [f'--workarea={wa}'] if wa else []
+        # the skin's private values the tests start with (private.<section>/<item>): its plan is made in that state
+        given += [f'--private={k}={v}' for k, v in sorted(m.keys(by_stem.get(s, s), 'private.').items())]
         r = run_tool('modern_harness', ['--modes', winpath(SKIN_DIRS['modern']), winpath(f), s] + given, timeout=PLAN_TIMEOUT)
         if r is None or r.returncode != 0 or not f.exists():
             why = f'timeout ({PLAN_TIMEOUT} s)' if r is None else ' '.join((r.stdout + r.stderr).split()[-12:])
@@ -2475,7 +2507,7 @@ def refresh_plans(m, skins):
         pf = CAPTURES / s / 'plan.txt'
         old = pf.read_text(encoding='utf-8', errors='replace').splitlines() if pf.exists() else []
         stem = Path(m.get(s, 'file')).stem
-        new = [ln for ln in old if not ln.startswith('#') or ln.startswith(('#colortheme\t', '#config\t'))] + [ln for ln in lines if ln.startswith('#') and ln.split('\t')[1:2] == [stem]]
+        new = [ln for ln in old if not ln.startswith('#') or ln.startswith(('#colortheme\t', '#config\t', '#private\t'))] + [ln for ln in lines if ln.startswith('#') and ln.split('\t')[1:2] == [stem]]
         pf.write_text('\r\n'.join(new) + '\r\n', encoding='utf-8', newline='')
 
 

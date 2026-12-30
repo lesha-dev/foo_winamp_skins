@@ -457,15 +457,19 @@ inline std::map<std::wstring, std::wstring> read_plan_texts(const std::wstring& 
 }
 
 // The plan's "#config<TAB>skin<TAB>{item guid}<TAB>attribute<TAB>value" lines by skin stem (skins.txt's
-// config.<guid>/<attribute>: a skin's script setting the tests start with), as (attribute, value) pairs.
+// config.<guid>/<attribute>: a skin's script setting the tests start with), as (attribute, value) pairs; and its
+// "#private<TAB>skin<TAB>section<TAB>item<TAB>value" lines (skins.txt's private.<section>/<item>: a script's
+// System.setPrivateString/Int value), as Wasabi keeps them in studio.xnf's global section: "<section>_<item>"
+// (SystemObject::vcpu_getPrivateString).
 inline std::map<std::wstring, std::vector<std::pair<std::wstring, std::wstring>>> read_plan_configs(const std::wstring& path) {
     std::map<std::wstring, std::vector<std::pair<std::wstring, std::wstring>>> out;
     std::ifstream in(path, std::ios::binary);
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.rfind("#config\t", 0) != 0) continue;
+        const bool priv = line.rfind("#private\t", 0) == 0;
+        if (!priv && line.rfind("#config\t", 0) != 0) continue;
         const std::vector<std::wstring> f = split_w(widen(line), L'\t');
-        if (f.size() >= 5 && !f[3].empty()) out[f[1]].push_back({f[3], f[4]});
+        if (f.size() >= 5 && !f[3].empty()) out[f[1]].push_back({priv ? f[2] + L"_" + f[3] : f[3], f[4]});
     }
     return out;
 }

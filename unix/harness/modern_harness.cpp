@@ -1236,13 +1236,20 @@ std::wstring plan_color_theme(const std::wstring& plan, const std::wstring& skin
     return {};
 }
 
-// The plan's "#config<TAB>skin<TAB>{guid}<TAB>attribute<TAB>value" lines: the skin's script settings (g_configs).
+// The plan's "#config<TAB>skin<TAB>{guid}<TAB>attribute<TAB>value" lines: the skin's script settings (g_configs);
+// and "#private<TAB>skin<TAB>section<TAB>item<TAB>value": a script's private value (System.getPrivateString/Int), as
+// the host's get_private finds it ("<section>/<item>").
 std::map<std::wstring, std::wstring> plan_configs(const std::wstring& plan, const std::wstring& skin) {
     std::map<std::wstring, std::wstring> out;
     std::ifstream in(plan, std::ios::binary);
-    const std::string key = "#config\t" + narrow(skin) + "\t";
+    const std::string key = "#config\t" + narrow(skin) + "\t", pkey = "#private\t" + narrow(skin) + "\t";
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind(pkey, 0) == 0) {
+            const std::vector<std::string> f = split(line.substr(pkey.size()), '\t');
+            if (f.size() >= 3) out[widen(f[0]) + L"/" + widen(f[1])] = widen(f[2]);
+            continue;
+        }
         if (line.rfind(key, 0) != 0) continue;
         const std::vector<std::string> f = split(line.substr(key.size()), '\t');
         if (f.size() >= 3) out[L"config:" + widen(to_lower(f[0])) + L"/" + widen(f[1])] = widen(f[2]);
@@ -2669,6 +2676,13 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
             RECT r{};
             if (swscanf_s(a.c_str() + 11, L"%ld,%ld,%ld,%ld", &r.left, &r.top, &r.right, &r.bottom) == 4 && r.right > r.left && r.bottom > r.top)
                 g_probe_work_area = r;
+            continue;
+        }
+        // "--private=<section>/<item>=<value>": a private value the skin starts with (skins.txt's private.*; one skin
+        // per --modes run), as the captures seed it
+        if (a.rfind(L"--private=", 0) == 0) {
+            const size_t eq = a.find(L'=', 10);
+            if (eq != std::wstring::npos) g_configs[a.substr(10, eq - 10)] = a.substr(eq + 1);
             continue;
         }
         if (a.rfind(L"--state=", 0) == 0) {
