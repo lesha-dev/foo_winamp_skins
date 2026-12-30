@@ -365,6 +365,8 @@ void register_system() {
     register_method(cls::System, "getviewporttopfromguiobject", FN { UNUSED; return num(e.to_script(screen_of(e, a, n, false).top)); });
     register_method(cls::System, "getmouseposx", FN { UNUSED; return num(e.to_script(e.host().cursor_pos().x)); });
     register_method(cls::System, "getmouseposy", FN { UNUSED; return num(e.to_script(e.host().cursor_pos().y)); });
+    // Wasabi's Application.shutdown: the player exits (Quinto_5.4's sleep timer set to "Close application")
+    register_method(cls::Application, "shutdown", FN { UNUSED; e.host().action("close", "", nullptr); return none(); });
     register_method(cls::System, "setclipboardtext", FN { UNUSED; e.host().set_clipboard_text(A(0).type == VType::String ? A(0).s : A(0).to_string()); return none(); });
     register_method(cls::System, "navigateurl", FN { UNUSED; e.host().navigate_url(A(0).s); return none(); });
     // As Winamp (SystemObject::vcpu_playFile): a URL plays as given; a relative path is a file of the skin (a
