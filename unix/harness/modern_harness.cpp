@@ -3260,6 +3260,18 @@ LONG WINAPI crash_filter(EXCEPTION_POINTERS* ep) {
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    // A memory cap (a job object's process limit; HARNESS_MEM_MB, 4096 by default, 0: none): a skin script that
+    // allocates without end (an endless loop adding items) fails with "bad allocation" instead of taking the
+    // machine's memory; the harness runs on the user's desktop, many at once.
+    if (const char* mb = getenv("HARNESS_MEM_MB"); !mb || atoll(mb) > 0) {
+        if (HANDLE job = CreateJobObjectW(nullptr, nullptr)) {
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
+            li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+            li.ProcessMemoryLimit = SIZE_T(mb ? atoll(mb) : 4096) * 1024 * 1024;
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li) || !AssignProcessToJobObject(job, GetCurrentProcess()))
+                CloseHandle(job); // already in a job that refuses nesting: no cap
+        }
+    }
     ULONG guarantee = 128 * 1024;
     SetThreadStackGuarantee(&guarantee);
     AddVectoredExceptionHandler(1, [](EXCEPTION_POINTERS* ep) -> LONG {
