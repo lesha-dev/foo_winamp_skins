@@ -286,7 +286,7 @@ bool engine_fires(const std::string& lname) {
         "onswitchtolayout", "onbeforeswitchtolayout", "oninfochange", "ontargetreached", "ontextchanged", "ontimer", "ontitlechange", "ontoggle",
         "onvolumechanged", "fx_oninit", "fx_onframe", "fx_ongetpixelr", "fx_ongetpixeld", "fx_ongetpixelx",
         "fx_ongetpixely", "fx_ongetpixela", "onloaded", "onshownotification", "ongetcancelcomponent", "onlookforcomponent", "onopenmenu", "onclosemenu",
-        "onenable", "onalbumartloaded", "onviewportchanged", "parser_oncallback", "parser_onclosecallback"};
+        "onenable", "onalbumartloaded", "onviewportchanged", "onurlchange", "parser_oncallback", "parser_onclosecallback"};
     return std::any_of(std::begin(fired), std::end(fired), [&](const char* f) { return lname == f; });
 }
 } // namespace
@@ -3039,6 +3039,13 @@ void Engine::on_title_changed(bool force, const std::wstring* title) {
     const auto same = [&](const std::wstring& a) {
         return a.size() == t.size() && std::equal(a.begin(), a.end(), t.begin(), [](wchar_t x, wchar_t y) { return towlower(x) == towlower(y); });
     };
+    // URLCHANGE first, with the current file when it differs from the last (case aside), as gotCallback sends it
+    // (Quinto_5.4's CD and vinyl record players, its playlist editor's cover lookup)
+    const std::wstring url = m_host.play_item_string();
+    if (force || !m_last_url || _wcsicmp(m_last_url->c_str(), url.c_str()) != 0) {
+        m_last_url = url;
+        fire_system("onurlchange", {Value::of_string(url)});
+    }
     if (force || !m_last_title || !same(*m_last_title)) {
         m_title_sent = true;
         m_last_title = t;

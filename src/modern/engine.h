@@ -536,6 +536,7 @@ private:
     bool m_title_sent = false;
     // the title System.onTitleChange last sent: another only for a different one (gen_ff's m_lasttitle, case ignored)
     std::optional<std::wstring> m_last_title;
+    std::optional<std::wstring> m_last_url; // the current file onUrlChange last sent
     mutable std::map<std::string, double> m_scales; // unlinked: by lowercase container id (loaded on use)
     mutable std::map<std::string, int> m_opacities; // unlinked: by lowercase "container/layout" id (loaded on use)
     int m_last_status = 0;
