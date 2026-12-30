@@ -385,6 +385,7 @@ Ref<Container> Engine::build_container(const XmlNode& cn) {
     // "Pledit"). Ours: a window of its own like a static one, built as a dynamic one (made_on_demand).
     c->dynamic = made_on_demand && c->component != "pledit";
     c->video = window_alias(c->id) == "video" || c->component == "video";
+    c->nomenu = parse_bool(cn.get("nomenu", "0"));
     // A dynamic one only with default_visible="1": Wasabi makes it when the skin loads, the first time
     // (SkinParser: "never been created, create it now since it has default_visible"; later its saved state, as ours);
     // Kitties' notifier, shown at start with its XML's default texts. Not one holding a component (guid:): that

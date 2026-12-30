@@ -448,6 +448,9 @@ public:
     std::wstring name;
     bool named = false; // name= given (else name is the id; Winamp's window title is then empty)
     bool default_visible = true;
+    // nomenu="1": not in the Windows menu (gen_ff's wantContainerInMenu); Quinto_5.4's components open through
+    // their own config attributes, which their scripts read (the power LED lit on play)
+    bool nomenu = false;
     int default_x = -1, default_y = -1;
     bool dynamic = false;
     bool script_made = false; // System.newDynamicContainer's: destroyed when closed (Engine::destroy_container)
