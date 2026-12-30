@@ -198,6 +198,7 @@ public:
     // A scale changed (Engine::set_scale): redraw and resize the windows of `c`, or every window (null).
     virtual void scale_changed(Container* /*c*/) {}
     virtual void navigate_url(const std::wstring&) {}
+    virtual void set_clipboard_text(const std::wstring&) {} // the harness leaves the desktop's clipboard alone
     // Winamp's font options: "Use the alternate fonts if the skin defines them" (texts' altfont=, ...) and "Keep primary
     // font in strings that contain only 7-bit characters".
     virtual bool alt_fonts() { return false; }

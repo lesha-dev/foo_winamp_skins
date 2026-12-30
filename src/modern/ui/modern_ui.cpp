@@ -2062,6 +2062,18 @@ private:
         if (url.rfind(L"http://", 0) == 0 || url.rfind(L"https://", 0) == 0)
             ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
+    void set_clipboard_text(const std::wstring& text) override {
+        if (!OpenClipboard(m_app)) return;
+        EmptyClipboard();
+        if (HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t))) {
+            if (void* p = GlobalLock(g)) {
+                memcpy(p, text.c_str(), (text.size() + 1) * sizeof(wchar_t));
+                GlobalUnlock(g);
+                if (!SetClipboardData(CF_UNICODETEXT, g)) GlobalFree(g);
+            } else GlobalFree(g);
+        }
+        CloseClipboard();
+    }
     void play_file(const std::wstring& location) override {
         player::play_location(pfc::stringcvt::string_utf8_from_wide(location.c_str()).get_ptr(), m_app);
     }
