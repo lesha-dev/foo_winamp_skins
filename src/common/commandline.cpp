@@ -19,7 +19,8 @@
 // as the test Winamp's gen_skintest does; "/winamp_skin_scale:1" (before "/winamp_skin:") puts every window of the
 // skin at scale 1 once its scripts have started, and the running skin's at once (as gen_skintest in the test Winamp).
 // "/winamp_skin_config:{item guid}/<attribute>=<value>" sets a setting of the running skin's scripts (Config.newItem's),
-// as gen_skintest in the test Winamp: a plan's "config" step. Used by the test tools (unix/harness/fb2k_capture) with a clean profile; harmless otherwise.
+// as gen_skintest in the test Winamp: a plan's "config" step. "/winamp_skin_msgbox:off" writes skins' message boxes
+// (System.messageBox) to the console instead of showing them. Used by the test tools (unix/harness/fb2k_capture) with a clean profile; harmless otherwise.
 namespace wsz {
 namespace {
 
@@ -30,6 +31,7 @@ constexpr char vis_off_token[] = "/winamp_skin_vis:off";
 constexpr char time_prefix[] = "/winamp_skin_time:";
 constexpr char tickers_off_token[] = "/winamp_skin_tickers:off";
 constexpr char scale_one_token[] = "/winamp_skin_scale:1";
+constexpr char msgbox_off_token[] = "/winamp_skin_msgbox:off";
 constexpr char config_prefix[] = "/winamp_skin_config:";
 
 
@@ -59,6 +61,10 @@ public:
         }
         if (_stricmp(token, tickers_off_token) == 0) { // for the next skin load (given before /winamp_skin:)
             modern_ui::set_test_tickers_off();
+            return RESULT_PROCESSED;
+        }
+        if (_stricmp(token, msgbox_off_token) == 0) { // skins' message boxes to the console from now on
+            modern_ui::set_test_msgbox_off();
             return RESULT_PROCESSED;
         }
         if (_stricmp(token, scale_one_token) == 0) { // for the next skin load (given before /winamp_skin:)

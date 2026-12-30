@@ -207,7 +207,11 @@ public:
     virtual void play_file(const std::wstring& /*location*/) {}
     // System.playFile of a file inside the skin (path relative to the skin root): written out, then as play_file.
     virtual void play_skin_file(const std::string& /*rel_path*/, const std::vector<uint8_t>& /*data*/) {}
-    virtual void message_box(const std::wstring& /*text*/, const std::wstring& /*title*/) {}
+    // System.messageBox: flags are Wasabi's MSGBOX_* buttons (OK 1, Cancel 2, Yes 4, No 8, All 16, Next 32,
+    // Previous 64; 0 = OK); ask_not_anymore adds "Do not show this message anymore", not_anymore tells if it was
+    // ticked. Returns the button pressed, 0 (MSGBOX_ABORTED) when closed or not shown.
+    virtual int message_box(const std::wstring& /*text*/, const std::wstring& /*title*/, int /*flags*/, bool /*ask_not_anymore*/,
+                            bool& /*not_anymore*/) { return 0; }
     virtual bool is_minimized() { return false; }
     // System.isAppActive (Winamp: the foreground window is its main window or one of the skin's windows)
     virtual bool is_app_active() { return true; }

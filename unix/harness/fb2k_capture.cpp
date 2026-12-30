@@ -364,8 +364,9 @@ bool launch(const fs::path& fb2k, const fs::path& tmpl, const fs::path& skin, in
     }
     if (virt) clock_arg += L" /winamp_skin_time:" + std::to_wstring(virt_ms);
     // tickers off, as the test Winamp's gen_skintest has them (captures show the texts unscrolled); every window at
-    // scale 1 after the skin's start (and after each mode's clicks), as gen_skintest sets them in the test Winamp
-    std::wstring cmd = L"\"" + exe.wstring() + L"\"" + clock_arg + L" /winamp_skin_tickers:off /winamp_skin_scale:1 \"/winamp_skin:" + skin.wstring() + L"\"" + extra;
+    // scale 1 after the skin's start (and after each mode's clicks), as gen_skintest sets them in the test Winamp;
+    // skins' message boxes to the console (no modal popup in front of the capture)
+    std::wstring cmd = L"\"" + exe.wstring() + L"\"" + clock_arg + L" /winamp_skin_tickers:off /winamp_skin_scale:1 /winamp_skin_msgbox:off \"/winamp_skin:" + skin.wstring() + L"\"" + extra;
     park_cursor();
     STARTUPINFOW si{};
     si.cb = sizeof(si);

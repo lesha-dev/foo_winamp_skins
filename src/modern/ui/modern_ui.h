@@ -29,6 +29,8 @@ void set_test_clock(int time_of_day_ms);
 void set_test_time(int ms);
 // Tests: Text tickers off from the next skin load (g_test_tickers_off), as the test Winamp's gen_skintest has them.
 void set_test_tickers_off();
+// Tests: System.messageBox to the console only (no modal popup stopping the capture), answered MSGBOX_ABORTED.
+void set_test_msgbox_off();
 // Tests: every window at scale 1 (Engine::set_every_scale): the running skin's now, and the next skin load's once its
 // scripts have started, as the test Winamp's gen_skintest sets them.
 void set_test_scale_one();

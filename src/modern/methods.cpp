@@ -129,8 +129,18 @@ void register_system() {
     register_method(cls::System, "getparam", FN { UNUSED; return str(sys(self).script ? sys(self).script->param : L""); });
     register_method(cls::System, "messagebox", FN {
         UNUSED;
-        e.host().message_box(A(0).s, A(1).s);
-        return num(0);
+        // MsgBox::run: with a notanymore id, the answer kept in public config "msgbox_defaultvalue_<id>" (-1: none)
+        // is given without asking; ticking "Do not show this message anymore" keeps the button pressed there
+        const std::wstring id = A(3).type == VType::String ? A(3).s : L"";
+        const std::wstring key = L"msgbox_defaultvalue_" + id;
+        if (!id.empty()) {
+            const int kept = int(wcstol(e.host().get_private(L"public", key, L"-1").c_str(), nullptr, 10));
+            if (kept != -1) return num(kept);
+        }
+        bool not_anymore = false;
+        const int r = e.host().message_box(A(0).s, A(1).s, A(2).to_int(), !id.empty(), not_anymore);
+        if (!id.empty() && not_anymore) e.host().set_private(L"public", key, std::to_wstring(r));
+        return num(r);
     });
     register_method(cls::System, "integertostring", FN { UNUSED; return str(std::to_wstring(A(0).to_int())); });
     register_method(cls::System, "stringtointeger", FN { UNUSED; return num(A(0).to_int()); });
@@ -331,15 +341,18 @@ void register_system() {
         const size_t limit = s && s->group ? s->group->bmp_limit : SIZE_MAX;
         const size_t saved = e.set_build_limit(limit);
         struct Restore { Engine& e; size_t l; ~Restore() { e.set_build_limit(l); } } restore{e, saved};
+        // SkinParser::newDynamicGroup makes the Group whether or not a groupdef has that id (then it stays empty):
+        // never null. StandardFrame's content="" (Anaheim_Player_01) would show standardframe.m's "group not found".
         const XmlNode* def = e.groupdef(sa(A(0)));
-        if (!def) return Value::null_object();
         Ref<Group> g(new Group(&e, cls::Group, nullptr));
         g->groupdef_id = to_lower(sa(A(0)));
         g->tag = "group";
         g->id = sa(A(0)); // as SkinParser::newDynamicGroup: findObject finds it by its groupdef id
-        for (const auto& [k, v] : def->attrs)
-            if (k != "id" && k != "xuitag") g->set_param(k, v);
-        e.fill_group(*g, *def);
+        if (def) {
+            for (const auto& [k, v] : def->attrs)
+                if (k != "id" && k != "xuitag") g->set_param(k, v);
+            e.fill_group(*g, *def);
+        }
         g->on_init();
         if (!g->w_set) g->w = g->default_w;
         if (!g->h_set) g->h = g->default_h;

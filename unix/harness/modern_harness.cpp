@@ -301,8 +301,9 @@ public:
     // SWITCH and TOGGLE as the real UI does them (the rest are player actions: ignored)
     Engine* engine = nullptr;
     void action(const std::string& action, const std::string& param, Layout* from) override;
-    void message_box(const std::wstring& t, const std::wstring& title) override {
+    int message_box(const std::wstring& t, const std::wstring& title, int, bool, bool&) override {
         log_lines.push_back("messagebox: " + narrow(title) + ": " + narrow(t));
+        return 0;
     }
 };
 

@@ -44,6 +44,7 @@ cfg_string cfg_skin(guids::cfg_modern_skin_path, "");
 int g_test_clock = -1; // set_test_clock
 int g_test_time = -1;  // set_test_time: the virtual time's target (ms); -1 none, -2 real time
 bool g_test_scale_one = false; // set_test_scale_one
+bool g_test_msgbox_off = false; // set_test_msgbox_off
 cfg_blob cfg_store(guids::cfg_modern_store);
 
 constexpr wchar_t app_class[] = L"foo_winamp_skins_modern_app";
@@ -2141,10 +2142,29 @@ private:
         }
     }
 
-    void message_box(const std::wstring& text, const std::wstring& title) override {
-        FB2K_console_formatter() << "foo_winamp_skins (modern) message: "
-                                 << pfc::stringcvt::string_utf8_from_wide(title.c_str()).get_ptr() << ": "
-                                 << pfc::stringcvt::string_utf8_from_wide(text.c_str()).get_ptr();
+    // foobar2000's own message box (popup_message_v3): its OK, Cancel, Yes and No have Wasabi's MSGBOX_* values;
+    // All, Next and Previous it has not (only OK when the skin asks for none of the four). Tests
+    // (/winamp_skin_msgbox:off): the console only, MSGBOX_ABORTED.
+    int message_box(const std::wstring& text, const std::wstring& title, int flags, bool ask_not_anymore,
+                    bool& not_anymore) override {
+        const pfc::string8 t = pfc::stringcvt::string_utf8_from_wide(title.c_str()).get_ptr();
+        const pfc::string8 m = pfc::stringcvt::string_utf8_from_wide(text.c_str()).get_ptr();
+        if (g_test_msgbox_off || !core_api::is_main_thread()) {
+            FB2K_console_formatter() << "foo_winamp_skins (modern) message: " << t << ": " << m;
+            return 0;
+        }
+        constexpr uint32_t known = popup_message_v3::buttonOK | popup_message_v3::buttonCancel |
+                                   popup_message_v3::buttonYes | popup_message_v3::buttonNo;
+        popup_message_v3::query_t q;
+        q.title = t;
+        q.msg = m;
+        q.buttons = uint32_t(flags) & known;
+        if (!q.buttons) q.buttons = popup_message_v3::buttonOK;
+        q.wndParent = main_window();
+        if (ask_not_anymore) q.msgDoNotAskAgain = "Do not show this message anymore";
+        const uint32_t status = popup_message_v3::get()->show_query_modal(q);
+        not_anymore = (status & popup_message_v3::flagDoNotAskAgain) != 0;
+        return int(status & known);
     }
     bool autoscroll_title() override { return config::autoscroll.get(); }
     int balance_snap() override { return balance::enabled() ? int(config::balance_snap.get()) : 0; }
@@ -5162,6 +5182,10 @@ void set_test_time(int ms) {
 
 void set_test_tickers_off() {
     g_test_tickers_off = true;
+}
+
+void set_test_msgbox_off() {
+    g_test_msgbox_off = true;
 }
 
 void set_test_scale_one() {
