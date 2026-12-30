@@ -3336,6 +3336,16 @@ constexpr int list_header_h = 12, list_y_shift = 2, list_x_shift = 2;
 }
 
 bool ListWnd::apply_param(const std::string& n, const std::string& v) {
+    if (n == "background") { // ListWnd::setXuiParam: a bitmap that isn't there leaves wasabi.list.background
+        m_bg_id = m_engine && m_engine->skin().bitmap(v) ? v : std::string();
+        invalidate();
+        return true;
+    }
+    if (n == "tile") {
+        m_bg_tile = parse_int(v) != 0;
+        invalidate();
+        return true;
+    }
     if (n != "antialias") return GuiObject::apply_param(n, v);
     m_style->antialias = parse_int(v) != 0;
     invalidate();
@@ -3560,8 +3570,12 @@ void ListWnd::paint(Surface& s, int a) {
     // Wasabi's list draws the wasabi.list.background bitmap (or the older studio.list.background; its
     // own fallback tile is plain black), never the color of that name.
     COLORREF bg;
-    if (!m_engine->skin().bitmap_average("wasabi.list.background", bg) && !m_engine->skin().bitmap_average("studio.list.background", bg))
+    if (!(!m_bg_id.empty() && m_engine->skin().bitmap_average(m_bg_id, bg)) &&
+        !m_engine->skin().bitmap_average("wasabi.list.background", bg) && !m_engine->skin().bitmap_average("studio.list.background", bg))
         bg = m_engine->skin().filter_color(RGB(0, 0, 0), "display backgrounds");
+    BitmapRef lb = m_bg_id.empty() ? BitmapRef() : m_engine->skin().bitmap(m_bg_id);
+    if (!lb) lb = m_engine->skin().bitmap("wasabi.list.background");
+    if (!lb) lb = m_engine->skin().bitmap("studio.list.background");
     // As ListWnd: one name per skin version, magenta when the skin (and Winamp's system colors) lack it.
     const COLORREF fg = col({v1 ? "wasabi.list.text" : "studio.list.text"}, missing);
     const COLORREF sel_bg = col({v1 ? "wasabi.list.text.selected.background" : "studio.list.item.selected"}, missing);
@@ -3577,15 +3591,15 @@ void ListWnd::paint(Surface& s, int a) {
     m_scroll_x = std::clamp(m_scroll_x, 0, max_scroll_x());
     // ScrlBkgWnd::drawBackground: that bitmap tiled (wantTileBg's default) from the top of the client area (under
     // the column headers, drawn above it), moved up by the scroll position modulo its height; without one, black
-    // the scrollbars' tracks stay transparent (ScrollBar draws no background of its own without bitmaps)
-    fill(RECT{m_rect.left, m_rect.top, right, bottom}, bg);
-    BitmapRef lb = m_engine->skin().bitmap("wasabi.list.background");
-    if (!lb) lb = m_engine->skin().bitmap("studio.list.background");
+    // the scrollbars' tracks stay transparent (ScrollBar draws no background of its own without bitmaps).
+    // A skin's <List> blends its bitmap over what lies under it, nothing filled first (fills_under_bitmap)
+    if (!lb || lb.height() <= 0 || fills_under_bitmap()) fill(RECT{m_rect.left, m_rect.top, right, bottom}, bg);
     if (lb && lb.height() > 0) {
         const int top0 = m_rect.top + header_h(); // the client area: the items start Y_SHIFT below
         const int off = m_scroll % lb.height(), off_x = lb.width() > 0 ? m_scroll_x % lb.width() : 0;
         s.push_clip(RECT{m_rect.left, top0, right, bottom});
-        s.tile(lb, RECT{m_rect.left - off_x, top0 - off, right, bottom}, a);
+        if (m_bg_tile) s.tile(lb, RECT{m_rect.left - off_x, top0 - off, right, bottom}, a);
+        else s.draw(lb, RECT{m_rect.left - off_x, top0 - off, right, bottom}, a); // stretchToRect, the same offsets
         s.pop_clip();
     }
     s.push_clip(RECT{m_rect.left, m_rect.top, right, bottom});

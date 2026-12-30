@@ -1204,6 +1204,9 @@ protected:
     virtual void activate(int) {}
     virtual bool show_headers() const { return true; } // ListWnd's showColumnsHeaders
     virtual bool want_hscroll() const { return true; } // ScrlBkgWnd::wantHScroll
+    // the list's buffer filled before its background bitmap is drawn: a ColorThemes:List's shows black through its
+    // bitmap's clear pixels (Graviton's), a skin's <List> the windows under it (Quinto's CUE list's bolt)
+    virtual bool fills_under_bitmap() const { return false; }
     virtual bool row_selected(int row, int sel) const { return row == sel; } // sel: m_sel, else current()
     // a left click on a row (-1: the list below or beside its rows): button down and up
     virtual void row_down(int row);
@@ -1217,6 +1220,8 @@ protected:
     int m_scroll_x = 0; // and x
     int m_text_size = 14; // the items' font size (setFontSize)
     Ref<Text> m_style;
+    std::string m_bg_id; // background=: a bitmap of the skin's instead of wasabi.list.background (Quinto_5.4's cue list)
+    bool m_bg_tile = true; // tile= (ScrlBkgWnd's wantTileBg): else stretched over the client area
     int client_h() const;
     int max_scroll(int count) const;
     int max_scroll_x() const;
@@ -1296,6 +1301,7 @@ protected:
     std::vector<Column> columns() const override { return {{L"Theme", 250, false, false, m_nohscroll, m_fill_client}}; }
     bool show_headers() const override { return m_headers; }
     bool want_hscroll() const override { return !m_nohscroll; }
+    bool fills_under_bitmap() const override { return true; }
     int row_count() const override { return int(items().size()); }
     std::wstring cell(int row, int column) const override;
     int current() const override;
