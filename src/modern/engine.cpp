@@ -641,6 +641,15 @@ void Engine::stop() {
         for (const auto& l : c->layouts) l->kill();
         c->kill();
     }
+    // the scripts' variables hold their groups' objects, and the groups own the scripts: let go, or every scripted
+    // group outlives the engine (each harness probe's whole skin, bitmaps and all)
+    for (const auto& c : all)
+        for (const auto& l : c->layouts) {
+            std::vector<Script*> ss;
+            collect_scripts(*l, ss);
+            for (Script* s : ss) s->release_objects();
+        }
+    for (const auto& s : m_skin_scripts) s->release_objects();
     m_containers.clear();
     m_skin_scripts.clear();
     m_live_scripts.clear();

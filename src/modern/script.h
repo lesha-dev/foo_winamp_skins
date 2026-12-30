@@ -52,6 +52,9 @@ public:
 
     // Values of variables currently referencing objects (for liveness bookkeeping).
     void drop_references(ScriptObject* obj);
+    // Every object its variables and stack hold, let go (the engine's stop): a group owns its scripts, whose
+    // variables hold the group's objects, so the group would otherwise keep itself (and its bitmaps) alive.
+    void release_objects();
 
 private:
     struct Var {

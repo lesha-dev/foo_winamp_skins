@@ -307,6 +307,11 @@ void Script::drop_references(ScriptObject* obj) {
         if (v.v.o.get() == obj) v.v.o = nullptr;
 }
 
+void Script::release_objects() {
+    for (auto& v : m_vars) v.v.o = nullptr;
+    m_stack.clear();
+}
+
 Value Script::fire(ScriptObject* obj, std::string_view lname, const Value* args, int nargs, bool* handled) {
     Value ret = Value::of_int(0);
     if (disabled || !obj) return ret;
