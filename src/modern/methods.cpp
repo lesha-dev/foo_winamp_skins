@@ -1511,9 +1511,19 @@ void register_utility() {
     });
     register_method(cls::PlEdit, "getnumtracks", FN { UNUSED; return num(e.host().pledit_count()); });
     register_method(cls::PlEdit, "gettitle", FN { UNUSED; return str(e.host().pledit_title(A(0).to_int())); });
-    register_method(cls::PlEdit, "playtrack", FN { UNUSED; e.host().pledit_play(A(0).to_int()); return none(); });
+    // SPlaylist::playTrack: stop, IPC_SETPLAYLISTPOS (PlayList_advance clamps it to the list), play: an index past the
+    // end plays the last entry (Quinto_5.4's bookmarks play getNumTracks() after enqueueFile)
+    register_method(cls::PlEdit, "playtrack", FN {
+        UNUSED;
+        const int count = e.host().pledit_count();
+        if (count > 0) e.host().pledit_play(std::clamp(A(0).to_int(), 0, count - 1));
+        return none();
+    });
     register_method(cls::PlEdit, "showtrack", FN { UNUSED; e.host().pledit_show(A(0).to_int()); return none(); });
     register_method(cls::PlEdit, "removetrack", FN { UNUSED; e.host().pledit_remove(A(0).to_int()); return none(); });
+    // SPlaylist::enqueueFile: the location as given (System.enqueueFile's skin-relative paths aside), there for the
+    // script's next call (Quinto_5.4's bookmarks: enqueueFile, then playTrack, then seekTo)
+    register_method(cls::PlEdit, "enqueuefile", FN { UNUSED; e.host().pledit_enqueue(A(0).type == VType::String ? A(0).s : A(0).to_string()); return none(); });
     register_method(cls::PlEdit, "moveto", FN { UNUSED; e.host().pledit_move(A(0).to_int(), A(1).to_int()); return none(); });
     register_method(cls::PlEdit, "showcurrentlyplayingtrack", FN { UNUSED; e.host().action("show_playing", "", nullptr); return none(); });
 

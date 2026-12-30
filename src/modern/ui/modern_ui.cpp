@@ -2668,7 +2668,11 @@ private:
         return native_path(h);
     }
     void pledit_play(int i) override {
-        if (size_t pl; pledit_item(i, pl)) playlist_manager::get()->playlist_execute_default_action(pl, size_t(i));
+        if (size_t pl; pledit_item(i, pl)) {
+            m_track_starting = true;
+            m_pending_seek_ms = -1;
+            playlist_manager::get()->playlist_execute_default_action(pl, size_t(i));
+        }
     }
     void pledit_show(int i) override {
         if (size_t pl; !pledit_item(i, pl)) return;
@@ -2682,6 +2686,24 @@ private:
         auto pm = playlist_manager::get();
         pm->playlist_undo_backup(pl);
         pm->playlist_remove_items(pl, pfc::bit_array_one(size_t(i)));
+    }
+    // A file path or URL as foobar2000 takes it, added at once (its info read later), not through the async filter:
+    // the script plays it right after
+    void pledit_enqueue(const std::wstring& location) override {
+        if (location.empty()) return;
+        auto pm = playlist_manager::get();
+        const size_t pl = pm->get_active_playlist();
+        if (pl == SIZE_MAX) return;
+        pfc::string8 path = pfc::stringcvt::string_utf8_from_wide(location.c_str()).get_ptr();
+        if (location.find(L"://") == std::wstring::npos) {
+            pfc::string8 canonical;
+            filesystem::g_get_canonical_path(path, canonical);
+            if (!canonical.is_empty()) path = canonical;
+        }
+        metadb_handle_list items;
+        items.add_item(metadb::get()->handle_create(make_playable_location(path, 0)));
+        pm->playlist_undo_backup(pl);
+        pm->playlist_add_items(pl, items, pfc::bit_array_false());
     }
     void clear_playlist() override {
         auto pm = playlist_manager::get();

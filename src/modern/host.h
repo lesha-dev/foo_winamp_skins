@@ -84,6 +84,7 @@ public:
     virtual void pledit_show(int) {}
     virtual void pledit_remove(int) {}
     virtual void pledit_move(int /*from*/, int /*to*/) {}
+    virtual void pledit_enqueue(const std::wstring& /*location*/) {} // added at the end, at once (Winamp's enqueueFile)
     virtual void clear_playlist() {}
     // The player's playlists (gen_ff's PlDir lists Winamp's): name, item count, total length in seconds.
     struct PlaylistEntry {
