@@ -2486,7 +2486,17 @@ private:
         balance::set(std::clamp(v, -127, 127) / 127.0);
         if (v) balance::ensure_dsp();
     }
-    void seek_ms(int ms) override { playback_control::get()->playback_seek(ms / 1000.0); }
+    // A seek while the track is still opening (foobar2000 starts it asynchronously; Winamp's play has opened it when
+    // the script goes on: Quinto_5.4's bookmarks play a track and seek to its time at once) is made once it plays
+    int m_pending_seek_ms = -1;
+    bool m_track_starting = false; // PlEdit.playTrack asked for a track that hasn't started yet
+    void seek_ms(int ms) override {
+        if (m_track_starting) {
+            m_pending_seek_ms = ms;
+            return;
+        }
+        playback_control::get()->playback_seek(ms / 1000.0);
+    }
     // cfgattrib items, as foobar2000's own options (View > Always on top).
     bool cfg_attrib(const std::string& key, int& value) override {
         if (key == cfg_always_on_top) value = always_on_top() ? 1 : 0;
@@ -2776,7 +2786,15 @@ private:
     void action(const std::string& action_in, const std::string& param, Layout* from) override {
         const std::string a = to_lower(action_in);
         const std::string p = to_lower(param);
-        if (a == "play") player::play();
+        if (a == "play") {
+            // a track starts unless it's only unpaused: a seek right after it waits for it (Quinto_5.4's Auto Play,
+            // at the skin's start: System.play, then seekTo the kept position)
+            if (!playback_control::get()->is_paused()) {
+                m_track_starting = true;
+                m_pending_seek_ms = -1;
+            }
+            player::play();
+        }
         else if (a == "pause") player::pause();
         else if (a == "stop") player::stop_button();
         else if (a == "prev") player::prev_button();
@@ -3103,6 +3121,16 @@ private:
     int m_playlists_rev = 0;
 
     void on_playback_new_track(metadb_handle_ptr) {
+        m_track_starting = false;
+        if (m_pending_seek_ms >= 0) {
+            const int ms = m_pending_seek_ms;
+            m_pending_seek_ms = -1;
+            // after this callback: seeking from inside on_playback_new_track is a bug check of the core (a crash)
+            in_main_thread([ms] {
+                auto pc = playback_control::get();
+                if (pc->is_playing()) pc->playback_seek(ms / 1000.0);
+            });
+        }
         m_shown_pos = -1;
         m_art_state = -1; // its art loading (ArtNotify)
         update_app_title();
@@ -3113,6 +3141,10 @@ private:
         post_play_status();
     }
     void on_playback_stop(play_control::t_stop_reason reason) {
+        if (reason != playback_control::stop_reason_starting_another) {
+            m_pending_seek_ms = -1;
+            m_track_starting = false;
+        }
         update_app_title();
         if (m_engine && reason != playback_control::stop_reason_starting_another) post_play_status();
     }
