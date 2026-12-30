@@ -2683,6 +2683,13 @@ private:
         pm->playlist_undo_backup(pl);
         pm->playlist_remove_items(pl, pfc::bit_array_one(size_t(i)));
     }
+    void clear_playlist() override {
+        auto pm = playlist_manager::get();
+        const size_t pl = pm->get_active_playlist();
+        if (pl == SIZE_MAX || pm->playlist_get_item_count(pl) == 0) return;
+        pm->playlist_undo_backup(pl); // Edit > Undo brings it back
+        pm->playlist_clear(pl);
+    }
     // it ends up at `to` (Winamp deletes it, then inserts it there)
     void pledit_move(int from, int to) override {
         size_t pl;

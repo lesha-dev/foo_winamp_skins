@@ -492,6 +492,8 @@ void register_system() {
     register_method(cls::Core, "getstatus", FN { UNUSED; return num(e.host().play_status()); });
     register_method(cls::Core, "playfile", FN { UNUSED; e.host().action("play", "", nullptr); return none(); });
     register_method(cls::System, "stop", FN { UNUSED; e.host().action("stop", "", nullptr); return none(); });
+    // gen_ff's wa2.clearPlaylist: the playlist the playlist editor shows (Quinto_5.4's bookmarks: clear, enqueue, play)
+    register_method(cls::System, "clearplaylist", FN { UNUSED; e.host().clear_playlist(); return none(); });
     register_method(cls::System, "pause", FN { UNUSED; e.host().action("pause", "", nullptr); return none(); });
     register_method(cls::System, "next", FN { UNUSED; e.host().action("next", "", nullptr); return none(); });
     register_method(cls::System, "previous", FN { UNUSED; e.host().action("prev", "", nullptr); return none(); });
