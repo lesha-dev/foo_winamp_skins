@@ -2464,10 +2464,12 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
             // the skin's keyboard shortcuts: not applied
             if (m_unknown_logged.insert("tag:" + c.tag).second) m_skin->warn("unsupported object <" + c.tag + ">");
         } else if (c.tag == "elements" || c.tag == "groupdef" || c.tag == "accelerator" || c.tag == "cursor" ||
-                   c.tag == "layout" || c.tag == "syscmds" || c.tag == "bitmap") {
+                   c.tag == "layout" || c.tag == "syscmds" || c.tag == "bitmap" || c.tag == "truetypefont" ||
+                   c.tag == "bitmapfont") {
             // definitions, not objects (SysCmds: an id-only Winamp 3 leftover, ignored by Winamp 5 too).
-            // A <bitmap> in a layout or group (Barman_y_Ron, Moonkore) is neither: Wasabi's elements reader only
-            // takes them under <elements>, and the skin parser has no object of that name, so nothing is made.
+            // A <bitmap> or font in a layout or group (Barman_y_Ron, Moonkore; Nokia_7210_Amp's and Snow_AMp's
+            // <truetypefont>) is neither: Wasabi's elements reader only takes them under <elements>, and the skin
+            // parser has no object of that name, so nothing is made.
         } else if (c.tag == "menu" && !menu_supported(to_lower(trim(c.get("menu"))))) {
             // Wasabi's Menu object (xuimenu.cpp): a menubar entry opening one of gen_ff's menus; those we have no
             // equivalent of (the playlist's and the library's) aren't made
