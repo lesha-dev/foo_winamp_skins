@@ -3,34 +3,31 @@
 - [~] Support Winamp Modern skins (.wal: XML + MAKI scripts, freeform layouts) — essentially a separate engine.
 
 ## Now
-- Quinto_5.4
+- make zero gaps
 
 
-## Next
+## Modern
 - Check what we do when a skin has script errors
 - paddings in About window
 - fix pink selection and header separator
-- find info on Modern Skin Plus Pack
 - install skin through preferences (install button + drag-n-drop)
 - add Lock UI to preferences
 - write help to items in preferences
-- set classic panel without generic frame the same size as with it
-- make zero gaps
 - support classicpro
+
+## Classic
+- set classic panel without generic frame the same size as with it
+- [ ] New panels are opened somewhere over the display edge and one below the other
+- [ ] Rename default panels
+- [ ] Show classic windows as default panels
 
 
 ## Backlog
 - [ ] Resizing a panel with snapped panel on the bottom doesn't move that bottom panel
-- [ ] New panels are opened somewhere over the display edge and one below the other
 - [ ] Lock: hide close button, disable resize
 - [ ] Hacks for Default UI and Columns UI
       - Pick up current Playlist layout for Default UI's Playlist
       - Force fonts and colors to Columns UI
-- [ ] Rename default panels
-- [ ] Show classic windows as default panels
-
-## Low priority
-- [ ] Support AIMP skins
 
 ## Done
 - [x] snap while resizing
