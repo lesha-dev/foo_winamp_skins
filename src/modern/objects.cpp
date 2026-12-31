@@ -119,16 +119,28 @@ ConfigAttributeObject::ConfigAttributeObject(Engine* e, ConfigItemObject* i, std
 
 std::string ConfigAttributeObject::key() const { return cfg_key(narrow(item->ident()), narrow(name)); }
 
+// The foobar2000 setting the attribute reads and writes, else "". A skin's own "Dock Windows" option (Winamp
+// Modern's attribs.m, copied by cindy1, WTM, Copperdeck_II...) is meant to follow Options' "Enable docking", but
+// its relay is compiled out (no script defines MAIN_ATTRIBS_MGR), so it does nothing in Winamp: ours is wired to
+// docking by decision.
+std::string ConfigAttributeObject::host_key() const {
+    std::string k = key();
+    if (cfg_attrib_supported(k)) return k;
+    if (k.size() > 13 && k.compare(k.size() - 13, 13, ";dock windows") == 0) return cfg_docking;
+    return {};
+}
+
 void ConfigAttributeObject::set(const std::wstring& v, bool notify) {
     if (key() == cfg_desktop_alpha || key() == cfg_text_ticker_speed) return; // fixed
     // foobar2000's own (Repeat, Shuffle, Always on top): set there, not stored with the skin's.
-    if (m_engine && cfg_attrib_supported(key())) {
+    if (const std::string hk = m_engine ? host_key() : std::string(); !hk.empty()) {
         int cur = 0;
         const int nv = _wtoi(v.c_str());
-        if (m_engine->host().cfg_attrib(key(), cur) && cur == nv) return;
+        if (m_engine->host().cfg_attrib(hk, cur) && cur == nv) return;
         data = v;
-        m_engine->host().set_cfg_attrib(key(), nv);
+        m_engine->host().set_cfg_attrib(hk, nv);
         if (notify) m_engine->fire(this, "ondatachanged", nullptr, 0);
+        if (declared && hk != key()) m_engine->sync_cfg_objects(); // cfgattrib= buttons linked to the skin's own
         return;
     }
     // Wasabi's Attribute::setDataNoCB announces every set, an equal value too: Winamp_Modern's Detach Video
@@ -163,7 +175,8 @@ std::wstring ConfigAttributeObject::get() const {
     if (key() == cfg_text_ticker_speed) return L"0.333333";
     if (key() == cfg_find_open_rect && data.empty()) return L"0"; // Wasabi's default
     int v = 0;
-    if (m_engine && cfg_attrib_supported(key()) && m_engine->host().cfg_attrib(key(), v)) return std::to_wstring(v);
+    if (const std::string hk = m_engine ? host_key() : std::string(); !hk.empty() && m_engine->host().cfg_attrib(hk, v))
+        return std::to_wstring(v);
     return data;
 }
 

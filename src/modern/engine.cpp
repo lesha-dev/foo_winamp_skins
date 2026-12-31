@@ -1337,7 +1337,8 @@ const char* ignored_script(const std::string& key) {
 }
 
 bool cfg_attrib_supported(const std::string& key) {
-    return key == cfg_always_on_top || key == cfg_repeat || key == cfg_shuffle || key == cfg_sa_mode || key == cfg_tooltips;
+    return key == cfg_always_on_top || key == cfg_repeat || key == cfg_shuffle || key == cfg_sa_mode || key == cfg_tooltips ||
+           key == cfg_docking;
 }
 
 // VIS_*: the hosted vis element's presets, full screen and menu: foobar2000 has no such interface.

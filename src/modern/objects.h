@@ -106,6 +106,7 @@ public:
     void set(const std::wstring& v, bool notify);
     std::wstring get() const; // foobar2000's value for the items we map, else data
     std::string key() const;  // "{guid};name", lowercase
+    std::string host_key() const; // the foobar2000 setting it reads and writes (cfg_attrib), else ""
 };
 
 class ConfigItemObject : public ScriptObject {
