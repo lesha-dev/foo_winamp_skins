@@ -114,6 +114,9 @@ def inert(kind,item):
         if re.search(r'\.param=menu:',i): return 'gen_ff\'s menu action opens only "presets"'
         if re.search(r'\.param=toggle:(guid:)?eq$',i): return 'no "eq" container: Winamp toggles nothing either (SkinParser::toggleContainer)'
         if re.search(r'\.param=toggle:(guid:)?\{(6a17d510|5daadb6f)-',i): return 'no Winamp window has this GUID'
+        # guid:<name> of no Winamp alias (nsGUID::fromCharW: INVALID_GUID) and no container of that id: the engine
+        # reports only those (Engine::note_toggle_gaps); audio_style_by_baal_dev's guid:Equalizer
+        if re.search(r'\.param=toggle:guid:[^{]',i): return 'not a GUID (nsGUID::fromCharW) nor a container id: Winamp toggles nothing either'
         m=re.match(r'songticker\.ticker=(.*)$',i)
         if m and m.group(1) not in ('bounce','scroll','off'): return 'Winamp knows bounce, scroll, off'
         for a,ok in (('bandwidth',('wide','thin')),('coloring',('fire','normal','line')),('oscstyle',('dots','solid','lines'))):
