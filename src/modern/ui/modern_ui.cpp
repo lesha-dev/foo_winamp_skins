@@ -5425,6 +5425,12 @@ std::vector<SkinOption> skin_options(Engine& e, std::vector<modern::ConfigAttrib
     std::vector<SkinOption> out;
     if (const auto* item = modern::config_item(e, L"{1828d28f-78dd-4647-8532-eba504b8fc04}", false))
         walk_options(e, *item, 0, out, by_id);
+    // a single page at the top (cindy1's, Quinto's: the skin's name): its contents shown in its place, one level
+    // less to open (Winamp shows the page)
+    while (out.size() == 1 && out.front().folder) {
+        std::vector<SkinOption> inner = std::move(out.front().children);
+        out = std::move(inner);
+    }
     return out;
 }
 } // namespace
