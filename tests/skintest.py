@@ -667,7 +667,7 @@ def clear_sheets(skin, gates):
         if d.exists():
             for f in d.iterdir():
                 if f.name.startswith(f'[{skin}]_') and f.name.endswith(ends):
-                    f.unlink()
+                    f.unlink(missing_ok=True)  # listed, but gone by now (the Windows mount's listing lags)
 
 
 def diff_sheet(skin, gate, key, cur, ref, what, rects=(), pts=None, counted=None):
