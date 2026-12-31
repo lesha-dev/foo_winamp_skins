@@ -563,6 +563,10 @@ void register_object() {
 
     // GuiObject
     register_method(cls::GuiObject, "show", FN { UNUSED; gui(self).set_visible(true); return none(); });
+    // BaseWnd::endModal: the return value and the quit flag of a runModal loop; we run none (runModal not supported),
+    // so it has nothing to end. wasabi_player_skin's popup items call it, in Winamp 3's skinned menus (Winamp 5
+    // builds none: WASABI_WANT_FF_POPUP)
+    register_method(cls::GuiObject, "endmodal", FN { UNUSED; return none(); });
     register_method(cls::GuiObject, "hide", FN { UNUSED; gui(self).set_visible(false); return none(); });
     // Winamp answers for the object's window: hidden while its layout's window is closed.
     register_method(cls::GuiObject, "isvisible", FN {
