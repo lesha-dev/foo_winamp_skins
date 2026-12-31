@@ -860,6 +860,9 @@ struct CapturedWindow {
     // Winamp's playlist editor among its child windows (windows.txt's last column, " | Playlist Editor | ..."): the
     // window holding it (tracks.txt has no child texts: the window of the same number in windows.txt)
     bool playlist = false;
+    // Winamp's video window, untitled ("Winamp Video" among its child texts): open there, a TOGGLE of the video lit
+    // (Ryoko_Asakura__Winamp_Skin_1_1_patched's openvideo)
+    bool video = false;
 };
 
 // windows.txt's child window texts (" | a | b") naming Winamp's playlist editor
@@ -877,12 +880,15 @@ std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_ar
                                           const std::wstring& prefix = L"") {
     std::vector<CapturedWindow> out;
     std::set<std::string> playlist_rows; // windows.txt's numbers of the windows holding Winamp's playlist
+    std::set<std::string> video_rows;    // and of Winamp's video window
     {
         std::ifstream w(dir + L"\\windows.txt");
         for (std::string line; std::getline(w, line);) {
             if (!line.empty() && line.back() == '\r') line.pop_back();
             const std::vector<std::string> f = split(line, '\t');
             if (f.size() > 7 && f[0].size() == 2 && f[2].empty() && names_playlist(f.back())) playlist_rows.insert(f[0]);
+            if (f.size() > 7 && f[0].size() == 2 && f[2].empty() && f.back().find("| Winamp Video |") != std::string::npos)
+                video_rows.insert(f[0]);
         }
     }
     std::ifstream in(dir + L"\\" + log);
@@ -905,6 +911,7 @@ std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_ar
         c.title = f[2];
         for (size_t i = 3; i < g; ++i) c.title += "\t" + f[i];
         c.playlist = prefix.empty() && c.title.empty() && playlist_rows.count(f[0]);
+        c.video = prefix.empty() && c.title.empty() && video_rows.count(f[0]);
         WIN32_FIND_DATAW fd;
         HANDLE h = FindFirstFileW((dir + L"\\" + prefix + widen(f[0]) + L"_*.png").c_str(), &fd);
         if (h != INVALID_HANDLE_VALUE) {
@@ -923,6 +930,10 @@ std::vector<CapturedWindow> read_captures(const std::wstring& dir, RECT& work_ar
         RECT unused{};
         std::vector<CapturedWindow> start = read_captures(dir, unused);
         for (auto& c : out) {
+            // the video window, skipped (no screenshot): the start's untitled one of its size
+            if (c.title.empty() && c.png.empty())
+                for (const auto& s : start)
+                    if (s.video && s.title.empty() && s.w == c.w && s.h == c.h) c.video = true;
             Surface a;
             if (!c.title.empty() || c.png.empty() || !read_png(c.png, a)) continue;
             long long best = -1;
@@ -1427,7 +1438,7 @@ std::vector<std::pair<const CapturedWindow*, Container*>> open_captured(Engine& 
     }
     std::set<std::string> open_aliases;
     for (const auto& c : caps)
-        if (std::string a = winamp_window_alias(c.title); !a.empty()) open_aliases.insert(a);
+        if (std::string a = c.video ? "video" : winamp_window_alias(c.title); !a.empty()) open_aliases.insert(a);
     sync_toggle_buttons(e, open_aliases);
     return pairs;
 }
