@@ -856,6 +856,12 @@ bool Text::apply_param(const std::string& n, const std::string& v) {
         // Wasabi's Text tests valign against tataki's ALIGN_CENTER (1) and skinparse's ALIGN_TOP (0); "bottom" parses
         // to skinparse's ALIGN_BOTTOM, also 1: it centres.
         if (valign == "bottom") valign = "center";
+        alt_set.valign = valign;
+    }
+    else if (n == "altvalign") { // Text::setXuiParam TEXT_SETALTVALIGN: valign[1] only
+        alt_set.valign = to_lower(v);
+        if (!alt_set.valign.empty() && alt_set.valign != "top" && alt_set.valign != "center" && alt_set.valign != "bottom") unsupported_value(n, v);
+        if (alt_set.valign == "bottom") alt_set.valign = "center";
     }
     else if (n == "bold") {
         bold = alt_set.bold = parse_bool(v);
@@ -960,6 +966,7 @@ void Text::swap_alt_font() {
     std::swap(italic, alt_set.italic);
     std::swap(antialias, alt_set.antialias);
     std::swap(color, alt_set.color);
+    std::swap(valign, alt_set.valign);
     alt_on = !alt_on;
 }
 
@@ -1347,7 +1354,7 @@ int Text::pad_layout(int& x) const {
 
 SongTicker::SongTicker(Engine* e, Group* parent) : Text(e, cls::GuiObject, parent) {
     song_ticker = true;
-    valign = "top"; // TrueTypeFont::textOut2 / BitmapFont: from the box's top
+    valign = alt_set.valign = "top"; // TrueTypeFont::textOut2 / BitmapFont: from the box's top
     if (g_test_tickers_off) mode = Mode::off; // as gen_skintest sets it in the test Winamp
 }
 

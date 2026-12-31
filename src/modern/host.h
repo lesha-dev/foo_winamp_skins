@@ -211,6 +211,8 @@ public:
     virtual void play_file(const std::wstring& /*location*/) {}
     // System.playFile of a file inside the skin (path relative to the skin root): written out, then as play_file.
     virtual void play_skin_file(const std::string& /*rel_path*/, const std::vector<uint8_t>& /*data*/) {}
+    // System.enqueueFile of a file inside the skin: written out the same way, then added to the playlist (pledit_enqueue)
+    virtual void enqueue_skin_file(const std::string& /*rel_path*/, const std::vector<uint8_t>& /*data*/) {}
     // System.messageBox: flags are Wasabi's MSGBOX_* buttons (OK 1, Cancel 2, Yes 4, No 8, All 16, Next 32,
     // Previous 64; 0 = OK); ask_not_anymore adds "Do not show this message anymore", not_anymore tells if it was
     // ticked. Returns the button pressed, 0 (MSGBOX_ABORTED) when closed or not shown.

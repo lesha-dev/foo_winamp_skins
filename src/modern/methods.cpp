@@ -447,13 +447,14 @@ void register_system() {
     // leading "skins/<skin name>/" dropped), played only when it's there. Winamp ignores absolute paths; we play
     // them (T800's memory buttons store the playing file's path). We also drop "skins/<other name>/" when the rest
     // is in the skin (1_Giant_Leap.wal asks for "skins/1 Giant Leap/My_Culture.mp3", its folder name as released).
-    register_method(cls::System, "playfile", FN {
-        UNUSED;
-        const std::wstring f = A(0).type == VType::String ? A(0).s : A(0).to_string();
-        if (f.empty()) return none();
+    // System.enqueueFile (SystemObject::vcpu_enqueueFile): the same paths, added to the playlist (Clock V2.76's alarm
+    // plays its ringtone, then enqueues it three times). A relative path Winamp enqueues even when the skin lacks
+    // it (an entry that doesn't play); we add only one that's there.
+    static const auto play_or_enqueue = [](Engine& e, const std::wstring& f, bool enqueue) {
+        if (f.empty()) return;
         if (f.find(L"://") != std::wstring::npos || (f.size() > 1 && f[1] == L':') || f[0] == L'\\' || f[0] == L'/') {
-            e.host().play_file(f);
-            return none();
+            enqueue ? e.host().pledit_enqueue(f) : e.host().play_file(f);
+            return;
         }
         std::string rel = normalize_path(narrow(f));
         const std::string prefix = normalize_path("skins/" + narrow(e.skin().file_name())) + "/";
@@ -462,7 +463,16 @@ void register_system() {
         if (!d && rel.rfind("skins/", 0) == 0)
             if (const size_t slash = rel.find('/', 6); slash != std::string::npos)
                 if ((d = e.skin().file(rel.substr(slash + 1)))) rel.erase(0, slash + 1);
-        if (d) e.host().play_skin_file(rel, *d);
+        if (d) enqueue ? e.host().enqueue_skin_file(rel, *d) : e.host().play_skin_file(rel, *d);
+    };
+    register_method(cls::System, "playfile", FN {
+        UNUSED;
+        play_or_enqueue(e, A(0).type == VType::String ? A(0).s : A(0).to_string(), false);
+        return none();
+    });
+    register_method(cls::System, "enqueuefile", FN {
+        UNUSED;
+        play_or_enqueue(e, A(0).type == VType::String ? A(0).s : A(0).to_string(), true);
         return none();
     });
     register_method(cls::System, "isminimized", FN { UNUSED; return num(e.host().is_minimized() ? 1 : 0); });

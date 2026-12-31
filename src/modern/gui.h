@@ -791,11 +791,12 @@ public:
     std::string align = "left", valign = "center";
     bool bold = false, italic = false, antialias = true;
     int bold_strength = 0; // Wasabi's bold is a number: FreeType's faux bold blends its last pass differently at 2
-    // Wasabi's TextBase alternate font (altfont=, altfontsize=, altbold=, altitalic=, altantialias=, altcolor=): drawn
+    // Wasabi's TextBase alternate font (altfont=, altfontsize=, altbold=, altitalic=, altantialias=, altcolor=, and Text's
+    // altvalign=: valign[1]): drawn
     // instead of the font above while Host::alt_fonts() is on, except for 7-bit text when Host::alt_fonts_keep_7bit().
     // font=, fontsize=, bold=, ... set both. While it's in use (alt_on) the fields above hold it and alt_set the font.
     struct FontSet {
-        std::string font = "Arial", color_param;
+        std::string font = "Arial", color_param, valign = "center";
         int font_size = 14, bold_strength = 0;
         bool bold = false, italic = false, antialias = true;
         COLORREF color = RGB(255, 255, 255);

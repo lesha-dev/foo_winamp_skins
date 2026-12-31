@@ -2080,21 +2080,28 @@ private:
     }
     // Written to %TEMP%\foo_winamp_skins\<skin>\ (Winamp plays it from the skin's unpacked folder).
     void play_skin_file(const std::string& rel, const std::vector<uint8_t>& data) override {
-        if (!m_engine) return;
+        if (const std::wstring p = skin_file_on_disk(rel, data); !p.empty()) play_file(p);
+    }
+    void enqueue_skin_file(const std::string& rel, const std::vector<uint8_t>& data) override {
+        if (const std::wstring p = skin_file_on_disk(rel, data); !p.empty()) pledit_enqueue(p);
+    }
+    // a file of the skin written out to the temp folder (kept while its size matches), for foobar2000 to play
+    std::wstring skin_file_on_disk(const std::string& rel, const std::vector<uint8_t>& data) {
+        if (!m_engine) return {};
         wchar_t tmp[MAX_PATH];
-        if (!GetTempPathW(MAX_PATH, tmp)) return;
+        if (!GetTempPathW(MAX_PATH, tmp)) return {};
         std::filesystem::path p = std::filesystem::path(tmp) / L"foo_winamp_skins" / m_engine->skin().file_name() / wide(rel.c_str());
         p = p.lexically_normal();
         std::error_code ec;
         std::filesystem::create_directories(p.parent_path(), ec);
         if (std::filesystem::file_size(p, ec) != data.size()) {
             FILE* fp = _wfopen(p.c_str(), L"wb");
-            if (!fp) return;
+            if (!fp) return {};
             const bool ok = fwrite(data.data(), 1, data.size(), fp) == data.size();
             fclose(fp);
-            if (!ok) return;
+            if (!ok) return {};
         }
-        play_file(p.wstring());
+        return p.wstring();
     }
     // --- Thinger (ComponentBucket) ----------------------------------------------------------------
     // Winamp's Playlist Editor, Library and Visualizations buttons: the skin's playlist window, and the
