@@ -80,6 +80,8 @@ public:
     virtual int pledit_index() { return 0; } // -1: the playing track is in another playlist
     virtual std::wstring pledit_title(int) { return {}; }
     virtual std::wstring pledit_file(int) { return {}; }
+    // PlEdit.getMetaData: a field of the entry's file, as System.getMetadataString's (metadata())
+    virtual std::wstring pledit_metadata(int, const std::wstring& /*field*/) { return {}; }
     virtual void pledit_play(int) {}
     virtual void pledit_show(int) {}
     virtual void pledit_remove(int) {}

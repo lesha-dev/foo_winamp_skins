@@ -1531,6 +1531,9 @@ void register_utility() {
     });
     register_method(cls::PlEdit, "getnumtracks", FN { UNUSED; return num(e.host().pledit_count()); });
     register_method(cls::PlEdit, "gettitle", FN { UNUSED; return str(e.host().pledit_title(A(0).to_int())); });
+    // SPlaylist::script_vcpu_getExtendedInfo: Winamp's getMetaData of the entry's file ("Seek and Volume
+    // animations" sums the entries' "length" for its playlist time)
+    register_method(cls::PlEdit, "getmetadata", FN { UNUSED; return str(e.host().pledit_metadata(A(0).to_int(), A(1).s)); });
     // SPlaylist::playTrack: stop, IPC_SETPLAYLISTPOS (PlayList_advance clamps it to the list), play: an index past the
     // end plays the last entry (Quinto_5.4's bookmarks play getNumTracks() after enqueueFile)
     register_method(cls::PlEdit, "playtrack", FN {

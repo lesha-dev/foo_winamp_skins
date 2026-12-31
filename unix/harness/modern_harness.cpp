@@ -182,6 +182,16 @@ public:
         static const wchar_t* const f[] = {L"01 Sweep", L"02 Tones", L"03 Tones", L"04 Tones"};
         return i >= 0 && i < std::min(pl_length, 4) ? std::wstring(L"C:\\Music\\") + f[i] + L".mp3" : std::wstring();
     }
+    // the test tracks' lengths (skintest.py TRACKS: the Tones cut to 22.1 s)
+    std::wstring pledit_metadata(int i, const std::wstring& field) override {
+        static const int len[] = {20000, 22100, 22100, 22100};
+        if (i < 0 || i >= std::min(pl_length, 4)) return {};
+        std::wstring f = field;
+        for (auto& ch : f) ch = towlower(ch);
+        if (f == L"length") return std::to_wstring(len[i]);
+        if (f == L"filename") return pledit_file(i);
+        return {};
+    }
     std::wstring title_text = L"1. Artist - Song Title (harness)";
     std::wstring title() override { return idle ? L"" : title_text; }
     // the playing file: a skin's own (playFile), else the test tracks' third, an MP3 as Winamp's

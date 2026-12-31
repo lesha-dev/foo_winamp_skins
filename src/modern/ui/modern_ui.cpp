@@ -2437,7 +2437,16 @@ private:
 
     std::wstring metadata(const std::wstring& field) override {
         // stopped too: gen_ff reads the current entry's file (Wurlitzer's tags in its stopped System.onTitleChange)
-        const metadb_handle_ptr h = current_item();
+        return handle_metadata(current_item(), field);
+    }
+    std::wstring pledit_metadata(int i, const std::wstring& field) override {
+        size_t pl;
+        metadb_handle_ptr h;
+        if (!pledit_item(i, pl) || !playlist_manager::get()->playlist_get_item_handle(h, pl, size_t(i))) return {};
+        return handle_metadata(h, field);
+    }
+    // Winamp's getMetaData fields of a file: its tags, "length" in ms, "vbr"/"stereo" as "1"/"0"
+    static std::wstring handle_metadata(const metadb_handle_ptr& h, const std::wstring& field) {
         if (!h.is_valid()) return {};
         std::string f = pfc::stringcvt::string_utf8_from_wide(field.c_str()).get_ptr();
         for (char& c : f) {
