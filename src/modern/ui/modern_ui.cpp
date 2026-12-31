@@ -3088,8 +3088,14 @@ private:
                 if (!b->cfgattrib.empty()) continue; // Engine::sync_cfg_objects
                 if (!own_state_action(b->action) && !b->param.empty()) {
                     Container* t = find_toggle_target(to_lower(b->param));
-                    if (!t && (b->action != "toggle" || window_alias(b->param).empty())) continue;
-                    const bool on = t && t->visible;
+                    const std::string alias = window_alias(b->param);
+                    if (!t && (b->action != "toggle" || alias.empty())) continue;
+                    // a component shown in a visible window holder (MIDISUI's playlist inside its main window) is
+                    // shown, as in Winamp: its own container stays hidden then. Only for a param naming it by GUID:
+                    // Wasabi matches a hosted window by its GUID (LCDx's "pledit", a container id, stays unlit)
+                    const std::string lp = to_lower(trim(b->param));
+                    const bool by_guid = lp.rfind("guid:", 0) == 0 || lp.rfind("{", 0) == 0;
+                    const bool on = (t && t->visible) || (by_guid && m_engine->component_visible(alias));
                     if (b->activated != on) {
                         b->activated = on;
                         b->invalidate();

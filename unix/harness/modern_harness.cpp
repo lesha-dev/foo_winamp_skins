@@ -1198,7 +1198,12 @@ void sync_toggle_buttons(Engine& e, const std::set<std::string>& open_aliases) {
             if (auto* b = dynamic_cast<Button*>(o.get()); b && b->cfgattrib.empty() && !b->param.empty() &&
                                                          !own_state_action(b->action)) {
                 bool known = true;
-                const bool on = open(b->param, &known);
+                // as modern_ui's: the playlist in a visible window holder is shown too for a param naming it by GUID
+                // (MIDISUI's guid:pl, lit in Winamp; LCDx's "pledit", a container id, unlit); Winamp's other windows
+                // open there or not as its capture says (open_aliases)
+                const std::string lp = to_lower(trim(b->param));
+                const bool by_guid = lp.rfind("guid:", 0) == 0 || lp.rfind("{", 0) == 0;
+                const bool on = open(b->param, &known) || (by_guid && window_alias(b->param) == "pledit" && e.component_visible("pledit"));
                 // as modern_ui's: a param naming no window (and not one of Winamp's own) leaves the button as it is
                 if (!known && (b->action != "toggle" || window_alias(b->param).empty())) continue;
                 if (b->activated != on) {
