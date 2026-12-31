@@ -564,19 +564,29 @@ static int g_clock_held = -1; // the virtual time the last start was held at (ms
 static std::string g_clock_tod; // the time of day when it got there (skins' clocks stand still at it, as their timers)
 
 // gen_skintest's clock command (0 none, 1 advance to ms, 2 real time): the virtual time, -1 without it.
-static long long clock_command(int cmd, int ms = 0) {
-    HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
-    return h ? static_cast<long long>(static_cast<LONG_PTR>(SendMessageW(h, WM_APP + 2, static_cast<WPARAM>(cmd), ms))) : -1;
+// A message to gen_skintest's window, answered in 30 s or reported and taken as -1 (Winamp's thread stuck: the
+// capture goes on, instead of hanging until skintest's budget runs out with nothing said)
+static LRESULT to_plugin(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    DWORD_PTR r = 0;
+    if (SendMessageTimeoutW(h, msg, wp, lp, SMTO_NORMAL, 30000, &r)) return static_cast<LRESULT>(r);
+    printf("gen_skintest: no answer to WM_APP + %u in 30 s (Winamp's thread stuck)\n", msg - WM_APP);
+    fflush(stdout);
+    return -1;
 }
 
-// gen_skintest: every Layout at scale 1 (Layout.setScale(1.0)) once the skin's scripts have started: windows a skin's
-// scripts scale (LeopardxTNV's EQ at 0.85) are captured unscaled, as foobar2000 sets its own (/winamp_skin_scale:1).
-// How many Layouts were set; -1 without the plug-in.
-static int scale_one() {
-    HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
-    return h ? static_cast<int>(SendMessageW(h, WM_APP + 4, 0, 0)) : -1;
-}
-
+static long long clock_command(int cmd, int ms = 0) {
+    HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
+    return h ? static_cast<long long>(static_cast<LONG_PTR>(to_plugin(h, WM_APP + 2, static_cast<WPARAM>(cmd), ms))) : -1;
+}
+
+// gen_skintest: every Layout at scale 1 (Layout.setScale(1.0)) once the skin's scripts have started: windows a skin's
+// scripts scale (LeopardxTNV's EQ at 0.85) are captured unscaled, as foobar2000 sets its own (/winamp_skin_scale:1).
+// How many Layouts were set; -1 without the plug-in.
+static int scale_one() {
+    HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
+    return h ? static_cast<int>(to_plugin(h, WM_APP + 4, 0, 0)) : -1;
+}
+
 // gen_skintest: every Text's ticker off (and its text back at the start), so no capture catches a ticker part way;
 // foobar2000 and the harness don't scroll them either (/winamp_skin_tickers:off). Sent as the skin shows (nothing
 // has scrolled yet on the held clock), and again before captures (a layout a click switched to, or a text that
@@ -584,7 +594,7 @@ static int scale_one() {
 static int tickers_off(bool repaint = true) {
     HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
     const int scaled = scale_one();
-    const int n = h ? static_cast<int>(SendMessageW(h, WM_APP + 3, 0, 0)) : -1;
+    const int n = h ? static_cast<int>(to_plugin(h, WM_APP + 3, 0, 0)) : -1;
     if ((n > 0 || scaled > 0) && repaint) Sleep(150);
     return n;
 }
@@ -857,7 +867,7 @@ static fs::path g_plugin;     // gen_skintest.dll (--plugin): installed in Winam
 // Vis.setMode. How many were set; -1 without the plug-in.
 static int set_vis_mode(int mode) {
     HWND h = FindWindowExW(HWND_MESSAGE, nullptr, L"skintest_winamp", nullptr);
-    return h ? static_cast<int>(SendMessageW(h, WM_APP + 1, static_cast<WPARAM>(mode), 0)) : -1;
+    return h ? static_cast<int>(to_plugin(h, WM_APP + 1, static_cast<WPARAM>(mode), 0)) : -1;
 }
 
 // gen_skintest: the container of layout window w shown in layout (its Container.switchToLayout). 1: it was
