@@ -1546,6 +1546,8 @@ ScriptObject* Engine::instantiate(ClassId c, Script*) {
             break;
         }
         case cls::Slider: g = new Slider(this, c, nullptr); g->tag = "slider"; break;
+        // a list the script only keeps items in (Beat-Sugar's artist.m: its logos' names, looked up with findItem)
+        case cls::DropDownList: g = new DropDownListObject(this, nullptr); g->tag = "wasabi:dropdownlist"; break;
         default: return nullptr;
         }
         g->on_init();
