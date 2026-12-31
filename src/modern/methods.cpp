@@ -360,7 +360,15 @@ void register_system() {
     register_method(cls::System, "mod", FN { UNUSED; const int d = A(1).to_int(); return num(d ? A(0).to_int() % d : 0); });
 
     // Skin / windows
-    register_method(cls::System, "getcontainer", FN { UNUSED; return obj(e.find_container(sa(A(0)))); });
+    // a dynamic container exists only once made (SkinParser: at load only with default_visible, else by
+    // newDynamicContainer): none for the skin's hidden template (CardiumII's notify.m makes its notifier when
+    // getContainer finds none)
+    register_method(cls::System, "getcontainer", FN {
+        UNUSED;
+        Container* c = e.find_container(sa(A(0)));
+        if (c && c->dynamic && !c->script_made && !c->default_visible && !c->visible) c = nullptr;
+        return obj(c);
+    });
     register_method(cls::System, "newgroupaslayout", FN { UNUSED; return obj(e.new_group_layout(sa(A(0)))); });
     register_method(cls::System, "newdynamiccontainer", FN { UNUSED; return obj(e.new_container(sa(A(0)))); });
     // isNamedWindowVisible / hideNamedWindow / showWindow(guid, prefcontainer, transient): one of Winamp's windows by
