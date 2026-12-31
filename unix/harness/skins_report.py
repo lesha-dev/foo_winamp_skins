@@ -89,6 +89,7 @@ def inert(kind,item):
         if i=='<svc>': return 'SvcWnd, not built into Winamp 5'
         if i=='<winamp:browser>': return "no such tag in Winamp (its browser is <browser>)"
         if i=='<layoutstatu>': return 'no such tag in Winamp (LayoutStatus misspelt)'
+        if i.startswith('<_'): return 'no such XUI object in Winamp (a tag turned off with a leading underscore)'
         if re.match(r'<(sc|centro|classicpro2):',i) or i in ('<modernsongticker>','<medialibrary:addmusic>','<shoutcast:add>'): return "a plug-in's object, not Winamp's"
     elif kind=='method':
         if i=='wac.sendcommand': return 'a dummy in Winamp 5 (wacobj.cpp)'

@@ -1308,6 +1308,8 @@ bool winamp_lacks_tag(const std::string& tag) {
     static const char* const none[] = {"layoutstatu", "winamp:browser", "svc", "querydrag", "queryline", "queryresults",
                                        "filterlist", "modernsongticker", "medialibrary:addmusic", "shoutcast:add"};
     if (std::any_of(std::begin(none), std::end(none), [&](const char* n) { return t == n; })) return true;
+    // a tag its author turned off with a leading underscore (CardiumII's <_grid>): no XUI object of that name
+    if (!t.empty() && t[0] == '_') return true;
     return t.rfind("sc:", 0) == 0 || t.rfind("centro:", 0) == 0 || t.rfind("classicpro2:", 0) == 0;
 }
 
