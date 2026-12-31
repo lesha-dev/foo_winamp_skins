@@ -205,9 +205,9 @@ UINT WINAPI hook_double_click_time() {
     return held <= 0 ? delay : held >= static_cast<long long>(delay) ? 0 : static_cast<UINT>(delay - held);
 }
 // The time of day on the virtual clock too: gen_ff's _time64 (Maki's getTimeOfDay / getDate, through localtime)
-// and GetSystemTimeAsFileTime read today's 00:00:01 plus the virtual time (start_clock), so a skin's clock stands
+// and GetSystemTimeAsFileTime read 2026-01-01 00:00:01 plus the virtual time (start_clock), so a skin's clock stands
 // still with its timers and shows a time the capture tool knows exactly (clock command 4).
-ULONGLONG g_base_ft = 0; // today's 00:00:01 local (FILETIME, UTC): the time of day at virtual time 0
+ULONGLONG g_base_ft = 0; // 2026-01-01 00:00:01 local (FILETIME, UTC): the time of day at virtual time 0
 ULONGLONG virtual_ft() { return g_base_ft + ULONGLONG(g_virtual) * 10000; }
 void WINAPI hook_system_time_ft(LPFILETIME f) {
     ULARGE_INTEGER u;
@@ -418,12 +418,15 @@ void start_clock() {
     g_qpf = q.QuadPart;
     QueryPerformanceCounter(&q);
     g_base_qpc = q.QuadPart;
-    // the time of day starts just after today's local midnight (00:00:01.000 at virtual time 0), so a skin's clock
+    // the time of day starts just after 2026-01-01's local midnight (00:00:01.000 at virtual time 0), so a skin's clock
     // shows the same time in every capture and its goldens don't change with a recapture. Not 00:00:00: Maki's
     // getTimeOfDay (SystemObject::vcpu_getTimeOfDay) takes a first reading equal to its initial last one (0) as the
-    // same second and adds the tick count since boot (Queensryche showed the uptime)
+    // same second and adds the tick count since boot (Queensryche showed the uptime). The date 2026-01-01, as
+    // foobar2000's test clock has it (Engine::unix_time, set_wall_clock): a skin's date the same in both (Azenis_2)
     SYSTEMTIME loc, utc;
     GetLocalTime(&loc);
+    loc.wYear = 2026;
+    loc.wMonth = loc.wDay = 1;
     loc.wHour = loc.wMinute = loc.wMilliseconds = 0;
     loc.wSecond = 1;
     FILETIME ft;
