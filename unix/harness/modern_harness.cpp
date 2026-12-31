@@ -219,6 +219,8 @@ public:
         if (f == L"bitrate") return bitrate() > 0 ? std::to_wstring(bitrate()) : std::wstring();
         if (f == L"stereo") return channels() >= 2 ? L"1" : L"0";
         if (f == L"vbr") return L"0";
+        // the playing file's path (Azenis_2's file type: getExtension of it)
+        if (f == L"filename") return play_item_string();
         return {};
     }
     std::wstring song_info() override {
