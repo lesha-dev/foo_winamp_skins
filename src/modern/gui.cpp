@@ -2789,6 +2789,49 @@ std::array<int, 11> EqVis::values() const {
     return v;
 }
 
+bool ImagesSlider::apply_param(const std::string& n, const std::string& v) {
+    if (n == "images") m_bitmap = m_engine ? m_engine->skin().bitmap(v) : BitmapRef{};
+    else if (n == "imagesspacing") m_spacing = parse_int(v);
+    else if (n == "source") {
+        const std::string s = to_lower(trim(v));
+        m_source = s == "volume" ? 1 : s == "balance" ? 2 : s == "seek" ? 3 : 0;
+    } else return GuiObject::apply_param(n, v);
+    invalidate();
+    return true;
+}
+
+// Wa2Slider::onPaint: which frame of the strip (0..nb) for the player's state, from its 0..65535 position
+int ImagesSlider::frame() const {
+    if (!m_engine || m_spacing <= 0 || !m_bitmap || m_bitmap.height() <= 0) return 0;
+    const int nb = m_bitmap.height() / m_spacing - 1;
+    Host& host = m_engine->host();
+    switch (m_source) {
+    case 1: return int(int64_t(host.volume() * 65535.0 / 255.0) * nb / 65536);
+    case 2: {
+        const int p = int((host.balance() + 127) * 65535.0 / 255.0), f = 32768;
+        return p > f ? (p - f) * nb / f : p < f ? (f - p) * nb / f : 0;
+    }
+    case 3: {
+        const int len = host.length_ms();
+        if (host.play_status() == 0 || len <= 0) return 0;
+        const int pos = int(double(host.position_ms()) * 65535.0 / len);
+        return int(int64_t(pos) * nb / 65536);
+    }
+    }
+    return 0;
+}
+
+bool ImagesSlider::tick() { return m_drawn >= 0 && frame() != m_drawn; }
+
+void ImagesSlider::paint(Surface& s, int a) {
+    m_drawn = frame();
+    const BitmapRef& b = m_bitmap;
+    if (!b || m_spacing <= 0 || b.height() <= 0) return;
+    // Wa2Slider: the frame's rows from which * spacing, as tall as the object, the object's width, onto it
+    const RECT src{0, m_drawn * m_spacing, width(), m_drawn * m_spacing + height()};
+    s.draw(b, src, m_rect, a);
+}
+
 bool EqVis::tick() {
     return m_drawn_valid && values() != m_drawn;
 }

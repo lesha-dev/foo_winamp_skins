@@ -1055,6 +1055,25 @@ private:
     bool m_drawn_valid = false;
 };
 
+// Wasabi's Images (<images>, Wa2Slider): a filmstrip of frames spacing= px apart in images=, the one for the volume,
+// balance or seek position (source=) drawn over the object: NEO's volume and pan bars.
+class ImagesSlider : public GuiObject {
+public:
+    using GuiObject::GuiObject;
+    void paint(Surface& s, int alpha) override;
+    bool tick(); // true when the frame to show changed since the last paint
+
+protected:
+    bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    int frame() const;
+    BitmapRef m_bitmap; // images= (Wa2Slider::onInit's SkinBitmap; no preferred size: w= and h= size it)
+    int m_spacing = 0;
+    int m_source = 0; // 1 volume, 2 balance, 3 seek
+    int m_drawn = -1;
+};
+
 // Wasabi's Rect: a rectangle in a color, filled or as its edges.
 class RectObject : public GuiObject {
 public:

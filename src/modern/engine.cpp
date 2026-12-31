@@ -2078,6 +2078,8 @@ GuiObject* Engine::create_object(const XmlNode& n, Group* parent) {
         }
     } else if (tag == "eqvis") {
         o = new EqVis(this, cls::EqVis, parent);
+    } else if (tag == "images") {
+        o = new ImagesSlider(this, cls::GuiObject, parent);
     } else if (tag == "browser") {
         o = new Placeholder(this, cls::Browser, parent);
     } else if (tag == "edit" || tag == "wasabi:edit" || tag == "wasabi:editbox") {
@@ -2547,7 +2549,7 @@ bool Engine::step_targets(double t) {
 void Engine::tick_object(GuiObject& o, double t) {
     if (!o.alive()) return;
     // the object's type, found once (dynamic_casts on every object every 10 ms were most of a tick)
-    enum { other, animated, text, vis, eqvis, slider, bucket, playlists, songticker, progressgrid };
+    enum { other, animated, text, vis, eqvis, slider, bucket, playlists, songticker, progressgrid, images };
     if (o.tick_kind < 0) {
         o.tick_layer = dynamic_cast<Layer*>(&o) != nullptr;
         o.tick_group = dynamic_cast<Group*>(&o) != nullptr;
@@ -2556,6 +2558,7 @@ void Engine::tick_object(GuiObject& o, double t) {
                       : dynamic_cast<Text*>(&o)        ? text
                       : dynamic_cast<Vis*>(&o)         ? vis
                       : dynamic_cast<EqVis*>(&o)       ? eqvis
+                      : dynamic_cast<ImagesSlider*>(&o) ? images
                       : dynamic_cast<Slider*>(&o)      ? slider
                       : dynamic_cast<ComponentBucket*>(&o) ? bucket
                       : dynamic_cast<PlaylistsList*>(&o)   ? playlists
@@ -2579,6 +2582,9 @@ void Engine::tick_object(GuiObject& o, double t) {
         break;
     case eqvis:
         if (auto* ev = static_cast<EqVis*>(&o); ev->tick()) invalidate_area(ev);
+        break;
+    case images:
+        if (auto* im = static_cast<ImagesSlider*>(&o); im->tick()) invalidate_area(im);
         break;
     case slider:
         if (auto* s = static_cast<Slider*>(&o); !s->dragging) s->sync_from_player();
