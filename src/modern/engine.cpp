@@ -1323,6 +1323,8 @@ const char* ignored_script(const std::string& key) {
     if (_stricmp(key.c_str(), "System.onopenurl") == 0) return "foobar2000 has no player browser to open pages in";
     // BaseWnd::setFocus: the keyboard focus to the vis's window; SAWnd takes no keys
     if (_stricmp(key.c_str(), "Vis.setfocus") == 0) return "no effect in Winamp 5";
+    // SliderWnd::onKeyDown: a focused slider takes Left/Right/Home/End (Beat-Sugar); keyboard focus declined
+    if (_stricmp(key.c_str(), "Slider.setfocus") == 0) return "keyboard focus not supported (by decision)";
     // Only Quinto_5.4 calls it, on the paths its HTML pages (Browser objects) give back: we have no nested browser
     if (_stricmp(key.c_str(), "System.urldecode") == 0) return "only reached through a skin's Browser pages; no nested browser";
     return nullptr;
