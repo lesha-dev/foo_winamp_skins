@@ -412,6 +412,10 @@ static void prepare_settings(const fs::path& settings, const fs::path& skin_src,
     set_winamp_value(settings / L"Winamp.ini", "no_video", "1");
     set_winamp_value(settings / L"Winamp.ini", "visplugin_autoexec", "0");
     set_winamp_value(settings / L"Winamp.ini", "autoscrollname", "0");
+    // the visualizer's random presets off: gen_ff's "Random" attribute (wa2cfgitems.cpp visrandom, kept in studio.xnf;
+    // a capture's click on a skin's Random button stores it on), which the skins' buttons on it show (Azenis_2,
+    // Beat-Sugar, CardiumII); foobar2000 has no AVS, the buttons off there
+    set_xnf_value(settings / L"studio.xnf", "Random", "0");
     // The visualizer (foobar2000's test profiles the same): the spectrum without tracks, off with them: starting a
     // track it plays a loading animation that the paused tracks state freezes at any frame. Modern skins follow
     // Wasabi's own setting, classic ones Winamp.ini's sa.
