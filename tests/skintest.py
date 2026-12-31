@@ -346,6 +346,13 @@ def run_in_sandbox(name, exe, args, timeout, env):
                 break
             time.sleep(0.1)
         time.sleep(0.1)
+        # what the tool printed until it was stopped, kept for the diagnosis (the caller only learns of the timeout)
+        for suf in ('.out', '.err'):
+            f = base.with_suffix(suf)
+            if f.exists():
+                RUNS.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, RUNS / f'{name}_timeout{suf}')
+                print(f'{name}: its output until the timeout: {RUNS / f"{name}_timeout{suf}"}', file=sys.stderr)
         for suf in ('.out', '.err', '.exit'):
             base.with_suffix(suf).unlink(missing_ok=True)
     last = shown = time.time()
