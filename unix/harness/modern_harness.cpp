@@ -88,6 +88,10 @@ public:
     // a video started by System.playFile: foobar2000 plays none (a Playback error dialog), Winamp plays it in its own
     // time (austinold's drawer handle: austin.nsv); --modes leaves such clicks out
     bool played_video = false;
+    // the player minimized (System.minimizeApplication, a MINIMIZE button): --modes leaves such clicks out too, Winamp's
+    // windows being gone from the screen after them (AudioRack, Helloween)
+    bool app_minimized = false;
+    void minimize_application() override { app_minimized = true; }
     static bool is_video(const std::string& f) {
         const std::string x = to_lower(f.substr(f.find_last_of('.') == std::string::npos ? f.size() : f.find_last_of('.')));
         for (const char* v : {".nsv", ".avi", ".wmv", ".asf", ".mpg", ".mpeg", ".mov", ".flv", ".m4v", ".mkv"})
@@ -2074,6 +2078,8 @@ void FakeHost::action(const std::string& action, const std::string& param, Layou
     const std::string a = to_lower(action);
     if (a == "switch" && from && from->container) {
         if (Layout* l = from->container->get_layout(param)) from->container->switch_to(l);
+    } else if (a == "minimize") {
+        app_minimized = true;
     } else if (a == "toggle" && engine) {
         Container* c = toggle_target(*engine, param);
         // the scripts' say first, as the UI's (Engine::hook_component_toggle)
@@ -2897,6 +2903,7 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                         // blinking object): "<layout>@<clicked object id>"
                         run_for(*p.e, 3.0, true); // a sliding panel (drawer) in place, an opening animation over (-Flo-'s)
                         if (p.host.played_video && !video_anyway) continue; // the click played a video: not comparable (FakeHost::played_video)
+                        if (p.host.app_minimized) continue; // the click minimizes the player
                         // past the first click, only a panel the earlier clicks revealed the clicked object in (Motorcycle:
                         // its bottom panel, then the EQ button on it), not every combination of independent toggles (what
                         // the others show isn't read then)
@@ -2933,7 +2940,9 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                                 next.push_back(s2);
                                 continue;
                             }
-                            const std::vector<int> waits = Probe().settle(path, s2);
+                            Probe sp;
+                            const std::vector<int> waits = sp.settle(path, s2);
+                            if (sp.host.app_minimized) continue; // the player minimizes once the click's animation is over
                             for (size_t k = 0; k < s2.size(); ++k) s2[k].settle_ms = k + 1 < waits.size() ? waits[k + 1] : 100;
                             // the last click: at least as long as the panel was watched for here (a panel can start
                             // sliding in a while after it: Motorcycle's top panel)
@@ -2956,7 +2965,9 @@ int modes(const std::wstring& dir, const std::wstring& plan, const std::vector<s
                                 s2.back().target_name = narrow(names_of[id]);
                             }
                             seen.insert(id + ":" + lay);
-                            const std::vector<int> waits = Probe().settle(path, s2);
+                            Probe sp;
+                            const std::vector<int> waits = sp.settle(path, s2);
+                            if (sp.host.app_minimized) continue; // the player minimizes once the click's animation is over
                             for (size_t k = 0; k < s2.size(); ++k) s2[k].settle_ms = k + 1 < waits.size() ? waits[k + 1] : 100;
                             std::string txt;
                             for (const auto& x : s2) txt += (txt.empty() ? "" : ";") + x.text();

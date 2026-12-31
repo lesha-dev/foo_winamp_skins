@@ -2177,6 +2177,7 @@ private:
     void activate_application() override {
         if (HWND m = main_window()) SetForegroundWindow(m);
     }
+    void minimize_application() override { minimize(); }
     bool is_minimized() override {
         if (m_app && IsIconic(m_app)) return true;
         HWND m = main_window();

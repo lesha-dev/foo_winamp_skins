@@ -219,6 +219,8 @@ public:
     virtual bool is_app_active() { return true; }
     // System.restoreApplication / activateApplication (Winamp: SW_RESTORE / SetForegroundWindow on its main window)
     virtual void restore_application() {}
+    // System.minimizeApplication (Winamp: SW_MINIMIZE on its main window: the MINIMIZE button's)
+    virtual void minimize_application() {}
     virtual void activate_application() {}
 
     // ComponentBucket (Winamp's Thinger): the windows it offers. id names the icon (the skin's
