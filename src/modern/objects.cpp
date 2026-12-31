@@ -315,6 +315,10 @@ int WasabiObject::auto_width() const {
 // The group's checkbox.text, as its Wasabi:Text paints
 void WasabiObject::paint_checkbox_text(Surface& s, int a) const {
     if (text.empty()) return;
+    // disabled: each window between the checkbox and the drawn text paints at 0.6 (BaseWnd::getPaintingAlpha),
+    // the checkbox's own in a; its group, the Wasabi:Text and the Text inside it 0.6 more each (CardiumII's
+    // notifier options, disabled by hakot.m: their text at 13% in Winamp)
+    if (!is_enabled()) a = a * 216 / 1000;
     const RECT r = m_rect;
     Text style(m_engine, cls::Text, nullptr);
     const RECT t = checkbox_text_style(style); // w relative to the box (relatw="1")
