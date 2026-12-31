@@ -177,6 +177,9 @@ bool GuiObject::apply_param(const std::string& n, const std::string& v) {
     // Wasabi's drop type for drags between its own windows ("pldr": Winamp3's playlist); Winamp 5 registers
     // no handler for any, so it does nothing there (file drops reach every window through gen_ff's default).
     else if (n == "droptarget") return ignored(n, "no effect in Winamp 5");
+    // BaseWnd::setNoContextMenus: read only for WM_CONTEXTMENU (onContextMenu, which Wasabi's layouts and layers
+    // don't handle); their right-click menu is GuiObject's onRightButtonUp (wantAutoContextMenu), which it doesn't stop
+    else if (n == "nocontextmenu") return ignored(n, "no effect in Winamp 5: the right-click menu stays (wantAutoContextMenu)");
     // Keyboard focus and Tab order (GUIOBJECT_WANTFOCUS): declined with the skins' other keyboard handling
     // (declined_script), foobar2000's shortcuts do it. autofocus is WindowHolder's only; others ignore it.
     else if (n == "wantfocus" || n == "autofocus") return true;
