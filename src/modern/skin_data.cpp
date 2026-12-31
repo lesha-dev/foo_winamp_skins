@@ -833,6 +833,11 @@ void SkinData::collect(const XmlNode& node, bool top, bool in_container) {
             collect(c, false, true); // nested groupdefs / elements
         } else if (c.tag == "script") {
             if (top) m_scripts.push_back(&c);
+        } else if (c.tag == "scripts") {
+            // no such tag (SkinParser skips it, its children made where it stands): WooHoo-FER's skin.xml scripts
+            if (top)
+                for (const auto& s : c.children)
+                    if (s->tag == "script") m_scripts.push_back(s.get());
         } else if (c.tag == "gammaset") {
             GammaSet set;
             set.id = c.get("id");

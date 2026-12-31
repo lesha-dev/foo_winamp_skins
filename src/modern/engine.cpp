@@ -2308,8 +2308,16 @@ void Engine::groupdef_content(const XmlNode& def, std::vector<const XmlNode*>& o
     if (depth > 16) return;
     int inherit = 0;
     if (const XmlNode* prior = groupdef_prior(def, inherit)) groupdef_content(*prior, out, inherit, depth + 1);
-    for (const auto& cp : def.children)
+    for (const auto& cp : def.children) {
+        // <scripts> (no such tag: SkinParser skips it as unknown, its children made where it stands; WooHoo-FER's
+        // anim.maki in its layout, plresize.maki in its frame)
+        if (cp->tag == "scripts") {
+            for (const auto& sc : cp->children)
+                if (flags & (sc->tag == "script" ? 2 : 1)) out.push_back(sc.get());
+            continue;
+        }
         if (flags & (cp->tag == "script" ? 2 : 1)) out.push_back(cp.get());
+    }
 }
 
 std::vector<std::pair<std::string, std::string>> Engine::groupdef_object_params(const std::string& group_id, const std::string& object_id) const {
