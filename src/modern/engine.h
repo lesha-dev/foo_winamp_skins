@@ -301,7 +301,8 @@ public:
     // Fills a group from a groupdef (children + scripts). Scripts are loaded but not started.
     void fill_group(Group& g, const XmlNode& def, int depth = 0);
     // a <sendparams> / <hideobject> of g on its targets; returns false when one wasn't found
-    bool apply_actuator(Group& g, const XmlNode& c);
+    // last_try false: retried later (pending_actuators) when a target is missing
+    bool apply_actuator(Group& g, const XmlNode& c, bool last_try = true);
     Group* actuator_group(Group& g, const XmlNode& c);
     void perform_actuator(GuiObject& o, const XmlNode& c);
     // the pending ones of g and its groups, once init() has attached g

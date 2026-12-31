@@ -2352,7 +2352,7 @@ std::string Engine::groupdef_param(const XmlNode& def, const std::string& key, c
     return v;
 }
 
-bool Engine::apply_actuator(Group& g, const XmlNode& c) {
+bool Engine::apply_actuator(Group& g, const XmlNode& c, bool last_try) {
     // <sendparams target="a;b" param="value"/>: forward params to objects by id. HideObject's own attribute is hide=
     // (its parent ObjectActuator's target= too: the later one wins; azombiblood's static frames hide their Resizer
     // with hide=)
@@ -2363,6 +2363,10 @@ bool Engine::apply_actuator(Group& g, const XmlNode& c) {
     bool all = true;
     Group* in = actuator_group(g, c);
     if (!in) return false;
+    // <addparams> appends: done once, when all its targets are there or at its last try
+    if (c.tag == "addparams" && !last_try)
+        for (const auto& t : split(ids, ';'))
+            if (!in->find_object_chain(trim(t))) return false;
     for (const auto& t : split(ids, ';')) {
         // ObjectActuator::performActions: found as findWindow does, beyond the group too (a frame's content group
         // moving the frame's button: Official_Skinit-net_Winamp_3_Skin's playlist minimize, x=-34)
@@ -2388,6 +2392,13 @@ Group* Engine::actuator_group(Group& g, const XmlNode& c) {
 void Engine::perform_actuator(GuiObject& o, const XmlNode& c) {
     if (c.tag == "hideobject") {
         o.set_visible(false);
+        return;
+    }
+    // <addparams>: each value appended to the target's own (AddParams::actuator_onPerform: getXmlParamValue + value;
+    // Compact's and JRS's status bars, exclude=";Add;Del;Playlist" after the frame's {system})
+    if (c.tag == "addparams") {
+        for (const auto& [k, v] : c.attrs)
+            if (k != "target" && k != "group") o.set_param(k, o.get_param(k) + v);
         return;
     }
     for (const auto& [k, v] : c.attrs)
@@ -2427,7 +2438,7 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
         const XmlNode& c = *cp;
         if (c.tag == "script") {
             if (auto s = load_script(c, &g)) g.scripts.push_back(std::move(s));
-        } else if (c.tag == "sendparams" || c.tag == "hideobject") {
+        } else if (c.tag == "sendparams" || c.tag == "hideobject" || c.tag == "addparams") {
             // a group a script's newGroup makes has no parent yet: what it can't reach now waits for init()
             const Group* root = nullptr;
             for (const Group* p = &g; p && !root; p = p->parent())
@@ -2445,7 +2456,7 @@ void Engine::fill_group(Group& g, const XmlNode& def, int depth) {
                     for (const auto& t : split(ids, ';'))
                         if (GuiObject* o = in->find_object_chain(trim(t))) d.targets.emplace_back(o);
                 g.deferred_actuators.push_back(std::move(d));
-            } else if (!apply_actuator(g, c) && !root) g.pending_actuators.push_back(&c);
+            } else if (!apply_actuator(g, c, root != nullptr) && !root) g.pending_actuators.push_back(&c);
         } else if (c.tag == "snappoint") {
             // Wasabi's SnapPoint belongs to the layout being built (relatx/relaty aren't initialised
             // there; in practice non-zero: from the top-left)
