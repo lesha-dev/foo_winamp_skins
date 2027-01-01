@@ -1123,8 +1123,8 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
     # Winamp's untitled playlist windows of the start state the harness paired with a container, by size: the tracks
     # state's (playlists the harness doesn't compare there, so unpaired) keyed the same (GC's "pl")
     idle_pl = {}
-    if prefix and Path(folder) == CAPTURES / skin and (folder / 'windows.txt').exists():
-        hp = harness_keys(skin)
+    hp = harness_keys(skin) if Path(folder) == CAPTURES / skin else {}
+    if prefix and hp and (folder / 'windows.txt').exists():
         for ln in (folder / 'windows.txt').read_text(encoding='utf-8', errors='replace').splitlines():
             g = window_row(ln)
             if len(g) > 3 and g[0].isdigit() and blank_playlist_row(g) and (m := re.search(r' (\d+x\d+)$', g[3])):
@@ -1157,6 +1157,8 @@ def read_windows(folder, skin, log='windows.txt', prefix=''):
             key = 'pledit'  # an untitled playlist (DDtank_Glass's container named ""), told by Winamp's child windows
             if (m := re.search(r' (\d+x\d+)$', rect)) and len(idle_pl.get(m.group(1), [])) == 1:
                 key = idle_pl[m.group(1)][0]
+            elif not prefix and pngs.get(idx) and (hk_pl := hp.get(pngs[idx].name)) and not hk_pl.startswith('tracks:') and hk_pl.lower() != 'pledit':
+                key = hk_pl  # the start state's too, as the harness paired it (Clock V2.76's "pl", as the tracks state's)
         # Winamp's untitled window as the harness paired it (by size and picture), before the by-title mapping, which
         # would make it the skin's one unnamed container (Customize.RU_Skin: its script frames cont.clear.avs and
         # cont.clear.pl taken for dlibrary, which winamp_capture doesn't open)
