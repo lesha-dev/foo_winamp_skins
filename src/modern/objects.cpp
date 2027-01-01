@@ -665,11 +665,13 @@ bool DropDownListObject::on_mouse_down(POINT p, MouseButton b) {
 bool WasabiContainer::apply_param(const std::string& n, const std::string& v) {
     if (n == "title") {
         title = widen(v);
+        update_title();
         invalidate();
         return true;
     }
     if (kind == "titlebox" && n == "suffix") {
         suffix = widen(v);
+        update_title();
         invalidate();
         return true;
     }
@@ -722,6 +724,39 @@ void WasabiContainer::build() {
         return g.get();
     };
     if (kind == "titlebox") {
+        // TitleBox::onInit: the title groups (their content groups, by id) before the content. Only for skins
+        // defining the left or right one (Copperdeck II's pill); other skins' boxes are drawn natively (paint).
+        const SkinData& skin = m_engine->skin();
+        if (skin.groupdef("wasabi.titlebox.left.group") || skin.groupdef("wasabi.titlebox.right.group")) {
+            static const char* const ids[3] = {"wasabi.titlebox.left.group", "wasabi.titlebox.center.group", "wasabi.titlebox.right.group"};
+            for (int i = 0; i < 3; ++i) {
+                const XmlNode* def = m_engine->groupdef(ids[i]);
+                if (!def) continue;
+                Ref<Group> g(new Group(m_engine, cls::Group, this));
+                g->groupdef_id = ids[i];
+                g->tag = "group";
+                // fillGroup: its own params, then those of each ancestor it inherits params from, the farthest
+                // one's winning (Winamp's own left group's w="6" over Copperdeck II's w="0")
+                std::vector<const XmlNode*> chain{def};
+                for (const XmlNode* d = def; d && chain.size() < 16;) {
+                    int flags = 0;
+                    const XmlNode* prior = m_engine->groupdef_prior(*d, flags);
+                    if (prior && (flags & 4)) chain.push_back(prior);
+                    d = prior;
+                }
+                for (const XmlNode* d : chain)
+                    for (const auto& [k, v] : d->attrs)
+                        if (k != "id" && k != "xuitag" && k.rfind("inherit_", 0) != 0) g->set_param(k, v);
+                // Group::getPreferences: a w / h given (not relative) is the size, else the autowidthsource's
+                title_fixed[i][0] = g->w_set && g->rw == 0 ? g->w : INT_MIN;
+                title_fixed[i][1] = g->h_set && g->rh == 0 ? g->h : INT_MIN;
+                m_engine->fill_group(*g, *def);
+                g->on_init();
+                children.push_back(g);
+                title_groups[i] = g.get();
+            }
+            update_title();
+        }
         add_page(get_param("content"), 8, 16, -16, -23); // Winamp's titlebox.content placement
     } else {
         // type 2: the stack bar (its groupdef's default_h tall) over pages without a border
@@ -772,6 +807,34 @@ void WasabiContainer::build() {
     }
 }
 
+void WasabiContainer::update_title() {
+    if (!title_groups[0] && !title_groups[1] && !title_groups[2]) return;
+    // TitleBox::setSubContent: the title and suffix on the center group's titlebox.text (the content's name and
+    // the fallbacks for a title-less box aside)
+    if (title_groups[1] && !title.empty())
+        if (GuiObject* t = title_groups[1]->find_object("titlebox.text")) {
+            if (auto* tx = dynamic_cast<Text*>(t); tx && tx->text != title + suffix) { // C_Text::setText
+                tx->text = title + suffix;
+                tx->invalidate();
+                tx->notify_text_changed();
+            }
+        }
+    // TitleBox::onResize: left and center as wide as they want, right to the end, each as tall as it wants
+    int x = 0;
+    for (int i = 0; i < 3; ++i) {
+        Group* g = title_groups[i];
+        if (!g) continue;
+        g->based_w = g->based_h = INT_MIN;
+        const int w = title_fixed[i][0] != INT_MIN ? title_fixed[i][0] : g->auto_width();
+        const int h = title_fixed[i][1] != INT_MIN ? title_fixed[i][1] : g->auto_height();
+        for (const auto& [k, v] : std::initializer_list<std::pair<const char*, int>>{
+                 {"x", x}, {"y", 0}, {"w", i < 2 ? w : -x}, {"h", h}, {"relatx", 0}, {"relaty", 0}, {"relatw", i < 2 ? 0 : 1}, {"relath", 0}})
+            g->set_param(k, std::to_string(v));
+        if (i < 2) x += w;
+        if (m_rect.right > m_rect.left) g->update_rect(m_rect);
+    }
+}
+
 void WasabiContainer::update_stack_label() {
     if (!stack_bar) return;
     // ButtBar::setGroupLabel: the shown page's name in the bar's buttonbar.text
@@ -806,7 +869,10 @@ void WasabiContainer::paint(Surface& s, int a) {
     // black Tahoma 13), else Winamp's system one: Tahoma 14 in wasabi.text.color, 1 px above the box. Also
     // without the skin's wasabi.groupbox art (Winamp then draws its own system art).
     int ly = -1;
-    if (kind == "titlebox" && m_engine) {
+    // the title groups made for real (build): they draw the top edge and the label; the frame's sides and bottom
+    // (wasabi.titlebox's layers) stay ours
+    const bool real_title = title_groups[0] || title_groups[1] || title_groups[2];
+    if (kind == "titlebox" && m_engine && !real_title) {
         std::string lfont = "Tahoma", lcolor = "wasabi.text.color";
         int lsize = 14;
         bool has_h = false;
@@ -850,15 +916,17 @@ void WasabiContainer::paint(Surface& s, int a) {
         put("right", RECT{r.right - 3, r.top + 9, r.right - 3 + rt.width(), r.bottom - 3});
         put("bottom.left", RECT{r.left, r.bottom - 3, r.left + bl.width(), r.bottom - 3 + bl.height()});
         put("bottom.right", RECT{r.right - 3, r.bottom - 3, r.right - 3 + br.width(), r.bottom - 3 + br.height()});
-        const int tw = label.empty() ? 0 : m_engine->measure_text(label, style);
+        const int tw = label.empty() || real_title ? 0 : m_engine->measure_text(label, style);
         // wasabi.titlebox.center.group: 6 px in, as wide as its Text wants (Text::getPreferences: the text + 4, the
         // Win32 renderer's text 2 px wider: Quinto_5.4's), the Text 1 px above the box and 13 px tall, drawing 2 px
         // in from its left.
         const int title_l = r.left + 6, title_r = tw > 0 ? title_l + tw + 4 + m_engine->win32_width_pad(style) : title_l;
-        put("top.left", RECT{r.left, r.top + 6, r.left + tl.width(), r.top + 6 + tl.height()});
-        put("top", RECT{r.left + 3, r.top + 6, r.left + 6, r.top + 6 + tp.height()});
-        put("top", RECT{title_r, r.top + 6, r.right - 3, r.top + 6 + tp.height()});
-        put("top.right", RECT{r.right - 3, r.top + 6, r.right - 3 + tr.width(), r.top + 6 + tr.height()});
+        if (!real_title) {
+            put("top.left", RECT{r.left, r.top + 6, r.left + tl.width(), r.top + 6 + tl.height()});
+            put("top", RECT{r.left + 3, r.top + 6, r.left + 6, r.top + 6 + tp.height()});
+            put("top", RECT{title_r, r.top + 6, r.right - 3, r.top + 6 + tp.height()});
+            put("top.right", RECT{r.right - 3, r.top + 6, r.right - 3 + tr.width(), r.top + 6 + tr.height()});
+        }
         if (tw > 0) m_engine->draw_text(s, RECT{title_l + 2, r.top + ly, title_r, r.top + ly + 13}, label, style, a, 0);
     } else if (kind == "titlebox") {
         // No background behind the title, as in Winamp: the top line stops around it.
@@ -868,7 +936,8 @@ void WasabiContainer::paint(Surface& s, int a) {
         s.fill(RECT{f.left, f.top, f.left + 1, f.bottom}, line);
         s.fill(RECT{f.right - 1, f.top, f.right, f.bottom}, line);
         const int tw = !label.empty() && m_engine ? m_engine->measure_text(label, style) : 0;
-        if (tw > 0) {
+        if (real_title) {
+        } else if (tw > 0) {
             s.fill(RECT{f.left, f.top, r.left + 6, f.top + 1}, line);
             s.fill(RECT{std::min<int>(f.right, r.left + 10 + tw), f.top, f.right, f.top + 1}, line);
             m_engine->draw_text(s, RECT{r.left + 8, r.top + ly, r.left + 10 + tw, r.top + ly + 13}, label, style, a, 0);

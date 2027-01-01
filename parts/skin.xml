@@ -271,6 +271,16 @@
   <groupdef id="wasabi.titlebox.center.group" h="13" autowidthsource="titlebox.text">
     <text id="titlebox.text" x="0" y="-1" w="0" h="0" relatw="1" relath="1" font="Tahoma" fontsize="14" color="wasabi.text.color"/>
   </groupdef>
+  <!-- The TitleBox's groups left and right of its label: the ancestors of a skin's own (their params win, as in
+       Winamp: Copperdeck II's w="0" left group is 6 px wide). Built only for skins defining one of them. -->
+  <groupdef id="wasabi.titlebox.left.group" w="6" h="13">
+    <layer id="groupbox.top.left.corner" x="0" y="6" image="wasabi.groupbox.top.left"/>
+    <layer id="groupbox.top.stretch" x="3" y="6" w="3" image="wasabi.groupbox.top"/>
+  </groupdef>
+  <groupdef id="wasabi.titlebox.right.group" w="0" relatw="1" h="13">
+    <layer id="groupbox.top.stretch" x="0" y="6" w="-3" relatw="1" image="wasabi.groupbox.top"/>
+    <layer id="groupbox.top.right.corner" x="-3" y="6" relatx="1" image="wasabi.groupbox.top.right"/>
+  </groupdef>
   <groupdef id="wasabi.button.group" embed_xui="wasabi.button" h="21" autowidthsource="wasabi.button"/>
   <!-- Wasabi:CheckBox (radioid=: a radio button), the tabs of Wasabi:TabSheet and Wasabi:EditBox / Editor: the
        objects the engine draws, with Winamp's ids and defaults (checkbox.text is a Wasabi:Text: styled by

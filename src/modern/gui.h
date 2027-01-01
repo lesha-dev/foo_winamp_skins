@@ -1609,9 +1609,16 @@ public:
     int auto_width() const override;
     int auto_height() const override;
     int content_w = INT_MIN, content_h = INT_MIN; // the content group's suggested size, taken as it's made
+    // A TitleBox in a skin defining wasabi.titlebox.left.group or .right.group: Winamp's title groups made for real
+    // (TitleBox::onInit: left, center, right, before the content), laid out side by side; else drawn natively.
+    Group* title_groups[3] = {nullptr, nullptr, nullptr};
+    int title_fixed[3][2] = {}; // their groupdefs' fixed w / h (INT_MIN: their suggested size)
 
 protected:
     bool apply_param(const std::string& name, const std::string& value) override;
+
+private:
+    void update_title(); // TitleBox::setSubContent / onResize: the label on titlebox.text, the groups placed
 };
 
 // Wasabi:Frame (ScriptFrame over FrameWnd): two groups (left= / top=, right= / bottom=) side by side or one above
