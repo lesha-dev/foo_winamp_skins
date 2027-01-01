@@ -1574,7 +1574,7 @@ private:
                 // gen_ff adds the playlist's commands to its layout's status bar whatever noshowcmdbar says
                 // (Wasabi stores it but never reads it).
                 e.no_bar = h->tag == "playlisteditor";
-                if (!e.no_bar) e.status = find_layout_status(*l);
+                if (!e.no_bar) e.status = playlist_status(*h);
                 if (e.status) e.status->invalidate(); // its background now leaves room for the buttons
                 w.embedded.push_back(std::move(e));
             }
@@ -1696,17 +1696,6 @@ private:
         for (HWND h = GetWindow(b, GW_HWNDPREV); h; h = GetWindow(h, GW_HWNDPREV))
             if (h == a) return true;
         return false;
-    }
-
-    // The frame's status bar (LayoutStatus) in the layout, if any; not one for the system buttons only
-    // (includeonly="{system}", e.g. a frame's sysmenu).
-    static GuiObject* find_layout_status(Group& g) {
-        for (const auto& c : g.children) {
-            if (c->is_a(cls::LayoutStatus) && to_lower(c->get_param("includeonly")).find("{system}") == std::string::npos) return c.get();
-            if (auto* sub = dynamic_cast<Group*>(c.get()))
-                if (GuiObject* o = find_layout_status(*sub)) return o;
-        }
-        return nullptr;
     }
 
     // Whether the surface's pixels in r (and r itself) differ from what `hash` was taken of; updates it.
@@ -2813,10 +2802,9 @@ private:
     // Our playlist's command bar sits in that status bar (bar_in_status): the button of that label clicked, after
     // the script returns (its menu runs a modal loop).
     void status_command(GuiObject& status, const std::wstring& name) override {
-        static const wchar_t* const names[5] = {L"Add", L"Rem", L"Sel", L"Misc", L"List"};
         int i = 0;
-        while (i < 5 && _wcsicmp(names[i], name.c_str()) != 0) ++i;
-        if (i == 5) return;
+        while (i < 5 && _wcsicmp(status_command_names[i], name.c_str()) != 0) ++i;
+        if (i == 5 || !status_shows_command(status, i)) return; // StatusBar::fakeButtonPush: none of that name
         for (auto& [l, w] : m_windows)
             for (auto& e : w->embedded)
                 if (e.playlist && e.bar && e.status.get() == &status)
@@ -2833,11 +2821,7 @@ private:
     std::pair<int, int> status_button_widths(const GuiObject& status) override {
         for (auto& [l, w] : m_windows)
             for (auto& e : w->embedded)
-                if (e.playlist && e.bar && !e.no_bar && e.status.get() == &status && m_engine) {
-                    int left = 0;
-                    for (int k = 0; k < 4; ++k) left += status_button_width(*m_engine, k);
-                    return {left, status_button_width(*m_engine, 4)};
-                }
+                if (e.playlist && e.bar && !e.no_bar && e.status.get() == &status && m_engine) return status_button_span(*m_engine, status);
         return {0, 0};
     }
 
@@ -3850,13 +3834,6 @@ private:
         return f;
     }
 
-    // The font Wasabi's text buttons (ButtonWnd) size themselves with: FontInfo's default face at
-    // DEFAULT_BUTTON_TEXT_SIZE. (Their labels are drawn in our Tahoma.)
-    static void wasabi_button_style(Text& t) {
-        t.font = "Arial";
-        t.font_size = 14;
-    }
-
     // The bar sits in the skin's status bar (LayoutStatus), as Winamp's command buttons do.
     static bool bar_in_status(HWND wnd) {
         auto [w, e] = embedded_of(wnd);
@@ -3865,30 +3842,13 @@ private:
     }
 
     // Winamp's small text buttons: Add Rem Sel Misc packed at the bottom left, List at the bottom right,
-    // each as wide as its label. In a skin's status bar, as Wasabi's StatusBar lays them out (ButtBar):
-    // packed from its edges with no gap, its full height, each ButtonWnd::getWidth wide
-    // (width of "j<label>j" * 11/10, at least 8).
-    static int status_button_width(Engine& eng, int k) {
-        static const wchar_t* const names[5] = {L"Add", L"Rem", L"Sel", L"Misc", L"List"};
-        Text st(&eng, cls::Text, nullptr);
-        wasabi_button_style(st);
-        return std::max(eng.measure_text(std::wstring(L"j") + names[k] + L"j", st) * 11 / 10, 8);
-    }
-
+    // each as wide as its label. In a skin's status bar, as Wasabi's StatusBar lays them out
+    // (status_button_rect: the ones it shows, its labels drawn in our Tahoma); empty for one it doesn't show.
     static RECT bar_button(HWND wnd, HDC dc, int i) {
         static const wchar_t* const names[5] = {L"Add", L"Rem", L"Sel", L"Misc", L"List"};
         RECT c;
         GetClientRect(wnd, &c);
-        if (bar_in_status(wnd)) {
-            Engine& eng = *g_ui->m_engine;
-            auto width = [&](int k) { return status_button_width(eng, k); };
-            if (i < 4) {
-                int x = 0;
-                for (int k = 0; k < i; ++k) x += width(k);
-                return RECT{x, 0, x + width(i), c.bottom};
-            }
-            return RECT{c.right - width(4), 0, c.right, c.bottom};
-        }
+        if (bar_in_status(wnd)) return status_button_rect(*g_ui->m_engine, *embedded_of(wnd).second->status, c, i);
         HGDIOBJ old = SelectObject(dc, bar_font());
         auto width = [&](int k) {
             SIZE sz{};
@@ -3909,10 +3869,7 @@ private:
         return r;
     }
 
-    static const wchar_t* bar_label(int i) {
-        static const wchar_t* const names[5] = {L"Add", L"Rem", L"Sel", L"Misc", L"List"};
-        return names[i];
-    }
+    static const wchar_t* bar_label(int i) { return status_command_names[i]; }
 
     // One of our drawn colors through the active color theme's group (premultiplied, opaque).
     static uint32_t themed(uint8_t r, uint8_t g, uint8_t b, const char* group) {
@@ -3939,6 +3896,7 @@ private:
         const SkinData* skin = g_ui && g_ui->m_engine ? &g_ui->m_engine->skin() : nullptr;
         for (int i = 0; i < 5; ++i) {
             const RECT r = bar_button(wnd, dc, i);
+            if (IsRectEmpty(&r)) continue;
             const bool down = e && e->bar_pressed == i;
             if (skin) draw_button_art(*skin, bg, r, down, 255);
             else default_button_art(nullptr, bg, r, down, 255);
@@ -3949,6 +3907,7 @@ private:
         // Labels: the skin's button text color (through the theme), one pixel down-right when pressed.
         for (int i = 0; i < 5; ++i) {
             RECT r = bar_button(wnd, dc, i);
+            if (IsRectEmpty(&r)) continue;
             if (e && e->bar_pressed == i) OffsetRect(&r, 1, 1);
             SetTextColor(dc, skin ? skin->button_text() : RGB(0, 0, 0));
             DrawTextW(dc, bar_label(i), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -4431,6 +4390,7 @@ private:
             HDC dc = GetDC(wnd);
             const RECT r = bar_button(wnd, dc, int(wp));
             ReleaseDC(wnd, dc);
+            if (IsRectEmpty(&r)) return 0; // one the status bar doesn't show
             const LONG x = lp ? r.right : r.left, y = lp ? r.bottom : r.top;
             return LRESULT(uint16_t(x + 1)) | (LRESULT(uint16_t(y + 1)) << 16);
         }

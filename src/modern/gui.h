@@ -612,6 +612,21 @@ void draw_button_art(const SkinData& skin, Surface& s, const RECT& r, bool down,
 // 1px bevel and a shaded face, darker when down; colors through the skin's "Buttons" theme group (none
 // without a skin).
 void default_button_art(const SkinData* skin, Surface& s, const RECT& r, bool down, int a);
+// Winamp's playlist commands in a frame's status bar (LayoutStatus, Wasabi's StatusBar): Add Rem Sel Misc packed
+// at its left, List at its right.
+extern const wchar_t* const status_command_names[5];
+// The status bar a playlist holder's commands go to: the one nearest the holder (in its group, else in the
+// nearest ancestor's: Compact's playlist group has its own, its AVS panel another before it); not one for the
+// system buttons only (includeonly="{system}"). None: the holder has no status bar.
+GuiObject* playlist_status(GuiObject& holder);
+// Whether that status bar shows command k: its exclude= and includeonly= lists, ";"-separated names, any case
+// (StatusBar::regenerate).
+bool status_shows_command(const GuiObject& status, int k);
+// Command k's button rect in a bar of that client rect (ButtBar: packed from the edges, no gap, the full
+// height, each ButtonWnd::getWidth wide); empty for one the status bar doesn't show.
+RECT status_button_rect(Engine& e, const GuiObject& status, const RECT& client, int k);
+// The widths the buttons take at the status bar's left and right (StatusBar's bbleft / bbright).
+std::pair<int, int> status_button_span(Engine& e, const GuiObject& status);
 // cfgattrib= items the UI maps to foobar2000 (Host::cfg_attrib).
 bool cfg_attrib_supported(const std::string& lower_key);
 // "{guid};name" for a config item and attribute (lowercase); scripts may name Winamp's items instead

@@ -4523,4 +4523,63 @@ bool Menu::on_action(const std::string& action, const std::string&) {
     return true;
 }
 
+// --- playlist commands in a status bar -----------------------------------------------------------
+
+const wchar_t* const status_command_names[5] = {L"Add", L"Rem", L"Sel", L"Misc", L"List"};
+
+static GuiObject* first_layout_status(Group& g) {
+    for (const auto& c : g.children) {
+        if (c->is_a(cls::LayoutStatus) && to_lower(c->get_param("includeonly")).find("{system}") == std::string::npos) return c.get();
+        if (auto* sub = dynamic_cast<Group*>(c.get()))
+            if (GuiObject* o = first_layout_status(*sub)) return o;
+    }
+    return nullptr;
+}
+
+GuiObject* playlist_status(GuiObject& holder) {
+    for (Group* g = holder.parent(); g; g = g->parent())
+        if (GuiObject* o = first_layout_status(*g)) return o;
+    return nullptr;
+}
+
+bool status_shows_command(const GuiObject& status, int k) {
+    const std::string name = to_lower(narrow(status_command_names[k]));
+    auto listed = [&](const std::string& list) {
+        for (const std::string& n : split(to_lower(list), ';'))
+            if (n == name) return true;
+        return false;
+    };
+    if (listed(status.get_param("exclude"))) return false;
+    const std::string only = status.get_param("includeonly");
+    bool any = false;
+    for (const std::string& n : split(only, ';')) any = any || !n.empty();
+    return !any || listed(only);
+}
+
+// width of "j<label>j" * 11/10, at least 8, in FontInfo's default face at DEFAULT_BUTTON_TEXT_SIZE (ButtonWnd::getWidth)
+static int status_button_width(Engine& e, int k) {
+    Text st(&e, cls::Text, nullptr);
+    st.font = "Arial";
+    st.font_size = 14;
+    return std::max(e.measure_text(std::wstring(L"j") + status_command_names[k] + L"j", st) * 11 / 10, 8);
+}
+
+RECT status_button_rect(Engine& e, const GuiObject& status, const RECT& client, int k) {
+    if (!status_shows_command(status, k)) return RECT{};
+    if (k < 4) {
+        LONG x = client.left;
+        for (int i = 0; i < k; ++i)
+            if (status_shows_command(status, i)) x += status_button_width(e, i);
+        return RECT{x, client.top, x + status_button_width(e, k), client.bottom};
+    }
+    return RECT{client.right - status_button_width(e, 4), client.top, client.right, client.bottom};
+}
+
+std::pair<int, int> status_button_span(Engine& e, const GuiObject& status) {
+    int left = 0;
+    for (int k = 0; k < 4; ++k)
+        if (status_shows_command(status, k)) left += status_button_width(e, k);
+    return {left, status_shows_command(status, 4) ? status_button_width(e, 4) : 0};
+}
+
 } // namespace wsz::modern

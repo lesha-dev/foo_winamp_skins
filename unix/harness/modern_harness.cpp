@@ -54,8 +54,35 @@ static std::wstring g_color_theme;
 // as the store keys a ConfigAttribute reads: "config:<guid, lower case>/<attribute>"
 static std::map<std::wstring, std::wstring> g_configs;
 
+// The playlist holders of a layout the real UI gives its command bar (modern_ui's find_playlist_holders: a
+// component or windowholder of Winamp's playlist; not a PlaylistEditor, a Wasabi ListWnd without one).
+static void playlist_bar_holders(Group& g, std::vector<GuiObject*>& out) {
+    for (const auto& c : g.children) {
+        if (auto* sub = dynamic_cast<Group*>(c.get())) {
+            playlist_bar_holders(*sub, out);
+            continue;
+        }
+        if (!c->is_a(cls::WindowHolder) || c->tag == "playlisteditor") continue;
+        const std::string ref = to_lower(c->get_param("param") + ";" + c->get_param("hold") + ";" + c->get_param("component"));
+        if (ref.find("45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d") != std::string::npos || ref.find("guid:pl") != std::string::npos) out.push_back(c.get());
+    }
+}
+
 class FakeHost : public Host {
 public:
+    // as the UI's: the playlist's command buttons in the status bar its holder takes (playlist_status), which leaves
+    // them room (paint_playlist_standin draws them)
+    std::pair<int, int> status_button_widths(const GuiObject& status) override {
+        if (!engine) return {0, 0};
+        Group* root = status.parent();
+        while (root && root->parent()) root = root->parent();
+        if (!root) return {0, 0};
+        std::vector<GuiObject*> hs;
+        playlist_bar_holders(*root, hs);
+        for (GuiObject* h : hs)
+            if (playlist_status(*h) == &status) return status_button_span(*engine, status);
+        return {0, 0};
+    }
     std::vector<std::string> log_lines;
     std::map<std::wstring, std::wstring> store;
     int status = 1;
@@ -385,15 +412,63 @@ bool write_png(const Surface& s, const std::wstring& path, bool keep_alpha = fal
     return true;
 }
 
+// The playlist's command buttons in a status bar, as the UI's bar paints them (paint_bar): the skin's button art,
+// the labels in Tahoma (GDI) in the skin's button text colour.
+static void paint_status_buttons(Engine& e, const GuiObject& status, Surface& s) {
+    const RECT sr = status.rect();
+    static HFONT font = CreateFontW(-11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                    CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Tahoma");
+    for (int k = 0; k < 5; ++k) {
+        const RECT r = status_button_rect(e, status, sr, k);
+        if (IsRectEmpty(&r)) continue;
+        draw_button_art(e.skin(), s, r, false, 255);
+        // the label: drawn into a copy of the pixels there, copied back (their alpha kept)
+        const RECT c{std::max<LONG>(r.left, 0), std::max<LONG>(r.top, 0), std::min<LONG>(r.right, s.width()), std::min<LONG>(r.bottom, s.height())};
+        const int w = c.right - c.left, h = c.bottom - c.top;
+        if (w <= 0 || h <= 0) continue;
+        BITMAPINFO bi{};
+        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        void* bits = nullptr;
+        HDC dc = CreateCompatibleDC(nullptr);
+        HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (!bmp) {
+            DeleteDC(dc);
+            continue;
+        }
+        HGDIOBJ old = SelectObject(dc, bmp);
+        auto* px = static_cast<uint32_t*>(bits);
+        for (int y = 0; y < h; ++y)
+            memcpy(px + size_t(y) * w, s.data() + size_t(c.top + y) * s.width() + c.left, size_t(w) * 4);
+        HGDIOBJ old_font = SelectObject(dc, font);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, e.skin().button_text());
+        RECT tr{r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top};
+        DrawTextW(dc, status_command_names[k], -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        GdiFlush();
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                uint32_t& d = s.data()[size_t(c.top + y) * s.width() + c.left + x];
+                d = (px[size_t(y) * w + x] & 0xFFFFFFu) | (d & 0xFF000000u);
+            }
+        SelectObject(dc, old_font);
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+    }
+}
+
 // What the real UI shows in a layout's playlist holders (modern_ui: our playlist list, filled with the skin's playlist
 // background; under it, or in the frame's status bar, Winamp's command buttons), as far as a harness can: the list
-// area filled, the bar strip filled only where the skin leaves it transparent. No rows (idle), no buttons.
+// area filled, the bar strip filled only where the skin leaves it transparent, the buttons in the status bar as the
+// UI's bar paints them (paint_bar). No rows (idle).
 void paint_playlist_standin(Group& root, Engine& e, Surface& s) {
     std::vector<GuiObject*> holders, editors;
-    GuiObject* status = nullptr;
     std::function<void(Group&)> walk = [&](Group& g) {
         for (const auto& c : g.children) {
-            if (c->is_a(cls::LayoutStatus) && !status && to_lower(c->get_param("includeonly")).find("{system}") == std::string::npos) status = c.get();
             if (auto* sub = dynamic_cast<Group*>(c.get())) walk(*sub);
             // a PlaylistEditor: a Wasabi ListWnd, the skin's list background bitmap tiled, else the skin under it (modern_ui too)
             else if (c->is_a(cls::WindowHolder) && c->tag == "playlisteditor") editors.push_back(c.get());
@@ -415,9 +490,12 @@ void paint_playlist_standin(Group& root, Engine& e, Surface& s) {
     if (holders.empty()) return;
     const COLORREF bg = playlist_colors(e.skin()).background;
     const uint32_t fill = premul(255, GetRValue(bg), GetGValue(bg), GetBValue(bg));
-    const bool in_status = status && status->is_visible() && status->width() > 0 && status->height() > 0;
+    std::set<GuiObject*> drawn;
     for (GuiObject* h : holders) {
         if (!h->is_visible() || h->width() <= 0 || h->height() <= 0) continue;
+        GuiObject* status = playlist_status(*h);
+        const bool in_status = status && status->is_visible() && status->width() > 0 && status->height() > 0;
+        if (in_status && drawn.insert(status).second) paint_status_buttons(e, *status, s);
         const RECT r = h->rect();
         s.fill(r, fill); // no button bar without a status bar (as Winamp: modern_ui sync_embedded)
         if (in_status && status->rect().top > r.bottom) {
